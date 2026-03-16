@@ -3,7 +3,9 @@ import os
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import declarative_base
 
-DEFAULT_DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost:5432/otdzen"
+# Use SQLite as the bootstrap fallback so local imports and first Render deploys
+# can start without a separately provisioned database URL.
+DEFAULT_DATABASE_URL = "sqlite+aiosqlite:///./otdzen.db"
 
 Base = declarative_base()
 
