@@ -1,13 +1,23 @@
 import "server-only";
 
+import { cookies } from "next/headers";
 import { getApiUrl } from "@/lib/api";
+import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 
-function getInternalApiHeaders(initHeaders?: HeadersInit): Headers {
+async function getInternalApiHeaders(initHeaders?: HeadersInit): Promise<Headers> {
   const headers = new Headers(initHeaders);
   const internalKey = process.env.OTDZEN_API_INTERNAL_KEY;
 
   if (internalKey) {
     headers.set("x-otdzen-internal-key", internalKey);
+  }
+
+  const cookieStore = await cookies();
+  const session = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
+  if (session) {
+    headers.set("x-otdzen-operator-email", session.email);
+    headers.set("x-otdzen-operator-name", session.name);
+    headers.set("x-otdzen-operator-role", session.role);
   }
 
   return headers;
@@ -17,7 +27,7 @@ export async function fetchApiJson<T>(path: string, init?: RequestInit): Promise
   const res = await fetch(getApiUrl(path), {
     ...init,
     cache: init?.cache ?? "no-store",
-    headers: getInternalApiHeaders(init?.headers),
+    headers: await getInternalApiHeaders(init?.headers),
   });
 
   if (!res.ok) {

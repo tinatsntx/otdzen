@@ -1,9 +1,19 @@
+import asyncio
 from datetime import datetime
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from packages.core.enums import ActorType
-from packages.db.models import AuditEvent
+from packages.db.database import Base
+from packages.db.models import AuditEvent, OperatorUser
 from services.api.audit import serialize_audit_event
-from services.api.operator_accounts import parse_operator_users_env, verify_operator_password_hash
+from services.api.operator_accounts import (
+    hash_operator_password,
+    parse_operator_users_env,
+    sync_operator_users_from_env,
+    verify_operator_password_hash,
+)
 
 
 KNOWN_PASSWORD = "otdzen-meridian-cobalt-forge-518"
@@ -45,6 +55,63 @@ def test_parse_operator_users_env_normalizes_records(monkeypatch):
 def test_verify_operator_password_hash_accepts_known_password():
     assert verify_operator_password_hash(KNOWN_PASSWORD, KNOWN_HASH) is True
     assert verify_operator_password_hash("wrong-password", KNOWN_HASH) is False
+
+
+def test_hash_operator_password_round_trips():
+    stored_hash = hash_operator_password("my-new-password", salt="fixedsalt", iterations=600000)
+
+    assert stored_hash.startswith("pbkdf2_sha256$600000$fixedsalt$")
+    assert verify_operator_password_hash("my-new-password", stored_hash) is True
+
+
+def test_sync_operator_users_from_env_does_not_overwrite_existing_db_user(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            monkeypatch.setenv(
+                "OTDZEN_OPERATOR_USERS_JSON",
+                """
+                [
+                  {
+                    "email": "operator@otdzen.app",
+                    "name": "Bootstrap User",
+                    "role": "admin",
+                    "password_hash": "bootstrap-hash",
+                    "active": true
+                  }
+                ]
+                """,
+            )
+
+            async with session_factory() as session:
+                changes = await sync_operator_users_from_env(session, commit=True)
+                assert changes == 1
+
+            async with session_factory() as session:
+                result = await session.execute(select(OperatorUser).where(OperatorUser.email == "operator@otdzen.app"))
+                operator = result.scalar_one()
+                operator.password_hash = "db-managed-hash"
+                operator.active = False
+                await session.commit()
+
+            async with session_factory() as session:
+                changes = await sync_operator_users_from_env(session, commit=True)
+                assert changes == 0
+
+            async with session_factory() as session:
+                result = await session.execute(select(OperatorUser).where(OperatorUser.email == "operator@otdzen.app"))
+                operator = result.scalar_one()
+                assert operator.password_hash == "db-managed-hash"
+                assert operator.active is False
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
 
 
 def test_serialize_audit_event_uses_actor_name_and_iso_timestamp():

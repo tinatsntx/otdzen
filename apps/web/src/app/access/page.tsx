@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import BrandMark from "@/components/BrandMark";
 import {
-  hasConfiguredOperatorUsers,
   sanitizeNextPath,
+  usesPasswordOperatorLogin,
 } from "@/lib/operator-auth";
 
 export const metadata: Metadata = {
@@ -20,7 +20,7 @@ export default async function AccessPage({
   const params = await searchParams;
   const hasError = params.error === "1";
   const nextPath = sanitizeNextPath(params.next ?? "/app");
-  const usesNamedAccounts = hasConfiguredOperatorUsers();
+  const usesNamedAccounts = usesPasswordOperatorLogin();
 
   return (
     <div className="mx-auto flex min-h-[70vh] max-w-lg items-center justify-center">

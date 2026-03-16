@@ -6,9 +6,9 @@ import {
   createOperatorSessionToken,
   getExpectedOperatorSessionToken,
   getOperatorSession,
-  hasConfiguredOperatorUsers,
   isOperatorAuthEnabled,
   sanitizeNextPath,
+  usesPasswordOperatorLogin,
 } from "@/lib/operator-auth";
 
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 12;
@@ -98,18 +98,18 @@ export async function POST(request: NextRequest) {
     return buildRedirectResponse(nextPath);
   }
 
-  if (hasConfiguredOperatorUsers()) {
+  if (usesPasswordOperatorLogin()) {
     const email = `${formData.get("email") ?? ""}`.trim();
     const password = `${formData.get("password") ?? ""}`;
     let session: OperatorSession | null = null;
 
     try {
       session = await loginAgainstBackend(email, password);
+      if (!session) {
+        return buildRedirectResponse(buildAccessRedirectPath(nextPath, true));
+      }
     } catch (error) {
       console.error("Backend operator login failed, falling back to local verification:", error);
-    }
-
-    if (!session) {
       session = await authenticateOperatorUser(email, password);
     }
 

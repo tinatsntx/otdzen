@@ -17,7 +17,9 @@ from services.api.security import (
 from services.api.audit import record_audit_event, record_request_audit_event, serialize_audit_event
 from services.api.operator_accounts import (
     authenticate_operator_user,
+    hash_operator_password,
     normalize_operator_email,
+    serialize_operator_user,
     sync_operator_users_from_env,
 )
 
@@ -38,13 +40,24 @@ app.add_middleware(ApiAccessMiddleware)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from packages.db.database import get_db
-from packages.db.models import AuditEvent, Buyer, VehicleRequest
+from packages.db.models import AuditEvent, Buyer, OperatorUser, VehicleRequest
 
 # ... existing code ...
 
 @app.get("/health")
 async def health_check():
     return {"status": "ok"}
+
+
+def require_admin_operator(request: Request) -> tuple[str, str, str]:
+    role = request.headers.get("x-otdzen-operator-role", "").strip().lower()
+    email = request.headers.get("x-otdzen-operator-email", "").strip().lower()
+    name = request.headers.get("x-otdzen-operator-name", "").strip() or email or "operator"
+
+    if role != "admin" or not email:
+        raise HTTPException(status_code=403, detail="Admin operator access required")
+
+    return email, name, role
 
 mock_stats = {
     "active_requests": 0,
@@ -221,6 +234,21 @@ class OperatorLogoutRequest(BaseModel):
     role: str | None = None
 
 
+class CreateOperatorUserRequest(BaseModel):
+    email: str
+    name: str
+    password: str
+    role: str = "operator"
+
+
+class UpdateOperatorStatusRequest(BaseModel):
+    active: bool
+
+
+class RotateOperatorPasswordRequest(BaseModel):
+    password: str
+
+
 @app.post("/api/operator-auth/login")
 async def operator_login(req: OperatorLoginRequest, db: AsyncSession = Depends(get_db)):
     await sync_operator_users_from_env(db, commit=True)
@@ -276,6 +304,112 @@ async def operator_logout(req: OperatorLogoutRequest, db: AsyncSession = Depends
     )
     await db.commit()
     return {"status": "ok"}
+
+
+@app.get("/api/operator-users")
+async def list_operator_users(request: Request, db: AsyncSession = Depends(get_db)):
+    require_admin_operator(request)
+    result = await db.execute(select(OperatorUser).order_by(OperatorUser.created_at.asc(), OperatorUser.id.asc()))
+    return [serialize_operator_user(operator) for operator in result.scalars().all()]
+
+
+@app.post("/api/operator-users")
+async def create_operator_user(
+    req: CreateOperatorUserRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    require_admin_operator(request)
+    normalized_email = normalize_operator_email(req.email)
+    if not normalized_email:
+        raise HTTPException(status_code=400, detail="Email is required")
+
+    existing_result = await db.execute(select(OperatorUser).where(OperatorUser.email == normalized_email))
+    if existing_result.scalar_one_or_none():
+        raise HTTPException(status_code=409, detail="Operator already exists")
+
+    operator = OperatorUser(
+        email=normalized_email,
+        name=req.name.strip() or normalized_email,
+        role=req.role.strip().lower() or "operator",
+        password_hash=hash_operator_password(req.password),
+        active=True,
+    )
+    db.add(operator)
+    await db.flush()
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="operator_user.created",
+        entity_type="operator_user",
+        entity_id=str(operator.id),
+        payload={
+            "email": operator.email,
+            "name": operator.name,
+            "role": operator.role,
+            "active": operator.active,
+        },
+    )
+    await db.commit()
+    await db.refresh(operator)
+    return serialize_operator_user(operator)
+
+
+@app.post("/api/operator-users/{operator_id}/status")
+async def update_operator_user_status(
+    operator_id: int,
+    req: UpdateOperatorStatusRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    require_admin_operator(request)
+    operator = await db.get(OperatorUser, operator_id)
+    if not operator:
+        raise HTTPException(status_code=404, detail="Operator not found")
+
+    operator.active = req.active
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="operator_user.status_updated",
+        entity_type="operator_user",
+        entity_id=str(operator.id),
+        payload={
+            "email": operator.email,
+            "active": operator.active,
+        },
+    )
+    await db.commit()
+    await db.refresh(operator)
+    return serialize_operator_user(operator)
+
+
+@app.post("/api/operator-users/{operator_id}/rotate-password")
+async def rotate_operator_user_password(
+    operator_id: int,
+    req: RotateOperatorPasswordRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    require_admin_operator(request)
+    operator = await db.get(OperatorUser, operator_id)
+    if not operator:
+        raise HTTPException(status_code=404, detail="Operator not found")
+
+    operator.password_hash = hash_operator_password(req.password)
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="operator_user.password_rotated",
+        entity_type="operator_user",
+        entity_id=str(operator.id),
+        payload={
+            "email": operator.email,
+        },
+    )
+    await db.commit()
+    await db.refresh(operator)
+    return serialize_operator_user(operator)
 
 
 @app.get("/api/audit-events")

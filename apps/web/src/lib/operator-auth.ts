@@ -76,8 +76,16 @@ export function hasConfiguredOperatorUsers(): boolean {
   return getOperatorUsers().length > 0;
 }
 
+function hasOperatorSessionSecret(): boolean {
+  return Boolean(getOperatorSessionSecret());
+}
+
+export function usesPasswordOperatorLogin(): boolean {
+  return hasConfiguredOperatorUsers() || hasOperatorSessionSecret();
+}
+
 export function isOperatorAuthEnabled(): boolean {
-  return hasConfiguredOperatorUsers() || Boolean(getOperatorPasscode());
+  return usesPasswordOperatorLogin() || Boolean(getOperatorPasscode());
 }
 
 function getSessionSigningSecret(): string {
@@ -288,7 +296,7 @@ export async function getOperatorSession(token?: string | null): Promise<Operato
     return null;
   }
 
-  if (hasConfiguredOperatorUsers()) {
+  if (token.includes(".") && usesPasswordOperatorLogin()) {
     return readSignedOperatorSession(token);
   }
 

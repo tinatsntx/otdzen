@@ -75,3 +75,14 @@ export interface AuditEventRecord {
   payload_json: Record<string, unknown>;
   created_at: string | null;
 }
+
+export interface OperatorUserRecord {
+  id: number;
+  email: string;
+  name: string;
+  role: string;
+  active: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+  last_login_at: string | null;
+}

@@ -12,6 +12,7 @@ from packages.db.models import OperatorUser
 
 DEFAULT_OPERATOR_NAME = "OTDZEN Operator"
 DEFAULT_OPERATOR_ROLE = "admin"
+DEFAULT_PASSWORD_HASH_ITERATIONS = 600000
 
 
 def normalize_operator_email(value: str) -> str:
@@ -84,6 +85,26 @@ def verify_operator_password_hash(password: str, stored_hash: str) -> bool:
     return secrets.compare_digest(derived.hex(), digest)
 
 
+def hash_operator_password(
+    password: str,
+    *,
+    iterations: int = DEFAULT_PASSWORD_HASH_ITERATIONS,
+    salt: str | None = None,
+) -> str:
+    normalized_password = password.strip()
+    if not normalized_password:
+        raise ValueError("Password is required")
+
+    normalized_salt = salt or secrets.token_hex(16)
+    derived = hashlib.pbkdf2_hmac(
+        "sha256",
+        normalized_password.encode("utf-8"),
+        normalized_salt.encode("utf-8"),
+        iterations,
+    )
+    return f"pbkdf2_sha256${iterations}${normalized_salt}${derived.hex()}"
+
+
 async def sync_operator_users_from_env(db: AsyncSession, commit: bool = False) -> int:
     env_users = parse_operator_users_env()
     if not env_users:
@@ -111,16 +132,9 @@ async def sync_operator_users_from_env(db: AsyncSession, commit: bool = False) -
             changes += 1
             continue
 
-        updated = False
-        for field_name in ("name", "role", "password_hash", "active"):
-            new_value = user_data[field_name]
-            if getattr(candidate, field_name) != new_value:
-                setattr(candidate, field_name, new_value)
-                updated = True
-
-        if updated:
-            candidate.updated_at = datetime.utcnow()
-            changes += 1
+        # Env seeding is bootstrap-only. Once a user exists in the DB, in-app management
+        # becomes the source of truth for password rotation and activation.
+        continue
 
     if changes:
         if commit:
@@ -152,3 +166,16 @@ async def authenticate_operator_user(
     operator.updated_at = datetime.utcnow()
     await db.flush()
     return operator
+
+
+def serialize_operator_user(operator: OperatorUser) -> dict[str, str | bool | int | None]:
+    return {
+        "id": operator.id,
+        "email": operator.email,
+        "name": operator.name,
+        "role": operator.role,
+        "active": operator.active,
+        "created_at": operator.created_at.isoformat() if operator.created_at else None,
+        "updated_at": operator.updated_at.isoformat() if operator.updated_at else None,
+        "last_login_at": operator.last_login_at.isoformat() if operator.last_login_at else None,
+    }

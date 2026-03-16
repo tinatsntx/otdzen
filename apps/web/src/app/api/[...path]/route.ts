@@ -7,6 +7,9 @@ const ALLOWED_PROXY_PATHS = [
   /^vehicle-requests$/,
   /^approvals\/\d+\/resolve$/,
   /^messages\/\d+\/send$/,
+  /^operator-users$/,
+  /^operator-users\/\d+\/status$/,
+  /^operator-users\/\d+\/rotate-password$/,
 ];
 
 function getUpstreamBaseUrl(): string {
