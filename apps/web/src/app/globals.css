@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #07142a;
+  --color-foreground: #f8fbff;
+  --color-card: #122038;
+  --color-card-foreground: #fafafa;
+  --color-popover: #122038;
+  --color-popover-foreground: #fafafa;
+  --color-primary: #12b5cb;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #64748b;
+  --color-secondary-foreground: #fafafa;
+  --color-muted: #16253f;
+  --color-muted-foreground: #94a3b8;
+  --color-accent: #16253f;
+  --color-accent-foreground: #fafafa;
+  --color-destructive: #ef4444;
+  --color-destructive-foreground: #fafafa;
+  --color-border: #22324d;
+  --color-input: #22324d;
+  --color-ring: #12b5cb;
+
+  --radius-lg: 0.5rem;
+  --radius-md: calc(0.5rem - 2px);
+  --radius-sm: calc(0.5rem - 4px);
+}
+
+@layer base {
+  :root {
+    --brand-navy: #0f172a;
+    --brand-teal: #12b5cb;
+    --brand-ice: #eaf6f8;
+    --brand-slate: #64748b;
+    --background: 219 61% 11%;
+    --foreground: 210 40% 98%;
+  }
+
+  * {
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-manrope), sans-serif;
+    @apply antialiased min-h-screen;
+    background-image:
+      radial-gradient(circle at top, rgba(18, 181, 203, 0.18), transparent 32%),
+      linear-gradient(180deg, #07142a 0%, #0c1830 40%, #091120 100%);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-outfit), sans-serif;
+  }
+}

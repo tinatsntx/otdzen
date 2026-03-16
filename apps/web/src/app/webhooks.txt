@@ -1,0 +1,88 @@
+from pydantic import BaseModel
+from typing import Optional
+import json
+
+class InboundEmailWebhook(BaseModel):
+    # Simulated SendGrid-style inbound parse webhook payload
+    to: str
+    from_: str
+    subject: str
+    text: str
+    envelope: Optional[str] = None
+
+@app.post("/api/webhooks/inbound-email")
+async def process_inbound_email(payload: dict, db: AsyncSession = Depends(get_db)):
+    """
+    Receives an inbound email webhooks. 
+    1. Extracts conversation ID from the address (e.g., reply+123@otdzen.com)
+    2. Saves the Message.
+    3. Runs AI Parsing to extract Quote.
+    4. Saves the Quote.
+    """
+    from packages.db.models import Conversation, Message, MessageDirection, ConversationChannel, Quote, FeeLine, QuoteStatus
+    from services.ingest.parser import parse_quote_text
+    import re
+    
+    # 1. Parse 'to' address to find conversation ID
+    to_address = payload.get("to", "")
+    match = re.search(r"reply\+(\d+)@", to_address)
+    if not match:
+        # Fallback for testing: just grab the newest conversation
+        res = await db.execute(select(Conversation).order_by(Conversation.id.desc()).limit(1))
+        conv = res.scalar_one_or_none()
+        if not conv:
+            raise HTTPException(status_code=400, detail="Could not route email to conversation")
+    else:
+        conv_id = int(match.group(1))
+        conv = await db.get(Conversation, conv_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+            
+    # 2. Save Message
+    msg = Message(
+        conversation_id=conv.id,
+        direction=MessageDirection.INBOUND,
+        channel=ConversationChannel.EMAIL,
+        subject=payload.get("subject", "No Subject"),
+        body_text=payload.get("text", "")
+    )
+    db.add(msg)
+    await db.commit()
+    await db.refresh(msg)
+    
+    # 3. AI Parse
+    raw_text = payload.get("text", "")
+    if len(raw_text) > 20: # arbitrary minimum to run AI
+        try:
+            parsed = await parse_quote_text(raw_text)
+            
+            # 4. Save Quote
+            quote = Quote(
+                conversation_id=conv.id,
+                dealer_id=conv.dealer_id,
+                source_message_id=msg.id,
+                out_the_door_total=parsed.out_the_door_total,
+                comparable_score=parsed.comparable_score,
+                parse_confidence=parsed.parse_confidence,
+                status=QuoteStatus.VERIFIED
+            )
+            db.add(quote)
+            await db.flush() # flush to get quote.id
+            
+            for fee in parsed.fees:
+                f = FeeLine(
+                    quote_id=quote.id,
+                    line_type=fee.type,
+                    label=fee.label,
+                    amount=fee.amount,
+                    is_mandatory=fee.is_mandatory,
+                    is_suspicious=fee.is_suspicious
+                )
+                db.add(f)
+                
+            await db.commit()
+        except Exception as e:
+            import logging
+            logging.error(f"Failed to parse inbound email: {e}")
+            
+    return {"status": "processed"}

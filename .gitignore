@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+
+apps/web/node_modules/
+apps/web/.next/
+
+brand-kit-page*.png
+business-plan-page*.png
+action-plan-page*.png
+
+.DS_Store

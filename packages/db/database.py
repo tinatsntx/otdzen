@@ -1,0 +1,44 @@
+import os
+
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import declarative_base
+
+DEFAULT_DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost:5432/otdzen"
+
+Base = declarative_base()
+
+_engine: AsyncEngine | None = None
+_session_factory: async_sessionmaker[AsyncSession] | None = None
+
+
+def get_database_url() -> str:
+    return os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+
+
+def get_engine() -> AsyncEngine:
+    global _engine, _session_factory
+
+    if _engine is None:
+        _engine = create_async_engine(get_database_url(), echo=False)
+        _session_factory = async_sessionmaker(
+            bind=_engine,
+            class_=AsyncSession,
+            expire_on_commit=False,
+        )
+
+    return _engine
+
+
+def AsyncSessionLocal() -> AsyncSession:
+    global _session_factory
+
+    if _session_factory is None:
+        get_engine()
+
+    assert _session_factory is not None
+    return _session_factory()
+
+
+async def get_db():
+    async with AsyncSessionLocal() as session:
+        yield session

@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+alembic
+asyncpg
+greenlet
+pydantic
+pydantic-settings
+python-multipart
+pytest
+instructor
+openai
+python-dotenv
