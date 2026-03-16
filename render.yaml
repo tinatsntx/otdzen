@@ -38,9 +38,9 @@ services:
       - key: NODE_ENV
         value: production
       - key: NEXT_PUBLIC_OTDZEN_API_URL
-        value: https://otdzen-api.onrender.com
+        value: https://api.otdzen.app
       - key: OTDZEN_API_URL
-        value: https://otdzen-api.onrender.com
+        value: https://api.otdzen.app
 
 databases:
   - name: otdzen-postgres
