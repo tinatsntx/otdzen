@@ -15,6 +15,10 @@ def get_database_url() -> str:
     return os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
 
 
+# Compatibility for existing Alembic/runtime imports that expect a module-level URL.
+DATABASE_URL = get_database_url()
+
+
 def get_engine() -> AsyncEngine:
     global _engine, _session_factory
 
