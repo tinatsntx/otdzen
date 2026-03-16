@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowUpRight, CalendarClock, CarFront, FileText, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import ApprovalCard from "@/components/ApprovalCard";
-import { getApiUrl } from "@/lib/api";
+import { fetchApiJson } from "@/lib/server-api";
 import type {
   ApprovalRecord,
   DashboardStats,
@@ -13,9 +13,7 @@ export const dynamic = "force-dynamic";
 
 async function getStats() {
   try {
-    const res = await fetch(getApiUrl("/api/dashboard/stats"), { cache: "no-store" });
-    if (!res.ok) return null;
-    return (await res.json()) as DashboardStats;
+    return await fetchApiJson<DashboardStats>("/api/dashboard/stats");
   } catch (error) {
     console.error("Failed to fetch stats:", error);
     return null;
@@ -24,9 +22,7 @@ async function getStats() {
 
 async function getRequests() {
   try {
-    const res = await fetch(getApiUrl("/api/vehicle-requests"), { cache: "no-store" });
-    if (!res.ok) return [];
-    return (await res.json()) as VehicleRequestSummary[];
+    return (await fetchApiJson<VehicleRequestSummary[]>("/api/vehicle-requests")) ?? [];
   } catch (error) {
     console.error("Failed to fetch requests:", error);
     return [];
@@ -35,9 +31,7 @@ async function getRequests() {
 
 async function getApprovals() {
   try {
-    const res = await fetch(getApiUrl("/api/approvals"), { cache: "no-store" });
-    if (!res.ok) return [];
-    return (await res.json()) as ApprovalRecord[];
+    return (await fetchApiJson<ApprovalRecord[]>("/api/approvals")) ?? [];
   } catch (error) {
     console.error("Failed to fetch approvals:", error);
     return [];

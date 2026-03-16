@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, CarFront, MessagesSquare } from "lucide-react";
 import MessageAction from "@/components/MessageAction";
-import { getApiUrl } from "@/lib/api";
+import { fetchApiJson } from "@/lib/server-api";
 import type {
   ConversationRecord,
   VehicleRequestSummary,
@@ -11,9 +11,7 @@ export const dynamic = "force-dynamic";
 
 async function getRequestDetail(id: string) {
   try {
-    const res = await fetch(getApiUrl(`/api/vehicle-requests/${id}`), { cache: "no-store" });
-    if (!res.ok) return null;
-    return (await res.json()) as VehicleRequestSummary;
+    return await fetchApiJson<VehicleRequestSummary>(`/api/vehicle-requests/${id}`);
   } catch (error) {
     console.error("Failed to fetch request detail:", error);
     return null;
@@ -22,9 +20,7 @@ async function getRequestDetail(id: string) {
 
 async function getRequestConversations(id: string) {
   try {
-    const res = await fetch(getApiUrl(`/api/vehicle-requests/${id}/conversations`), { cache: "no-store" });
-    if (!res.ok) return [];
-    return (await res.json()) as ConversationRecord[];
+    return (await fetchApiJson<ConversationRecord[]>(`/api/vehicle-requests/${id}/conversations`)) ?? [];
   } catch (error) {
     console.error("Failed to fetch conversations:", error);
     return [];

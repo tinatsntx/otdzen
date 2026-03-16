@@ -1,21 +1,33 @@
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 import time
 
 from packages.schemas.core import VehicleRequestCreate, QuoteParseResult, FeeLineOut, PolicyEvalRequest
 from packages.db.models import RequestStatus, FinanceMode, FeeLineType
 from services.policy.middleware import policy_service
 from services.messaging.adapter import email_adapter
+from services.api.security import (
+    ApiAccessMiddleware,
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+    get_allowed_hosts,
+    get_allowed_origins,
+)
 
-app = FastAPI(title="OTDZEN API")
+app = FastAPI(title="OTDZEN API", docs_url=None, redoc_url=None, openapi_url=None)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=get_allowed_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-OTDZEN-Internal-Key", "X-OTDZEN-Webhook-Secret"],
 )
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=get_allowed_hosts())
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RateLimitMiddleware)
+app.add_middleware(ApiAccessMiddleware)
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func

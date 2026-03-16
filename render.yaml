@@ -22,6 +22,20 @@ services:
           property: connectionString
       - key: OTDZEN_ENABLE_LLM_PARSER
         value: "false"
+      - key: OTDZEN_ALLOWED_ORIGINS
+        value: https://otdzen.app,https://www.otdzen.app,http://localhost:3000,http://127.0.0.1:3000
+      - key: OTDZEN_ALLOWED_HOSTS
+        value: api.otdzen.app,otdzen-api.onrender.com,localhost,127.0.0.1
+      - key: OTDZEN_RATE_LIMIT_WINDOW_SECONDS
+        value: "60"
+      - key: OTDZEN_READ_RATE_LIMIT
+        value: "120"
+      - key: OTDZEN_WRITE_RATE_LIMIT
+        value: "30"
+      - key: OTDZEN_API_INTERNAL_KEY
+        sync: false
+      - key: OTDZEN_INBOUND_WEBHOOK_SECRET
+        sync: false
       - key: OPENAI_API_KEY
         sync: false
 
@@ -41,6 +55,8 @@ services:
         value: https://api.otdzen.app
       - key: OTDZEN_API_URL
         value: https://api.otdzen.app
+      - key: OTDZEN_API_INTERNAL_KEY
+        sync: false
 
 databases:
   - name: otdzen-postgres
