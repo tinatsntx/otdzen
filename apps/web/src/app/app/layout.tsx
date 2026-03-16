@@ -1,11 +1,14 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { LayoutDashboard, PlusCircle, Scale, ShieldCheck } from "lucide-react";
-import SignOutButton from "@/components/SignOutButton";
 import {
-  getOperatorSession,
-  OPERATOR_SESSION_COOKIE,
-} from "@/lib/operator-auth";
+  Fingerprint,
+  LayoutDashboard,
+  PlusCircle,
+  Scale,
+  ShieldCheck,
+} from "lucide-react";
+import SignOutButton from "@/components/SignOutButton";
+import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 
 export default async function OperatorLayout({
   children,
@@ -27,13 +30,13 @@ export default async function OperatorLayout({
               Control the negotiation surface without exposing the buyer.
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-300">
-              This is the private operations layer for request intake, dealer conversations, quote ranking,
-              and approval review.
+              This is the private operations layer for request intake, dealer conversations, quote
+              ranking, and approval review.
             </p>
             {session ? (
               <p className="mt-3 text-sm text-slate-400">
                 Signed in as <span className="font-medium text-white">{session.name}</span>
-                {" · "}
+                {" | "}
                 <span className="text-slate-300">{session.email}</span>
               </p>
             ) : null}
@@ -68,6 +71,13 @@ export default async function OperatorLayout({
           >
             <Scale className="h-4 w-4 text-amber-300" />
             Compare Board
+          </Link>
+          <Link
+            href="/app/activity"
+            className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
+          >
+            <Fingerprint className="h-4 w-4 text-emerald-300" />
+            Activity
           </Link>
         </div>
       </section>

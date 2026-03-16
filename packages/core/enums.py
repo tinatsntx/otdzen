@@ -86,3 +86,4 @@ class ActorType(str, enum.Enum):
     BUYER = "buyer"
     SYSTEM = "system"
     DEALER = "dealer"
+    OPERATOR = "operator"

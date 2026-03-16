@@ -63,3 +63,15 @@ export interface ConversationRecord {
   messages: MessageRecord[];
   quotes: QuoteRecord[];
 }
+
+export interface AuditEventRecord {
+  id: number;
+  actor_type: string;
+  actor_id: string | null;
+  actor_label: string;
+  event_type: string;
+  entity_type: string;
+  entity_id: string;
+  payload_json: Record<string, unknown>;
+  created_at: string | null;
+}

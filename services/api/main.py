@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi import FastAPI, Depends, HTTPException, Request, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 import time
@@ -13,6 +13,12 @@ from services.api.security import (
     SecurityHeadersMiddleware,
     get_allowed_hosts,
     get_allowed_origins,
+)
+from services.api.audit import record_audit_event, record_request_audit_event, serialize_audit_event
+from services.api.operator_accounts import (
+    authenticate_operator_user,
+    normalize_operator_email,
+    sync_operator_users_from_env,
 )
 
 app = FastAPI(title="OTDZEN API", docs_url=None, redoc_url=None, openapi_url=None)
@@ -32,7 +38,7 @@ app.add_middleware(ApiAccessMiddleware)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from packages.db.database import get_db
-from packages.db.models import RequestStatus, FinanceMode, FeeLineType, VehicleRequest, Buyer
+from packages.db.models import AuditEvent, Buyer, VehicleRequest
 
 # ... existing code ...
 
@@ -62,11 +68,17 @@ async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
     approvals_result = await db.execute(select(func.count(ApprovalGate.id)).where(ApprovalGate.status == GateStatus.PENDING))
     pending_approvals = approvals_result.scalar_one()
 
+    latest_audit_result = await db.execute(
+        select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(1)
+    )
+    latest_audit = latest_audit_result.scalar_one_or_none()
+    last_activity = latest_audit.created_at.isoformat() if latest_audit and latest_audit.created_at else "No activity yet"
+
     return {
         "active_requests": active_requests,
         "pending_approvals": pending_approvals,
         "quotes_received": 8,
-        "last_activity": "Just now"
+        "last_activity": last_activity,
     }
 
 # ============================
@@ -86,7 +98,11 @@ async def list_vehicle_requests(db: AsyncSession = Depends(get_db)):
     return out
 
 @app.post("/api/vehicle-requests")
-async def create_vehicle_request(req: VehicleRequestCreate, db: AsyncSession = Depends(get_db)):
+async def create_vehicle_request(
+    req: VehicleRequestCreate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
     from packages.db.models import RequestStatus
     # For MVP: autocreate the mock buyer if they don't exist
     buyer = await db.get(Buyer, req.buyer_id)
@@ -106,7 +122,22 @@ async def create_vehicle_request(req: VehicleRequestCreate, db: AsyncSession = D
     # For MVP, we will run it inline.
     from services.orchestrator.sourcing import source_dealers_for_request
     await source_dealers_for_request(db_req, db)
-    
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="vehicle_request.created",
+        entity_type="vehicle_request",
+        entity_id=str(db_req.id),
+        payload={
+            "buyer_id": db_req.buyer_id,
+            "make": db_req.make,
+            "model": db_req.model,
+            "trim": db_req.trim,
+            "target_otd": db_req.target_otd,
+        },
+    )
+    await db.commit()
+
     # Return formatted similar to what frontend expects
     dict_r = {k: v for k, v in db_req.__dict__.items() if not k.startswith('_')}
     dict_r["dealers_contacted"] = 2 # Hardcoded based on our orchestrator logic for now
@@ -175,14 +206,91 @@ class ParseRequest(BaseModel):
 
 @app.post("/api/quotes/parse", response_model=QuoteParseResult)
 async def parse_quote(req: ParseRequest):
-    from services.ingest.parser import parse_quote_text, summarize_quote_components
+    from services.ingest.parser import parse_quote_text
     return await parse_quote_text(req.raw_text)
+
+
+class OperatorLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class OperatorLogoutRequest(BaseModel):
+    email: str
+    name: str | None = None
+    role: str | None = None
+
+
+@app.post("/api/operator-auth/login")
+async def operator_login(req: OperatorLoginRequest, db: AsyncSession = Depends(get_db)):
+    await sync_operator_users_from_env(db, commit=True)
+    operator = await authenticate_operator_user(db, req.email, req.password)
+
+    if not operator:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    await record_audit_event(
+        db,
+        actor_type="operator",
+        actor_id=operator.email,
+        event_type="operator.login",
+        entity_type="operator_user",
+        entity_id=str(operator.id),
+        payload={
+            "actor_name": operator.name,
+            "actor_role": operator.role,
+        },
+    )
+    await db.commit()
+
+    return {
+        "id": operator.id,
+        "email": operator.email,
+        "name": operator.name,
+        "role": operator.role,
+    }
+
+
+@app.post("/api/operator-auth/logout")
+async def operator_logout(req: OperatorLogoutRequest, db: AsyncSession = Depends(get_db)):
+    normalized_email = normalize_operator_email(req.email)
+    if not normalized_email:
+        raise HTTPException(status_code=400, detail="Email is required")
+
+    from packages.db.models import OperatorUser
+
+    result = await db.execute(select(OperatorUser).where(OperatorUser.email == normalized_email))
+    operator = result.scalar_one_or_none()
+
+    await record_audit_event(
+        db,
+        actor_type="operator",
+        actor_id=normalized_email,
+        event_type="operator.logout",
+        entity_type="operator_user",
+        entity_id=str(operator.id) if operator else normalized_email,
+        payload={
+            "actor_name": req.name or (operator.name if operator else normalized_email),
+            "actor_role": req.role or (operator.role if operator else "operator"),
+        },
+    )
+    await db.commit()
+    return {"status": "ok"}
+
+
+@app.get("/api/audit-events")
+async def get_audit_events(limit: int = 50, db: AsyncSession = Depends(get_db)):
+    clamped_limit = max(1, min(limit, 100))
+    result = await db.execute(
+        select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(clamped_limit)
+    )
+    return [serialize_audit_event(event) for event in result.scalars().all()]
 
 # ============================
 # Email Integration Webhook
 # ============================
 @app.post("/api/webhooks/inbound-email")
-async def process_inbound_email(payload: dict, db: AsyncSession = Depends(get_db)):
+async def process_inbound_email(payload: dict, request: Request, db: AsyncSession = Depends(get_db)):
     """
     Simulates receiving an inbound email from SendGrid/SES.
     1. Extracts conversation ID from the 'to' address
@@ -190,7 +298,7 @@ async def process_inbound_email(payload: dict, db: AsyncSession = Depends(get_db
     3. Saves Message and Quote to actual database
     """
     from packages.db.models import Conversation, Message, MessageDirection, ConversationChannel, Quote, FeeLine, QuoteStatus
-    from services.ingest.parser import parse_quote_text
+    from services.ingest.parser import parse_quote_text, summarize_quote_components
     import re
     
     # 1. Parse 'to' address to find conversation ID
@@ -259,7 +367,19 @@ async def process_inbound_email(payload: dict, db: AsyncSession = Depends(get_db
                     is_suspicious=fee.is_suspicious
                 )
                 db.add(f)
-                
+            await record_request_audit_event(
+                db,
+                request,
+                event_type="quote.ingested",
+                entity_type="quote",
+                entity_id=str(quote.id),
+                payload={
+                    "conversation_id": conv.id,
+                    "dealer_id": conv.dealer_id,
+                    "out_the_door_total": parsed.out_the_door_total,
+                    "parse_confidence": parsed.parse_confidence,
+                },
+            )
             await db.commit()
             
             # 5. Evaluate and Counter
@@ -290,7 +410,12 @@ async def get_approvals(db: AsyncSession = Depends(get_db)):
     return [{k:v for k,v in g.__dict__.items() if not k.startswith('_')} for g in res.scalars().all()]
 
 @app.post("/api/approvals/{gate_id}/resolve")
-async def resolve_gate(gate_id: int, req: ResolveGateRequest, db: AsyncSession = Depends(get_db)):
+async def resolve_gate(
+    gate_id: int,
+    req: ResolveGateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
     from packages.db.models import ApprovalGate, GateStatus
     import datetime
     gate = await db.get(ApprovalGate, gate_id)
@@ -303,11 +428,23 @@ async def resolve_gate(gate_id: int, req: ResolveGateRequest, db: AsyncSession =
         gate.status = GateStatus.REJECTED
         
     gate.resolved_at = datetime.datetime.utcnow()
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="approval_gate.resolved",
+        entity_type="approval_gate",
+        entity_id=str(gate.id),
+        payload={
+            "action": req.action,
+            "new_status": gate.status.value if hasattr(gate.status, "value") else str(gate.status),
+            "conversation_id": gate.conversation_id,
+        },
+    )
     await db.commit()
     return {"status": "success", "gate_id": gate.id, "new_status": gate.status}
 
 @app.post("/api/messages/{message_id}/send")
-async def send_draft_message(message_id: int, db: AsyncSession = Depends(get_db)):
+async def send_draft_message(message_id: int, request: Request, db: AsyncSession = Depends(get_db)):
     from packages.db.models import Message, ConversationState, Conversation
     import datetime
     msg = await db.get(Message, message_id)
@@ -330,6 +467,18 @@ async def send_draft_message(message_id: int, db: AsyncSession = Depends(get_db)
         msg.sent_at = datetime.datetime.utcnow()
         if conv:
             conv.state = ConversationState.AWAITING_DEALER
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="message.sent",
+            entity_type="message",
+            entity_id=str(msg.id),
+            payload={
+                "conversation_id": msg.conversation_id,
+                "subject": msg.subject,
+                "channel": msg.channel.value if hasattr(msg.channel, "value") else str(msg.channel),
+            },
+        )
         await db.commit()
         return {"status": "success", "sent_at": msg.sent_at.isoformat()}
     except Exception as e:

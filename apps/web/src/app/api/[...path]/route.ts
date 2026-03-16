@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ function isAllowedProxyPath(path: string[]): boolean {
   return ALLOWED_PROXY_PATHS.some((pattern) => pattern.test(normalizedPath));
 }
 
-function buildUpstreamHeaders(request: NextRequest): Headers {
+async function buildUpstreamHeaders(request: NextRequest): Promise<Headers> {
   const headers = new Headers();
   const contentType = request.headers.get("content-type");
   const accept = request.headers.get("accept");
@@ -35,6 +36,14 @@ function buildUpstreamHeaders(request: NextRequest): Headers {
     headers.set("x-otdzen-internal-key", internalKey);
   }
 
+  const operatorToken = request.cookies.get(OPERATOR_SESSION_COOKIE)?.value;
+  const operatorSession = await getOperatorSession(operatorToken);
+  if (operatorSession) {
+    headers.set("x-otdzen-operator-email", operatorSession.email);
+    headers.set("x-otdzen-operator-name", operatorSession.name);
+    headers.set("x-otdzen-operator-role", operatorSession.role);
+  }
+
   return headers;
 }
 
@@ -49,7 +58,7 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
   const hasBody = !["GET", "HEAD"].includes(request.method);
   const upstreamRes = await fetch(upstreamUrl, {
     method: request.method,
-    headers: buildUpstreamHeaders(request),
+    headers: await buildUpstreamHeaders(request),
     body: hasBody ? await request.arrayBuffer() : undefined,
     cache: "no-store",
   });

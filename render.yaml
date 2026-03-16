@@ -34,6 +34,8 @@ services:
         value: "30"
       - key: OTDZEN_API_INTERNAL_KEY
         sync: false
+      - key: OTDZEN_OPERATOR_USERS_JSON
+        sync: false
       - key: OTDZEN_INBOUND_WEBHOOK_SECRET
         sync: false
       - key: OPENAI_API_KEY

@@ -27,6 +27,20 @@ class Buyer(Base):
     approvals_json = Column(JSON, default=dict)
     created_at = Column(DateTime, default=datetime.utcnow)
 
+
+class OperatorUser(Base):
+    __tablename__ = "operator_users"
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String, unique=True, index=True, nullable=False)
+    name = Column(String, nullable=False)
+    role = Column(String, nullable=False, default="admin")
+    password_hash = Column(String, nullable=False)
+    active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    last_login_at = Column(DateTime, nullable=True)
+
+
 class VehicleRequest(Base):
     __tablename__ = "vehicle_requests"
     id = Column(Integer, primary_key=True, index=True)
