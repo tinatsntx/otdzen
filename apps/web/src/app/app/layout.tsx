@@ -1,12 +1,20 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { LayoutDashboard, PlusCircle, Scale, ShieldCheck } from "lucide-react";
 import SignOutButton from "@/components/SignOutButton";
+import {
+  getOperatorSession,
+  OPERATOR_SESSION_COOKIE,
+} from "@/lib/operator-auth";
 
-export default function OperatorLayout({
+export default async function OperatorLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const cookieStore = await cookies();
+  const session = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
+
   return (
     <div className="space-y-8">
       <section className="rounded-[2rem] border border-white/10 bg-[linear-gradient(135deg,rgba(15,23,42,0.94),rgba(18,181,203,0.12))] p-6 shadow-[0_24px_80px_rgba(7,20,42,0.32)]">
@@ -22,6 +30,13 @@ export default function OperatorLayout({
               This is the private operations layer for request intake, dealer conversations, quote ranking,
               and approval review.
             </p>
+            {session ? (
+              <p className="mt-3 text-sm text-slate-400">
+                Signed in as <span className="font-medium text-white">{session.name}</span>
+                {" · "}
+                <span className="text-slate-300">{session.email}</span>
+              </p>
+            ) : null}
           </div>
           <div className="flex items-center gap-3">
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-emerald-300/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.22em] text-emerald-200">

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   OPERATOR_SESSION_COOKIE,
+  authenticateOperatorUser,
+  createOperatorSessionToken,
   getExpectedOperatorSessionToken,
+  hasConfiguredOperatorUsers,
   isOperatorAuthEnabled,
   sanitizeNextPath,
 } from "@/lib/operator-auth";
@@ -28,14 +31,36 @@ function buildAccessRedirectPath(nextPath: string, error = false): string {
 
 export async function POST(request: NextRequest) {
   const formData = await request.formData();
-  const suppliedPasscode = `${formData.get("passcode") ?? ""}`.trim();
   const nextPath = sanitizeNextPath(`${formData.get("next") ?? "/app"}`);
-  const configuredPasscode = process.env.OTDZEN_OPERATOR_PASSCODE?.trim() ?? "";
 
   if (!isOperatorAuthEnabled()) {
     return buildRedirectResponse(nextPath);
   }
 
+  if (hasConfiguredOperatorUsers()) {
+    const email = `${formData.get("email") ?? ""}`.trim();
+    const password = `${formData.get("password") ?? ""}`;
+    const session = await authenticateOperatorUser(email, password);
+
+    if (!session) {
+      return buildRedirectResponse(buildAccessRedirectPath(nextPath, true));
+    }
+
+    const response = buildRedirectResponse(nextPath);
+    response.cookies.set({
+      name: OPERATOR_SESSION_COOKIE,
+      value: await createOperatorSessionToken(session),
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: COOKIE_MAX_AGE_SECONDS,
+    });
+    return response;
+  }
+
+  const suppliedPasscode = `${formData.get("passcode") ?? ""}`.trim();
+  const configuredPasscode = process.env.OTDZEN_OPERATOR_PASSCODE?.trim() ?? "";
   if (!configuredPasscode || suppliedPasscode !== configuredPasscode) {
     return buildRedirectResponse(buildAccessRedirectPath(nextPath, true));
   }

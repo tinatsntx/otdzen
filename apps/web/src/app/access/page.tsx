@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import BrandMark from "@/components/BrandMark";
-import { sanitizeNextPath } from "@/lib/operator-auth";
+import {
+  hasConfiguredOperatorUsers,
+  sanitizeNextPath,
+} from "@/lib/operator-auth";
 
 export const metadata: Metadata = {
   title: "Operator Access | OTDZEN",
@@ -15,6 +18,7 @@ export default async function AccessPage({
   const params = await searchParams;
   const hasError = params.error === "1";
   const nextPath = sanitizeNextPath(params.next ?? "/app");
+  const usesNamedAccounts = hasConfiguredOperatorUsers();
 
   return (
     <div className="mx-auto flex min-h-[70vh] max-w-lg items-center justify-center">
@@ -30,29 +34,61 @@ export default async function AccessPage({
         </div>
 
         <p className="mb-6 text-sm leading-7 text-slate-300">
-          The public site now lives at the root domain. Enter the operator passcode to reach the
-          private app for request intake, quote review, conversations, and approvals.
+          The public site now lives at the root domain. Sign in to reach the private app for request
+          intake, quote review, conversations, and approvals.
         </p>
 
         <form action="/api/operator-session" method="post" className="space-y-5">
           <input type="hidden" name="next" value={nextPath} />
-          <div className="space-y-2">
-            <label htmlFor="passcode" className="text-sm font-medium text-slate-300">
-              Operator passcode
-            </label>
-            <input
-              id="passcode"
-              name="passcode"
-              type="password"
-              required
-              autoFocus
-              className="w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]"
-            />
-          </div>
+          {usesNamedAccounts ? (
+            <>
+              <div className="space-y-2">
+                <label htmlFor="email" className="text-sm font-medium text-slate-300">
+                  Operator email
+                </label>
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  required
+                  autoFocus
+                  autoComplete="username"
+                  className="w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]"
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="password" className="text-sm font-medium text-slate-300">
+                  Password
+                </label>
+                <input
+                  id="password"
+                  name="password"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  className="w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]"
+                />
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2">
+              <label htmlFor="passcode" className="text-sm font-medium text-slate-300">
+                Operator passcode
+              </label>
+              <input
+                id="passcode"
+                name="passcode"
+                type="password"
+                required
+                autoFocus
+                className="w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]"
+              />
+            </div>
+          )}
 
           {hasError ? (
             <p className="rounded-2xl border border-rose-400/25 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">
-              The passcode was not accepted.
+              {usesNamedAccounts ? "The credentials were not accepted." : "The passcode was not accepted."}
             </p>
           ) : null}
 
