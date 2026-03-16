@@ -2,8 +2,19 @@ import { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 
+const ALLOWED_PROXY_PATHS = [
+  /^vehicle-requests$/,
+  /^approvals\/\d+\/resolve$/,
+  /^messages\/\d+\/send$/,
+];
+
 function getUpstreamBaseUrl(): string {
   return process.env.OTDZEN_API_URL ?? process.env.NEXT_PUBLIC_OTDZEN_API_URL ?? "http://127.0.0.1:8000";
+}
+
+function isAllowedProxyPath(path: string[]): boolean {
+  const normalizedPath = path.join("/");
+  return ALLOWED_PROXY_PATHS.some((pattern) => pattern.test(normalizedPath));
 }
 
 function buildUpstreamHeaders(request: NextRequest): Headers {
@@ -28,6 +39,10 @@ function buildUpstreamHeaders(request: NextRequest): Headers {
 }
 
 async function proxy(request: NextRequest, path: string[]): Promise<Response> {
+  if (request.method !== "POST" || !isAllowedProxyPath(path)) {
+    return Response.json({ detail: "Not found" }, { status: 404 });
+  }
+
   const upstreamUrl = new URL(`/api/${path.join("/")}`, getUpstreamBaseUrl());
   upstreamUrl.search = request.nextUrl.search;
 
@@ -54,7 +69,7 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
 
 export async function GET(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
-  return proxy(request, path);
+  return Response.json({ detail: `GET not allowed for /api/${path.join("/")}` }, { status: 405 });
 }
 
 export async function POST(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {

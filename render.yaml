@@ -57,6 +57,10 @@ services:
         value: https://api.otdzen.app
       - key: OTDZEN_API_INTERNAL_KEY
         sync: false
+      - key: OTDZEN_OPERATOR_PASSCODE
+        sync: false
+      - key: OTDZEN_OPERATOR_SESSION_SECRET
+        sync: false
 
 databases:
   - name: otdzen-postgres
