@@ -120,19 +120,9 @@ async def get_vehicle_request(request_id: int, db: AsyncSession = Depends(get_db
 @app.get("/api/vehicle-requests/{request_id}/conversations")
 async def get_conversations(request_id: int, db: AsyncSession = Depends(get_db)):
     from packages.db.models import Conversation, Dealer, Message, Quote
-    from sqlalchemy.orm import selectinload
-    
-    # Fetch conversations with joined Dealer, Messages, and Quotes
-    result = await db.execute(
-        select(Conversation)
-        .where(Conversation.vehicle_request_id == request_id)
-        .options(
-            selectinload(Conversation.dealer_id.class_), # this syntax doesn't work for SQLAlchemy ORM easily without actual relationships configured
-        )
-    )
-    # SQLAlchemy ORM lazy loading is off for async, so we must construct the queries or set up relationships.
-    # Since relationships are basic in models.py, we'll manually fetch related data for simplicity in MVP.
-    
+
+    # Relationships are not configured for async eager loading in this MVP,
+    # so fetch the related dealer/messages/quotes explicitly.
     c_result = await db.execute(select(Conversation).where(Conversation.vehicle_request_id == request_id))
     conversations = c_result.scalars().all()
     

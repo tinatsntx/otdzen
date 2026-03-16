@@ -13,8 +13,24 @@ _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 
+def normalize_database_url(raw_url: str) -> str:
+    if raw_url.startswith("postgresql+asyncpg://") or raw_url.startswith("sqlite+aiosqlite://"):
+        return raw_url
+
+    if raw_url.startswith("postgres://"):
+        return raw_url.replace("postgres://", "postgresql+asyncpg://", 1)
+
+    if raw_url.startswith("postgresql://"):
+        return raw_url.replace("postgresql://", "postgresql+asyncpg://", 1)
+
+    if raw_url.startswith("sqlite:///"):
+        return raw_url.replace("sqlite:///", "sqlite+aiosqlite:///", 1)
+
+    return raw_url
+
+
 def get_database_url() -> str:
-    return os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+    return normalize_database_url(os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL))
 
 
 # Compatibility for existing Alembic/runtime imports that expect a module-level URL.
