@@ -8,24 +8,22 @@ import {
 
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 12;
 
-function getPublicOrigin(request: NextRequest): string {
-  const forwardedProto = request.headers.get("x-forwarded-proto") ?? "https";
-  const forwardedHost = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-
-  if (!forwardedHost) {
-    return request.nextUrl.origin;
-  }
-
-  return `${forwardedProto}://${forwardedHost}`;
+function buildRedirectResponse(path: string): NextResponse {
+  return new NextResponse(null, {
+    status: 307,
+    headers: {
+      location: path,
+    },
+  });
 }
 
-function buildAccessRedirect(request: NextRequest, nextPath: string, error = false): URL {
-  const redirectUrl = new URL("/access", getPublicOrigin(request));
+function buildAccessRedirectPath(nextPath: string, error = false): string {
+  const redirectUrl = new URL("https://otdzen.app/access");
   redirectUrl.searchParams.set("next", sanitizeNextPath(nextPath));
   if (error) {
     redirectUrl.searchParams.set("error", "1");
   }
-  return redirectUrl;
+  return `${redirectUrl.pathname}${redirectUrl.search}`;
 }
 
 export async function POST(request: NextRequest) {
@@ -35,14 +33,14 @@ export async function POST(request: NextRequest) {
   const configuredPasscode = process.env.OTDZEN_OPERATOR_PASSCODE?.trim() ?? "";
 
   if (!isOperatorAuthEnabled()) {
-    return NextResponse.redirect(new URL(nextPath, getPublicOrigin(request)));
+    return buildRedirectResponse(nextPath);
   }
 
   if (!configuredPasscode || suppliedPasscode !== configuredPasscode) {
-    return NextResponse.redirect(buildAccessRedirect(request, nextPath, true));
+    return buildRedirectResponse(buildAccessRedirectPath(nextPath, true));
   }
 
-  const response = NextResponse.redirect(new URL(nextPath, getPublicOrigin(request)));
+  const response = buildRedirectResponse(nextPath);
   response.cookies.set({
     name: OPERATOR_SESSION_COOKIE,
     value: await getExpectedOperatorSessionToken(),
