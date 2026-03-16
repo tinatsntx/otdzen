@@ -14,7 +14,7 @@ export default async function AccessPage({
 }) {
   const params = await searchParams;
   const hasError = params.error === "1";
-  const nextPath = sanitizeNextPath(params.next);
+  const nextPath = sanitizeNextPath(params.next ?? "/app");
 
   return (
     <div className="mx-auto flex min-h-[70vh] max-w-lg items-center justify-center">
@@ -23,15 +23,15 @@ export default async function AccessPage({
           <BrandMark />
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-teal)]">
-              Temporary operator access
+              Private operator access
             </p>
             <h1 className="mt-1 text-2xl font-semibold text-white">Unlock the control surface</h1>
           </div>
         </div>
 
         <p className="mb-6 text-sm leading-7 text-slate-300">
-          This environment is gated until full account auth ships. Enter the operator passcode to
-          access the dashboard, conversations, and approval actions.
+          The public site now lives at the root domain. Enter the operator passcode to reach the
+          private app for request intake, quote review, conversations, and approvals.
         </p>
 
         <form action="/api/operator-session" method="post" className="space-y-5">

@@ -21,7 +21,10 @@ function getPublicOrigin(request: NextRequest): string {
 
 function isPublicPath(pathname: string): boolean {
   return (
+    pathname === "/" ||
     pathname === OPERATOR_ACCESS_PATH ||
+    pathname === "/compare" ||
+    pathname.startsWith("/requests/") ||
     pathname === "/api/operator-session" ||
     pathname.startsWith("/_next/") ||
     pathname === "/favicon.ico" ||
@@ -32,8 +35,14 @@ function isPublicPath(pathname: string): boolean {
   );
 }
 
+function requiresOperatorSession(pathname: string): boolean {
+  return pathname.startsWith("/app") || pathname.startsWith("/api/");
+}
+
 export async function proxy(request: NextRequest) {
-  if (!isOperatorAuthEnabled() || isPublicPath(request.nextUrl.pathname)) {
+  const pathname = request.nextUrl.pathname;
+
+  if (!isOperatorAuthEnabled() || isPublicPath(pathname) || !requiresOperatorSession(pathname)) {
     return NextResponse.next();
   }
 

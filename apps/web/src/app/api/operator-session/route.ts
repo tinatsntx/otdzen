@@ -29,7 +29,7 @@ function buildAccessRedirectPath(nextPath: string, error = false): string {
 export async function POST(request: NextRequest) {
   const formData = await request.formData();
   const suppliedPasscode = `${formData.get("passcode") ?? ""}`.trim();
-  const nextPath = sanitizeNextPath(`${formData.get("next") ?? "/"}`);
+  const nextPath = sanitizeNextPath(`${formData.get("next") ?? "/app"}`);
   const configuredPasscode = process.env.OTDZEN_OPERATOR_PASSCODE?.trim() ?? "";
 
   if (!isOperatorAuthEnabled()) {
