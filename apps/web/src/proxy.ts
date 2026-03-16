@@ -8,6 +8,17 @@ import {
   sanitizeNextPath,
 } from "@/lib/operator-auth";
 
+function getPublicOrigin(request: NextRequest): string {
+  const forwardedProto = request.headers.get("x-forwarded-proto") ?? "https";
+  const forwardedHost = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+
+  if (!forwardedHost) {
+    return request.nextUrl.origin;
+  }
+
+  return `${forwardedProto}://${forwardedHost}`;
+}
+
 function isPublicPath(pathname: string): boolean {
   return (
     pathname === OPERATOR_ACCESS_PATH ||
@@ -35,7 +46,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.json({ detail: "Unauthorized" }, { status: 401 });
   }
 
-  const redirectUrl = new URL(OPERATOR_ACCESS_PATH, request.url);
+  const redirectUrl = new URL(OPERATOR_ACCESS_PATH, getPublicOrigin(request));
   const nextPath = sanitizeNextPath(
     `${request.nextUrl.pathname}${request.nextUrl.search || ""}`,
   );

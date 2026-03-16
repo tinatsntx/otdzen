@@ -8,8 +8,19 @@ import {
 
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 12;
 
+function getPublicOrigin(request: NextRequest): string {
+  const forwardedProto = request.headers.get("x-forwarded-proto") ?? "https";
+  const forwardedHost = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+
+  if (!forwardedHost) {
+    return request.nextUrl.origin;
+  }
+
+  return `${forwardedProto}://${forwardedHost}`;
+}
+
 function buildAccessRedirect(request: NextRequest, nextPath: string, error = false): URL {
-  const redirectUrl = new URL("/access", request.url);
+  const redirectUrl = new URL("/access", getPublicOrigin(request));
   redirectUrl.searchParams.set("next", sanitizeNextPath(nextPath));
   if (error) {
     redirectUrl.searchParams.set("error", "1");
@@ -24,14 +35,14 @@ export async function POST(request: NextRequest) {
   const configuredPasscode = process.env.OTDZEN_OPERATOR_PASSCODE?.trim() ?? "";
 
   if (!isOperatorAuthEnabled()) {
-    return NextResponse.redirect(new URL(nextPath, request.url));
+    return NextResponse.redirect(new URL(nextPath, getPublicOrigin(request)));
   }
 
   if (!configuredPasscode || suppliedPasscode !== configuredPasscode) {
     return NextResponse.redirect(buildAccessRedirect(request, nextPath, true));
   }
 
-  const response = NextResponse.redirect(new URL(nextPath, request.url));
+  const response = NextResponse.redirect(new URL(nextPath, getPublicOrigin(request)));
   response.cookies.set({
     name: OPERATOR_SESSION_COOKIE,
     value: await getExpectedOperatorSessionToken(),
