@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import BrandMark from "@/components/BrandMark";
+import BuyerAuthHiddenFields from "@/components/BuyerAuthHiddenFields";
+import { getBuyerTurnstileSiteKey, type BuyerAuthErrorCode } from "@/lib/buyer-auth-guard";
 import { sanitizeBuyerNextPath } from "@/lib/buyer-auth";
 
 export const metadata: Metadata = {
@@ -12,14 +15,19 @@ export const dynamic = "force-dynamic";
 export default async function AuthPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; next?: string }>;
+  searchParams: Promise<{ error?: BuyerAuthErrorCode; next?: string }>;
 }) {
   const params = await searchParams;
-  const hasError = params.error === "1";
+  const errorMessage = authErrorMessage(params.error);
   const nextPath = sanitizeBuyerNextPath(params.next ?? "/app");
+  const turnstileSiteKey = getBuyerTurnstileSiteKey();
 
   return (
     <div className="mx-auto grid min-h-[72vh] max-w-6xl items-center gap-8 lg:grid-cols-[1.05fr_0.95fr]">
+      {turnstileSiteKey ? (
+        <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js" strategy="afterInteractive" />
+      ) : null}
+
       <section className="space-y-6">
         <div className="inline-flex items-center gap-2 rounded-full border border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-teal)]">
           Deal Rescue buyer access
@@ -51,16 +59,15 @@ export default async function AuthPage({
           </div>
         </div>
 
-        {hasError ? (
+        {errorMessage ? (
           <p className="mb-5 rounded-2xl border border-rose-400/25 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">
-            The credentials were not accepted or the account already exists.
+            {errorMessage}
           </p>
         ) : null}
 
         <div className="grid gap-6 lg:grid-cols-2">
           <form action="/api/buyer-session" method="post" className="space-y-4">
-            <input type="hidden" name="next" value={nextPath} />
-            <input type="hidden" name="intent" value="login" />
+            <BuyerAuthHiddenFields nextPath={nextPath} intent="login" />
             <div>
               <h3 className="text-lg font-semibold text-white">Sign in</h3>
               <p className="mt-1 text-sm text-slate-400">Continue into your request dashboard.</p>
@@ -93,8 +100,7 @@ export default async function AuthPage({
           </form>
 
           <form action="/api/buyer-session" method="post" className="space-y-4 rounded-[1.5rem] border border-white/10 bg-white/5 p-5">
-            <input type="hidden" name="next" value={nextPath} />
-            <input type="hidden" name="intent" value="register" />
+            <BuyerAuthHiddenFields nextPath={nextPath} intent="register" />
             <div>
               <h3 className="text-lg font-semibold text-white">Create account</h3>
               <p className="mt-1 text-sm text-slate-400">Open a buyer profile for the new-car workflow.</p>
@@ -116,6 +122,23 @@ export default async function AuthPage({
             <Field label="Password">
               <input name="password" type="password" required minLength={8} className={inputClassName} />
             </Field>
+            {turnstileSiteKey ? (
+              <div className="space-y-2">
+                <span className="text-sm font-medium text-slate-300">Human verification</span>
+                <div
+                  className="cf-turnstile"
+                  data-sitekey={turnstileSiteKey}
+                  data-theme="dark"
+                />
+                <p className="text-xs text-slate-500">
+                  Account creation is challenge-protected to block fake buyer profiles.
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">
+                Buyer signup is throttled and bot-filtered. Add Cloudflare Turnstile env vars to enable an interactive challenge.
+              </p>
+            )}
             <button
               type="submit"
               className="w-full rounded-[1.3rem] border border-white/10 bg-white px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-slate-100"
@@ -155,3 +178,20 @@ function Signal({ title, body }: { title: string; body: string }) {
 
 const inputClassName =
   "w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]";
+
+function authErrorMessage(errorCode?: BuyerAuthErrorCode): string | null {
+  switch (errorCode) {
+    case "rate":
+      return "Too many auth attempts from this connection. Wait a few minutes and try again.";
+    case "challenge":
+      return "Complete the human verification challenge before creating an account.";
+    case "bot":
+      return "The submission looked automated and was rejected.";
+    case "origin":
+      return "The auth request came from an untrusted origin.";
+    case "invalid":
+      return "The credentials were not accepted or the account already exists.";
+    default:
+      return null;
+  }
+}

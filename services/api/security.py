@@ -12,6 +12,8 @@ from starlette.responses import JSONResponse, Response
 
 PUBLIC_PATHS = {"/health"}
 WEBHOOK_PATH = "/api/webhooks/inbound-email"
+AUTH_API_PATHS = {"/api/auth/login", "/api/auth/register"}
+CATALOG_API_PREFIX = "/api/vehicle-catalog/"
 
 DEFAULT_ALLOWED_ORIGINS = [
     "https://otdzen.app",
@@ -66,6 +68,14 @@ def _write_rate_limit() -> int:
     return int(os.getenv("OTDZEN_WRITE_RATE_LIMIT", "30"))
 
 
+def _auth_write_rate_limit() -> int:
+    return int(os.getenv("OTDZEN_AUTH_WRITE_RATE_LIMIT", "8"))
+
+
+def _catalog_read_rate_limit() -> int:
+    return int(os.getenv("OTDZEN_CATALOG_READ_RATE_LIMIT", "90"))
+
+
 def _client_ip(request: Request) -> str:
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded:
@@ -73,6 +83,19 @@ def _client_ip(request: Request) -> str:
     if request.client and request.client.host:
         return request.client.host
     return "unknown"
+
+
+def _rate_limit_for_request(path: str, method: str) -> int:
+    if path in AUTH_API_PATHS and method not in {"GET", "HEAD", "OPTIONS"}:
+        return _auth_write_rate_limit()
+    if path.startswith(CATALOG_API_PREFIX) and method in {"GET", "HEAD", "OPTIONS"}:
+        return _catalog_read_rate_limit()
+    return _read_rate_limit() if method in {"GET", "HEAD", "OPTIONS"} else _write_rate_limit()
+
+
+def reset_rate_limit_store() -> None:
+    with _rate_limit_lock:
+        _rate_limit_store.clear()
 
 
 def _authorize_request(request: Request) -> bool:
@@ -123,7 +146,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if path in PUBLIC_PATHS:
             return await call_next(request)
 
-        limit = _read_rate_limit() if request.method in {"GET", "HEAD", "OPTIONS"} else _write_rate_limit()
+        limit = _rate_limit_for_request(path, request.method)
         window_seconds = _rate_limit_window_seconds()
         client_key = f"{_client_ip(request)}:{request.method}:{path}"
         now = time.time()
@@ -134,7 +157,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 entries.popleft()
 
             if len(entries) >= limit:
-                return JSONResponse({"detail": "Too many requests"}, status_code=429)
+                retry_after = max(int(window_seconds - (now - entries[0])), 1) if entries else window_seconds
+                return JSONResponse(
+                    {"detail": "Too many requests"},
+                    status_code=429,
+                    headers={"Retry-After": str(retry_after)},
+                )
 
             entries.append(now)
             remaining = max(limit - len(entries), 0)

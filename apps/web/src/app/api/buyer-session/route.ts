@@ -8,8 +8,10 @@ import {
   sanitizeBuyerNextPath,
   type BuyerSession,
 } from "@/lib/buyer-auth";
+import { guardBuyerAuthRequest, type BuyerAuthErrorCode } from "@/lib/buyer-auth-guard";
 
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 14;
+const RATE_LIMITED = "rate_limited";
 
 function buildRedirectResponse(path: string): NextResponse {
   return new NextResponse(null, {
@@ -20,12 +22,10 @@ function buildRedirectResponse(path: string): NextResponse {
   });
 }
 
-function buildAccessRedirectPath(nextPath: string, error = false): string {
+function buildAccessRedirectPath(nextPath: string, errorCode: BuyerAuthErrorCode = "invalid"): string {
   const redirectUrl = new URL(`https://otdzen.app${BUYER_ACCESS_PATH}`);
   redirectUrl.searchParams.set("next", sanitizeBuyerNextPath(nextPath));
-  if (error) {
-    redirectUrl.searchParams.set("error", "1");
-  }
+  redirectUrl.searchParams.set("error", errorCode);
   return `${redirectUrl.pathname}${redirectUrl.search}`;
 }
 
@@ -33,12 +33,32 @@ function getUpstreamBaseUrl(): string {
   return process.env.OTDZEN_API_URL ?? process.env.NEXT_PUBLIC_OTDZEN_API_URL ?? "http://127.0.0.1:8000";
 }
 
-function getUpstreamHeaders(initHeaders?: HeadersInit): Headers {
+function getClientIp(request: NextRequest): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    return forwarded.split(",")[0]?.trim() || "unknown";
+  }
+
+  return request.headers.get("x-real-ip")?.trim() || "unknown";
+}
+
+function getUpstreamHeaders(request: NextRequest, initHeaders?: HeadersInit): Headers {
   const headers = new Headers(initHeaders);
   const internalKey = process.env.OTDZEN_API_INTERNAL_KEY;
   if (internalKey) {
     headers.set("x-otdzen-internal-key", internalKey);
   }
+
+  const clientIp = getClientIp(request);
+  if (clientIp !== "unknown") {
+    headers.set("x-forwarded-for", clientIp);
+  }
+
+  const userAgent = request.headers.get("user-agent");
+  if (userAgent) {
+    headers.set("user-agent", userAgent);
+  }
+
   return headers;
 }
 
@@ -70,16 +90,23 @@ function toBuyerSession(payload: {
   };
 }
 
-async function loginAgainstBackend(email: string, password: string): Promise<BuyerSession | null> {
+async function loginAgainstBackend(
+  request: NextRequest,
+  email: string,
+  password: string,
+): Promise<BuyerSession | typeof RATE_LIMITED | null> {
   const response = await fetch(new URL("/api/auth/login", getUpstreamBaseUrl()), {
     method: "POST",
-    headers: getUpstreamHeaders({ "content-type": "application/json", accept: "application/json" }),
+    headers: getUpstreamHeaders(request, { "content-type": "application/json", accept: "application/json" }),
     body: JSON.stringify({ email, password }),
     cache: "no-store",
   });
 
   if (response.status === 401) {
     return null;
+  }
+  if (response.status === 429) {
+    return RATE_LIMITED;
   }
   if (!response.ok) {
     throw new Error(`Buyer login failed with status ${response.status}`);
@@ -93,7 +120,10 @@ async function loginAgainstBackend(email: string, password: string): Promise<Buy
   });
 }
 
-async function registerAgainstBackend(formData: FormData): Promise<BuyerSession | null> {
+async function registerAgainstBackend(
+  request: NextRequest,
+  formData: FormData,
+): Promise<BuyerSession | typeof RATE_LIMITED | null> {
   const payload = {
     email: `${formData.get("email") ?? ""}`.trim(),
     legal_name: `${formData.get("legal_name") ?? ""}`.trim(),
@@ -104,13 +134,16 @@ async function registerAgainstBackend(formData: FormData): Promise<BuyerSession 
 
   const response = await fetch(new URL("/api/auth/register", getUpstreamBaseUrl()), {
     method: "POST",
-    headers: getUpstreamHeaders({ "content-type": "application/json", accept: "application/json" }),
+    headers: getUpstreamHeaders(request, { "content-type": "application/json", accept: "application/json" }),
     body: JSON.stringify(payload),
     cache: "no-store",
   });
 
   if (response.status === 409) {
     return null;
+  }
+  if (response.status === 429) {
+    return RATE_LIMITED;
   }
   if (!response.ok) {
     throw new Error(`Buyer registration failed with status ${response.status}`);
@@ -127,14 +160,24 @@ async function registerAgainstBackend(formData: FormData): Promise<BuyerSession 
 export async function POST(request: NextRequest) {
   const formData = await request.formData();
   const nextPath = sanitizeBuyerNextPath(`${formData.get("next") ?? DEFAULT_BUYER_APP_PATH}`);
-  const intent = `${formData.get("intent") ?? "login"}`.trim().toLowerCase();
+  const intent = `${formData.get("intent") ?? "login"}`.trim().toLowerCase() === "register" ? "register" : "login";
 
-  let session: BuyerSession | null = null;
+  const guardResult = await guardBuyerAuthRequest(request, formData, intent);
+  if (!guardResult.allowed) {
+    const response = buildRedirectResponse(buildAccessRedirectPath(nextPath, guardResult.error));
+    if (guardResult.retryAfterSeconds) {
+      response.headers.set("Retry-After", String(guardResult.retryAfterSeconds));
+    }
+    return response;
+  }
+
+  let session: BuyerSession | typeof RATE_LIMITED | null = null;
   try {
     if (intent === "register") {
-      session = await registerAgainstBackend(formData);
+      session = await registerAgainstBackend(request, formData);
     } else {
       session = await loginAgainstBackend(
+        request,
         `${formData.get("email") ?? ""}`.trim(),
         `${formData.get("password") ?? ""}`,
       );
@@ -144,8 +187,12 @@ export async function POST(request: NextRequest) {
     session = null;
   }
 
+  if (session === RATE_LIMITED) {
+    return buildRedirectResponse(buildAccessRedirectPath(nextPath, "rate"));
+  }
+
   if (!session) {
-    return buildRedirectResponse(buildAccessRedirectPath(nextPath, true));
+    return buildRedirectResponse(buildAccessRedirectPath(nextPath, "invalid"));
   }
 
   const response = buildRedirectResponse(nextPath);

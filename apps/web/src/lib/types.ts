@@ -168,6 +168,12 @@ export interface BuyerProfile {
   last_login_at?: string | null;
 }
 
+export interface VehicleCatalogOptionsResponse {
+  options: string[];
+  source: string;
+  allow_custom: boolean;
+}
+
 export interface StrategyResponse {
   vehicle_request_id: number;
   benchmark_snapshot: {

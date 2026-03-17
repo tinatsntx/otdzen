@@ -4,7 +4,7 @@ import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth
 
 export const dynamic = "force-dynamic";
 
-const ALLOWED_PROXY_PATHS = [
+const ALLOWED_POST_PROXY_PATHS = [
   /^vehicle-requests$/,
   /^uploads$/,
   /^approvals\/\d+\/resolve$/,
@@ -17,14 +17,21 @@ const ALLOWED_PROXY_PATHS = [
   /^operator-users\/\d+\/status$/,
   /^operator-users\/\d+\/rotate-password$/,
 ];
+const ALLOWED_GET_PROXY_PATHS = [
+  /^vehicle-catalog\/years$/,
+  /^vehicle-catalog\/makes$/,
+  /^vehicle-catalog\/models$/,
+  /^vehicle-catalog\/trims$/,
+];
 
 function getUpstreamBaseUrl(): string {
   return process.env.OTDZEN_API_URL ?? process.env.NEXT_PUBLIC_OTDZEN_API_URL ?? "http://127.0.0.1:8000";
 }
 
-function isAllowedProxyPath(path: string[]): boolean {
+function isAllowedProxyPath(path: string[], method: string): boolean {
   const normalizedPath = path.join("/");
-  return ALLOWED_PROXY_PATHS.some((pattern) => pattern.test(normalizedPath));
+  const patterns = method === "GET" ? ALLOWED_GET_PROXY_PATHS : ALLOWED_POST_PROXY_PATHS;
+  return patterns.some((pattern) => pattern.test(normalizedPath));
 }
 
 async function buildUpstreamHeaders(request: NextRequest): Promise<Headers> {
@@ -39,6 +46,16 @@ async function buildUpstreamHeaders(request: NextRequest): Promise<Headers> {
 
   if (accept) {
     headers.set("accept", accept);
+  }
+
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    headers.set("x-forwarded-for", forwardedFor);
+  }
+
+  const userAgent = request.headers.get("user-agent");
+  if (userAgent) {
+    headers.set("user-agent", userAgent);
   }
 
   if (internalKey) {
@@ -65,7 +82,7 @@ async function buildUpstreamHeaders(request: NextRequest): Promise<Headers> {
 }
 
 async function proxy(request: NextRequest, path: string[]): Promise<Response> {
-  if (request.method !== "POST" || !isAllowedProxyPath(path)) {
+  if (!["GET", "POST"].includes(request.method) || !isAllowedProxyPath(path, request.method)) {
     return Response.json({ detail: "Not found" }, { status: 404 });
   }
 
@@ -86,6 +103,12 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
   if (contentType) {
     responseHeaders.set("content-type", contentType);
   }
+  for (const headerName of ["retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-window"]) {
+    const headerValue = upstreamRes.headers.get(headerName);
+    if (headerValue) {
+      responseHeaders.set(headerName, headerValue);
+    }
+  }
 
   return new Response(hasBody || upstreamRes.body ? await upstreamRes.arrayBuffer() : null, {
     status: upstreamRes.status,
@@ -95,7 +118,7 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
 
 export async function GET(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
-  return Response.json({ detail: `GET not allowed for /api/${path.join("/")}` }, { status: 405 });
+  return proxy(request, path);
 }
 
 export async function POST(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {

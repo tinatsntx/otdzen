@@ -1,14 +1,45 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, CarFront } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
+import type { VehicleCatalogOptionsResponse } from "@/lib/types";
+
+const DRIVETRAIN_OPTIONS = [
+  { value: "", label: "Any / let the agent filter" },
+  { value: "4WD", label: "4WD" },
+  { value: "AWD", label: "AWD" },
+  { value: "FWD", label: "FWD" },
+  { value: "RWD", label: "RWD" },
+];
+
+async function fetchCatalogOptions(path: string): Promise<VehicleCatalogOptionsResponse> {
+  const response = await fetch(getApiUrl(path), {
+    method: "GET",
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    throw new Error(`Catalog request failed with status ${response.status}`);
+  }
+
+  return (await response.json()) as VehicleCatalogOptionsResponse;
+}
 
 export default function NewRequestPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogBootstrapping, setCatalogBootstrapping] = useState(true);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [trimsLoading, setTrimsLoading] = useState(false);
+  const [yearOptions, setYearOptions] = useState<string[]>([]);
+  const [makeOptions, setMakeOptions] = useState<string[]>([]);
+  const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const [trimOptions, setTrimOptions] = useState<string[]>([]);
+  const [trimSource, setTrimSource] = useState("manual_only");
 
   const [formData, setFormData] = useState({
     year_range: "",
@@ -23,9 +54,148 @@ export default function NewRequestPage() {
     notes: "",
   });
 
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadCatalog = async () => {
+      setCatalogBootstrapping(true);
+      try {
+        const [yearsResponse, makesResponse] = await Promise.all([
+          fetchCatalogOptions("/api/vehicle-catalog/years"),
+          fetchCatalogOptions("/api/vehicle-catalog/makes"),
+        ]);
+        if (cancelled) {
+          return;
+        }
+
+        setYearOptions(yearsResponse.options);
+        setMakeOptions(makesResponse.options);
+        setCatalogError(null);
+        setFormData((prev) => {
+          if (prev.year_range) {
+            return prev;
+          }
+          const currentYear = `${new Date().getFullYear()}`;
+          return {
+            ...prev,
+            year_range: yearsResponse.options.includes(currentYear)
+              ? currentYear
+              : (yearsResponse.options[0] ?? ""),
+          };
+        });
+      } catch (error) {
+        console.error(error);
+        if (!cancelled) {
+          setCatalogError("The live catalog is temporarily unavailable. You can still enter vehicle details manually.");
+        }
+      } finally {
+        if (!cancelled) {
+          setCatalogBootstrapping(false);
+        }
+      }
+    };
+
+    void loadCatalog();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!formData.year_range || !formData.make) {
+      setModelOptions([]);
+      setModelsLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const loadModels = async () => {
+      setModelsLoading(true);
+      setModelOptions([]);
+      try {
+        const response = await fetchCatalogOptions(
+          `/api/vehicle-catalog/models?make=${encodeURIComponent(formData.make)}&year=${encodeURIComponent(formData.year_range)}`,
+        );
+        if (!cancelled) {
+          setModelOptions(response.options);
+        }
+      } catch (error) {
+        console.error(error);
+        if (!cancelled) {
+          setModelOptions([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setModelsLoading(false);
+        }
+      }
+    };
+
+    void loadModels();
+    return () => {
+      cancelled = true;
+    };
+  }, [formData.make, formData.year_range]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!formData.year_range || !formData.make || !formData.model) {
+      setTrimOptions([]);
+      setTrimSource("manual_only");
+      setTrimsLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const loadTrims = async () => {
+      setTrimsLoading(true);
+      setTrimOptions([]);
+      try {
+        const response = await fetchCatalogOptions(
+          `/api/vehicle-catalog/trims?make=${encodeURIComponent(formData.make)}&model=${encodeURIComponent(formData.model)}&year=${encodeURIComponent(formData.year_range)}`,
+        );
+        if (!cancelled) {
+          setTrimOptions(response.options);
+          setTrimSource(response.source);
+        }
+      } catch (error) {
+        console.error(error);
+        if (!cancelled) {
+          setTrimOptions([]);
+          setTrimSource("manual_only");
+        }
+      } finally {
+        if (!cancelled) {
+          setTrimsLoading(false);
+        }
+      }
+    };
+
+    void loadTrims();
+    return () => {
+      cancelled = true;
+    };
+  }, [formData.make, formData.model, formData.year_range]);
+
   const handleChange = (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = event.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormData((prev) => {
+      if (name === "make") {
+        return { ...prev, make: value, model: "", trim: "" };
+      }
+      if (name === "model") {
+        return { ...prev, model: value, trim: "" };
+      }
+      if (name === "year_range") {
+        return { ...prev, year_range: value, model: "", trim: "" };
+      }
+      return { ...prev, [name]: value };
+    });
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -88,19 +258,133 @@ export default function NewRequestPage() {
       </div>
 
       <div className="rounded-[2rem] border border-white/10 bg-[rgba(15,23,42,0.78)] p-8 backdrop-blur-md">
+        <div className="mb-6 rounded-[1.5rem] border border-white/10 bg-white/5 p-4 text-sm text-slate-300">
+          <p className="font-semibold text-white">Catalog-assisted intake</p>
+          <p className="mt-2 text-slate-400">
+            Make and model options refresh from the NHTSA vehicle catalog. Trim suggestions are AI-assisted and stay editable so rare trims do not block intake.
+          </p>
+        </div>
+
+        {catalogError ? (
+          <div className="mb-6 rounded-[1.5rem] border border-amber-300/20 bg-amber-300/10 p-4 text-sm text-amber-100">
+            {catalogError}
+          </div>
+        ) : null}
+
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="grid grid-cols-1 gap-6 md:grid-cols-4">
             <Field label="Year">
-              <input required name="year_range" value={formData.year_range} onChange={handleChange} placeholder="2026" className={inputClassName} />
+              {yearOptions.length > 0 ? (
+                <select
+                  required
+                  name="year_range"
+                  value={formData.year_range}
+                  onChange={handleChange}
+                  className={`${inputClassName} appearance-none`}
+                >
+                  <option value="">Select year</option>
+                  {yearOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  required
+                  name="year_range"
+                  value={formData.year_range}
+                  onChange={handleChange}
+                  placeholder="2026"
+                  className={inputClassName}
+                />
+              )}
             </Field>
             <Field label="Make">
-              <input required name="make" value={formData.make} onChange={handleChange} placeholder="Toyota" className={inputClassName} />
+              {makeOptions.length > 0 ? (
+                <select
+                  required
+                  name="make"
+                  value={formData.make}
+                  onChange={handleChange}
+                  disabled={catalogBootstrapping}
+                  className={`${inputClassName} appearance-none`}
+                >
+                  <option value="">{catalogBootstrapping ? "Loading makes..." : "Select make"}</option>
+                  {makeOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  required
+                  name="make"
+                  value={formData.make}
+                  onChange={handleChange}
+                  placeholder="Toyota"
+                  className={inputClassName}
+                />
+              )}
             </Field>
             <Field label="Model">
-              <input required name="model" value={formData.model} onChange={handleChange} placeholder="4Runner" className={inputClassName} />
+              {modelOptions.length > 0 ? (
+                <select
+                  required
+                  name="model"
+                  value={formData.model}
+                  onChange={handleChange}
+                  disabled={modelsLoading || !formData.make}
+                  className={`${inputClassName} appearance-none`}
+                >
+                  <option value="">
+                    {!formData.make ? "Select make first" : modelsLoading ? "Loading models..." : "Select model"}
+                  </option>
+                  {modelOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  required
+                  name="model"
+                  value={formData.model}
+                  onChange={handleChange}
+                  placeholder={modelsLoading ? "Loading models..." : formData.make ? "Enter model" : "Select make first"}
+                  disabled={modelsLoading || (!formData.make && makeOptions.length > 0)}
+                  className={inputClassName}
+                />
+              )}
             </Field>
-            <Field label="Trim">
-              <input required name="trim" value={formData.trim} onChange={handleChange} placeholder="TRD Pro" className={inputClassName} />
+            <Field
+              label="Trim"
+              help={
+                trimSource === "openai_trim_suggestions"
+                  ? "AI-suggested trim list for the selected vehicle. You can still type a custom trim."
+                  : "Trim stays editable in case the catalog cannot infer a rare or newly released variant."
+              }
+            >
+              <>
+                <input
+                  required
+                  name="trim"
+                  value={formData.trim}
+                  onChange={handleChange}
+                  list={trimOptions.length > 0 ? "vehicle-trim-options" : undefined}
+                  placeholder={trimsLoading ? "Loading trim suggestions..." : "TRD Pro"}
+                  className={inputClassName}
+                />
+                {trimOptions.length > 0 ? (
+                  <datalist id="vehicle-trim-options">
+                    {trimOptions.map((option) => (
+                      <option key={option} value={option} />
+                    ))}
+                  </datalist>
+                ) : null}
+              </>
             </Field>
           </div>
 
@@ -108,7 +392,18 @@ export default function NewRequestPage() {
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <Field label="Drivetrain" help="Optional, but useful for filtering inventory and quotes.">
-              <input name="drivetrain" value={formData.drivetrain} onChange={handleChange} placeholder="4WD, AWD, FWD" className={inputClassName} />
+              <select
+                name="drivetrain"
+                value={formData.drivetrain}
+                onChange={handleChange}
+                className={`${inputClassName} appearance-none`}
+              >
+                {DRIVETRAIN_OPTIONS.map((option) => (
+                  <option key={option.label} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
             </Field>
             <Field label="MSRP Cap ($)" help="Maximum acceptable sticker price for this request.">
               <input required type="number" name="msrp_cap" value={formData.msrp_cap} onChange={handleChange} placeholder="55000" className={inputClassName} />

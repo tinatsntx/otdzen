@@ -29,6 +29,12 @@ class BuyerSessionOut(BaseModel):
     last_login_at: datetime | None = None
 
 
+class VehicleCatalogOptionsOut(BaseModel):
+    options: List[str] = Field(default_factory=list)
+    source: str
+    allow_custom: bool = False
+
+
 class VehicleRequestCreate(BaseModel):
     buyer_id: int | None = None
     year_range: str

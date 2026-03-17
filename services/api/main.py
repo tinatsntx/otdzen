@@ -35,7 +35,14 @@ from packages.db.models import (
     Quote,
     VehicleRequest,
 )
-from packages.schemas.core import BuyerLoginRequest, BuyerRegisterRequest, PolicyEvalRequest, QuoteParseResult, VehicleRequestCreate
+from packages.schemas.core import (
+    BuyerLoginRequest,
+    BuyerRegisterRequest,
+    PolicyEvalRequest,
+    QuoteParseResult,
+    VehicleCatalogOptionsOut,
+    VehicleRequestCreate,
+)
 from services.api.audit import record_audit_event, record_request_audit_event, serialize_audit_event
 from services.api.buyer_accounts import authenticate_buyer, create_buyer_account, normalize_buyer_email, serialize_buyer
 from services.api.operator_accounts import (
@@ -52,6 +59,7 @@ from services.api.security import (
     get_allowed_hosts,
     get_allowed_origins,
 )
+from services.catalog.vehicle_catalog import vehicle_catalog_service
 from services.evaluation.benchmarking import DealCandidate, BenchmarkSnapshotValues, build_benchmark_snapshot
 from services.ingest.artifacts import artifact_size_limit_bytes, prepare_artifact
 from services.ingest.parser import parse_quote_text
@@ -727,6 +735,47 @@ async def auto_send_bootstrapped_messages(
 @app.get("/health")
 async def health_check() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/vehicle-catalog/years")
+async def get_vehicle_catalog_years(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> VehicleCatalogOptionsOut:
+    await require_buyer(request, db)
+    return await vehicle_catalog_service.list_years()
+
+
+@app.get("/api/vehicle-catalog/makes")
+async def get_vehicle_catalog_makes(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> VehicleCatalogOptionsOut:
+    await require_buyer(request, db)
+    return await vehicle_catalog_service.list_makes()
+
+
+@app.get("/api/vehicle-catalog/models")
+async def get_vehicle_catalog_models(
+    request: Request,
+    make: str = Query(..., min_length=1, max_length=80),
+    year: str = Query(..., min_length=4, max_length=9),
+    db: AsyncSession = Depends(get_db),
+) -> VehicleCatalogOptionsOut:
+    await require_buyer(request, db)
+    return await vehicle_catalog_service.list_models(make=make, year=year)
+
+
+@app.get("/api/vehicle-catalog/trims")
+async def get_vehicle_catalog_trims(
+    request: Request,
+    make: str = Query(..., min_length=1, max_length=80),
+    model: str = Query(..., min_length=1, max_length=120),
+    year: str = Query(..., min_length=4, max_length=9),
+    db: AsyncSession = Depends(get_db),
+) -> VehicleCatalogOptionsOut:
+    await require_buyer(request, db)
+    return await vehicle_catalog_service.list_trims(make=make, model=model, year=year)
 
 
 @app.post("/api/auth/register")
