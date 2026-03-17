@@ -20,16 +20,14 @@ export default async function CompareTablePage() {
     <div className="space-y-8 animate-in fade-in duration-1000">
       <header>
         <div className="mb-2 flex items-center justify-between">
-          <h1 className="text-3xl font-outfit font-bold tracking-tight text-white">
-            Operator Compare Board
-          </h1>
+          <h1 className="font-outfit text-3xl font-bold tracking-tight text-white">Deal Rescue compare table</h1>
           <span className="flex items-center gap-2 rounded-full border border-green-500/20 bg-green-500/10 px-3 py-1 text-sm font-medium text-green-400">
             <span className="h-2 w-2 animate-pulse rounded-full bg-green-500"></span>
-            Live quotes
+            Live quote set
           </span>
         </div>
         <p className="text-zinc-400">
-          Real quote ranking from normalized dealer messages and uploaded artifacts.
+          Dealer quotes are ranked on clean OTD after removing suspicious fee lines and optional add-ons.
         </p>
       </header>
 
@@ -39,25 +37,24 @@ export default async function CompareTablePage() {
             <thead>
               <tr className="border-b border-white/10 bg-black/50 text-xs uppercase tracking-wider text-zinc-400">
                 <th className="p-4 font-medium">Dealer / Request</th>
-                <th className="p-4 text-right font-medium">Vehicle</th>
-                <th className="p-4 text-right font-medium">Add-ons</th>
-                <th className="p-4 text-right font-medium">Doc Fee</th>
-                <th className="p-4 text-right font-medium">Tax/Reg</th>
+                <th className="p-4 text-right font-medium">Quoted OTD</th>
                 <th className="bg-blue-900/10 p-4 text-right font-medium text-blue-300">Clean OTD</th>
+                <th className="p-4 text-right font-medium">Fee flags</th>
+                <th className="p-4 text-right font-medium">Vs target</th>
                 <th className="p-4 text-center font-medium">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5 text-sm">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-zinc-500">
-                    No normalized quotes yet. Upload artifacts or ingest inbound dealer emails to populate the board.
+                  <td colSpan={6} className="p-8 text-center text-zinc-500">
+                    No normalized quotes yet. Upload artifacts or ingest inbound dealer email to populate the board.
                   </td>
                 </tr>
               ) : (
                 rows.map((row, index) => (
                   <tr
-                    key={`${row.conversation_id}-${row.request_id}`}
+                    key={`${row.conversation_id}-${row.quote_id}`}
                     className={`transition hover:bg-white/[0.02] ${index === 0 ? "bg-blue-500/5" : ""}`}
                   >
                     <td className="p-4">
@@ -65,22 +62,22 @@ export default async function CompareTablePage() {
                         {row.dealer_name}
                         {index === 0 ? (
                           <span className="rounded bg-blue-500 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-white">
-                            Top Pick
+                            Best
                           </span>
                         ) : null}
                       </div>
                       <div className="text-xs text-zinc-500">{row.request_label}</div>
                     </td>
-                    <td className="p-4 text-right text-zinc-300">{formatMoney(row.vehicle_price)}</td>
-                    <td
-                      className={`p-4 text-right ${row.has_suspicious_fees ? "text-amber-400" : "text-zinc-300"}`}
-                    >
-                      {formatMoney(row.dealer_addons_total)}
-                    </td>
-                    <td className="p-4 text-right text-zinc-300">{formatMoney(row.doc_fee)}</td>
-                    <td className="p-4 text-right text-zinc-300">{formatMoney(row.tax_and_registration)}</td>
+                    <td className="p-4 text-right text-zinc-300">{formatMoney(row.quoted_otd)}</td>
                     <td className="bg-blue-900/10 p-4 text-right font-outfit text-lg font-bold text-white">
                       {formatMoney(row.clean_otd)}
+                    </td>
+                    <td className={`p-4 text-right ${row.has_suspicious_fees ? "text-amber-400" : "text-emerald-300"}`}>
+                      {row.suspicious_fees_total > 0 ? formatMoney(row.suspicious_fees_total) : "Clear"}
+                    </td>
+                    <td className={`p-4 text-right ${row.delta_to_target <= 0 ? "text-emerald-300" : "text-amber-300"}`}>
+                      {row.delta_to_target <= 0 ? "" : "+"}
+                      {formatMoney(Math.abs(row.delta_to_target))}
                     </td>
                     <td className="p-4">
                       <div className="flex flex-col items-center justify-center gap-1">

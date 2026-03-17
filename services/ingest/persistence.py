@@ -7,6 +7,7 @@ from packages.core.enums import QuoteStatus, RequestStatus
 from packages.db.models import Conversation, FeeLine, Quote, VehicleRequest
 from packages.schemas.core import QuoteParseResult
 from services.ingest.parser import summarize_quote_components
+from services.pricing.clean_otd import compute_clean_otd
 
 
 async def persist_quote_parse(
@@ -22,6 +23,7 @@ async def persist_quote_parse(
         existing_quote.status = QuoteStatus.SUPERSEDED
 
     totals = summarize_quote_components(parsed)
+    financials = compute_clean_otd(quoted_otd=parsed.out_the_door_total, fees=parsed.fees)
     quote = Quote(
         conversation_id=conversation.id,
         dealer_id=conversation.dealer_id,
@@ -36,6 +38,7 @@ async def persist_quote_parse(
         registration=totals.registration,
         other_fees_total=totals.other_fees_total,
         out_the_door_total=parsed.out_the_door_total,
+        clean_out_the_door_total=financials.clean_otd_cents / 100,
         comparable_score=parsed.comparable_score,
         parse_confidence=parsed.parse_confidence,
         status=QuoteStatus.VERIFIED if not parsed.is_ambiguous else QuoteStatus.DRAFT,

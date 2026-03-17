@@ -1,11 +1,13 @@
 import Link from "next/link";
-import { ArrowLeft, CarFront, FileStack, MessagesSquare } from "lucide-react";
+import { ArrowLeft, CarFront, FileStack, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
 import MessageAction from "@/components/MessageAction";
 import { fetchApiJson } from "@/lib/server-api";
 import type {
   ArtifactRecord,
+  CompareBoardRow,
   ConversationRecord,
+  StrategyResponse,
   VehicleRequestSummary,
 } from "@/lib/types";
 
@@ -38,6 +40,24 @@ async function getRequestArtifacts(id: string) {
   }
 }
 
+async function getCompareTable(id: string) {
+  try {
+    return (await fetchApiJson<CompareBoardRow[]>(`/api/vehicle-requests/${id}/compare-table`)) ?? [];
+  } catch (error) {
+    console.error("Failed to fetch compare table:", error);
+    return [];
+  }
+}
+
+async function getStrategy(id: string) {
+  try {
+    return await fetchApiJson<StrategyResponse>(`/api/vehicle-requests/${id}/strategy`);
+  } catch (error) {
+    console.error("Failed to fetch strategy:", error);
+    return null;
+  }
+}
+
 export default async function RequestDetailPage({
   params,
 }: {
@@ -47,6 +67,8 @@ export default async function RequestDetailPage({
   const request = await getRequestDetail(id);
   const conversations = await getRequestConversations(id);
   const artifacts = await getRequestArtifacts(id);
+  const compareTable = await getCompareTable(id);
+  const strategy = await getStrategy(id);
 
   if (!request) {
     return (
@@ -59,18 +81,8 @@ export default async function RequestDetailPage({
     );
   }
 
-  const rankedConversations = conversations
-    .filter((conversation) => conversation.quotes.length > 0)
-    .map((conversation) => ({
-      id: conversation.id,
-      dealer: conversation.dealer?.rooftop_name ?? "Unknown Dealer",
-      otd: conversation.quotes[0].out_the_door_total,
-      confidence: conversation.quotes[0].parse_confidence,
-    }))
-    .sort((left, right) => left.otd - right.otd);
-
   return (
-    <div className="mx-auto max-w-6xl space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-1000">
+    <div className="mx-auto max-w-7xl space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-1000">
       <Link
         href="/app"
         className="inline-flex items-center text-sm font-medium text-slate-400 transition hover:text-white"
@@ -82,7 +94,7 @@ export default async function RequestDetailPage({
       <header className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="mb-2 text-xs font-semibold uppercase tracking-[0.26em] text-[var(--brand-teal)]">
-            Negotiation thread
+            Deal Rescue request
           </p>
           <h1 className="mb-2 flex items-center gap-3 text-3xl font-bold tracking-tight text-white">
             <CarFront className="h-8 w-8 text-[var(--brand-teal)]" />
@@ -98,29 +110,124 @@ export default async function RequestDetailPage({
         </div>
       </header>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1.7fr_0.95fr]">
-        <div className="space-y-6">
-          <h2 className="flex items-center gap-2 text-2xl font-semibold">
-            <MessagesSquare className="h-6 w-6 text-slate-400" />
-            Active Negotiations
-          </h2>
-
-          {conversations.length === 0 ? (
-            <div className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.78)] p-8 text-center backdrop-blur-sm">
-              <p className="text-slate-300">No active conversations yet.</p>
-              <p className="mt-2 text-sm text-slate-500">
-                Add matching dealers in the registry, then bootstrap outreach drafts.
+      {strategy ? (
+        <section className="rounded-[1.8rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-6 backdrop-blur-sm">
+          <div className="mb-5 flex items-center gap-3">
+            <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-2xl font-semibold text-white">Deterministic strategy</h2>
+              <p className="text-sm text-slate-400">
+                Benchmark snapshot #{strategy.benchmark_snapshot.id} from {strategy.benchmark_snapshot.sample_size} live quote(s)
               </p>
             </div>
-          ) : (
-            <div className="space-y-6">
-              {conversations.map((conversation) => {
-                const latestQuote = conversation.quotes[0] ?? null;
-                const bestColor =
-                  latestQuote && latestQuote.out_the_door_total <= request.target_otd
-                    ? "text-emerald-300"
-                    : "text-amber-300";
+          </div>
 
+          <div className="grid gap-4 md:grid-cols-4">
+            <MetricCard label="Target range" value={`${formatMoney(strategy.target_otd_low)} - ${formatMoney(strategy.target_otd_high)}`} />
+            <MetricCard label="Strong deal" value={formatMoney(strategy.strong_deal_threshold)} />
+            <MetricCard label="Walk-away" value={formatMoney(strategy.walk_away_threshold)} />
+            <MetricCard label="Next counter" value={formatMoney(strategy.recommended_next_counter)} />
+          </div>
+
+          <div className="mt-5 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
+            <div className="rounded-[1.4rem] border border-white/10 bg-white/5 p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Strategy notes</p>
+              <div className="mt-3 space-y-2 text-sm leading-7 text-slate-300">
+                {strategy.explanation.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-[1.4rem] border border-white/10 bg-white/5 p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Current floor</p>
+              <p className="mt-3 text-3xl font-semibold text-white">
+                {strategy.current_best_clean_otd ? formatMoney(strategy.current_best_clean_otd) : "Pending"}
+              </p>
+              <p className="mt-2 text-sm text-slate-400">
+                Best clean OTD across the rescued quote set.
+              </p>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      <div className="grid grid-cols-1 gap-8 xl:grid-cols-[1.65fr_0.95fr]">
+        <div className="space-y-8">
+          <section className="rounded-[1.8rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-6 backdrop-blur-sm">
+            <div className="mb-5 flex items-center gap-3">
+              <div className="rounded-2xl bg-white/5 p-3 text-slate-300">
+                <Scale className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-2xl font-semibold text-white">Compare table</h2>
+                <p className="text-sm text-slate-400">
+                  Quotes are ranked on clean OTD after stripping suspicious add-ons.
+                </p>
+              </div>
+            </div>
+
+            {compareTable.length === 0 ? (
+              <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-6 text-sm text-slate-500">
+                Awaiting dealer quotes or uploaded artifacts.
+              </div>
+            ) : (
+              <div className="overflow-hidden rounded-[1.3rem] border border-white/10">
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left">
+                    <thead>
+                      <tr className="border-b border-white/10 bg-black/25 text-xs uppercase tracking-[0.18em] text-slate-400">
+                        <th className="px-4 py-3 font-medium">Dealer</th>
+                        <th className="px-4 py-3 text-right font-medium">Quoted OTD</th>
+                        <th className="px-4 py-3 text-right font-medium">Clean OTD</th>
+                        <th className="px-4 py-3 text-right font-medium">Fee flags</th>
+                        <th className="px-4 py-3 text-right font-medium">Vs target</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5 text-sm">
+                      {compareTable.map((row, index) => (
+                        <tr key={row.quote_id} className={index === 0 ? "bg-white/[0.03]" : ""}>
+                          <td className="px-4 py-4">
+                            <p className="font-medium text-white">{row.dealer_name}</p>
+                            <p className="mt-1 text-xs text-slate-500">
+                              {row.has_suspicious_fees ? "Suspicious fees flagged" : "Clean fee profile"}
+                            </p>
+                          </td>
+                          <td className="px-4 py-4 text-right text-slate-300">{formatMoney(row.quoted_otd)}</td>
+                          <td className="px-4 py-4 text-right font-semibold text-white">{formatMoney(row.clean_otd)}</td>
+                          <td className={`px-4 py-4 text-right ${row.has_suspicious_fees ? "text-amber-300" : "text-emerald-300"}`}>
+                            {row.suspicious_fees_total > 0 ? formatMoney(row.suspicious_fees_total) : "Clear"}
+                          </td>
+                          <td className={`px-4 py-4 text-right ${row.delta_to_target <= 0 ? "text-emerald-300" : "text-amber-300"}`}>
+                            {row.delta_to_target <= 0 ? "" : "+"}
+                            {formatMoney(Math.abs(row.delta_to_target))}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="space-y-6">
+            <h2 className="flex items-center gap-2 text-2xl font-semibold">
+              <MessagesSquare className="h-6 w-6 text-slate-400" />
+              Dealer threads
+            </h2>
+
+            {conversations.length === 0 ? (
+              <div className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.78)] p-8 text-center backdrop-blur-sm">
+                <p className="text-slate-300">No dealer threads yet.</p>
+                <p className="mt-2 text-sm text-slate-500">
+                  Create matching dealers or upload quote artifacts to populate the rescue flow.
+                </p>
+              </div>
+            ) : (
+              conversations.map((conversation) => {
+                const latestQuote = conversation.quotes[0] ?? null;
                 return (
                   <div
                     key={conversation.id}
@@ -138,16 +245,14 @@ export default async function RequestDetailPage({
                       </div>
                       <div className="text-right">
                         {latestQuote ? (
-                          <div className="flex flex-col items-end">
-                            <span className="text-xs font-semibold uppercase text-slate-500">
-                              Current Quote
-                            </span>
-                            <span className={`text-xl font-bold ${bestColor}`}>
-                              ${latestQuote.out_the_door_total.toLocaleString()}
-                            </span>
-                          </div>
+                          <>
+                            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Latest clean OTD</p>
+                            <p className="text-xl font-semibold text-white">
+                              {formatMoney(latestQuote.clean_out_the_door_total)}
+                            </p>
+                          </>
                         ) : (
-                          <span className="text-sm italic text-slate-400">No quote yet</span>
+                          <span className="text-sm italic text-slate-400">Awaiting quote</span>
                         )}
                       </div>
                     </div>
@@ -156,36 +261,9 @@ export default async function RequestDetailPage({
                       {latestQuote ? (
                         <div className="grid gap-3 rounded-[1.2rem] border border-white/10 bg-white/[0.03] p-4 md:grid-cols-4">
                           <Metric label="Vehicle" value={formatMoney(latestQuote.vehicle_price)} />
-                          <Metric label="Add-ons" value={formatMoney(latestQuote.dealer_addons_total)} />
-                          <Metric
-                            label="Doc + Other"
-                            value={formatMoney((latestQuote.doc_fee ?? 0) + (latestQuote.other_fees_total ?? 0))}
-                          />
-                          <Metric
-                            label="Tax + Reg"
-                            value={formatMoney((latestQuote.tax ?? 0) + (latestQuote.registration ?? 0))}
-                          />
-                          <div className="md:col-span-4">
-                            <div className="flex flex-wrap gap-2">
-                              <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium uppercase tracking-[0.16em] text-slate-300">
-                                {latestQuote.status}
-                              </span>
-                              <span
-                                className={`rounded-full border px-3 py-1 text-xs font-medium uppercase tracking-[0.16em] ${
-                                  latestQuote.has_suspicious_fees
-                                    ? "border-amber-300/25 bg-amber-300/10 text-amber-200"
-                                    : "border-emerald-300/25 bg-emerald-300/10 text-emerald-200"
-                                }`}
-                              >
-                                {latestQuote.has_suspicious_fees ? "Fee review needed" : "Clean fee profile"}
-                              </span>
-                              {latestQuote.source_artifact_id ? (
-                                <span className="rounded-full border border-sky-300/20 bg-sky-300/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.16em] text-sky-200">
-                                  Parsed from upload
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
+                          <Metric label="Quoted OTD" value={formatMoney(latestQuote.out_the_door_total)} />
+                          <Metric label="Clean OTD" value={formatMoney(latestQuote.clean_out_the_door_total)} />
+                          <Metric label="Suspicious fees" value={formatMoney(latestQuote.suspicious_fees_total)} />
                         </div>
                       ) : null}
 
@@ -198,11 +276,11 @@ export default async function RequestDetailPage({
                         >
                           <p className="mb-1 px-1 text-xs text-slate-500">
                             {message.direction === "outbound"
-                              ? "Agent (OTDZEN)"
+                              ? "OTDZEN Agent"
                               : `${conversation.dealer?.rooftop_name ?? "Dealer"} Sales`}
                           </p>
                           <div
-                            className={`max-w-[85%] rounded-2xl p-4 ${
+                            className={`max-w-[88%] rounded-2xl p-4 ${
                               message.direction === "outbound"
                                 ? "rounded-tr-sm border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/12 text-slate-100"
                                 : "rounded-tl-sm border border-white/5 bg-white/5 text-slate-300"
@@ -221,57 +299,12 @@ export default async function RequestDetailPage({
                     </div>
                   </div>
                 );
-              })}
-            </div>
-          )}
+              })
+            )}
+          </section>
         </div>
 
         <div className="space-y-6">
-          <section>
-            <h2 className="mb-4 text-2xl font-semibold">Leaderboard</h2>
-
-            <div className="overflow-hidden rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.84)] shadow-lg backdrop-blur-sm">
-              {rankedConversations.length === 0 ? (
-                <div className="p-6 text-center text-sm text-slate-500">
-                  Awaiting quotes from dealers to rank them here.
-                </div>
-              ) : (
-                <div className="divide-y divide-white/5">
-                  {rankedConversations.map((rank, index) => (
-                    <div
-                      key={rank.id}
-                      className={`flex items-center justify-between p-4 ${index === 0 ? "bg-white/[0.03]" : ""}`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
-                            index === 0
-                              ? "bg-emerald-300/15 text-emerald-300"
-                              : "bg-white/5 text-slate-400"
-                          }`}
-                        >
-                          {index + 1}
-                        </div>
-                        <div>
-                          <p className="text-sm font-medium text-white">{rank.dealer}</p>
-                          <p className="text-xs text-slate-500">
-                            Confidence {(rank.confidence * 100).toFixed(0)}%
-                          </p>
-                          {index === 0 ? (
-                            <p className="text-xs font-medium text-emerald-300">Top Pick</p>
-                          ) : null}
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-lg font-bold text-white">${rank.otd.toLocaleString()}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-
           <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-5 shadow-lg backdrop-blur-sm">
             <div className="mb-4 flex items-center gap-3">
               <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
@@ -280,7 +313,7 @@ export default async function RequestDetailPage({
               <div>
                 <h3 className="text-lg font-semibold text-white">Artifacts</h3>
                 <p className="text-sm text-slate-400">
-                  Store dealer PDFs, forwarded emails, and text quotes against this request.
+                  Upload dealer PDFs, email exports, or text quotes for audit-backed parsing.
                 </p>
               </div>
             </div>
@@ -329,6 +362,15 @@ export default async function RequestDetailPage({
   );
 }
 
+function MetricCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{label}</p>
+      <p className="mt-2 text-lg font-semibold text-white">{value}</p>
+    </div>
+  );
+}
+
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3">
@@ -342,6 +384,5 @@ function formatMoney(value: number | null | undefined) {
   if (value === null || value === undefined) {
     return "--";
   }
-
   return `$${value.toLocaleString()}`;
 }

@@ -10,6 +10,9 @@ from packages.db.models import AuditEvent
 OPERATOR_EMAIL_HEADER = "x-otdzen-operator-email"
 OPERATOR_NAME_HEADER = "x-otdzen-operator-name"
 OPERATOR_ROLE_HEADER = "x-otdzen-operator-role"
+BUYER_ID_HEADER = "x-otdzen-buyer-id"
+BUYER_EMAIL_HEADER = "x-otdzen-buyer-email"
+BUYER_NAME_HEADER = "x-otdzen-buyer-name"
 
 
 def _coerce_actor_type(value: ActorType | str) -> ActorType:
@@ -21,6 +24,17 @@ def _coerce_actor_type(value: ActorType | str) -> ActorType:
 def get_request_actor(request: Request | None) -> tuple[ActorType, str | None, dict[str, Any]]:
     if request is None:
         return ActorType.SYSTEM, None, {}
+
+    buyer_id = request.headers.get(BUYER_ID_HEADER, "").strip()
+    buyer_email = request.headers.get(BUYER_EMAIL_HEADER, "").strip().lower()
+    buyer_name = request.headers.get(BUYER_NAME_HEADER, "").strip()
+    if buyer_id or buyer_email:
+        payload: dict[str, Any] = {}
+        if buyer_name:
+            payload["actor_name"] = buyer_name
+        if buyer_email:
+            payload["actor_email"] = buyer_email
+        return ActorType.BUYER, buyer_id or buyer_email, payload
 
     operator_email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
     if not operator_email:

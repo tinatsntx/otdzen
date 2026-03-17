@@ -1,5 +1,4 @@
 from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float, Enum, JSON, LargeBinary
-from sqlalchemy.orm import relationship
 from datetime import datetime
 from .database import Base
 from packages.core.enums import (
@@ -24,8 +23,11 @@ class Buyer(Base):
     email = Column(String, unique=True, index=True)
     phone = Column(String, nullable=True)
     legal_name = Column(String)
+    password_hash = Column(String, nullable=True)
+    active = Column(Boolean, default=True)
     approvals_json = Column(JSON, default=dict)
     created_at = Column(DateTime, default=datetime.utcnow)
+    last_login_at = Column(DateTime, nullable=True)
 
 
 class OperatorUser(Base):
@@ -57,6 +59,9 @@ class VehicleRequest(Base):
     finance_mode = Column(Enum(FinanceMode))
     radius_miles = Column(Integer)
     status = Column(Enum(RequestStatus), default=RequestStatus.SOURCING)
+    notes = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 class Dealer(Base):
     __tablename__ = "dealers"
@@ -108,6 +113,10 @@ class Conversation(Base):
     vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"))
     channel = Column(Enum(ConversationChannel))
     state = Column(Enum(ConversationState))
+    subject_line = Column(String, nullable=True)
+    thread_token = Column(String, nullable=True)
+    dealer_email = Column(String, nullable=True)
+    last_message_at = Column(DateTime, nullable=True)
     disclosure_version = Column(String)
     policy_snapshot_id = Column(String)
 
@@ -119,11 +128,17 @@ class Message(Base):
     channel = Column(Enum(ConversationChannel))
     subject = Column(String)
     body_text = Column(String)
+    from_address = Column(String, nullable=True)
+    to_address = Column(String, nullable=True)
+    external_message_id = Column(String, nullable=True)
+    in_reply_to = Column(String, nullable=True)
+    thread_id = Column(String, nullable=True)
     raw_payload = Column(JSON)
     sent_at = Column(DateTime, nullable=True)
     received_at = Column(DateTime, nullable=True)
     model_trace_id = Column(String, nullable=True)
     policy_decision_id = Column(String, nullable=True)
+    policy_status = Column(String, nullable=True)
 
 class Quote(Base):
     __tablename__ = "quotes"
@@ -142,6 +157,7 @@ class Quote(Base):
     registration = Column(Float)
     other_fees_total = Column(Float)
     out_the_door_total = Column(Float)
+    clean_out_the_door_total = Column(Float)
     comparable_score = Column(Float)
     parse_confidence = Column(Float)
     status = Column(Enum(QuoteStatus))
@@ -172,8 +188,10 @@ class ApprovalGate(Base):
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"))
     conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True)
+    message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
     gate_type = Column(Enum(GateType))
     summary = Column(String)
+    metadata_json = Column(JSON, default=dict)
     status = Column(Enum(GateStatus), default=GateStatus.PENDING)
     created_at = Column(DateTime, default=datetime.utcnow)
     resolved_at = Column(DateTime, nullable=True)
@@ -198,4 +216,21 @@ class AuditEvent(Base):
     entity_type = Column(String)
     entity_id = Column(String)
     payload_json = Column(JSON)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class BenchmarkSnapshot(Base):
+    __tablename__ = "benchmark_snapshots"
+    id = Column(Integer, primary_key=True, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False)
+    basis_quote_id = Column(Integer, ForeignKey("quotes.id"), nullable=True)
+    sample_size = Column(Integer, default=0)
+    best_clean_otd = Column(Float, nullable=False)
+    median_clean_otd = Column(Float, nullable=False)
+    target_low_otd = Column(Float, nullable=False)
+    target_high_otd = Column(Float, nullable=False)
+    strong_deal_threshold = Column(Float, nullable=False)
+    walk_away_threshold = Column(Float, nullable=False)
+    recommended_next_counter = Column(Float, nullable=False)
+    summary_json = Column(JSON, default=dict)
     created_at = Column(DateTime, default=datetime.utcnow)

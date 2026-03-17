@@ -86,12 +86,19 @@ def _is_suspicious_addon(label: str) -> bool:
     return any(keyword in lowered for keyword in suspicious_keywords)
 
 
-def _build_fee(line_type: FeeLineType, label: str, amount: float, *, is_suspicious: bool = False) -> FeeLineOut:
+def _build_fee(
+    line_type: FeeLineType,
+    label: str,
+    amount: float,
+    *,
+    is_mandatory: bool = True,
+    is_suspicious: bool = False,
+) -> FeeLineOut:
     return FeeLineOut(
         type=line_type,
         label=label,
         amount=amount,
-        is_mandatory=True,
+        is_mandatory=is_mandatory,
         is_suspicious=is_suspicious,
     )
 
@@ -159,12 +166,14 @@ def _heuristic_parse_quote(raw_text: str) -> QuoteParseResult:
 
         amount = _first_contextual_amount(line, ADDON_LABELS)
         if amount is not None:
+            is_suspicious = _is_suspicious_addon(line)
             fees.append(
                 _build_fee(
                     FeeLineType.ADDON,
                     line,
                     amount,
-                    is_suspicious=_is_suspicious_addon(line),
+                    is_mandatory=not is_suspicious,
+                    is_suspicious=is_suspicious,
                 )
             )
             continue

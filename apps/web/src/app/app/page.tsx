@@ -3,11 +3,7 @@ import { ArrowUpRight, CalendarClock, CarFront, FileText, ShieldCheck } from "lu
 import Link from "next/link";
 import ApprovalCard from "@/components/ApprovalCard";
 import { fetchApiJson } from "@/lib/server-api";
-import type {
-  ApprovalRecord,
-  DashboardStats,
-  VehicleRequestSummary,
-} from "@/lib/types";
+import type { ApprovalRecord, DashboardStats, VehicleRequestSummary } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -53,19 +49,19 @@ export default async function DashboardPage() {
       <header className="grid gap-6 rounded-[2rem] border border-white/10 bg-[linear-gradient(135deg,rgba(15,23,42,0.96),rgba(18,181,203,0.18))] p-8 shadow-[0_24px_80px_rgba(7,20,42,0.32)] lg:grid-cols-[1.4fr_0.8fr]">
         <div>
           <p className="mb-3 text-xs font-semibold uppercase tracking-[0.28em] text-[var(--brand-teal)]">
-            Buyer-side autonomous negotiation
+            Deal Rescue buyer dashboard
           </p>
           <h1 className="mb-4 text-4xl font-bold tracking-tight text-white sm:text-5xl">
-            Let AI haggle. You drive.
+            Let AI pressure the dealership. You keep the approvals.
           </h1>
           <p className="max-w-2xl text-lg leading-8 text-slate-300">
-            OTDZEN compares dealers on the number that matters, flags junk fees,
-            and keeps your direct contact details masked until you want to move.
+            OTDZEN ranks quotes on clean out-the-door value, rescues messy dealer offers into a
+            comparable table, and keeps every risky action behind an approval gate.
           </p>
           <div className="mt-6 flex flex-wrap gap-3 text-sm text-slate-200">
-            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5">Compare on total OTD</span>
-            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5">See fee flags before finance</span>
-            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5">Approve only money, credit, or signature steps</span>
+            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5">Clean OTD compare table</span>
+            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5">Deterministic target strategy</span>
+            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5">Deposits and identity stay gated</span>
           </div>
         </div>
 
@@ -79,7 +75,7 @@ export default async function DashboardPage() {
               <span className="text-2xl font-semibold text-white">{stats.active_requests}</span>
             </div>
             <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 px-4 py-3">
-              <span className="text-sm text-slate-300">Quotes received</span>
+              <span className="text-sm text-slate-300">Quotes rescued</span>
               <span className="text-2xl font-semibold text-white">{stats.quotes_received}</span>
             </div>
             <div className="flex items-center justify-between rounded-2xl border border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 px-4 py-3">
@@ -93,7 +89,7 @@ export default async function DashboardPage() {
       <div className="grid grid-cols-1 gap-6 md:grid-cols-4">
         <StatCard icon={<CarFront className="h-5 w-5 text-[var(--brand-teal)]" />} title="Active Requests" value={stats.active_requests.toString()} />
         <StatCard icon={<ShieldCheck className="h-5 w-5 text-emerald-300" />} title="Pending Approvals" value={stats.pending_approvals.toString()} alert={stats.pending_approvals > 0} />
-        <StatCard icon={<FileText className="h-5 w-5 text-sky-300" />} title="Quotes Received" value={stats.quotes_received.toString()} />
+        <StatCard icon={<FileText className="h-5 w-5 text-sky-300" />} title="Quotes Rescued" value={stats.quotes_received.toString()} />
         <StatCard icon={<CalendarClock className="h-5 w-5 text-amber-300" />} title="Last Activity" value={stats.last_activity} />
       </div>
 
@@ -103,14 +99,14 @@ export default async function DashboardPage() {
             <div>
               <h2 className="text-2xl font-semibold">Vehicle Requests</h2>
               <p className="mt-1 text-sm text-slate-400">
-                Start with a precise vehicle target and let the agent handle sourcing and follow-up.
+                Start with a precise target and let the agent handle outreach, quote rescue, and follow-up.
               </p>
             </div>
             <Link
               href="/app/requests/new"
               className="inline-flex items-center gap-2 rounded-full border border-[var(--brand-teal)]/40 bg-[var(--brand-teal)]/12 px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--brand-teal)]/18"
             >
-              Set My Target OTD
+              Create request
               <ArrowUpRight className="h-4 w-4" />
             </Link>
           </div>
@@ -118,7 +114,7 @@ export default async function DashboardPage() {
           {requests.length === 0 ? (
             <div className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.75)] p-8 text-center backdrop-blur-sm">
               <p className="text-slate-300">No active requests found.</p>
-              <p className="mt-2 text-sm text-slate-500">Create a new request to get started.</p>
+              <p className="mt-2 text-sm text-slate-500">Create a new request to start the Deal Rescue flow.</p>
             </div>
           ) : (
             <div className="overflow-hidden rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.76)] backdrop-blur-sm">
@@ -134,7 +130,7 @@ export default async function DashboardPage() {
                         {request.year_range ?? "New"} {request.make} {request.model} {request.trim}
                       </h3>
                       <p className="text-sm text-slate-400">
-                        Target OTD: ${request.target_otd.toLocaleString()} • {request.finance_mode}
+                        Target OTD: ${request.target_otd.toLocaleString()} | {request.finance_mode}
                       </p>
                     </div>
                     <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 px-2.5 py-0.5 text-xs font-medium capitalize text-[var(--brand-teal)]">
@@ -149,8 +145,8 @@ export default async function DashboardPage() {
                     </div>
                     <div className="flex flex-col">
                       <span className="text-slate-500">Best Clean OTD</span>
-                      <span className={`font-medium ${request.best_otd ? "text-emerald-300" : "text-slate-400"}`}>
-                        {request.best_otd ? `$${request.best_otd.toLocaleString()}` : "Pending"}
+                      <span className={`font-medium ${request.best_clean_otd ? "text-emerald-300" : "text-slate-400"}`}>
+                        {request.best_clean_otd ? `$${request.best_clean_otd.toLocaleString()}` : "Pending"}
                       </span>
                     </div>
                   </div>

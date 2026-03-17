@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,8 @@ const ALLOWED_PROXY_PATHS = [
   /^uploads$/,
   /^approvals\/\d+\/resolve$/,
   /^messages\/\d+\/send$/,
+  /^auth\/login$/,
+  /^auth\/register$/,
   /^dealers$/,
   /^dealers\/\d+\/status$/,
   /^operator-users$/,
@@ -40,6 +43,14 @@ async function buildUpstreamHeaders(request: NextRequest): Promise<Headers> {
 
   if (internalKey) {
     headers.set("x-otdzen-internal-key", internalKey);
+  }
+
+  const buyerToken = request.cookies.get(BUYER_SESSION_COOKIE)?.value;
+  const buyerSession = await getBuyerSession(buyerToken);
+  if (buyerSession) {
+    headers.set("x-otdzen-buyer-id", String(buyerSession.id));
+    headers.set("x-otdzen-buyer-email", buyerSession.email);
+    headers.set("x-otdzen-buyer-name", buyerSession.legalName);
   }
 
   const operatorToken = request.cookies.get(OPERATOR_SESSION_COOKIE)?.value;

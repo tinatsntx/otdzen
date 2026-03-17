@@ -18,9 +18,18 @@ export default function MessageAction({ messageId }: { messageId: number }) {
       if (res.ok) {
         setStatus("sent")
       } else {
-        const payload = (await res.json().catch(() => null)) as { detail?: string } | null
+        const payload = (await res.json().catch(() => null)) as {
+          detail?: string | { message?: string; gate_required?: string }
+        } | null
         setStatus("idle")
-        setError(payload?.detail ?? "Failed to send message.")
+        const detail = payload?.detail
+        if (typeof detail === "string") {
+          setError(detail)
+        } else if (detail?.message && detail?.gate_required) {
+          setError(`${detail.message} (${detail.gate_required.replace(/_/g, " ")})`)
+        } else {
+          setError("Failed to send message.")
+        }
       }
     } catch (e) {
       console.error(e)
@@ -49,7 +58,7 @@ export default function MessageAction({ messageId }: { messageId: number }) {
           className="bg-blue-600/50 hover:bg-blue-600 text-white px-3 py-1.5 rounded text-xs font-medium transition disabled:opacity-50 flex items-center gap-2 border border-blue-500/30"
         >
           {status === "sending" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
-          Approve & Send
+          Send / Request Approval
         </button>
       </div>
     </div>

@@ -55,10 +55,10 @@ export default function LandingPage() {
 
           <div className="flex flex-wrap gap-3">
             <Link
-              href="/app"
+              href="/auth"
               className="inline-flex items-center gap-2 rounded-full border border-[var(--brand-teal)]/35 bg-[linear-gradient(135deg,rgba(18,181,203,0.3),rgba(18,181,203,0.16))] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[linear-gradient(135deg,rgba(18,181,203,0.4),rgba(18,181,203,0.24))]"
             >
-              Open Operator App
+              Open Deal Rescue
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
@@ -195,7 +195,7 @@ export default function LandingPage() {
         <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-teal)]">
-              Private operator app
+              Private buyer workspace
             </p>
             <h2 className="mt-3 font-outfit text-4xl font-semibold tracking-tight text-white">
               The live control surface now sits behind a private boundary.
@@ -206,10 +206,10 @@ export default function LandingPage() {
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <Link
-                href="/app"
+                href="/auth"
                 className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-slate-100"
               >
-                Enter Private App
+                Enter Deal Rescue
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link

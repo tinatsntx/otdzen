@@ -1,11 +1,36 @@
-from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
 from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
 from packages.core.enums import FinanceMode, RequestStatus, QuoteStatus, FeeLineType
 
-# Vehicle Requests
+
+class BuyerRegisterRequest(BaseModel):
+    email: str
+    legal_name: str
+    password: str = Field(min_length=8)
+    home_state: str = Field(min_length=2, max_length=2)
+    phone: str | None = None
+
+
+class BuyerLoginRequest(BaseModel):
+    email: str
+    password: str = Field(min_length=8)
+
+
+class BuyerSessionOut(BaseModel):
+    id: int
+    email: str
+    legal_name: str
+    home_state: str | None = None
+    phone: str | None = None
+    created_at: datetime | None = None
+    last_login_at: datetime | None = None
+
+
 class VehicleRequestCreate(BaseModel):
-    buyer_id: int
+    buyer_id: int | None = None
     year_range: str
     make: str
     model: str
@@ -17,15 +42,22 @@ class VehicleRequestCreate(BaseModel):
     target_otd: float
     finance_mode: FinanceMode
     radius_miles: int
+    notes: str | None = None
 
 class VehicleRequestOut(VehicleRequestCreate):
     id: int
     status: RequestStatus
-    
-    class Config:
-        from_attributes = True
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    model_config = ConfigDict(from_attributes=True)
 
-# Quotes
+
+class VehicleRequestSummaryOut(VehicleRequestOut):
+    dealers_contacted: int = 0
+    best_otd: float | None = None
+    best_clean_otd: float | None = None
+
+
 class FeeLineOut(BaseModel):
     type: FeeLineType
     label: str
@@ -43,7 +75,75 @@ class QuoteParseResult(BaseModel):
     fees: List[FeeLineOut]
     is_ambiguous: bool
 
-# Policies & Approvals
+
+class QuoteOut(BaseModel):
+    id: int
+    vehicle_price: float | None = None
+    dealer_discount: float = 0
+    manufacturer_incentives: float = 0
+    dealer_addons_total: float = 0
+    doc_fee: float = 0
+    tax: float = 0
+    registration: float = 0
+    other_fees_total: float = 0
+    out_the_door_total: float
+    clean_out_the_door_total: float
+    comparable_score: float
+    parse_confidence: float
+    status: QuoteStatus
+    source_message_id: int | None = None
+    source_artifact_id: str | None = None
+    has_suspicious_fees: bool = False
+    suspicious_fees_total: float = 0
+    fees: list[FeeLineOut] = Field(default_factory=list)
+
+
+class CompareTableRow(BaseModel):
+    conversation_id: int
+    quote_id: int
+    request_id: int
+    request_label: str
+    dealer_name: str
+    dealer_email: str | None = None
+    quoted_otd: float
+    clean_otd: float
+    suspicious_fees_total: float
+    discount_total: float
+    delta_to_target: float
+    delta_to_best: float
+    parse_confidence: float
+    quote_status: str
+    conversation_state: str
+    has_suspicious_fees: bool
+
+
+class BenchmarkSnapshotOut(BaseModel):
+    id: int
+    vehicle_request_id: int
+    sample_size: int
+    best_clean_otd: float
+    median_clean_otd: float
+    target_low_otd: float
+    target_high_otd: float
+    strong_deal_threshold: float
+    walk_away_threshold: float
+    recommended_next_counter: float
+    summary_json: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime | None = None
+
+
+class StrategyOut(BaseModel):
+    vehicle_request_id: int
+    benchmark_snapshot: BenchmarkSnapshotOut
+    target_otd_low: float
+    target_otd_high: float
+    strong_deal_threshold: float
+    walk_away_threshold: float
+    recommended_next_counter: float
+    current_best_clean_otd: float | None = None
+    explanation: List[str] = Field(default_factory=list)
+
+
 class PolicyEvalRequest(BaseModel):
     actor: str
     action_type: str
@@ -54,3 +154,66 @@ class PolicyEvalResponse(BaseModel):
     allowed: bool
     gate_required: Optional[str] = None
     reason: Optional[str] = None
+    severity: str = "block"
+    matched_terms: list[str] = Field(default_factory=list)
+
+
+class MessageOut(BaseModel):
+    id: int
+    direction: str
+    channel: str
+    subject: str | None = None
+    body_text: str | None = None
+    from_address: str | None = None
+    to_address: str | None = None
+    sent_at: datetime | None = None
+    received_at: datetime | None = None
+    policy_status: str | None = None
+
+
+class ConversationOut(BaseModel):
+    id: int
+    state: str
+    channel: str
+    subject_line: str | None = None
+    dealer: Dict[str, Any] | None = None
+    messages: list[MessageOut] = Field(default_factory=list)
+    quotes: list[QuoteOut] = Field(default_factory=list)
+
+
+class ArtifactOut(BaseModel):
+    id: str
+    vehicle_request_id: int | None = None
+    conversation_id: int | None = None
+    filename: str
+    content_type: str
+    size_bytes: int
+    sha256: str
+    extracted_text: str | None = None
+    uploaded_by_email: str | None = None
+    created_at: datetime | None = None
+    quote_ids: list[int] = Field(default_factory=list)
+
+
+class ApprovalGateOut(BaseModel):
+    id: int
+    gate_type: str
+    summary: str
+    status: str
+    conversation_id: int | None = None
+    message_id: int | None = None
+    created_at: datetime | None = None
+    resolved_at: datetime | None = None
+    metadata_json: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AuditEventOut(BaseModel):
+    id: int
+    actor_type: str
+    actor_id: str | None = None
+    actor_label: str
+    event_type: str
+    entity_type: str
+    entity_id: str
+    payload_json: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime | None = None

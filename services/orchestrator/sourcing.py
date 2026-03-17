@@ -1,4 +1,6 @@
 import logging
+from datetime import datetime
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from packages.db.models import Conversation, Dealer, Message, VehicleRequest
@@ -54,7 +56,11 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
             dealer_id=dealer.id,
             vehicle_request_id=request.id,
             channel=ConversationChannel.EMAIL,
-            state=ConversationState.AWAITING_DEALER
+            state=ConversationState.DRAFTING,
+            subject_line=f"{request.year_range} {request.make} {request.model} {request.trim} OTD request",
+            thread_token=f"request-{request.id}-dealer-{dealer.id}",
+            dealer_email=dealer.contact_email,
+            last_message_at=datetime.utcnow(),
         )
         db.add(conv)
         await db.flush()
@@ -65,9 +71,11 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
 
 I am looking to purchase a new {request.year_range} {request.make} {request.model} {request.trim} this week.
 {finance_text}. 
+My target is a clean out-the-door number with taxes and mandatory fees included.
 
 Could you please provide your best out-the-door price for an in-stock unit? 
 Please break out any dealer add-ons or mandatory accessories in your quote.
+If there are optional protection packages or financing-only discounts, please identify them clearly.
 
 Thanks,
 OTDZEN AI Buyer Agent (on behalf of client)
@@ -77,7 +85,8 @@ OTDZEN AI Buyer Agent (on behalf of client)
             direction=MessageDirection.OUTBOUND,
             channel=ConversationChannel.EMAIL,
             subject=f"Inquiry: {request.year_range} {request.make} {request.model}",
-            body_text=body
+            body_text=body,
+            to_address=dealer.contact_email,
         )
         db.add(msg)
         bootstrapped += 1

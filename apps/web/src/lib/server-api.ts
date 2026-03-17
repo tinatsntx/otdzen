@@ -2,6 +2,7 @@ import "server-only";
 
 import { cookies } from "next/headers";
 import { getApiUrl } from "@/lib/api";
+import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 
 async function getInternalApiHeaders(initHeaders?: HeadersInit): Promise<Headers> {
@@ -13,6 +14,13 @@ async function getInternalApiHeaders(initHeaders?: HeadersInit): Promise<Headers
   }
 
   const cookieStore = await cookies();
+  const buyerSession = await getBuyerSession(cookieStore.get(BUYER_SESSION_COOKIE)?.value);
+  if (buyerSession) {
+    headers.set("x-otdzen-buyer-id", String(buyerSession.id));
+    headers.set("x-otdzen-buyer-email", buyerSession.email);
+    headers.set("x-otdzen-buyer-name", buyerSession.legalName);
+  }
+
   const session = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
   if (session) {
     headers.set("x-otdzen-operator-email", session.email);

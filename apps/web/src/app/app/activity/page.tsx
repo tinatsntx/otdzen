@@ -44,11 +44,11 @@ export default async function ActivityPage() {
         </p>
         <h2 className="mt-2 flex items-center gap-3 text-3xl font-semibold text-white">
           <Fingerprint className="h-7 w-7 text-emerald-300" />
-          Operator and system activity
+          Buyer, system, and approval activity
         </h2>
         <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-300">
           Sign-ins, request creation, quote ingestion, approvals, and outbound sends are recorded
-          here so the private app has an accountable operational trail.
+          here so Deal Rescue has an accountable operational trail.
         </p>
       </header>
 

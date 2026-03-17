@@ -66,7 +66,15 @@ class EmailAdapter:
             return self.from_email.split("@", 1)[1]
         return ""
 
-    async def send_outbound(self, to_address: str, subject: str, body: str, conversation_id: int) -> str:
+    async def send_outbound(
+        self,
+        to_address: str,
+        subject: str,
+        body: str,
+        conversation_id: int,
+        *,
+        in_reply_to: str | None = None,
+    ) -> str:
         """
         Send an email and track it back to the conversation.
         """
@@ -90,9 +98,18 @@ class EmailAdapter:
             subject=subject,
             body=body,
             conversation_id=conversation_id,
+            in_reply_to=in_reply_to,
         )
 
-    def _send_smtp(self, *, to_address: str, subject: str, body: str, conversation_id: int) -> str:
+    def _send_smtp(
+        self,
+        *,
+        to_address: str,
+        subject: str,
+        body: str,
+        conversation_id: int,
+        in_reply_to: str | None = None,
+    ) -> str:
         reply_to = self._reply_to_address(conversation_id)
         disclosure = "\n\n---\nDelivered by OTDZEN AI Buyer Agent."
         message = EmailMessage()
@@ -101,6 +118,9 @@ class EmailAdapter:
         message["To"] = to_address
         if reply_to:
             message["Reply-To"] = reply_to
+        if in_reply_to:
+            message["In-Reply-To"] = in_reply_to
+            message["References"] = in_reply_to
 
         message_id = make_msgid(domain=self.reply_to_domain or None)
         message["Message-ID"] = message_id

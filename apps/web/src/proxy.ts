@@ -1,11 +1,15 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import {
+  BUYER_ACCESS_PATH,
+  BUYER_SESSION_COOKIE,
+  isValidBuyerSession,
+  sanitizeBuyerNextPath,
+} from "@/lib/buyer-auth";
+import {
   OPERATOR_ACCESS_PATH,
   OPERATOR_SESSION_COOKIE,
-  isOperatorAuthEnabled,
   isValidOperatorSession,
-  sanitizeNextPath,
 } from "@/lib/operator-auth";
 
 function getPublicOrigin(request: NextRequest): string {
@@ -22,9 +26,11 @@ function getPublicOrigin(request: NextRequest): string {
 function isPublicPath(pathname: string): boolean {
   return (
     pathname === "/" ||
+    pathname === BUYER_ACCESS_PATH ||
     pathname === OPERATOR_ACCESS_PATH ||
     pathname === "/compare" ||
     pathname.startsWith("/requests/") ||
+    pathname === "/api/buyer-session" ||
     pathname === "/api/operator-session" ||
     pathname.startsWith("/_next/") ||
     pathname === "/favicon.ico" ||
@@ -35,19 +41,20 @@ function isPublicPath(pathname: string): boolean {
   );
 }
 
-function requiresOperatorSession(pathname: string): boolean {
+function requiresAuthenticatedSession(pathname: string): boolean {
   return pathname.startsWith("/app") || pathname.startsWith("/api/");
 }
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
-  if (!isOperatorAuthEnabled() || isPublicPath(pathname) || !requiresOperatorSession(pathname)) {
+  if (isPublicPath(pathname) || !requiresAuthenticatedSession(pathname)) {
     return NextResponse.next();
   }
 
-  const token = request.cookies.get(OPERATOR_SESSION_COOKIE)?.value;
-  if (await isValidOperatorSession(token)) {
+  const buyerToken = request.cookies.get(BUYER_SESSION_COOKIE)?.value;
+  const operatorToken = request.cookies.get(OPERATOR_SESSION_COOKIE)?.value;
+  if ((await isValidBuyerSession(buyerToken)) || (await isValidOperatorSession(operatorToken))) {
     return NextResponse.next();
   }
 
@@ -55,8 +62,8 @@ export async function proxy(request: NextRequest) {
     return NextResponse.json({ detail: "Unauthorized" }, { status: 401 });
   }
 
-  const redirectUrl = new URL(OPERATOR_ACCESS_PATH, getPublicOrigin(request));
-  const nextPath = sanitizeNextPath(
+  const redirectUrl = new URL(BUYER_ACCESS_PATH, getPublicOrigin(request));
+  const nextPath = sanitizeBuyerNextPath(
     `${request.nextUrl.pathname}${request.nextUrl.search || ""}`,
   );
   redirectUrl.searchParams.set("next", nextPath);

@@ -1,7 +1,8 @@
-import asyncio
 import logging
+
 from packages.db.models import Quote, VehicleRequest, Conversation, Message, MessageDirection, ConversationChannel, ConversationState
 from sqlalchemy.ext.asyncio import AsyncSession
+from services.pricing.money import money_to_cents
 
 logger = logging.getLogger("otdzen.counter")
 
@@ -10,28 +11,27 @@ async def evaluate_quote_and_draft_counter(quote: Quote, request: VehicleRequest
     Evaluates a verified quote against the buyer's target OTD.
     If it's too high, drafts a counter-offer message based on market comparables.
     """
-    logger.info(f"Evaluating Quote {quote.id} (OTD: ${quote.out_the_door_total}) against Target: ${request.target_otd}")
+    evaluated_otd = quote.clean_out_the_door_total or quote.out_the_door_total or 0
+    logger.info(f"Evaluating Quote {quote.id} (Clean OTD: ${evaluated_otd}) against Target: ${request.target_otd}")
     
-    if quote.out_the_door_total <= request.target_otd:
+    if evaluated_otd <= request.target_otd:
         logger.info(f"Quote {quote.id} meets target! Ready for buyer review.")
-        # Trigger policy or notifications for closing
-        # ... skipped for MVP
+        conversation.state = ConversationState.AWAITING_BUYER
+        await db.commit()
         return
         
-    # Quote is too high. Generate a Counter-Offer!
     logger.info("Quote is too high. Drafting counter-offer...")
-    
-    # In a full app, we use an LLM here with comparable sales data.
-    # For MVP, we'll generate a smart, deterministic template that sounds like an AI Negotiator.
-    
-    overage = quote.out_the_door_total - request.target_otd
-    
-    if overage > 4000:
+
+    overage_cents = money_to_cents(evaluated_otd) - money_to_cents(request.target_otd)
+    if overage_cents > 400000:
         tone = "firm"
-        rebuttal = f"Your out-the-door price of ${quote.out_the_door_total:,.2f} is unfortunately quite a bit higher than the market comparables in the area."
+        rebuttal = (
+            f"Your clean out-the-door price of ${evaluated_otd:,.2f} is still materially above the best number "
+            "we can justify from current quotes."
+        )
     else:
         tone = "collaborative"
-        rebuttal = f"We are getting close, but ${quote.out_the_door_total:,.2f} is still a bit over our target."
+        rebuttal = f"We are getting close, but ${evaluated_otd:,.2f} is still above our target."
         
     ai_body = f"""Hi Internet Sales Team,
 
@@ -45,8 +45,6 @@ Let me know if we can make a deal at ${request.target_otd:,.2f} OTD.
 Best,
 OTDZEN AI Buyer Agent
 """
-    
-    # Save the drafted message
     msg = Message(
         conversation_id=conversation.id,
         direction=MessageDirection.OUTBOUND,
@@ -56,9 +54,7 @@ OTDZEN AI Buyer Agent
     )
     
     db.add(msg)
-    
-    # Update conversation status
     conversation.state = ConversationState.COUNTERING
     
     await db.commit()
-    logger.info(f"Counter-offer drafted and saved for Conversation {conversation.id}")
+    logger.info(f"Counter-offer drafted with {tone} tone and saved for Conversation {conversation.id}")

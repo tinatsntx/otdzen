@@ -22,6 +22,8 @@ export interface VehicleRequestSummary {
   status: string;
   dealers_contacted: number;
   best_otd: number | null;
+  best_clean_otd: number | null;
+  auto_sent_threads?: number;
 }
 
 export interface ApprovalRecord {
@@ -29,6 +31,9 @@ export interface ApprovalRecord {
   gate_type: string;
   summary: string;
   status: string;
+  conversation_id?: number | null;
+  message_id?: number | null;
+  metadata_json?: Record<string, unknown>;
 }
 
 export interface DealerRecord {
@@ -48,25 +53,34 @@ export interface DealerRecord {
 export interface MessageRecord {
   id: number;
   direction: "outbound" | "inbound";
+  channel: string;
   subject: string;
   body_text: string;
+  from_address: string | null;
+  to_address: string | null;
   sent_at: string | null;
+  received_at: string | null;
+  policy_status: string | null;
 }
 
 export interface QuoteRecord {
   id: number;
   vehicle_price: number | null;
+  dealer_discount: number;
+  manufacturer_incentives: number;
   dealer_addons_total: number;
   doc_fee: number;
   tax: number;
   registration: number;
   other_fees_total: number;
   out_the_door_total: number;
+  clean_out_the_door_total: number;
   parse_confidence: number;
   status: string;
   source_message_id: number | null;
   source_artifact_id: string | null;
   has_suspicious_fees: boolean;
+  suspicious_fees_total: number;
   fees: QuoteFeeRecord[];
 }
 
@@ -104,14 +118,17 @@ export interface ArtifactRecord {
 
 export interface CompareBoardRow {
   conversation_id: number;
+  quote_id: number;
   request_id: number;
   request_label: string;
   dealer_name: string;
-  vehicle_price: number | null;
-  dealer_addons_total: number;
-  doc_fee: number;
-  tax_and_registration: number;
+  dealer_email: string | null;
+  quoted_otd: number;
   clean_otd: number;
+  suspicious_fees_total: number;
+  discount_total: number;
+  delta_to_target: number;
+  delta_to_best: number;
   parse_confidence: number;
   quote_status: string;
   conversation_state: string;
@@ -139,4 +156,39 @@ export interface OperatorUserRecord {
   created_at: string | null;
   updated_at: string | null;
   last_login_at: string | null;
+}
+
+export interface BuyerProfile {
+  id: number;
+  email: string;
+  legal_name: string;
+  home_state: string | null;
+  phone?: string | null;
+  created_at?: string | null;
+  last_login_at?: string | null;
+}
+
+export interface StrategyResponse {
+  vehicle_request_id: number;
+  benchmark_snapshot: {
+    id: number;
+    vehicle_request_id: number;
+    sample_size: number;
+    best_clean_otd: number;
+    median_clean_otd: number;
+    target_low_otd: number;
+    target_high_otd: number;
+    strong_deal_threshold: number;
+    walk_away_threshold: number;
+    recommended_next_counter: number;
+    summary_json: Record<string, unknown>;
+    created_at: string | null;
+  };
+  target_otd_low: number;
+  target_otd_high: number;
+  strong_deal_threshold: number;
+  walk_away_threshold: number;
+  recommended_next_counter: number;
+  current_best_clean_otd: number | null;
+  explanation: string[];
 }
