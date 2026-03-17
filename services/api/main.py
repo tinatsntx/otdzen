@@ -32,6 +32,7 @@ from packages.db.models import (
     Conversation,
     Dealer,
     FeeLine,
+    InventoryUnit,
     Message,
     OperatorUser,
     Quote,
@@ -40,6 +41,7 @@ from packages.db.models import (
 from packages.schemas.core import (
     BuyerLoginRequest,
     BuyerRegisterRequest,
+    RequestCoverageOut,
     PolicyEvalRequest,
     QuoteParseResult,
     VehicleCatalogOptionsOut,
@@ -71,6 +73,7 @@ from services.messaging.adapter import email_adapter
 from services.messaging.threading import extract_thread_headers, match_conversation_for_inbound
 from services.orchestrator.counter import evaluate_quote_and_draft_counter
 from services.orchestrator.sourcing import (
+    build_request_dealer_coverage,
     resolve_request_purchase_state,
     source_dealers_for_request,
     summarize_request_dealer_coverage,
@@ -231,6 +234,13 @@ async def serialize_artifact(db: AsyncSession, artifact: Artifact) -> dict[str, 
     return serialized_artifact
 
 
+def serialize_inventory_unit(unit: InventoryUnit) -> dict[str, Any]:
+    serialized = serialize_model(unit)
+    if serialized.get("source_metadata") is None:
+        serialized["source_metadata"] = {}
+    return serialized
+
+
 def require_admin_operator(request: Request) -> tuple[str, str, str]:
     role = request.headers.get(OPERATOR_ROLE_HEADER, "").strip().lower()
     email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
@@ -342,26 +352,41 @@ def build_request_status_note(
     purchase_state: str | None,
     matching_dealer_count: int,
     in_state_dealer_count: int,
+    within_radius_count: int,
     dealers_contacted: int,
     effective_status: RequestStatus,
 ) -> str | None:
     if effective_status == RequestStatus.NO_DEALER_COVERAGE:
+        if matching_dealer_count == 0:
+            return f"No active {vehicle_request.make} dealer contacts are available in the roster yet."
         if purchase_state:
             return (
-                f"No active {vehicle_request.make} dealer contacts are available for {purchase_state} yet. "
-                "Update the search area or add a dealer to continue."
+                f"No active {vehicle_request.make} dealer contacts are available inside the configured "
+                f"{purchase_state} search area yet. Increase the radius or add a dealer to continue."
             )
         return f"No active {vehicle_request.make} dealer contacts are available in the roster yet."
 
     if (
         purchase_state
         and matching_dealer_count > 0
+        and within_radius_count == 0
+        and dealers_contacted > 0
+    ):
+        return (
+            f"No active {vehicle_request.make} contacts were available inside the configured "
+            f"{purchase_state} search area, so outreach expanded to the wider roster."
+        )
+
+    if (
+        purchase_state
+        and matching_dealer_count > 0
         and in_state_dealer_count == 0
+        and within_radius_count > 0
         and dealers_contacted > 0
     ):
         return (
             f"No in-state {vehicle_request.make} contacts were available in {purchase_state}, "
-            "so outreach expanded to the wider U.S. roster."
+            "so outreach started with the closest out-of-state dealers inside the search area."
         )
 
     return None
@@ -393,6 +418,7 @@ async def summarize_request_status(
         purchase_state=purchase_state,
         matching_dealer_count=coverage.matching_dealer_count,
         in_state_dealer_count=coverage.in_state_dealer_count,
+        within_radius_count=coverage.within_radius_count,
         dealers_contacted=dealers_contacted,
         effective_status=effective_status,
     )
@@ -417,6 +443,117 @@ async def serialize_vehicle_request_summary(
     serialized_request["best_otd"] = await request_best_otd(db, vehicle_request.id)
     serialized_request["best_clean_otd"] = await request_best_clean_otd(db, vehicle_request.id)
     return serialized_request
+
+
+def coverage_outreach_status(
+    conversation: Conversation | None,
+    *,
+    has_inventory_match: bool,
+    has_unsent_outbound: bool,
+    has_sent_outbound: bool,
+    has_inbound: bool,
+    quote_count: int,
+) -> tuple[str, str | None]:
+    if conversation is None:
+        if has_inventory_match:
+            return "inventory_verified", "Exact in-stock unit verified before outreach."
+        return "not_contacted", "Eligible dealer in the current search area."
+
+    if quote_count > 0:
+        return "quote_received", "Dealer pricing received and attached to this request."
+    if has_inbound:
+        return "dealer_replied", "Dealer replied but no normalized quote is attached yet."
+    if has_sent_outbound or conversation.state == ConversationState.AWAITING_DEALER:
+        return "awaiting_reply", "Initial outreach was sent and is awaiting dealer response."
+    if has_unsent_outbound or conversation.state == ConversationState.DRAFTING:
+        return "draft_ready", "Draft outreach exists but has not been sent yet."
+    return "thread_started", "Dealer thread exists but no outbound status is available yet."
+
+
+async def build_request_coverage_payload(
+    db: AsyncSession,
+    vehicle_request: VehicleRequest,
+) -> dict[str, Any]:
+    coverage_snapshot = await build_request_dealer_coverage(vehicle_request, db, refresh_inventory=True)
+    conversation_result = await db.execute(
+        select(Conversation)
+        .where(Conversation.vehicle_request_id == vehicle_request.id)
+        .order_by(Conversation.id.asc())
+    )
+    conversations = conversation_result.scalars().all()
+    conversations_by_dealer = {conversation.dealer_id: conversation for conversation in conversations if conversation.dealer_id}
+
+    conversation_ids = [conversation.id for conversation in conversations]
+    messages_by_conversation: dict[int, list[Message]] = {}
+    quote_counts_by_conversation: dict[int, int] = {}
+    if conversation_ids:
+        message_result = await db.execute(
+            select(Message)
+            .where(Message.conversation_id.in_(conversation_ids))
+            .order_by(Message.id.asc())
+        )
+        for message in message_result.scalars().all():
+            messages_by_conversation.setdefault(message.conversation_id, []).append(message)
+
+        quote_result = await db.execute(select(Quote).where(Quote.conversation_id.in_(conversation_ids)))
+        for quote in quote_result.scalars().all():
+            quote_counts_by_conversation[quote.conversation_id] = quote_counts_by_conversation.get(quote.conversation_id, 0) + 1
+
+    dealers = []
+    for entry in coverage_snapshot.entries[:12]:
+        conversation = conversations_by_dealer.get(entry.dealer.id)
+        messages = messages_by_conversation.get(conversation.id, []) if conversation is not None else []
+        quote_count = quote_counts_by_conversation.get(conversation.id, 0) if conversation is not None else 0
+        latest_sent = max(
+            (message.sent_at for message in messages if message.sent_at is not None),
+            default=None,
+        )
+        status, reason = coverage_outreach_status(
+            conversation,
+            has_inventory_match=bool(entry.inventory_units),
+            has_unsent_outbound=any(
+                message.direction == MessageDirection.OUTBOUND and message.sent_at is None for message in messages
+            ),
+            has_sent_outbound=any(
+                message.direction == MessageDirection.OUTBOUND and message.sent_at is not None for message in messages
+            ),
+            has_inbound=any(message.direction == MessageDirection.INBOUND for message in messages),
+            quote_count=quote_count,
+        )
+        dealers.append(
+            {
+                "dealer": serialize_dealer(entry.dealer),
+                "within_search_area": entry.within_search_area,
+                "approximate_distance_miles": (
+                    round(entry.approximate_distance_miles, 1)
+                    if entry.approximate_distance_miles is not None
+                    else None
+                ),
+                "inventory_match_count": len(entry.inventory_units),
+                "inventory_units": [serialize_inventory_unit(unit) for unit in entry.inventory_units[:3]],
+                "conversation_id": conversation.id if conversation is not None else None,
+                "outreach_status": status,
+                "latest_sent_at": latest_sent.isoformat() if latest_sent is not None else None,
+                "last_activity_at": (
+                    conversation.last_message_at.isoformat()
+                    if conversation is not None and conversation.last_message_at is not None
+                    else None
+                ),
+                "quote_count": quote_count,
+                "status_reason": reason,
+            }
+        )
+
+    return {
+        "purchase_state": coverage_snapshot.summary.preferred_state,
+        "radius_miles": vehicle_request.radius_miles,
+        "search_expanded": coverage_snapshot.search_expanded,
+        "total_matching_dealers": coverage_snapshot.summary.matching_dealer_count,
+        "in_search_area_dealers": coverage_snapshot.summary.within_radius_count,
+        "exact_inventory_dealers": sum(1 for entry in coverage_snapshot.entries if entry.inventory_units),
+        "dealers_contacted": len(conversations_by_dealer),
+        "dealers": dealers,
+    }
 
 
 async def build_compare_rows(
@@ -807,7 +944,22 @@ async def auto_send_bootstrapped_messages(
         dealer = await db.get(Dealer, conversation.dealer_id)
         if dealer is None or not dealer.contact_email:
             continue
-        await send_message_via_policy(db, request, message=message, conversation=conversation, dealer=dealer)
+        send_result = await send_message_via_policy(db, request, message=message, conversation=conversation, dealer=dealer)
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="dealer_outreach.auto_sent",
+            entity_type="vehicle_request",
+            entity_id=str(request_id),
+            payload={
+                "conversation_id": conversation.id,
+                "dealer_id": dealer.id,
+                "dealer_name": dealer.rooftop_name,
+                "to_address": dealer.contact_email,
+                "sent_at": send_result["sent_at"],
+            },
+        )
+        await db.commit()
         sent_count += 1
     return sent_count
 
@@ -1065,6 +1217,17 @@ async def get_vehicle_request(
 ) -> dict[str, Any]:
     vehicle_request = await ensure_request_access(db, request, request_id)
     return await serialize_vehicle_request_summary(db, vehicle_request)
+
+
+@app.get("/api/vehicle-requests/{request_id}/coverage")
+async def get_request_coverage(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> RequestCoverageOut:
+    vehicle_request = await ensure_request_access(db, request, request_id)
+    payload = await build_request_coverage_payload(db, vehicle_request)
+    return RequestCoverageOut.model_validate(payload)
 
 
 @app.get("/api/vehicle-requests/{request_id}/conversations")

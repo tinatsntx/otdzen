@@ -12,7 +12,7 @@ from packages.core.enums import (
     RequestStatus,
 )
 from packages.db.database import Base
-from packages.db.models import Buyer, Conversation, Dealer, FeeLine, Message, Quote, VehicleRequest
+from packages.db.models import AuditEvent, Buyer, Conversation, Dealer, FeeLine, InventoryUnit, Message, Quote, VehicleRequest
 from packages.schemas.core import FeeLineOut, QuoteParseResult
 from services.ingest.artifacts import prepare_artifact
 from services.ingest.persistence import persist_quote_parse
@@ -156,7 +156,7 @@ def test_persist_quote_parse_supersedes_existing_quote_and_updates_request():
     asyncio.run(scenario())
 
 
-def test_source_dealers_uses_existing_registry_contacts():
+def test_source_dealers_uses_existing_registry_contacts(monkeypatch):
     async def scenario():
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
@@ -266,10 +266,11 @@ def test_source_dealers_uses_existing_registry_contacts():
         finally:
             await engine.dispose()
 
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
     asyncio.run(scenario())
 
 
-def test_source_dealers_marks_request_as_needing_coverage_when_no_contacts_exist():
+def test_source_dealers_marks_request_as_needing_coverage_when_no_contacts_exist(monkeypatch):
     async def scenario():
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
@@ -306,4 +307,111 @@ def test_source_dealers_marks_request_as_needing_coverage_when_no_contacts_exist
         finally:
             await engine.dispose()
 
+    asyncio.run(scenario())
+
+
+def test_source_dealers_prefers_exact_inventory_and_records_request_activity(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer", home_state="TX")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    make="Honda",
+                    model="CR-V",
+                    trim="Sport Touring",
+                    year_range="2025",
+                    drivetrain="AWD",
+                    msrp_cap=42000,
+                    target_otd=41000,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                inventory_dealer = Dealer(
+                    rooftop_name="Plano Honda",
+                    group_name="North Texas Auto",
+                    state="TX",
+                    city="Plano",
+                    franchise_brand="Honda",
+                    primary_domain="planohonda.com",
+                    contact_email="internet.sales@planohonda.com",
+                    response_score=0.7,
+                    active=True,
+                )
+                fallback_dealer = Dealer(
+                    rooftop_name="Austin Honda",
+                    group_name="Austin Auto Group",
+                    state="TX",
+                    city="Austin",
+                    franchise_brand="Honda",
+                    primary_domain="austinhonda.com",
+                    contact_email="internet.sales@austinhonda.com",
+                    response_score=0.95,
+                    active=True,
+                )
+                session.add_all([buyer, request, inventory_dealer, fallback_dealer])
+                await session.flush()
+
+                session.add(
+                    InventoryUnit(
+                        dealer_id=inventory_dealer.id,
+                        year_range="2025",
+                        make="Honda",
+                        model="CR-V",
+                        trim="Sport Touring",
+                        drivetrain="AWD",
+                        vin="2HKRS6H90SH123456",
+                        stock_number="PH-101",
+                        msrp=39895,
+                        advertised_price=39495,
+                        listing_url="https://planohonda.com/new/2HKRS6H90SH123456",
+                        availability_status="in_stock",
+                        source="seeded_test",
+                    )
+                )
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+                await session.commit()
+
+                conversation_result = await session.execute(
+                    select(Conversation).where(Conversation.vehicle_request_id == request.id).order_by(Conversation.id.asc())
+                )
+                message_result = await session.execute(
+                    select(Message).join(Conversation, Conversation.id == Message.conversation_id).order_by(Message.id.asc())
+                )
+                audit_result = await session.execute(
+                    select(AuditEvent)
+                    .where(
+                        AuditEvent.entity_type == "vehicle_request",
+                        AuditEvent.entity_id == str(request.id),
+                    )
+                    .order_by(AuditEvent.id.asc())
+                )
+                conversations = conversation_result.scalars().all()
+                messages = message_result.scalars().all()
+                events = audit_result.scalars().all()
+
+                assert bootstrapped_count == 2
+                assert len(conversations) == 2
+                assert conversations[0].dealer_id == inventory_dealer.id
+                assert "VIN 2HKRS6H90SH123456" in messages[0].body_text
+                assert any(event.event_type == "dealer_sourcing.coverage_evaluated" for event in events)
+                assert any(
+                    event.event_type == "dealer_sourcing.dealer_bootstrapped"
+                    and event.payload_json.get("inventory_vin") == "2HKRS6H90SH123456"
+                    for event in events
+                )
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
     asyncio.run(scenario())

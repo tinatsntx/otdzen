@@ -1,12 +1,14 @@
 import asyncio
+from datetime import datetime
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from packages.core.enums import ConversationChannel, ConversationState, FinanceMode, MessageDirection, RequestStatus
 from packages.db.database import Base, get_db
-from packages.db.models import Buyer
+from packages.db.models import Buyer, Conversation, Dealer, InventoryUnit, Message, VehicleRequest
 from packages.schemas.core import VehicleCatalogOptionsOut, VehiclePricingGuidanceOut
 from services.api.main import app
 from services.api.security import reset_rate_limit_store
@@ -252,6 +254,132 @@ def test_vehicle_catalog_service_limits_make_list_to_major_us_brands(monkeypatch
         assert payload.options == ["Honda", "Ram", "Tesla", "Toyota"]
         assert payload.source == "otdzen_us_major_makes"
         assert payload.allow_custom is True
+
+    asyncio.run(scenario())
+
+
+def test_request_coverage_endpoint_returns_inventory_and_outreach_status(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(
+                    id=1,
+                    email="buyer@example.com",
+                    legal_name="Buyer",
+                    home_state="TX",
+                    active=True,
+                )
+                request = VehicleRequest(
+                    id=1,
+                    buyer_id=1,
+                    purchase_state="TX",
+                    make="Honda",
+                    model="CR-V",
+                    trim="Sport Touring",
+                    year_range="2025",
+                    drivetrain="AWD",
+                    msrp_cap=42000,
+                    target_otd=41000,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.AWAITING_QUOTES,
+                )
+                dealer = Dealer(
+                    id=1,
+                    rooftop_name="Plano Honda",
+                    group_name="North Texas Auto",
+                    state="TX",
+                    city="Plano",
+                    franchise_brand="Honda",
+                    primary_domain="planohonda.com",
+                    contact_email="internet.sales@planohonda.com",
+                    response_score=0.8,
+                    active=True,
+                )
+                session.add_all([buyer, request, dealer])
+                await session.flush()
+                session.add(
+                    InventoryUnit(
+                        dealer_id=dealer.id,
+                        year_range="2025",
+                        make="Honda",
+                        model="CR-V",
+                        trim="Sport Touring",
+                        drivetrain="AWD",
+                        vin="2HKRS6H90SH123456",
+                        stock_number="PH-101",
+                        msrp=39895,
+                        advertised_price=39495,
+                        listing_url="https://planohonda.com/new/2HKRS6H90SH123456",
+                        availability_status="in_stock",
+                        source="seeded_test",
+                    )
+                )
+                conversation = Conversation(
+                    buyer_id=buyer.id,
+                    dealer_id=dealer.id,
+                    vehicle_request_id=request.id,
+                    channel=ConversationChannel.EMAIL,
+                    state=ConversationState.AWAITING_DEALER,
+                    last_message_at=datetime.utcnow(),
+                )
+                session.add(conversation)
+                await session.flush()
+                session.add(
+                    Message(
+                        conversation_id=conversation.id,
+                        direction=MessageDirection.OUTBOUND,
+                        channel=ConversationChannel.EMAIL,
+                        subject="Inquiry: 2025 Honda CR-V VIN 2HKRS6H90SH123456",
+                        body_text="Please quote this in-stock unit.",
+                        to_address=dealer.contact_email,
+                        sent_at=datetime.utcnow(),
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+            reset_rate_limit_store()
+            client = _client()
+            headers = {
+                "x-otdzen-internal-key": "topsecret",
+                "x-otdzen-buyer-id": "1",
+                "x-otdzen-buyer-email": "buyer@example.com",
+                "x-otdzen-buyer-name": "Buyer",
+            }
+
+            response = client.get("/api/vehicle-requests/1/coverage", headers=headers)
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["purchase_state"] == "TX"
+            assert payload["in_search_area_dealers"] == 1
+            assert payload["dealers_contacted"] == 1
+            assert len(payload["dealers"]) == 1
+            assert payload["dealers"][0]["dealer"]["rooftop_name"] == "Plano Honda"
+            assert payload["dealers"][0]["inventory_match_count"] == 1
+            assert payload["dealers"][0]["inventory_units"][0]["vin"] == "2HKRS6H90SH123456"
+            assert payload["dealers"][0]["outreach_status"] == "awaiting_reply"
+        finally:
+            reset_rate_limit_store()
+            app.dependency_overrides.clear()
+            await engine.dispose()
 
     asyncio.run(scenario())
 

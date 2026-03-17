@@ -52,6 +52,51 @@ export interface DealerRecord {
   active: boolean;
 }
 
+export interface InventoryUnitRecord {
+  id: number;
+  dealer_id: number;
+  year_range: string | null;
+  make: string | null;
+  model: string | null;
+  trim: string | null;
+  drivetrain: string | null;
+  vin: string | null;
+  stock_number: string | null;
+  msrp: number | null;
+  advertised_price: number | null;
+  listing_url: string | null;
+  availability_status: string | null;
+  source: string | null;
+  source_metadata: Record<string, unknown>;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+}
+
+export interface RequestCoverageDealerRecord {
+  dealer: DealerRecord;
+  within_search_area: boolean;
+  approximate_distance_miles: number | null;
+  inventory_match_count: number;
+  inventory_units: InventoryUnitRecord[];
+  conversation_id: number | null;
+  outreach_status: string;
+  latest_sent_at: string | null;
+  last_activity_at: string | null;
+  quote_count: number;
+  status_reason: string | null;
+}
+
+export interface RequestCoverageRecord {
+  purchase_state: string | null;
+  radius_miles: number | null;
+  search_expanded: boolean;
+  total_matching_dealers: number;
+  in_search_area_dealers: number;
+  exact_inventory_dealers: number;
+  dealers_contacted: number;
+  dealers: RequestCoverageDealerRecord[];
+}
+
 export interface MessageRecord {
   id: number;
   direction: "outbound" | "inbound";

@@ -1,13 +1,15 @@
 import Link from "next/link";
-import { ArrowLeft, CarFront, FileStack, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CarFront, FileStack, Fingerprint, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
 import MessageAction from "@/components/MessageAction";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
 import type {
+  AuditEventRecord,
   ArtifactRecord,
   CompareBoardRow,
   ConversationRecord,
+  RequestCoverageRecord,
   StrategyResponse,
   VehicleRequestSummary,
 } from "@/lib/types";
@@ -59,17 +61,39 @@ async function getStrategy(id: string) {
   }
 }
 
+async function getRequestCoverage(id: string) {
+  try {
+    return await fetchApiJson<RequestCoverageRecord>(`/api/vehicle-requests/${id}/coverage`);
+  } catch (error) {
+    console.error("Failed to fetch request coverage:", error);
+    return null;
+  }
+}
+
+async function getRequestActivity(id: string) {
+  try {
+    return (await fetchApiJson<AuditEventRecord[]>(`/api/vehicle-requests/${id}/activity`)) ?? [];
+  } catch (error) {
+    console.error("Failed to fetch request activity:", error);
+    return [];
+  }
+}
+
 export default async function RequestDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const request = await getRequestDetail(id);
-  const conversations = await getRequestConversations(id);
-  const artifacts = await getRequestArtifacts(id);
-  const compareTable = await getCompareTable(id);
-  const strategy = await getStrategy(id);
+  const [request, conversations, artifacts, compareTable, strategy, coverage, activity] = await Promise.all([
+    getRequestDetail(id),
+    getRequestConversations(id),
+    getRequestArtifacts(id),
+    getCompareTable(id),
+    getStrategy(id),
+    getRequestCoverage(id),
+    getRequestActivity(id),
+  ]);
 
   if (!request) {
     return (
@@ -315,6 +339,148 @@ export default async function RequestDetailPage({
           <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-5 shadow-lg backdrop-blur-sm">
             <div className="mb-4 flex items-center gap-3">
               <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
+                <MessagesSquare className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold text-white">Dealer coverage</h3>
+                <p className="text-sm text-slate-400">
+                  Exact units, search-area eligibility, and live outreach status.
+                </p>
+              </div>
+            </div>
+
+            {coverage ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <Metric label="Matching dealers" value={coverage.total_matching_dealers.toString()} />
+                  <Metric label="In search area" value={coverage.in_search_area_dealers.toString()} />
+                  <Metric label="Exact inventory" value={coverage.exact_inventory_dealers.toString()} />
+                  <Metric label="Threads started" value={coverage.dealers_contacted.toString()} />
+                </div>
+
+                {coverage.search_expanded ? (
+                  <p className="mt-4 rounded-2xl border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-sm text-amber-100">
+                    No matching dealers were found inside the current search area, so sourcing expanded to the wider roster.
+                  </p>
+                ) : null}
+
+                <div className="mt-4 space-y-3">
+                  {coverage.dealers.length === 0 ? (
+                    <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-slate-500">
+                      No eligible dealer coverage is available for this request yet.
+                    </div>
+                  ) : (
+                    coverage.dealers.map((entry) => (
+                      <article key={entry.dealer.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-semibold text-white">{entry.dealer.rooftop_name}</p>
+                            <p className="mt-1 text-xs text-slate-400">
+                              {entry.dealer.city}, {entry.dealer.state}
+                              {entry.within_search_area ? " | In search area" : " | Expanded roster"}
+                              {formatDealerDistance(entry.approximate_distance_miles)}
+                            </p>
+                          </div>
+                          <span className={coverageStatusClassName(entry.outreach_status)}>
+                            {formatCoverageStatusLabel(entry.outreach_status)}
+                          </span>
+                        </div>
+
+                        {entry.inventory_units.length > 0 ? (
+                          <div className="mt-3 space-y-2">
+                            {entry.inventory_units.map((unit) => (
+                              <div key={unit.id} className="rounded-2xl border border-[var(--brand-teal)]/15 bg-black/20 p-3">
+                                <p className="text-sm font-medium text-white">
+                                  {unit.year_range} {unit.make} {unit.model} {unit.trim}
+                                </p>
+                                <p className="mt-1 text-xs text-slate-400">
+                                  {unit.vin ? `VIN ${unit.vin}` : "VIN not shown"}
+                                  {unit.stock_number ? ` | Stock ${unit.stock_number}` : ""}
+                                  {unit.drivetrain ? ` | ${unit.drivetrain}` : ""}
+                                </p>
+                                <p className="mt-2 text-xs text-slate-300">
+                                  Asking {formatMoney(unit.advertised_price)} | MSRP {formatMoney(unit.msrp)}
+                                </p>
+                                {unit.listing_url ? (
+                                  <Link
+                                    href={unit.listing_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="mt-2 inline-flex text-xs text-[var(--brand-teal)] hover:underline"
+                                  >
+                                    Open listing
+                                  </Link>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+
+                        {entry.status_reason ? (
+                          <p className="mt-3 text-xs leading-6 text-slate-400">{entry.status_reason}</p>
+                        ) : null}
+
+                        <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-500">
+                          {entry.latest_sent_at ? <span>Last sent {formatTimestamp(entry.latest_sent_at)}</span> : null}
+                          {entry.last_activity_at ? <span>Last activity {formatTimestamp(entry.last_activity_at)}</span> : null}
+                          {entry.quote_count > 0 ? <span>{entry.quote_count} quote(s)</span> : null}
+                        </div>
+                      </article>
+                    ))
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-slate-500">
+                Dealer coverage is unavailable right now.
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-5 shadow-lg backdrop-blur-sm">
+            <div className="mb-4 flex items-center gap-3">
+              <div className="rounded-2xl bg-emerald-300/10 p-3 text-emerald-300">
+                <Fingerprint className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold text-white">Request activity</h3>
+                <p className="text-sm text-slate-400">
+                  The live sourcing and outreach timeline for this request.
+                </p>
+              </div>
+            </div>
+
+            {activity.length === 0 ? (
+              <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-slate-500">
+                No request activity has been recorded yet.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {activity.slice(0, 10).map((event) => (
+                  <article key={event.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-white">{formatEventLabel(event.event_type)}</p>
+                        <p className="mt-1 text-xs text-slate-400">
+                          {event.actor_label} | {event.entity_type} #{event.entity_id}
+                        </p>
+                      </div>
+                      <p className="text-xs text-slate-500">{formatTimestamp(event.created_at)}</p>
+                    </div>
+                    {Object.keys(event.payload_json ?? {}).length > 0 ? (
+                      <pre className="mt-3 overflow-x-auto rounded-2xl border border-white/5 bg-black/20 p-3 text-[11px] leading-6 text-slate-300">
+                        {JSON.stringify(event.payload_json, null, 2)}
+                      </pre>
+                    ) : null}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-5 shadow-lg backdrop-blur-sm">
+            <div className="mb-4 flex items-center gap-3">
+              <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
                 <FileStack className="h-5 w-5" />
               </div>
               <div>
@@ -392,4 +558,56 @@ function formatMoney(value: number | null | undefined) {
     return "--";
   }
   return `$${value.toLocaleString()}`;
+}
+
+function formatTimestamp(value: string | null) {
+  if (!value) {
+    return "Unknown time";
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.valueOf())) {
+    return value;
+  }
+  return parsed.toLocaleString("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function formatEventLabel(value: string) {
+  return value.replace(/\./g, " | ").replace(/_/g, " ");
+}
+
+function formatCoverageStatusLabel(value: string) {
+  const labels: Record<string, string> = {
+    inventory_verified: "Inventory verified",
+    not_contacted: "Ready to source",
+    draft_ready: "Draft ready",
+    awaiting_reply: "Sent",
+    dealer_replied: "Dealer replied",
+    quote_received: "Quote received",
+    thread_started: "Thread started",
+  };
+  return labels[value] ?? value.replace(/_/g, " ");
+}
+
+function coverageStatusClassName(value: string) {
+  const base = "inline-flex rounded-full border px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em]";
+  const palette: Record<string, string> = {
+    inventory_verified: "border-sky-300/20 bg-sky-300/10 text-sky-200",
+    not_contacted: "border-white/10 bg-black/20 text-slate-300",
+    draft_ready: "border-amber-300/20 bg-amber-300/10 text-amber-100",
+    awaiting_reply: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
+    dealer_replied: "border-emerald-300/20 bg-emerald-300/10 text-emerald-200",
+    quote_received: "border-emerald-300/20 bg-emerald-300/10 text-emerald-200",
+    thread_started: "border-white/10 bg-black/20 text-slate-300",
+  };
+  return `${base} ${palette[value] ?? palette.thread_started}`;
+}
+
+function formatDealerDistance(value: number | null) {
+  if (value === null || value === undefined || value <= 0) {
+    return "";
+  }
+  return ` | ~${Math.round(value)} mi`;
 }

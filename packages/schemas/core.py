@@ -81,6 +81,51 @@ class VehicleRequestSummaryOut(VehicleRequestOut):
     best_clean_otd: float | None = None
 
 
+class InventoryUnitOut(BaseModel):
+    id: int
+    dealer_id: int
+    year_range: str | None = None
+    make: str | None = None
+    model: str | None = None
+    trim: str | None = None
+    drivetrain: str | None = None
+    vin: str | None = None
+    stock_number: str | None = None
+    msrp: float | None = None
+    advertised_price: float | None = None
+    listing_url: str | None = None
+    availability_status: str | None = None
+    source: str | None = None
+    source_metadata: Dict[str, Any] = Field(default_factory=dict)
+    first_seen_at: datetime | None = None
+    last_seen_at: datetime | None = None
+
+
+class RequestCoverageDealerOut(BaseModel):
+    dealer: Dict[str, Any]
+    within_search_area: bool
+    approximate_distance_miles: float | None = None
+    inventory_match_count: int = 0
+    inventory_units: list[InventoryUnitOut] = Field(default_factory=list)
+    conversation_id: int | None = None
+    outreach_status: str
+    latest_sent_at: datetime | None = None
+    last_activity_at: datetime | None = None
+    quote_count: int = 0
+    status_reason: str | None = None
+
+
+class RequestCoverageOut(BaseModel):
+    purchase_state: str | None = None
+    radius_miles: int | None = None
+    search_expanded: bool = False
+    total_matching_dealers: int = 0
+    in_search_area_dealers: int = 0
+    exact_inventory_dealers: int = 0
+    dealers_contacted: int = 0
+    dealers: list[RequestCoverageDealerOut] = Field(default_factory=list)
+
+
 class FeeLineOut(BaseModel):
     type: FeeLineType
     label: str
