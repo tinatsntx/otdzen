@@ -20,6 +20,7 @@ from packages.core.enums import (
     QuoteStatus,
     RequestStatus,
 )
+from packages.core.us_states import normalize_us_state_code
 from packages.db.database import get_db
 from packages.db.models import (
     ApprovalGate,
@@ -67,7 +68,11 @@ from services.ingest.persistence import persist_quote_parse
 from services.messaging.adapter import email_adapter
 from services.messaging.threading import extract_thread_headers, match_conversation_for_inbound
 from services.orchestrator.counter import evaluate_quote_and_draft_counter
-from services.orchestrator.sourcing import source_dealers_for_request
+from services.orchestrator.sourcing import (
+    resolve_request_purchase_state,
+    source_dealers_for_request,
+    summarize_request_dealer_coverage,
+)
 from services.policy.middleware import policy_service
 from services.pricing.clean_otd import QuoteFinancials, quote_financials_from_models
 from services.pricing.money import cents_to_float
@@ -328,12 +333,84 @@ async def request_best_clean_otd(db: AsyncSession, request_id: int) -> float | N
     return cents_to_float(best_cents)
 
 
+def build_request_status_note(
+    vehicle_request: VehicleRequest,
+    *,
+    purchase_state: str | None,
+    matching_dealer_count: int,
+    in_state_dealer_count: int,
+    dealers_contacted: int,
+    effective_status: RequestStatus,
+) -> str | None:
+    if effective_status == RequestStatus.NO_DEALER_COVERAGE:
+        if purchase_state:
+            return (
+                f"No active {vehicle_request.make} dealer contacts are available for {purchase_state} yet. "
+                "Update the search area or add a dealer to continue."
+            )
+        return f"No active {vehicle_request.make} dealer contacts are available in the roster yet."
+
+    if (
+        purchase_state
+        and matching_dealer_count > 0
+        and in_state_dealer_count == 0
+        and dealers_contacted > 0
+    ):
+        return (
+            f"No in-state {vehicle_request.make} contacts were available in {purchase_state}, "
+            "so outreach expanded to the wider U.S. roster."
+        )
+
+    return None
+
+
+async def summarize_request_status(
+    db: AsyncSession,
+    vehicle_request: VehicleRequest,
+    *,
+    dealers_contacted: int,
+) -> tuple[RequestStatus, str | None, str | None]:
+    purchase_state = await resolve_request_purchase_state(vehicle_request, db)
+    coverage = await summarize_request_dealer_coverage(vehicle_request, db)
+
+    effective_status = vehicle_request.status
+    if dealers_contacted > 0 and vehicle_request.status in {
+        RequestStatus.SOURCING,
+        RequestStatus.NO_DEALER_COVERAGE,
+    }:
+        effective_status = RequestStatus.AWAITING_QUOTES
+    elif dealers_contacted == 0:
+        if vehicle_request.status in {RequestStatus.SOURCING, RequestStatus.NO_DEALER_COVERAGE} and coverage.matching_dealer_count == 0:
+            effective_status = RequestStatus.NO_DEALER_COVERAGE
+        elif vehicle_request.status == RequestStatus.NO_DEALER_COVERAGE and coverage.matching_dealer_count > 0:
+            effective_status = RequestStatus.SOURCING
+
+    status_note = build_request_status_note(
+        vehicle_request,
+        purchase_state=purchase_state,
+        matching_dealer_count=coverage.matching_dealer_count,
+        in_state_dealer_count=coverage.in_state_dealer_count,
+        dealers_contacted=dealers_contacted,
+        effective_status=effective_status,
+    )
+    return effective_status, purchase_state, status_note
+
+
 async def serialize_vehicle_request_summary(
     db: AsyncSession,
     vehicle_request: VehicleRequest,
 ) -> dict[str, Any]:
     serialized_request = serialize_model(vehicle_request)
-    serialized_request["dealers_contacted"] = await request_dealers_contacted(db, vehicle_request.id)
+    dealers_contacted = await request_dealers_contacted(db, vehicle_request.id)
+    effective_status, purchase_state, status_note = await summarize_request_status(
+        db,
+        vehicle_request,
+        dealers_contacted=dealers_contacted,
+    )
+    serialized_request["status"] = effective_status.value
+    serialized_request["purchase_state"] = purchase_state
+    serialized_request["status_note"] = status_note
+    serialized_request["dealers_contacted"] = dealers_contacted
     serialized_request["best_otd"] = await request_best_otd(db, vehicle_request.id)
     serialized_request["best_clean_otd"] = await request_best_clean_otd(db, vehicle_request.id)
     return serialized_request
@@ -898,19 +975,25 @@ async def create_vehicle_request(
 
     buyer_record = await db.get(Buyer, buyer_id)
     if buyer_record is None:
+        fallback_purchase_state = normalize_us_state_code(req.purchase_state) or "TX"
         buyer_record = Buyer(
             id=buyer_id,
             email=f"buyer{buyer_id}@mock.com",
             legal_name=request.headers.get(BUYER_NAME_HEADER, "Deal Rescue Buyer") or "Deal Rescue Buyer",
-            home_state="TX",
+            home_state=fallback_purchase_state,
             active=True,
         )
         db.add(buyer_record)
         await db.flush()
 
+    purchase_state = normalize_us_state_code(req.purchase_state) or normalize_us_state_code(buyer_record.home_state)
+    if purchase_state is None:
+        raise HTTPException(status_code=400, detail="Purchase state is required to source nearby dealers")
+
     db_request = VehicleRequest(
-        **req.model_dump(exclude={"buyer_id"}),
+        **req.model_dump(exclude={"buyer_id", "purchase_state"}),
         buyer_id=buyer_record.id,
+        purchase_state=purchase_state,
         status=RequestStatus.SOURCING,
     )
     db.add(db_request)
@@ -925,6 +1008,7 @@ async def create_vehicle_request(
         entity_id=str(db_request.id),
         payload={
             "buyer_id": db_request.buyer_id,
+            "purchase_state": db_request.purchase_state,
             "make": db_request.make,
             "model": db_request.model,
             "trim": db_request.trim,

@@ -159,15 +159,22 @@ class VehicleCatalogService:
     async def _load_makes(self) -> VehicleCatalogOptionsOut:
         payload = await self._fetch_nhtsa_json("GetAllMakes")
         results = payload.get("Results", []) if isinstance(payload, dict) else []
-        options = _normalize_options(
-            [
-                str(item.get("Make_Name", "")).strip()
-                for item in results
-                if isinstance(item, dict)
-            ]
-        )
-        if options:
-            return VehicleCatalogOptionsOut(options=options, source="nhtsa_vpic", allow_custom=False)
+        available_keys = {
+            str(item.get("Make_Name", "")).strip().casefold()
+            for item in results
+            if isinstance(item, dict)
+        }
+        filtered_options = [
+            make
+            for make in DEFAULT_MAKES
+            if make.casefold() in available_keys
+        ]
+        if filtered_options:
+            return VehicleCatalogOptionsOut(
+                options=filtered_options,
+                source="otdzen_us_major_makes",
+                allow_custom=True,
+            )
         return VehicleCatalogOptionsOut(options=DEFAULT_MAKES, source="otdzen_fallback", allow_custom=True)
 
     async def _load_models(self, *, make: str, year: str) -> VehicleCatalogOptionsOut:

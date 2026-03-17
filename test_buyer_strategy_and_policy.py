@@ -73,6 +73,72 @@ def test_buyer_register_and_login(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_create_vehicle_request_uses_buyer_home_state_and_surfaces_no_coverage(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                session.add(
+                    Buyer(
+                        id=1,
+                        email="buyer@example.com",
+                        legal_name="Buyer",
+                        home_state="TX",
+                        active=True,
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            client = _client()
+            response = client.post(
+                "/api/vehicle-requests",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-buyer-id": "1",
+                    "x-otdzen-buyer-email": "buyer@example.com",
+                    "x-otdzen-buyer-name": "Buyer",
+                },
+                json={
+                    "year_range": "2026",
+                    "make": "Subaru",
+                    "model": "Outback",
+                    "trim": "Touring XT",
+                    "drivetrain": "AWD",
+                    "msrp_cap": 45000,
+                    "target_otd": 43000,
+                    "finance_mode": "cash",
+                    "radius_miles": 100,
+                    "notes": "Need a clean quote.",
+                },
+            )
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["purchase_state"] == "TX"
+            assert payload["status"] == "needs_dealer_coverage"
+            assert "Subaru dealer contacts" in payload["status_note"]
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_strategy_endpoint_returns_deterministic_thresholds(monkeypatch):
     async def scenario():
         engine = create_async_engine(

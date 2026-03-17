@@ -37,6 +37,7 @@ class VehicleCatalogOptionsOut(BaseModel):
 
 class VehicleRequestCreate(BaseModel):
     buyer_id: int | None = None
+    purchase_state: str | None = Field(default=None, min_length=2, max_length=2)
     year_range: str
     make: str
     model: str

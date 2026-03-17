@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeft, CarFront, FileStack, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
 import MessageAction from "@/components/MessageAction";
+import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
 import type {
   ArtifactRecord,
@@ -104,9 +105,15 @@ export default async function RequestDetailPage({
             Target OTD: <span className="text-white">${request.target_otd.toLocaleString()}</span> | Mode:{" "}
             <span className="capitalize text-white">{request.finance_mode}</span>
           </p>
+          <p className="mt-2 text-sm text-slate-400">
+            {formatRequestSearchArea(request) ?? "Search area not set"}
+          </p>
+          {request.status_note ? (
+            <p className="mt-2 max-w-3xl text-sm text-slate-300">{request.status_note}</p>
+          ) : null}
         </div>
         <div className="rounded-full border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 px-4 py-2 text-sm font-medium capitalize text-[var(--brand-teal)]">
-          Status: {request.status.replace(/_/g, " ")}
+          Status: {formatRequestStatusLabel(request.status)}
         </div>
       </header>
 
@@ -170,7 +177,7 @@ export default async function RequestDetailPage({
 
             {compareTable.length === 0 ? (
               <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-6 text-sm text-slate-500">
-                Awaiting dealer quotes or uploaded artifacts.
+                {request.status_note ?? "Awaiting dealer quotes or uploaded artifacts."}
               </div>
             ) : (
               <div className="overflow-hidden rounded-[1.3rem] border border-white/10">
@@ -222,7 +229,7 @@ export default async function RequestDetailPage({
               <div className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.78)] p-8 text-center backdrop-blur-sm">
                 <p className="text-slate-300">No dealer threads yet.</p>
                 <p className="mt-2 text-sm text-slate-500">
-                  Create matching dealers or upload quote artifacts to populate the rescue flow.
+                  {request.status_note ?? "Create matching dealers or upload quote artifacts to populate the rescue flow."}
                 </p>
               </div>
             ) : (

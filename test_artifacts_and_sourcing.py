@@ -61,6 +61,7 @@ def test_persist_quote_parse_supersedes_existing_quote_and_updates_request():
                 )
                 request = VehicleRequest(
                     buyer_id=1,
+                    purchase_state="TX",
                     make="Honda",
                     model="CR-V",
                     trim="Sport Touring",
@@ -168,6 +169,7 @@ def test_source_dealers_uses_existing_registry_contacts():
                 buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
                 request = VehicleRequest(
                     buyer_id=1,
+                    purchase_state="TX",
                     make="Honda",
                     model="CR-V",
                     trim="Sport Touring",
@@ -217,6 +219,17 @@ def test_source_dealers_uses_existing_registry_contacts():
                             active=True,
                         ),
                         Dealer(
+                            rooftop_name="Los Angeles Honda",
+                            group_name="West Coast Auto",
+                            state="CA",
+                            city="Los Angeles",
+                            franchise_brand="Honda",
+                            primary_domain="lahonda.com",
+                            contact_email="internet.sales@lahonda.com",
+                            response_score=0.99,
+                            active=True,
+                        ),
+                        Dealer(
                             rooftop_name="Closed Honda",
                             group_name="Closed Group",
                             state="TX",
@@ -237,13 +250,59 @@ def test_source_dealers_uses_existing_registry_contacts():
                 conversation_result = await session.execute(select(Conversation))
                 message_result = await session.execute(select(Message))
                 refreshed_request = await session.get(VehicleRequest, request.id)
+                conversations = conversation_result.scalars().all()
+                first_conversation = conversations[0]
+                dealer = await session.get(Dealer, first_conversation.dealer_id)
 
-                assert len(dealer_result.scalars().all()) == 4
-                assert len(conversation_result.scalars().all()) == 1
+                assert len(dealer_result.scalars().all()) == 5
+                assert first_conversation is not None
+                assert len(conversations) == 1
                 assert len(message_result.scalars().all()) == 1
                 assert bootstrapped_count == 1
                 assert refreshed_request is not None
                 assert refreshed_request.status == RequestStatus.AWAITING_QUOTES
+                assert dealer is not None
+                assert dealer.state == "TX"
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_source_dealers_marks_request_as_needing_coverage_when_no_contacts_exist():
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer", home_state="TX")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    make="Subaru",
+                    model="Outback",
+                    trim="Touring XT",
+                    year_range="2025",
+                    drivetrain="AWD",
+                    msrp_cap=45000,
+                    target_otd=43000,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                session.add_all([buyer, request])
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+                refreshed_request = await session.get(VehicleRequest, request.id)
+
+                assert bootstrapped_count == 0
+                assert refreshed_request is not None
+                assert refreshed_request.status == RequestStatus.NO_DEALER_COVERAGE
         finally:
             await engine.dispose()
 

@@ -1,9 +1,11 @@
 import logging
+from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from packages.db.models import Conversation, Dealer, Message, VehicleRequest
+from packages.core.us_states import normalize_us_state_code
+from packages.db.models import Buyer, Conversation, Dealer, Message, VehicleRequest
 from packages.core.enums import (
     ConversationChannel,
     ConversationState,
@@ -13,31 +15,94 @@ from packages.core.enums import (
 
 logger = logging.getLogger("otdzen.sourcing")
 
+@dataclass(frozen=True)
+class DealerCoverageSummary:
+    preferred_state: str | None
+    matching_dealer_count: int
+    in_state_dealer_count: int
+
+
+async def resolve_request_purchase_state(request: VehicleRequest, db: AsyncSession) -> str | None:
+    explicit_state = normalize_us_state_code(getattr(request, "purchase_state", None))
+    if explicit_state:
+        return explicit_state
+
+    buyer_id = getattr(request, "buyer_id", None)
+    if buyer_id is None:
+        return None
+
+    buyer = await db.get(Buyer, buyer_id)
+    return normalize_us_state_code(buyer.home_state if buyer is not None else None)
+
+
+async def summarize_request_dealer_coverage(request: VehicleRequest, db: AsyncSession) -> DealerCoverageSummary:
+    preferred_state = await resolve_request_purchase_state(request, db)
+    result = await db.execute(
+        select(Dealer.state)
+        .where(
+            func.lower(Dealer.franchise_brand) == request.make.strip().lower(),
+            Dealer.active.is_(True),
+            Dealer.contact_email.is_not(None),
+        )
+    )
+    dealer_states = [normalize_us_state_code(state) for state in result.scalars().all()]
+    in_state_dealer_count = 0
+    if preferred_state:
+        in_state_dealer_count = sum(1 for dealer_state in dealer_states if dealer_state == preferred_state)
+    return DealerCoverageSummary(
+        preferred_state=preferred_state,
+        matching_dealer_count=len(dealer_states),
+        in_state_dealer_count=in_state_dealer_count,
+    )
+
+
 async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
     """
     Finds active dealer contacts for the requested brand and bootstraps real outreach drafts.
     """
-    if request.status != RequestStatus.SOURCING:
+    if request.status not in {RequestStatus.SOURCING, RequestStatus.NO_DEALER_COVERAGE}:
         logger.warning(f"Request {request.id} is not in SOURCING state. Skipping.")
         return 0
 
-    logger.info(f"Sourcing dealers for Request {request.id} ({request.year_range} {request.make} {request.model})")
+    coverage = await summarize_request_dealer_coverage(request, db)
+    logger.info(
+        "Sourcing dealers for Request %s (%s %s %s) in %s",
+        request.id,
+        request.year_range,
+        request.make,
+        request.model,
+        coverage.preferred_state or "national roster",
+    )
 
-    dealer_result = await db.execute(
+    dealer_query = (
         select(Dealer)
         .where(
             func.lower(Dealer.franchise_brand) == request.make.strip().lower(),
             Dealer.active.is_(True),
             Dealer.contact_email.is_not(None),
         )
-        .order_by(Dealer.response_score.desc(), Dealer.id.asc())
-        .limit(8)
     )
+    if coverage.preferred_state and coverage.in_state_dealer_count > 0:
+        dealer_query = dealer_query.where(func.lower(Dealer.state) == coverage.preferred_state.lower())
+        dealer_query = dealer_query.order_by(Dealer.response_score.desc(), Dealer.id.asc())
+    elif coverage.preferred_state:
+        dealer_query = dealer_query.order_by(
+            case(
+                (func.lower(Dealer.state) == coverage.preferred_state.lower(), 0),
+                else_=1,
+            ),
+            Dealer.response_score.desc(),
+            Dealer.id.asc(),
+        )
+    else:
+        dealer_query = dealer_query.order_by(Dealer.response_score.desc(), Dealer.id.asc())
+    dealer_result = await db.execute(dealer_query.limit(8))
     dealers_to_contact = dealer_result.scalars().all()
 
-    if not dealers_to_contact:
+    if coverage.matching_dealer_count == 0:
         logger.info("No active dealer contacts found for %s on request %s", request.make, request.id)
-        await db.commit()
+        request.status = RequestStatus.NO_DEALER_COVERAGE
+        await db.flush()
         return 0
 
     existing_result = await db.execute(
@@ -91,9 +156,9 @@ OTDZEN AI Buyer Agent (on behalf of client)
         db.add(msg)
         bootstrapped += 1
 
-    if bootstrapped:
+    if bootstrapped or existing_dealer_ids:
         request.status = RequestStatus.AWAITING_QUOTES
 
-    await db.commit()
+    await db.flush()
     logger.info("Successfully bootstrapped %s conversations for Request %s", bootstrapped, request.id)
     return bootstrapped

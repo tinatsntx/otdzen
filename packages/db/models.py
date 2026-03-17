@@ -47,6 +47,7 @@ class VehicleRequest(Base):
     __tablename__ = "vehicle_requests"
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"))
+    purchase_state = Column(String, nullable=True)
     make = Column(String)
     model = Column(String)
     trim = Column(String)

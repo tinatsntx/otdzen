@@ -10,6 +10,7 @@ export interface DashboardStats {
 export interface VehicleRequestSummary {
   id: number;
   buyer_id: number;
+  purchase_state: string | null;
   make: string;
   model: string;
   trim: string;
@@ -20,6 +21,7 @@ export interface VehicleRequestSummary {
   finance_mode: FinanceMode;
   radius_miles: number;
   status: string;
+  status_note?: string | null;
   dealers_contacted: number;
   best_otd: number | null;
   best_clean_otd: number | null;

@@ -9,6 +9,7 @@ class FinanceMode(str, enum.Enum):
 
 class RequestStatus(str, enum.Enum):
     SOURCING = "sourcing_candidates"
+    NO_DEALER_COVERAGE = "needs_dealer_coverage"
     CONVERSATIONS_BOOTSTRAPPED = "conversations_bootstrapped"
     AWAITING_QUOTES = "awaiting_dealer_quotes"
     QUOTE_PARSED = "quote_parsed"

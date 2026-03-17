@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowLeft, CarFront } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
 import type { VehicleCatalogOptionsResponse } from "@/lib/types";
+import { US_STATE_OPTIONS } from "@/lib/us-states";
 
 const DRIVETRAIN_OPTIONS = [
   { value: "", label: "Any / let the agent filter" },
@@ -42,6 +43,7 @@ export default function NewRequestPage() {
   const [trimSource, setTrimSource] = useState("manual_only");
 
   const [formData, setFormData] = useState({
+    purchase_state: "",
     year_range: "",
     make: "",
     model: "",
@@ -96,6 +98,39 @@ export default function NewRequestPage() {
     };
 
     void loadCatalog();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadBuyerSession = async () => {
+      try {
+        const response = await fetch("/api/buyer-session", {
+          method: "GET",
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          return;
+        }
+
+        const payload = (await response.json()) as {
+          buyer?: {
+            homeState?: string | null;
+          } | null;
+        };
+        const homeState = payload.buyer?.homeState?.trim().toUpperCase() ?? "";
+        if (!cancelled && homeState) {
+          setFormData((prev) => (prev.purchase_state ? prev : { ...prev, purchase_state: homeState }));
+        }
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
+    void loadBuyerSession();
     return () => {
       cancelled = true;
     };
@@ -204,6 +239,7 @@ export default function NewRequestPage() {
 
     try {
       const payload = {
+        purchase_state: formData.purchase_state,
         year_range: formData.year_range,
         make: formData.make,
         model: formData.model,
@@ -261,7 +297,7 @@ export default function NewRequestPage() {
         <div className="mb-6 rounded-[1.5rem] border border-white/10 bg-white/5 p-4 text-sm text-slate-300">
           <p className="font-semibold text-white">Catalog-assisted intake</p>
           <p className="mt-2 text-slate-400">
-            Make and model options refresh from the NHTSA vehicle catalog. Trim suggestions are AI-assisted and stay editable so rare trims do not block intake.
+            OTDZEN keeps the make list to major U.S. consumer brands, then refreshes models from the live NHTSA catalog. Your purchase state is required so dealer sourcing starts in the right market.
           </p>
         </div>
 
@@ -272,6 +308,33 @@ export default function NewRequestPage() {
         ) : null}
 
         <form onSubmit={handleSubmit} className="space-y-6">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+            <Field label="Purchase state" help="Dealer sourcing starts here before expanding wider.">
+              <select
+                required
+                name="purchase_state"
+                value={formData.purchase_state}
+                onChange={handleChange}
+                className={`${inputClassName} appearance-none`}
+              >
+                <option value="">Select state</option>
+                {US_STATE_OPTIONS.map((state) => (
+                  <option key={state.code} value={state.code}>
+                    {state.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Radius (Miles)" help="How far from the purchase state OTDZEN should search first.">
+              <select name="radius_miles" value={formData.radius_miles} onChange={handleChange} className={`${inputClassName} appearance-none`}>
+                <option value="50">Within 50 miles</option>
+                <option value="100">Within 100 miles</option>
+                <option value="250">Within 250 miles</option>
+                <option value="500">Within 500 miles</option>
+              </select>
+            </Field>
+          </div>
+
           <div className="grid grid-cols-1 gap-6 md:grid-cols-4">
             <Field label="Year">
               {yearOptions.length > 0 ? (
@@ -423,15 +486,7 @@ export default function NewRequestPage() {
             </Field>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            <Field label="Radius (Miles)">
-              <select name="radius_miles" value={formData.radius_miles} onChange={handleChange} className={`${inputClassName} appearance-none`}>
-                <option value="50">Within 50 miles</option>
-                <option value="100">Within 100 miles</option>
-                <option value="250">Within 250 miles</option>
-                <option value="500">Within 500 miles</option>
-              </select>
-            </Field>
+          <div className="grid grid-cols-1 gap-6">
             <Field label="Notes" help="Optional context the agent should preserve in dealer messaging.">
               <textarea
                 name="notes"

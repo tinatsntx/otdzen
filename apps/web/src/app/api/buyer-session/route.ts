@@ -157,6 +157,22 @@ async function registerAgainstBackend(
   });
 }
 
+export async function GET(request: NextRequest) {
+  const session = await getBuyerSession(request.cookies.get(BUYER_SESSION_COOKIE)?.value);
+  if (!session) {
+    return NextResponse.json({ buyer: null });
+  }
+
+  return NextResponse.json({
+    buyer: {
+      id: session.id,
+      email: session.email,
+      legalName: session.legalName,
+      homeState: session.homeState,
+    },
+  });
+}
+
 export async function POST(request: NextRequest) {
   const formData = await request.formData();
   const nextPath = sanitizeBuyerNextPath(`${formData.get("next") ?? DEFAULT_BUYER_APP_PATH}`);

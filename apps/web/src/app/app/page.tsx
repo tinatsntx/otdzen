@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowUpRight, CalendarClock, CarFront, FileText, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import ApprovalCard from "@/components/ApprovalCard";
+import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
 import type { ApprovalRecord, DashboardStats, VehicleRequestSummary } from "@/lib/types";
 
@@ -132,9 +133,15 @@ export default async function DashboardPage() {
                       <p className="text-sm text-slate-400">
                         Target OTD: ${request.target_otd.toLocaleString()} | {request.finance_mode}
                       </p>
+                      <p className="mt-1 text-sm text-slate-500">
+                        {formatRequestSearchArea(request) ?? "Search area not set"}
+                      </p>
+                      {request.status_note ? (
+                        <p className="mt-2 max-w-2xl text-sm text-slate-300">{request.status_note}</p>
+                      ) : null}
                     </div>
                     <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 px-2.5 py-0.5 text-xs font-medium capitalize text-[var(--brand-teal)]">
-                      {request.status.replace(/_/g, " ")}
+                      {formatRequestStatusLabel(request.status)}
                     </span>
                   </div>
 

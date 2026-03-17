@@ -165,3 +165,25 @@ def test_vehicle_catalog_endpoints_return_typed_options(monkeypatch):
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_vehicle_catalog_service_limits_make_list_to_major_us_brands(monkeypatch):
+    async def scenario():
+        async def fake_fetch(_path: str) -> dict[str, object]:
+            return {
+                "Results": [
+                    {"Make_Name": "Toyota"},
+                    {"Make_Name": "ASTON MARTIN"},
+                    {"Make_Name": "Honda"},
+                    {"Make_Name": "Tesla"},
+                ]
+            }
+
+        monkeypatch.setattr(vehicle_catalog_service, "_fetch_nhtsa_json", fake_fetch)
+        payload = await vehicle_catalog_service._load_makes()
+
+        assert payload.options == ["Honda", "Tesla", "Toyota"]
+        assert payload.source == "otdzen_us_major_makes"
+        assert payload.allow_custom is True
+
+    asyncio.run(scenario())
