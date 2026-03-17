@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, CarFront } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
-import type { VehicleCatalogOptionsResponse } from "@/lib/types";
+import type { VehicleCatalogOptionsResponse, VehiclePricingGuidanceResponse } from "@/lib/types";
 import { US_STATE_OPTIONS } from "@/lib/us-states";
+import { CURATED_VEHICLE_MAKES, sanitizeVehicleMakeOptions } from "@/lib/vehicle-catalog";
 
 const DRIVETRAIN_OPTIONS = [
   { value: "", label: "Any / let the agent filter" },
@@ -16,7 +17,7 @@ const DRIVETRAIN_OPTIONS = [
   { value: "RWD", label: "RWD" },
 ];
 
-async function fetchCatalogOptions(path: string): Promise<VehicleCatalogOptionsResponse> {
+async function fetchCatalogOptions<T>(path: string): Promise<T> {
   const response = await fetch(getApiUrl(path), {
     method: "GET",
     cache: "no-store",
@@ -26,7 +27,7 @@ async function fetchCatalogOptions(path: string): Promise<VehicleCatalogOptionsR
     throw new Error(`Catalog request failed with status ${response.status}`);
   }
 
-  return (await response.json()) as VehicleCatalogOptionsResponse;
+  return (await response.json()) as T;
 }
 
 export default function NewRequestPage() {
@@ -36,11 +37,19 @@ export default function NewRequestPage() {
   const [catalogBootstrapping, setCatalogBootstrapping] = useState(true);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [trimsLoading, setTrimsLoading] = useState(false);
+  const [pricingLoading, setPricingLoading] = useState(false);
   const [yearOptions, setYearOptions] = useState<string[]>([]);
   const [makeOptions, setMakeOptions] = useState<string[]>([]);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [trimOptions, setTrimOptions] = useState<string[]>([]);
   const [trimSource, setTrimSource] = useState("manual_only");
+  const [pricingGuidance, setPricingGuidance] = useState<VehiclePricingGuidanceResponse | null>(null);
+  const [pricingError, setPricingError] = useState<string | null>(null);
+  const manualOverrideKeysRef = useRef({
+    trimSelectionKey: "",
+    msrpSelectionKey: "",
+    targetSelectionKey: "",
+  });
 
   const [formData, setFormData] = useState({
     purchase_state: "",
@@ -55,6 +64,16 @@ export default function NewRequestPage() {
     radius_miles: "100",
     notes: "",
   });
+  const trimSelectionKey = buildTrimSelectionKey(formData.year_range, formData.make, formData.model);
+  const pricingSelectionKey = buildPricingSelectionKey(
+    formData.purchase_state,
+    formData.year_range,
+    formData.make,
+    formData.model,
+    formData.trim,
+    formData.finance_mode,
+    formData.radius_miles,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -63,15 +82,15 @@ export default function NewRequestPage() {
       setCatalogBootstrapping(true);
       try {
         const [yearsResponse, makesResponse] = await Promise.all([
-          fetchCatalogOptions("/api/vehicle-catalog/years"),
-          fetchCatalogOptions("/api/vehicle-catalog/makes"),
+          fetchCatalogOptions<VehicleCatalogOptionsResponse>("/api/vehicle-catalog/years"),
+          fetchCatalogOptions<VehicleCatalogOptionsResponse>("/api/vehicle-catalog/makes"),
         ]);
         if (cancelled) {
           return;
         }
 
         setYearOptions(yearsResponse.options);
-        setMakeOptions(makesResponse.options);
+        setMakeOptions(sanitizeVehicleMakeOptions(makesResponse.options));
         setCatalogError(null);
         setFormData((prev) => {
           if (prev.year_range) {
@@ -88,6 +107,7 @@ export default function NewRequestPage() {
       } catch (error) {
         console.error(error);
         if (!cancelled) {
+          setMakeOptions([...CURATED_VEHICLE_MAKES]);
           setCatalogError("The live catalog is temporarily unavailable. You can still enter vehicle details manually.");
         }
       } finally {
@@ -151,7 +171,7 @@ export default function NewRequestPage() {
       setModelsLoading(true);
       setModelOptions([]);
       try {
-        const response = await fetchCatalogOptions(
+        const response = await fetchCatalogOptions<VehicleCatalogOptionsResponse>(
           `/api/vehicle-catalog/models?make=${encodeURIComponent(formData.make)}&year=${encodeURIComponent(formData.year_range)}`,
         );
         if (!cancelled) {
@@ -188,15 +208,24 @@ export default function NewRequestPage() {
     }
 
     const loadTrims = async () => {
+      const currentTrimSelectionKey = buildTrimSelectionKey(formData.year_range, formData.make, formData.model);
       setTrimsLoading(true);
       setTrimOptions([]);
       try {
-        const response = await fetchCatalogOptions(
+        const response = await fetchCatalogOptions<VehicleCatalogOptionsResponse>(
           `/api/vehicle-catalog/trims?make=${encodeURIComponent(formData.make)}&model=${encodeURIComponent(formData.model)}&year=${encodeURIComponent(formData.year_range)}`,
         );
         if (!cancelled) {
           setTrimOptions(response.options);
           setTrimSource(response.source);
+          if (response.options.length > 0) {
+            setFormData((prev) => {
+              if (prev.trim || manualOverrideKeysRef.current.trimSelectionKey === currentTrimSelectionKey) {
+                return prev;
+              }
+              return { ...prev, trim: response.options[0] };
+            });
+          }
         }
       } catch (error) {
         console.error(error);
@@ -217,17 +246,132 @@ export default function NewRequestPage() {
     };
   }, [formData.make, formData.model, formData.year_range]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!formData.purchase_state || !formData.year_range || !formData.make || !formData.model || !formData.trim) {
+      setPricingGuidance(null);
+      setPricingError(null);
+      setPricingLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const currentPricingSelectionKey = buildPricingSelectionKey(
+      formData.purchase_state,
+      formData.year_range,
+      formData.make,
+      formData.model,
+      formData.trim,
+      formData.finance_mode,
+      formData.radius_miles,
+    );
+    const currentTrimSelectionKey = buildTrimSelectionKey(formData.year_range, formData.make, formData.model);
+    const timeoutHandle = window.setTimeout(() => {
+      const loadPricingGuidance = async () => {
+        setPricingLoading(true);
+        setPricingError(null);
+
+        try {
+          const searchParams = new URLSearchParams({
+            purchase_state: formData.purchase_state,
+            make: formData.make,
+            model: formData.model,
+            trim: formData.trim,
+            year: formData.year_range,
+            radius_miles: formData.radius_miles,
+            finance_mode: formData.finance_mode,
+          });
+          const guidance = await fetchCatalogOptions<VehiclePricingGuidanceResponse>(
+            `/api/vehicle-catalog/pricing-guidance?${searchParams.toString()}`,
+          );
+
+          if (!cancelled) {
+            setPricingGuidance(guidance);
+            setFormData((prev) => {
+              let changed = false;
+              const next = { ...prev };
+
+              if (
+                guidance.resolved_trim &&
+                guidance.resolved_trim !== prev.trim &&
+                manualOverrideKeysRef.current.trimSelectionKey !== currentTrimSelectionKey
+              ) {
+                next.trim = guidance.resolved_trim;
+                changed = true;
+              }
+
+              if (
+                guidance.suggested_msrp_cap !== null &&
+                manualOverrideKeysRef.current.msrpSelectionKey !== currentPricingSelectionKey
+              ) {
+                next.msrp_cap = toSuggestedInputValue(guidance.suggested_msrp_cap);
+                changed = true;
+              }
+
+              if (
+                guidance.suggested_target_otd !== null &&
+                manualOverrideKeysRef.current.targetSelectionKey !== currentPricingSelectionKey
+              ) {
+                next.target_otd = toSuggestedInputValue(guidance.suggested_target_otd);
+                changed = true;
+              }
+
+              return changed ? next : prev;
+            });
+          }
+        } catch (error) {
+          console.error(error);
+          if (!cancelled) {
+            setPricingGuidance(null);
+            setPricingError("Current pricing guidance is temporarily unavailable. You can still enter your own numbers.");
+          }
+        } finally {
+          if (!cancelled) {
+            setPricingLoading(false);
+          }
+        }
+      };
+
+      void loadPricingGuidance();
+    }, 500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutHandle);
+    };
+  }, [
+    formData.purchase_state,
+    formData.year_range,
+    formData.make,
+    formData.model,
+    formData.trim,
+    formData.finance_mode,
+    formData.radius_miles,
+  ]);
+
   const handleChange = (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = event.target;
     setFormData((prev) => {
       if (name === "make") {
-        return { ...prev, make: value, model: "", trim: "" };
+        return { ...prev, make: value, model: "", trim: "", msrp_cap: "", target_otd: "" };
       }
       if (name === "model") {
-        return { ...prev, model: value, trim: "" };
+        return { ...prev, model: value, trim: "", msrp_cap: "", target_otd: "" };
       }
       if (name === "year_range") {
-        return { ...prev, year_range: value, model: "", trim: "" };
+        return { ...prev, year_range: value, model: "", trim: "", msrp_cap: "", target_otd: "" };
+      }
+      if (name === "trim") {
+        manualOverrideKeysRef.current.trimSelectionKey = trimSelectionKey;
+        return { ...prev, trim: value, msrp_cap: "", target_otd: "" };
+      }
+      if (name === "msrp_cap") {
+        manualOverrideKeysRef.current.msrpSelectionKey = pricingSelectionKey;
+      }
+      if (name === "target_otd") {
+        manualOverrideKeysRef.current.targetSelectionKey = pricingSelectionKey;
       }
       return { ...prev, [name]: value };
     });
@@ -441,6 +585,33 @@ export default function NewRequestPage() {
                   className={inputClassName}
                 />
                 {trimOptions.length > 0 ? (
+                  <div className="mt-3">
+                    <p className="mb-2 text-xs uppercase tracking-[0.18em] text-slate-500">Suggested trims</p>
+                    <div className="flex flex-wrap gap-2">
+                      {trimOptions.map((option) => {
+                        const selected = option === formData.trim;
+                        return (
+                          <button
+                            key={option}
+                            type="button"
+                            onClick={() => {
+                              manualOverrideKeysRef.current.trimSelectionKey = "";
+                              setFormData((prev) => ({ ...prev, trim: option, msrp_cap: "", target_otd: "" }));
+                            }}
+                            className={`rounded-full border px-3 py-1.5 text-xs transition ${
+                              selected
+                                ? "border-[var(--brand-teal)]/50 bg-[var(--brand-teal)]/16 text-white"
+                                : "border-white/10 bg-black/20 text-slate-300 hover:border-[var(--brand-teal)]/30 hover:text-white"
+                            }`}
+                          >
+                            {option}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+                {trimOptions.length > 0 ? (
                   <datalist id="vehicle-trim-options">
                     {trimOptions.map((option) => (
                       <option key={option} value={option} />
@@ -450,6 +621,89 @@ export default function NewRequestPage() {
               </>
             </Field>
           </div>
+
+          {shouldShowPricingGuide(formData) || pricingLoading || pricingGuidance || pricingError ? (
+            <div className="rounded-[1.5rem] border border-[var(--brand-teal)]/20 bg-[rgba(18,181,203,0.08)] p-5 text-sm text-slate-200">
+              <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <p className="font-semibold text-white">AI pricing guide</p>
+                  <p className="text-slate-400">
+                    Editable intake suggestions based on current web research for this exact vehicle.
+                  </p>
+                </div>
+                <p className="text-xs uppercase tracking-[0.22em] text-[var(--brand-teal)]">
+                  {pricingLoading
+                    ? "Researching now"
+                    : pricingGuidance
+                      ? `Confidence ${pricingGuidance.confidence}`
+                      : shouldShowPricingGuide(formData) && !formData.trim
+                        ? "Select trim"
+                      : "Unavailable"}
+                </p>
+              </div>
+
+              {!formData.trim ? (
+                <p className="mt-3 text-sm text-slate-300">
+                  Select one of the trim suggestions above to generate pricing guidance for the client.
+                </p>
+              ) : null}
+
+              {pricingGuidance?.researched_at ? (
+                <p className="mt-3 text-xs text-slate-400">
+                  Researched {formatResearchTimestamp(pricingGuidance.researched_at)}
+                </p>
+              ) : null}
+
+              {pricingGuidance?.resolved_trim ? (
+                <p className="mt-3 text-sm text-slate-300">
+                  Pricing basis trim: <span className="text-white">{pricingGuidance.resolved_trim}</span>
+                </p>
+              ) : null}
+
+              {pricingGuidance?.suggested_msrp_cap !== null || pricingGuidance?.suggested_target_otd !== null ? (
+                <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
+                    <p className="text-xs uppercase tracking-[0.22em] text-slate-400">Suggested MSRP Cap</p>
+                    <p className="mt-2 text-2xl font-semibold text-white">
+                      {formatSuggestedMoney(pricingGuidance?.suggested_msrp_cap)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
+                    <p className="text-xs uppercase tracking-[0.22em] text-slate-400">Suggested Target Clean OTD</p>
+                    <p className="mt-2 text-2xl font-semibold text-white">
+                      {formatSuggestedMoney(pricingGuidance?.suggested_target_otd)}
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
+              {pricingGuidance?.rationale.length ? (
+                <ul className="mt-4 space-y-2 text-slate-300">
+                  {pricingGuidance.rationale.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              ) : null}
+
+              {pricingGuidance?.sources.length ? (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {pricingGuidance.sources.map((source) => (
+                    <a
+                      key={source.url}
+                      href={source.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-full border border-white/10 bg-black/20 px-3 py-1.5 text-xs text-slate-200 transition hover:border-[var(--brand-teal)]/40 hover:text-white"
+                    >
+                      {source.title}
+                    </a>
+                  ))}
+                </div>
+              ) : null}
+
+              {pricingError ? <p className="mt-4 text-sm text-amber-200">{pricingError}</p> : null}
+            </div>
+          ) : null}
 
           <div className="my-8 h-px bg-white/5" />
 
@@ -468,13 +722,31 @@ export default function NewRequestPage() {
                 ))}
               </select>
             </Field>
-            <Field label="MSRP Cap ($)" help="Maximum acceptable sticker price for this request.">
+            <Field
+              label="MSRP Cap ($)"
+              help={
+                pricingLoading
+                  ? "Researching current sticker guidance for this exact trim."
+                  : pricingGuidance?.suggested_msrp_cap !== null
+                    ? `Suggested cap: ${formatSuggestedMoney(pricingGuidance?.suggested_msrp_cap)}. Editable if the client wants a different ceiling.`
+                    : "Maximum acceptable sticker price for this request."
+              }
+            >
               <input required type="number" name="msrp_cap" value={formData.msrp_cap} onChange={handleChange} placeholder="55000" className={inputClassName} />
             </Field>
           </div>
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            <Field label="Target Clean OTD ($)" help="The number you want after stripping suspicious add-ons.">
+            <Field
+              label="Target Clean OTD ($)"
+              help={
+                pricingLoading
+                  ? "Researching a clean out-the-door target for the selected vehicle and purchase state."
+                  : pricingGuidance?.suggested_target_otd !== null
+                    ? `Suggested target: ${formatSuggestedMoney(pricingGuidance?.suggested_target_otd)} after stripping add-ons.`
+                    : "The number you want after stripping suspicious add-ons."
+              }
+            >
               <input required type="number" name="target_otd" value={formData.target_otd} onChange={handleChange} placeholder="52000" className={`${inputClassName} focus:border-emerald-300 focus:ring-emerald-300`} />
             </Field>
             <Field label="Finance Mode">
@@ -537,6 +809,56 @@ function Field({
       {help ? <p className="text-xs text-slate-500">{help}</p> : null}
     </div>
   );
+}
+
+function buildTrimSelectionKey(year: string, make: string, model: string) {
+  return [year, make, model].join("|");
+}
+
+function buildPricingSelectionKey(
+  purchaseState: string,
+  year: string,
+  make: string,
+  model: string,
+  trim: string,
+  financeMode: string,
+  radiusMiles: string,
+) {
+  return [purchaseState, year, make, model, trim, financeMode, radiusMiles].join("|");
+}
+
+function shouldShowPricingGuide(formData: {
+  purchase_state: string;
+  year_range: string;
+  make: string;
+  model: string;
+}) {
+  return Boolean(formData.purchase_state && formData.year_range && formData.make && formData.model);
+}
+
+function toSuggestedInputValue(value: number) {
+  return `${Math.round(value)}`;
+}
+
+function formatSuggestedMoney(value: number | null | undefined) {
+  if (value === null || value === undefined) {
+    return "Pending";
+  }
+  return `$${Math.round(value).toLocaleString()}`;
+}
+
+function formatResearchTimestamp(value: string) {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
+  return parsed.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 const inputClassName =

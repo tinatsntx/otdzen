@@ -35,6 +35,22 @@ class VehicleCatalogOptionsOut(BaseModel):
     allow_custom: bool = False
 
 
+class VehiclePricingSourceOut(BaseModel):
+    title: str
+    url: str
+
+
+class VehiclePricingGuidanceOut(BaseModel):
+    resolved_trim: str | None = None
+    suggested_msrp_cap: float | None = None
+    suggested_target_otd: float | None = None
+    confidence: str = "low"
+    source: str
+    rationale: List[str] = Field(default_factory=list)
+    sources: List[VehiclePricingSourceOut] = Field(default_factory=list)
+    researched_at: datetime | None = None
+
+
 class VehicleRequestCreate(BaseModel):
     buyer_id: int | None = None
     purchase_state: str | None = Field(default=None, min_length=2, max_length=2)

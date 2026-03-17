@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -6,10 +7,11 @@ from sqlalchemy.pool import StaticPool
 
 from packages.db.database import Base, get_db
 from packages.db.models import Buyer
-from packages.schemas.core import VehicleCatalogOptionsOut
+from packages.schemas.core import VehicleCatalogOptionsOut, VehiclePricingGuidanceOut
 from services.api.main import app
 from services.api.security import reset_rate_limit_store
 from services.catalog.vehicle_catalog import vehicle_catalog_service
+from services.pricing.intake_guidance import intake_pricing_guidance_service
 
 
 def _client() -> TestClient:
@@ -104,6 +106,33 @@ def test_vehicle_catalog_endpoints_return_typed_options(monkeypatch):
                 allow_custom=True,
             )
 
+        async def fake_get_guidance(
+            *,
+            purchase_state: str,
+            year: str,
+            make: str,
+            model: str,
+            trim: str,
+            radius_miles: int,
+            finance_mode,
+        ) -> VehiclePricingGuidanceOut:
+            assert purchase_state == "TX"
+            assert make == "Toyota"
+            assert model == "4Runner"
+            assert trim == "TRD Pro"
+            assert year == "2026"
+            assert radius_miles == 100
+            assert finance_mode.value == "cash"
+            return VehiclePricingGuidanceOut(
+                resolved_trim="4Runner TRD Pro",
+                suggested_msrp_cap=58250,
+                suggested_target_otd=55600,
+                confidence="medium",
+                source="openai_web_search",
+                rationale=["Current listings cluster near MSRP."],
+                sources=[{"title": "Toyota", "url": "https://example.com/toyota"}],
+            )
+
         try:
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
@@ -125,6 +154,7 @@ def test_vehicle_catalog_endpoints_return_typed_options(monkeypatch):
             monkeypatch.setattr(vehicle_catalog_service, "list_makes", fake_list_makes)
             monkeypatch.setattr(vehicle_catalog_service, "list_models", fake_list_models)
             monkeypatch.setattr(vehicle_catalog_service, "list_trims", fake_list_trims)
+            monkeypatch.setattr(intake_pricing_guidance_service, "get_guidance", fake_get_guidance)
 
             client = _client()
             headers = {
@@ -159,6 +189,22 @@ def test_vehicle_catalog_endpoints_return_typed_options(monkeypatch):
                 "source": "openai_trim_suggestions",
                 "allow_custom": True,
             }
+
+            guidance_response = client.get(
+                "/api/vehicle-catalog/pricing-guidance?purchase_state=TX&make=Toyota&model=4Runner&trim=TRD%20Pro&year=2026&radius_miles=100&finance_mode=cash",
+                headers=headers,
+            )
+            assert guidance_response.status_code == 200
+            assert guidance_response.json() == {
+                "resolved_trim": "4Runner TRD Pro",
+                "suggested_msrp_cap": 58250.0,
+                "suggested_target_otd": 55600.0,
+                "confidence": "medium",
+                "source": "openai_web_search",
+                "rationale": ["Current listings cluster near MSRP."],
+                "sources": [{"title": "Toyota", "url": "https://example.com/toyota"}],
+                "researched_at": None,
+            }
         finally:
             reset_rate_limit_store()
             app.dependency_overrides.clear()
@@ -169,21 +215,71 @@ def test_vehicle_catalog_endpoints_return_typed_options(monkeypatch):
 
 def test_vehicle_catalog_service_limits_make_list_to_major_us_brands(monkeypatch):
     async def scenario():
+        requested_paths: list[str] = []
+
         async def fake_fetch(_path: str) -> dict[str, object]:
-            return {
-                "Results": [
-                    {"Make_Name": "Toyota"},
-                    {"Make_Name": "ASTON MARTIN"},
-                    {"Make_Name": "Honda"},
-                    {"Make_Name": "Tesla"},
-                ]
+            requested_paths.append(_path)
+            payloads = {
+                "GetMakesForVehicleType/car": {
+                    "Results": [
+                        {"MakeName": "Toyota"},
+                        {"MakeName": "ASTON MARTIN"},
+                        {"MakeName": "Honda"},
+                    ]
+                },
+                "GetMakesForVehicleType/truck": {
+                    "Results": [
+                        {"MakeName": "TESLA"},
+                        {"MakeName": "RAM"},
+                    ]
+                },
+                "GetMakesForVehicleType/mpv": {
+                    "Results": [
+                        {"MakeName": "Honda"},
+                    ]
+                },
             }
+            return payloads[_path]
 
         monkeypatch.setattr(vehicle_catalog_service, "_fetch_nhtsa_json", fake_fetch)
         payload = await vehicle_catalog_service._load_makes()
 
-        assert payload.options == ["Honda", "Tesla", "Toyota"]
+        assert requested_paths == [
+            "GetMakesForVehicleType/car",
+            "GetMakesForVehicleType/truck",
+            "GetMakesForVehicleType/mpv",
+        ]
+        assert payload.options == ["Honda", "Ram", "Tesla", "Toyota"]
         assert payload.source == "otdzen_us_major_makes"
         assert payload.allow_custom is True
 
     asyncio.run(scenario())
+
+
+def test_pricing_guidance_source_extraction_tolerates_missing_web_search_action():
+    response = SimpleNamespace(
+        output=[
+            SimpleNamespace(type="web_search_call", action=None),
+            SimpleNamespace(
+                type="message",
+                content=[
+                    SimpleNamespace(
+                        type="output_text",
+                        annotations=[
+                            SimpleNamespace(
+                                type="url_citation",
+                                title="Lexus",
+                                url="https://www.lexus.com/rx",
+                            )
+                        ],
+                    )
+                ],
+            ),
+        ]
+    )
+
+    sources = intake_pricing_guidance_service._extract_sources(response)
+
+    assert len(sources) == 1
+    assert sources[0].title == "Lexus"
+    assert sources[0].url == "https://www.lexus.com/rx"

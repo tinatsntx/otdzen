@@ -176,6 +176,22 @@ export interface VehicleCatalogOptionsResponse {
   allow_custom: boolean;
 }
 
+export interface VehiclePricingSourceRecord {
+  title: string;
+  url: string;
+}
+
+export interface VehiclePricingGuidanceResponse {
+  resolved_trim: string | null;
+  suggested_msrp_cap: number | null;
+  suggested_target_otd: number | null;
+  confidence: string;
+  source: string;
+  rationale: string[];
+  sources: VehiclePricingSourceRecord[];
+  researched_at: string | null;
+}
+
 export interface StrategyResponse {
   vehicle_request_id: number;
   benchmark_snapshot: {

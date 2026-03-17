@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from packages.schemas.core import VehicleCatalogOptionsOut
 
 NHTSA_BASE_URL = "https://vpic.nhtsa.dot.gov/api/vehicles"
+NHTSA_RELEVANT_VEHICLE_TYPES = ("car", "truck", "mpv")
 DEFAULT_MAKES = [
     "Acura",
     "Audi",
@@ -78,6 +79,11 @@ def _normalize_options(values: list[str]) -> list[str]:
         key = cleaned.casefold()
         deduped.setdefault(key, cleaned)
     return [deduped[key] for key in sorted(deduped)]
+
+
+def _normalize_make_name(value: object) -> str:
+    cleaned = " ".join(str(value).strip().split())
+    return cleaned.title() if cleaned else ""
 
 
 def _year_options() -> list[str]:
@@ -157,12 +163,21 @@ class VehicleCatalogService:
         return loaded
 
     async def _load_makes(self) -> VehicleCatalogOptionsOut:
-        payload = await self._fetch_nhtsa_json("GetAllMakes")
-        results = payload.get("Results", []) if isinstance(payload, dict) else []
+        payloads = await asyncio.gather(
+            *(
+                self._fetch_nhtsa_json(f"GetMakesForVehicleType/{quote(vehicle_type)}")
+                for vehicle_type in NHTSA_RELEVANT_VEHICLE_TYPES
+            )
+        )
         available_keys = {
-            str(item.get("Make_Name", "")).strip().casefold()
-            for item in results
+            normalized_make.casefold()
+            for payload in payloads
+            for item in (payload.get("Results", []) if isinstance(payload, dict) else [])
             if isinstance(item, dict)
+            for normalized_make in [
+                _normalize_make_name(item.get("Make_Name") or item.get("MakeName") or "")
+            ]
+            if normalized_make
         }
         filtered_options = [
             make

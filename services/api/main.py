@@ -14,6 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from packages.core.enums import (
     ConversationChannel,
     ConversationState,
+    FinanceMode,
     GateStatus,
     GateType,
     MessageDirection,
@@ -42,6 +43,7 @@ from packages.schemas.core import (
     PolicyEvalRequest,
     QuoteParseResult,
     VehicleCatalogOptionsOut,
+    VehiclePricingGuidanceOut,
     VehicleRequestCreate,
 )
 from services.api.audit import record_audit_event, record_request_audit_event, serialize_audit_event
@@ -75,6 +77,7 @@ from services.orchestrator.sourcing import (
 )
 from services.policy.middleware import policy_service
 from services.pricing.clean_otd import QuoteFinancials, quote_financials_from_models
+from services.pricing.intake_guidance import intake_pricing_guidance_service
 from services.pricing.money import cents_to_float
 
 
@@ -853,6 +856,30 @@ async def get_vehicle_catalog_trims(
 ) -> VehicleCatalogOptionsOut:
     await require_buyer(request, db)
     return await vehicle_catalog_service.list_trims(make=make, model=model, year=year)
+
+
+@app.get("/api/vehicle-catalog/pricing-guidance")
+async def get_vehicle_pricing_guidance(
+    request: Request,
+    purchase_state: str = Query(..., min_length=2, max_length=2),
+    make: str = Query(..., min_length=1, max_length=80),
+    model: str = Query(..., min_length=1, max_length=120),
+    trim: str = Query(..., min_length=1, max_length=120),
+    year: str = Query(..., min_length=4, max_length=9),
+    radius_miles: int = Query(100, ge=25, le=1000),
+    finance_mode: FinanceMode = Query(FinanceMode.CASH),
+    db: AsyncSession = Depends(get_db),
+) -> VehiclePricingGuidanceOut:
+    await require_buyer(request, db)
+    return await intake_pricing_guidance_service.get_guidance(
+        purchase_state=purchase_state,
+        year=year,
+        make=make,
+        model=model,
+        trim=trim,
+        radius_miles=radius_miles,
+        finance_mode=finance_mode,
+    )
 
 
 @app.post("/api/auth/register")
