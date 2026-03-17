@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, CarFront } from "lucide-react";
+import { ArrowLeft, CarFront, LoaderCircle } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
 import type { VehicleCatalogOptionsResponse, VehiclePricingGuidanceResponse } from "@/lib/types";
 import { US_STATE_OPTIONS } from "@/lib/us-states";
@@ -38,11 +38,13 @@ export default function NewRequestPage() {
   const [modelsLoading, setModelsLoading] = useState(false);
   const [trimsLoading, setTrimsLoading] = useState(false);
   const [pricingLoading, setPricingLoading] = useState(false);
+  const [pricingQueued, setPricingQueued] = useState(false);
   const [yearOptions, setYearOptions] = useState<string[]>([]);
   const [makeOptions, setMakeOptions] = useState<string[]>([]);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [trimOptions, setTrimOptions] = useState<string[]>([]);
   const [trimSource, setTrimSource] = useState("manual_only");
+  const [trimEntryMode, setTrimEntryMode] = useState<"suggested" | "custom">("suggested");
   const [pricingGuidance, setPricingGuidance] = useState<VehiclePricingGuidanceResponse | null>(null);
   const [pricingError, setPricingError] = useState<string | null>(null);
   const manualOverrideKeysRef = useRef({
@@ -74,6 +76,10 @@ export default function NewRequestPage() {
     formData.finance_mode,
     formData.radius_miles,
   );
+  const pricingResearchActive = pricingQueued || pricingLoading;
+  const trimMatchesSuggestion = trimOptions.includes(formData.trim);
+  const showCustomTrimInput = trimOptions.length === 0 || trimEntryMode === "custom" || Boolean(formData.trim && !trimMatchesSuggestion);
+  const trimPickerValue = trimMatchesSuggestion ? formData.trim : showCustomTrimInput ? "__custom__" : "";
 
   useEffect(() => {
     let cancelled = false;
@@ -201,6 +207,7 @@ export default function NewRequestPage() {
     if (!formData.year_range || !formData.make || !formData.model) {
       setTrimOptions([]);
       setTrimSource("manual_only");
+      setTrimEntryMode("suggested");
       setTrimsLoading(false);
       return () => {
         cancelled = true;
@@ -218,6 +225,7 @@ export default function NewRequestPage() {
         if (!cancelled) {
           setTrimOptions(response.options);
           setTrimSource(response.source);
+          setTrimEntryMode("suggested");
           if (response.options.length > 0) {
             setFormData((prev) => {
               if (prev.trim || manualOverrideKeysRef.current.trimSelectionKey === currentTrimSelectionKey) {
@@ -253,6 +261,7 @@ export default function NewRequestPage() {
       setPricingGuidance(null);
       setPricingError(null);
       setPricingLoading(false);
+      setPricingQueued(false);
       return () => {
         cancelled = true;
       };
@@ -268,10 +277,13 @@ export default function NewRequestPage() {
       formData.radius_miles,
     );
     const currentTrimSelectionKey = buildTrimSelectionKey(formData.year_range, formData.make, formData.model);
+    setPricingGuidance(null);
+    setPricingError(null);
+    setPricingQueued(true);
+
     const timeoutHandle = window.setTimeout(() => {
       const loadPricingGuidance = async () => {
         setPricingLoading(true);
-        setPricingError(null);
 
         try {
           const searchParams = new URLSearchParams({
@@ -330,6 +342,7 @@ export default function NewRequestPage() {
         } finally {
           if (!cancelled) {
             setPricingLoading(false);
+            setPricingQueued(false);
           }
         }
       };
@@ -355,16 +368,20 @@ export default function NewRequestPage() {
     const { name, value } = event.target;
     setFormData((prev) => {
       if (name === "make") {
+        setTrimEntryMode("suggested");
         return { ...prev, make: value, model: "", trim: "", msrp_cap: "", target_otd: "" };
       }
       if (name === "model") {
+        setTrimEntryMode("suggested");
         return { ...prev, model: value, trim: "", msrp_cap: "", target_otd: "" };
       }
       if (name === "year_range") {
+        setTrimEntryMode("suggested");
         return { ...prev, year_range: value, model: "", trim: "", msrp_cap: "", target_otd: "" };
       }
       if (name === "trim") {
         manualOverrideKeysRef.current.trimSelectionKey = trimSelectionKey;
+        setTrimEntryMode(trimOptions.includes(value) ? "suggested" : "custom");
         return { ...prev, trim: value, msrp_cap: "", target_otd: "" };
       }
       if (name === "msrp_cap") {
@@ -570,20 +587,56 @@ export default function NewRequestPage() {
               label="Trim"
               help={
                 trimSource === "openai_trim_suggestions"
-                  ? "AI-suggested trim list for the selected vehicle. You can still type a custom trim."
+                  ? "Choose a suggested trim or switch to manual entry if the vehicle is rare or newly released."
                   : "Trim stays editable in case the catalog cannot infer a rare or newly released variant."
               }
             >
               <>
-                <input
-                  required
-                  name="trim"
-                  value={formData.trim}
-                  onChange={handleChange}
-                  list={trimOptions.length > 0 ? "vehicle-trim-options" : undefined}
-                  placeholder={trimsLoading ? "Loading trim suggestions..." : "TRD Pro"}
-                  className={inputClassName}
-                />
+                {trimOptions.length > 0 ? (
+                  <select
+                    required
+                    value={trimPickerValue}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      manualOverrideKeysRef.current.trimSelectionKey = value === "__custom__" ? trimSelectionKey : "";
+                      setTrimEntryMode(value === "__custom__" ? "custom" : "suggested");
+                      setFormData((prev) => ({
+                        ...prev,
+                        trim: value === "__custom__" ? "" : value,
+                        msrp_cap: "",
+                        target_otd: "",
+                      }));
+                    }}
+                    disabled={trimsLoading || !formData.model}
+                    className={`${inputClassName} appearance-none`}
+                  >
+                    <option value="">
+                      {!formData.model ? "Select model first" : trimsLoading ? "Loading trim suggestions..." : "Select trim"}
+                    </option>
+                    {trimOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                    <option value="__custom__">Enter custom trim manually</option>
+                  </select>
+                ) : null}
+                {showCustomTrimInput ? (
+                  <input
+                    required
+                    name="trim"
+                    value={formData.trim}
+                    onChange={handleChange}
+                    placeholder={trimsLoading ? "Loading trim suggestions..." : "TRD Pro"}
+                    className={`${inputClassName} ${trimOptions.length > 0 ? "mt-3" : ""}`}
+                  />
+                ) : null}
+                {trimsLoading ? (
+                  <div className="mt-3 flex items-center gap-2 text-xs text-[var(--brand-teal)]">
+                    <LoaderCircle className="h-4 w-4 animate-spin" />
+                    <span>Finding likely trims for this vehicle...</span>
+                  </div>
+                ) : null}
                 {trimOptions.length > 0 ? (
                   <div className="mt-3">
                     <p className="mb-2 text-xs uppercase tracking-[0.18em] text-slate-500">Suggested trims</p>
@@ -596,6 +649,7 @@ export default function NewRequestPage() {
                             type="button"
                             onClick={() => {
                               manualOverrideKeysRef.current.trimSelectionKey = "";
+                              setTrimEntryMode("suggested");
                               setFormData((prev) => ({ ...prev, trim: option, msrp_cap: "", target_otd: "" }));
                             }}
                             className={`rounded-full border px-3 py-1.5 text-xs transition ${
@@ -611,13 +665,6 @@ export default function NewRequestPage() {
                     </div>
                   </div>
                 ) : null}
-                {trimOptions.length > 0 ? (
-                  <datalist id="vehicle-trim-options">
-                    {trimOptions.map((option) => (
-                      <option key={option} value={option} />
-                    ))}
-                  </datalist>
-                ) : null}
               </>
             </Field>
           </div>
@@ -632,7 +679,7 @@ export default function NewRequestPage() {
                   </p>
                 </div>
                 <p className="text-xs uppercase tracking-[0.22em] text-[var(--brand-teal)]">
-                  {pricingLoading
+                  {pricingResearchActive
                     ? "Researching now"
                     : pricingGuidance
                       ? `Confidence ${pricingGuidance.confidence}`
@@ -646,6 +693,26 @@ export default function NewRequestPage() {
                 <p className="mt-3 text-sm text-slate-300">
                   Select one of the trim suggestions above to generate pricing guidance for the client.
                 </p>
+              ) : null}
+
+              {pricingResearchActive ? (
+                <div className="mt-4 rounded-2xl border border-[var(--brand-teal)]/20 bg-black/20 p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--brand-teal)]/12 text-[var(--brand-teal)]">
+                      <LoaderCircle className="h-5 w-5 animate-spin" />
+                    </div>
+                    <div>
+                      <p className="font-medium text-white">Researching live pricing guidance</p>
+                      <p className="text-sm text-slate-400">
+                        Checking current sources for {formData.year_range} {formData.make} {formData.model} {formData.trim}.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <LoadingSuggestionCard label="Suggested MSRP Cap" />
+                    <LoadingSuggestionCard label="Suggested Target Clean OTD" />
+                  </div>
+                </div>
               ) : null}
 
               {pricingGuidance?.researched_at ? (
@@ -725,7 +792,7 @@ export default function NewRequestPage() {
             <Field
               label="MSRP Cap ($)"
               help={
-                pricingLoading
+                pricingResearchActive
                   ? "Researching current sticker guidance for this exact trim."
                   : pricingGuidance?.suggested_msrp_cap !== null
                     ? `Suggested cap: ${formatSuggestedMoney(pricingGuidance?.suggested_msrp_cap)}. Editable if the client wants a different ceiling.`
@@ -740,7 +807,7 @@ export default function NewRequestPage() {
             <Field
               label="Target Clean OTD ($)"
               help={
-                pricingLoading
+                pricingResearchActive
                   ? "Researching a clean out-the-door target for the selected vehicle and purchase state."
                   : pricingGuidance?.suggested_target_otd !== null
                     ? `Suggested target: ${formatSuggestedMoney(pricingGuidance?.suggested_target_otd)} after stripping add-ons.`
@@ -807,6 +874,16 @@ function Field({
       <label className="text-sm font-medium text-slate-300">{label}</label>
       {children}
       {help ? <p className="text-xs text-slate-500">{help}</p> : null}
+    </div>
+  );
+}
+
+function LoadingSuggestionCard({ label }: { label: string }) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
+      <p className="text-xs uppercase tracking-[0.22em] text-slate-400">{label}</p>
+      <div className="mt-3 h-8 w-36 animate-pulse rounded-full bg-white/10" />
+      <div className="mt-2 h-3 w-24 animate-pulse rounded-full bg-white/5" />
     </div>
   );
 }
