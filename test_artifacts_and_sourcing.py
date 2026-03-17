@@ -1,0 +1,250 @@
+import asyncio
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from packages.core.enums import (
+    ConversationChannel,
+    ConversationState,
+    FeeLineType,
+    FinanceMode,
+    QuoteStatus,
+    RequestStatus,
+)
+from packages.db.database import Base
+from packages.db.models import Buyer, Conversation, Dealer, FeeLine, Message, Quote, VehicleRequest
+from packages.schemas.core import FeeLineOut, QuoteParseResult
+from services.ingest.artifacts import prepare_artifact
+from services.ingest.persistence import persist_quote_parse
+from services.orchestrator.sourcing import source_dealers_for_request
+
+
+def test_prepare_artifact_extracts_html_text():
+    prepared = prepare_artifact(
+        filename="dealer-quote.html",
+        content_type="text/html",
+        blob_bytes=(
+            b"<html><body><h1>Dealer Quote</h1><p>Vehicle Price: $42,000</p>"
+            b"<p>OTD is $45,500</p></body></html>"
+        ),
+    )
+
+    assert prepared.artifact_id.startswith("artifact_")
+    assert prepared.filename == "dealer-quote.html"
+    assert prepared.size_bytes > 0
+    assert prepared.extracted_text is not None
+    assert "Vehicle Price: $42,000" in prepared.extracted_text
+    assert "OTD is $45,500" in prepared.extracted_text
+
+
+def test_persist_quote_parse_supersedes_existing_quote_and_updates_request():
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                dealer = Dealer(
+                    rooftop_name="Austin Honda",
+                    group_name="Austin Auto Group",
+                    state="TX",
+                    city="Austin",
+                    franchise_brand="Honda",
+                    primary_domain="austinhonda.com",
+                    contact_email="internet.sales@austinhonda.com",
+                    response_score=0.8,
+                    active=True,
+                )
+                request = VehicleRequest(
+                    buyer_id=1,
+                    make="Honda",
+                    model="CR-V",
+                    trim="Sport Touring",
+                    year_range="2025",
+                    drivetrain="AWD",
+                    msrp_cap=42000,
+                    target_otd=41000,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=50,
+                    status=RequestStatus.AWAITING_QUOTES,
+                )
+                session.add_all([buyer, dealer, request])
+                await session.flush()
+
+                conversation = Conversation(
+                    buyer_id=buyer.id,
+                    dealer_id=dealer.id,
+                    vehicle_request_id=request.id,
+                    channel=ConversationChannel.EMAIL,
+                    state=ConversationState.AWAITING_DEALER,
+                )
+                session.add(conversation)
+                await session.flush()
+
+                old_quote = Quote(
+                    conversation_id=conversation.id,
+                    dealer_id=dealer.id,
+                    source_message_id=None,
+                    vehicle_price=43000,
+                    dealer_discount=0,
+                    manufacturer_incentives=0,
+                    dealer_addons_total=999,
+                    doc_fee=150,
+                    tax=2000,
+                    registration=85,
+                    other_fees_total=0,
+                    out_the_door_total=46234,
+                    comparable_score=0.5,
+                    parse_confidence=0.4,
+                    status=QuoteStatus.DRAFT,
+                )
+                session.add(old_quote)
+                await session.flush()
+
+                parsed = QuoteParseResult(
+                    comparable_score=0.92,
+                    parse_confidence=0.88,
+                    out_the_door_total=40435,
+                    vehicle_price=38400,
+                    dealer_discount=500,
+                    manufacturer_incentives=0,
+                    fees=[
+                        FeeLineOut(
+                            type=FeeLineType.DOC,
+                            label="Doc fee",
+                            amount=150,
+                            is_mandatory=True,
+                            is_suspicious=False,
+                        ),
+                        FeeLineOut(
+                            type=FeeLineType.TAX,
+                            label="Sales tax",
+                            amount=2385,
+                            is_mandatory=True,
+                            is_suspicious=False,
+                        ),
+                    ],
+                    is_ambiguous=False,
+                )
+
+                created = await persist_quote_parse(
+                    session,
+                    conversation=conversation,
+                    parsed=parsed,
+                    source_artifact_id="artifact_123",
+                )
+                await session.commit()
+
+                refreshed_old_quote = await session.get(Quote, old_quote.id)
+                refreshed_request = await session.get(VehicleRequest, request.id)
+                fee_result = await session.execute(select(FeeLine).where(FeeLine.quote_id == created.id))
+
+                assert refreshed_old_quote is not None
+                assert refreshed_old_quote.status == QuoteStatus.SUPERSEDED
+                assert created.status == QuoteStatus.VERIFIED
+                assert refreshed_request is not None
+                assert refreshed_request.status == RequestStatus.QUOTE_VERIFIED
+                assert len(fee_result.scalars().all()) == 2
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_source_dealers_uses_existing_registry_contacts():
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    make="Honda",
+                    model="CR-V",
+                    trim="Sport Touring",
+                    year_range="2025",
+                    drivetrain="AWD",
+                    msrp_cap=42000,
+                    target_otd=41000,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=50,
+                    status=RequestStatus.SOURCING,
+                )
+                session.add_all(
+                    [
+                        buyer,
+                        request,
+                        Dealer(
+                            rooftop_name="Austin Honda",
+                            group_name="Austin Auto Group",
+                            state="TX",
+                            city="Austin",
+                            franchise_brand="Honda",
+                            primary_domain="austinhonda.com",
+                            contact_email="internet.sales@austinhonda.com",
+                            response_score=0.9,
+                            active=True,
+                        ),
+                        Dealer(
+                            rooftop_name="Round Rock Honda",
+                            group_name="Round Rock Auto",
+                            state="TX",
+                            city="Round Rock",
+                            franchise_brand="Honda",
+                            primary_domain="roundrockhonda.com",
+                            contact_email=None,
+                            response_score=0.95,
+                            active=True,
+                        ),
+                        Dealer(
+                            rooftop_name="Austin Toyota",
+                            group_name="Austin Auto Group",
+                            state="TX",
+                            city="Austin",
+                            franchise_brand="Toyota",
+                            primary_domain="austintoyota.com",
+                            contact_email="internet.sales@austintoyota.com",
+                            response_score=0.99,
+                            active=True,
+                        ),
+                        Dealer(
+                            rooftop_name="Closed Honda",
+                            group_name="Closed Group",
+                            state="TX",
+                            city="Austin",
+                            franchise_brand="Honda",
+                            primary_domain="closedhonda.com",
+                            contact_email="internet.sales@closedhonda.com",
+                            response_score=0.7,
+                            active=False,
+                        ),
+                    ]
+                )
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+
+                dealer_result = await session.execute(select(Dealer))
+                conversation_result = await session.execute(select(Conversation))
+                message_result = await session.execute(select(Message))
+                refreshed_request = await session.get(VehicleRequest, request.id)
+
+                assert len(dealer_result.scalars().all()) == 4
+                assert len(conversation_result.scalars().all()) == 1
+                assert len(message_result.scalars().all()) == 1
+                assert bootstrapped_count == 1
+                assert refreshed_request is not None
+                assert refreshed_request.status == RequestStatus.AWAITING_QUOTES
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())

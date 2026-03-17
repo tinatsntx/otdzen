@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from packages.core.enums import QuoteStatus, RequestStatus
+from packages.db.models import Conversation, FeeLine, Quote, VehicleRequest
+from packages.schemas.core import QuoteParseResult
+from services.ingest.parser import summarize_quote_components
+
+
+async def persist_quote_parse(
+    db: AsyncSession,
+    *,
+    conversation: Conversation,
+    parsed: QuoteParseResult,
+    source_message_id: int | None = None,
+    source_artifact_id: str | None = None,
+) -> Quote:
+    existing_result = await db.execute(select(Quote).where(Quote.conversation_id == conversation.id))
+    for existing_quote in existing_result.scalars().all():
+        existing_quote.status = QuoteStatus.SUPERSEDED
+
+    totals = summarize_quote_components(parsed)
+    quote = Quote(
+        conversation_id=conversation.id,
+        dealer_id=conversation.dealer_id,
+        source_message_id=source_message_id,
+        source_artifact_id=source_artifact_id,
+        vehicle_price=parsed.vehicle_price,
+        dealer_discount=parsed.dealer_discount,
+        manufacturer_incentives=parsed.manufacturer_incentives,
+        dealer_addons_total=totals.dealer_addons_total,
+        doc_fee=totals.doc_fee,
+        tax=totals.tax,
+        registration=totals.registration,
+        other_fees_total=totals.other_fees_total,
+        out_the_door_total=parsed.out_the_door_total,
+        comparable_score=parsed.comparable_score,
+        parse_confidence=parsed.parse_confidence,
+        status=QuoteStatus.VERIFIED if not parsed.is_ambiguous else QuoteStatus.DRAFT,
+    )
+    db.add(quote)
+    await db.flush()
+
+    for fee in parsed.fees:
+        db.add(
+            FeeLine(
+                quote_id=quote.id,
+                line_type=fee.type,
+                label=fee.label,
+                amount=fee.amount,
+                is_mandatory=fee.is_mandatory,
+                is_suspicious=fee.is_suspicious,
+            )
+        )
+
+    vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
+    if vehicle_request:
+        vehicle_request.status = (
+            RequestStatus.QUOTE_VERIFIED if not parsed.is_ambiguous else RequestStatus.QUOTE_PARSED
+        )
+
+    return quote

@@ -1,0 +1,320 @@
+"use client";
+
+import { useState } from "react";
+import { Mail, Store, UserPlus, UserRoundX } from "lucide-react";
+import { getApiUrl } from "@/lib/api";
+import type { DealerRecord } from "@/lib/types";
+
+export default function DealerDirectory({
+  initialDealers,
+}: {
+  initialDealers: DealerRecord[];
+}) {
+  const [dealers, setDealers] = useState(initialDealers);
+  const [createForm, setCreateForm] = useState({
+    rooftop_name: "",
+    group_name: "",
+    franchise_brand: "",
+    city: "",
+    state: "",
+    primary_domain: "",
+    contact_name: "",
+    contact_email: "",
+    response_score: "0.75",
+  });
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [busyDealerId, setBusyDealerId] = useState<number | null>(null);
+
+  async function createDealer(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsSubmitting(true);
+    setStatusMessage(null);
+
+    try {
+      const response = await fetch(getApiUrl("/api/dealers"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ...createForm,
+          response_score: Number(createForm.response_score),
+        }),
+      });
+
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+        setStatusMessage(payload?.detail ?? "Failed to create dealer.");
+        return;
+      }
+
+      const created = (await response.json()) as DealerRecord;
+      setDealers((current) =>
+        [...current, created].sort((left, right) => Number(right.response_score) - Number(left.response_score)),
+      );
+      setCreateForm({
+        rooftop_name: "",
+        group_name: "",
+        franchise_brand: "",
+        city: "",
+        state: "",
+        primary_domain: "",
+        contact_name: "",
+        contact_email: "",
+        response_score: "0.75",
+      });
+      setStatusMessage("Dealer contact added.");
+    } catch (error) {
+      console.error(error);
+      setStatusMessage("Failed to create dealer.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function updateStatus(dealerId: number, active: boolean) {
+    setBusyDealerId(dealerId);
+
+    try {
+      const response = await fetch(getApiUrl(`/api/dealers/${dealerId}/status`), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ active }),
+      });
+
+      if (!response.ok) {
+        return;
+      }
+
+      const updated = (await response.json()) as DealerRecord;
+      setDealers((current) =>
+        current.map((dealer) => (dealer.id === dealerId ? updated : dealer)),
+      );
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setBusyDealerId(null);
+    }
+  }
+
+  return (
+    <div className="grid gap-6 xl:grid-cols-[0.95fr_1.25fr]">
+      <section className="rounded-[1.75rem] border border-white/10 bg-[rgba(15,23,42,0.76)] p-6 backdrop-blur-sm">
+        <div className="mb-6 flex items-center gap-3">
+          <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
+            <UserPlus className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">
+              Dealer registry
+            </p>
+            <h2 className="text-2xl font-semibold text-white">Add dealer contact</h2>
+          </div>
+        </div>
+
+        <form className="space-y-4" onSubmit={createDealer}>
+          <Field
+            label="Rooftop name"
+            value={createForm.rooftop_name}
+            onChange={(value) => setCreateForm((current) => ({ ...current, rooftop_name: value }))}
+            placeholder="Austin Honda North"
+          />
+          <Field
+            label="Group name"
+            value={createForm.group_name}
+            onChange={(value) => setCreateForm((current) => ({ ...current, group_name: value }))}
+            placeholder="Regional Auto Group"
+          />
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Brand"
+              value={createForm.franchise_brand}
+              onChange={(value) => setCreateForm((current) => ({ ...current, franchise_brand: value }))}
+              placeholder="Honda"
+            />
+            <Field
+              label="Domain"
+              value={createForm.primary_domain}
+              onChange={(value) => setCreateForm((current) => ({ ...current, primary_domain: value }))}
+              placeholder="austinhonda.com"
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-[1.3fr_0.7fr]">
+            <Field
+              label="City"
+              value={createForm.city}
+              onChange={(value) => setCreateForm((current) => ({ ...current, city: value }))}
+              placeholder="Austin"
+            />
+            <Field
+              label="State"
+              value={createForm.state}
+              onChange={(value) => setCreateForm((current) => ({ ...current, state: value }))}
+              placeholder="TX"
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Contact name"
+              value={createForm.contact_name}
+              onChange={(value) => setCreateForm((current) => ({ ...current, contact_name: value }))}
+              placeholder="Jordan Lee"
+              required={false}
+            />
+            <Field
+              label="Contact email"
+              type="email"
+              value={createForm.contact_email}
+              onChange={(value) => setCreateForm((current) => ({ ...current, contact_email: value }))}
+              placeholder="internet.sales@dealer.com"
+            />
+          </div>
+
+          <Field
+            label="Response score"
+            type="number"
+            step="0.01"
+            min="0"
+            max="1"
+            value={createForm.response_score}
+            onChange={(value) => setCreateForm((current) => ({ ...current, response_score: value }))}
+            placeholder="0.75"
+          />
+
+          {statusMessage ? (
+            <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-300">
+              {statusMessage}
+            </div>
+          ) : null}
+
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-[1.2rem] border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/15 px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--brand-teal)]/20 disabled:opacity-50"
+          >
+            <UserPlus className="h-4 w-4" />
+            {isSubmitting ? "Saving..." : "Save dealer contact"}
+          </button>
+        </form>
+      </section>
+
+      <section className="rounded-[1.75rem] border border-white/10 bg-[rgba(15,23,42,0.76)] p-6 backdrop-blur-sm">
+        <div className="mb-6 flex items-center gap-3">
+          <div className="rounded-2xl bg-white/5 p-3 text-slate-200">
+            <Store className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">
+              Live roster
+            </p>
+            <h2 className="text-2xl font-semibold text-white">Managed dealer channels</h2>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          {dealers.length === 0 ? (
+            <div className="rounded-[1.4rem] border border-white/10 bg-black/20 p-6 text-sm text-slate-400">
+              No dealer contacts yet. Add active email endpoints here so sourcing can bootstrap real conversations.
+            </div>
+          ) : (
+            dealers.map((dealer) => (
+              <article
+                key={dealer.id}
+                className="rounded-[1.4rem] border border-white/10 bg-black/20 p-5"
+              >
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h3 className="text-lg font-semibold text-white">{dealer.rooftop_name}</h3>
+                      <span
+                        className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] ${
+                          dealer.active
+                            ? "border-emerald-300/25 bg-emerald-300/10 text-emerald-200"
+                            : "border-rose-400/25 bg-rose-400/10 text-rose-200"
+                        }`}
+                      >
+                        {dealer.active ? "Active" : "Paused"}
+                      </span>
+                      <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">
+                        {dealer.franchise_brand}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-sm text-slate-400">
+                      {dealer.group_name} | {dealer.city}, {dealer.state}
+                    </p>
+                    <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-slate-300">
+                      <span className="inline-flex items-center gap-2">
+                        <Mail className="h-4 w-4 text-sky-300" />
+                        {dealer.contact_email || "Missing contact email"}
+                      </span>
+                      <span>Score {(dealer.response_score * 100).toFixed(0)}%</span>
+                      <span>{dealer.primary_domain}</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busyDealerId === dealer.id}
+                    onClick={() => updateStatus(dealer.id, !dealer.active)}
+                    className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10 disabled:opacity-50"
+                  >
+                    <UserRoundX className="h-4 w-4 text-amber-300" />
+                    {dealer.active ? "Pause sourcing" : "Re-enable"}
+                  </button>
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  placeholder,
+  type = "text",
+  step,
+  min,
+  max,
+  required = true,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  type?: string;
+  step?: string;
+  min?: string;
+  max?: string;
+  required?: boolean;
+}) {
+  return (
+    <div className="space-y-2">
+      <label className="text-sm font-medium text-slate-300">{label}</label>
+      <input
+        required={required}
+        type={type}
+        step={step}
+        min={min}
+        max={max}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        className={inputClassName}
+      />
+    </div>
+  );
+}
+
+const inputClassName =
+  "w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]";

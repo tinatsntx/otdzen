@@ -5,8 +5,11 @@ export const dynamic = "force-dynamic";
 
 const ALLOWED_PROXY_PATHS = [
   /^vehicle-requests$/,
+  /^uploads$/,
   /^approvals\/\d+\/resolve$/,
   /^messages\/\d+\/send$/,
+  /^dealers$/,
+  /^dealers\/\d+\/status$/,
   /^operator-users$/,
   /^operator-users\/\d+\/status$/,
   /^operator-users\/\d+\/rotate-password$/,

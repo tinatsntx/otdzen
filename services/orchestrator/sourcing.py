@@ -1,53 +1,54 @@
-import asyncio
 import logging
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from packages.db.models import Dealer, InventoryUnit, Conversation, Message, VehicleRequest, RequestStatus, ConversationChannel, ConversationState, MessageDirection
+from packages.db.models import Conversation, Dealer, Message, VehicleRequest
+from packages.core.enums import (
+    ConversationChannel,
+    ConversationState,
+    MessageDirection,
+    RequestStatus,
+)
 
 logger = logging.getLogger("otdzen.sourcing")
 
 async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
     """
-    Simulates finding 2 nearby dealers that have matching inventory
-    and kicks off the outbound email conversations.
+    Finds active dealer contacts for the requested brand and bootstraps real outreach drafts.
     """
     if request.status != RequestStatus.SOURCING:
         logger.warning(f"Request {request.id} is not in SOURCING state. Skipping.")
-        return
+        return 0
 
     logger.info(f"Sourcing dealers for Request {request.id} ({request.year_range} {request.make} {request.model})")
 
-    # Mock Dealer 1
-    dealer1 = Dealer(
-        rooftop_name=f"Downtown {request.make}",
-        group_name="Big Auto Group",
-        state="TX",
-        city="Austin",
-        franchise_brand=request.make,
-        primary_domain=f"downtown{request.make.lower()}.com",
-        response_score=0.88
+    dealer_result = await db.execute(
+        select(Dealer)
+        .where(
+            func.lower(Dealer.franchise_brand) == request.make.strip().lower(),
+            Dealer.active.is_(True),
+            Dealer.contact_email.is_not(None),
+        )
+        .order_by(Dealer.response_score.desc(), Dealer.id.asc())
+        .limit(8)
     )
-    db.add(dealer1)
+    dealers_to_contact = dealer_result.scalars().all()
 
-    # Mock Dealer 2
-    dealer2 = Dealer(
-        rooftop_name=f"Suburban {request.make} Mall",
-        group_name="Suburban Auto",
-        state="TX",
-        city="Round Rock",
-        franchise_brand=request.make,
-        primary_domain=f"suburban{request.make.lower()}.com",
-        response_score=0.92
+    if not dealers_to_contact:
+        logger.info("No active dealer contacts found for %s on request %s", request.make, request.id)
+        await db.commit()
+        return 0
+
+    existing_result = await db.execute(
+        select(Conversation.dealer_id).where(Conversation.vehicle_request_id == request.id)
     )
-    db.add(dealer2)
-    
-    await db.commit()
-    await db.refresh(dealer1)
-    await db.refresh(dealer2)
-
-    dealers_to_contact = [dealer1, dealer2]
+    existing_dealer_ids = set(existing_result.scalars().all())
+    bootstrapped = 0
 
     # Bootstrap conversations
     for dealer in dealers_to_contact:
+        if dealer.id in existing_dealer_ids:
+            continue
+
         conv = Conversation(
             buyer_id=request.buyer_id,
             dealer_id=dealer.id,
@@ -56,11 +57,9 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
             state=ConversationState.AWAITING_DEALER
         )
         db.add(conv)
-        await db.commit()
-        await db.refresh(conv)
+        await db.flush()
 
         # Generate initial outbound message
-        # In a real app, an LLM drafts this based on buyer preferences
         finance_text = "I am paying cash" if request.finance_mode.value == 'cash' else f"I plan to {request.finance_mode.value}"
         body = f"""Hi Internet Sales Team,
 
@@ -81,7 +80,11 @@ OTDZEN AI Buyer Agent (on behalf of client)
             body_text=body
         )
         db.add(msg)
-    
-    request.status = RequestStatus.AWAITING_QUOTES
+        bootstrapped += 1
+
+    if bootstrapped:
+        request.status = RequestStatus.AWAITING_QUOTES
+
     await db.commit()
-    logger.info(f"Successfully bootstrapped 2 conversations for Request {request.id}")
+    logger.info("Successfully bootstrapped %s conversations for Request %s", bootstrapped, request.id)
+    return bootstrapped

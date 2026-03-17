@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float, Enum, JSON
+from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float, Enum, JSON, LargeBinary
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from .database import Base
@@ -67,8 +67,25 @@ class Dealer(Base):
     city = Column(String)
     franchise_brand = Column(String)
     primary_domain = Column(String)
+    contact_name = Column(String, nullable=True)
+    contact_email = Column(String, nullable=True)
     response_score = Column(Float, default=0.0)
     active = Column(Boolean, default=True)
+
+
+class Artifact(Base):
+    __tablename__ = "artifacts"
+    id = Column(String, primary_key=True, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True)
+    filename = Column(String, nullable=False)
+    content_type = Column(String, nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    sha256 = Column(String, nullable=False)
+    extracted_text = Column(String, nullable=True)
+    uploaded_by_email = Column(String, nullable=True)
+    blob_bytes = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 class InventoryUnit(Base):
     __tablename__ = "inventory_units"

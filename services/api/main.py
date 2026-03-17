@@ -1,10 +1,21 @@
-from fastapi import FastAPI, Depends, HTTPException, Request, UploadFile, File
-from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware.trustedhost import TrustedHostMiddleware
-import time
+from datetime import datetime
+from typing import Any
 
-from packages.schemas.core import VehicleRequestCreate, QuoteParseResult, FeeLineOut, PolicyEvalRequest
-from packages.db.models import RequestStatus, FinanceMode, FeeLineType
+from fastapi import FastAPI, Depends, HTTPException, Request, UploadFile, File, Form
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from packages.schemas.core import VehicleRequestCreate, QuoteParseResult, PolicyEvalRequest
+from packages.db.models import (
+    RequestStatus,
+    FinanceMode,
+    FeeLineType,
+    GateStatus,
+    ConversationChannel,
+    ConversationState,
+    MessageDirection,
+)
 from services.policy.middleware import policy_service
 from services.messaging.adapter import email_adapter
 from services.api.security import (
@@ -22,6 +33,9 @@ from services.api.operator_accounts import (
     serialize_operator_user,
     sync_operator_users_from_env,
 )
+from services.ingest.artifacts import artifact_size_limit_bytes, prepare_artifact
+from services.ingest.parser import parse_quote_text
+from services.ingest.persistence import persist_quote_parse
 
 app = FastAPI(title="OTDZEN API", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -40,7 +54,19 @@ app.add_middleware(ApiAccessMiddleware)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from packages.db.database import get_db
-from packages.db.models import AuditEvent, Buyer, OperatorUser, VehicleRequest
+from packages.db.models import (
+    ApprovalGate,
+    Artifact,
+    AuditEvent,
+    Buyer,
+    Conversation,
+    Dealer,
+    FeeLine,
+    Message,
+    OperatorUser,
+    Quote,
+    VehicleRequest,
+)
 
 # ... existing code ...
 
@@ -59,27 +85,130 @@ def require_admin_operator(request: Request) -> tuple[str, str, str]:
 
     return email, name, role
 
-mock_stats = {
-    "active_requests": 0,
-    "pending_approvals": 1,
-    "quotes_received": 8,
-    "last_activity": "Just now"
-}
+class CreateDealerRequest(BaseModel):
+    rooftop_name: str
+    group_name: str
+    state: str
+    city: str
+    franchise_brand: str
+    primary_domain: str
+    contact_name: str | None = None
+    contact_email: str
+    response_score: float = 0.5
+
+
+class UpdateDealerStatusRequest(BaseModel):
+    active: bool
+
+
+class ParseRequest(BaseModel):
+    raw_text: str
+
+
+def serialize_model(instance: Any, *, exclude: set[str] | None = None) -> dict[str, Any]:
+    excluded = exclude or set()
+    serialized: dict[str, Any] = {}
+    for key, value in instance.__dict__.items():
+        if key.startswith("_") or key in excluded:
+            continue
+        serialized[key] = value.value if hasattr(value, "value") else value
+    return serialized
+
+
+def serialize_dealer(dealer: Dealer) -> dict[str, Any]:
+    return serialize_model(dealer)
+
+
+def serialize_message(message: Message) -> dict[str, Any]:
+    return serialize_model(message)
+
+
+async def serialize_quote(db: AsyncSession, quote: Quote) -> dict[str, Any]:
+    fee_result = await db.execute(select(FeeLine).where(FeeLine.quote_id == quote.id).order_by(FeeLine.id.asc()))
+    fee_lines = [serialize_model(fee) for fee in fee_result.scalars().all()]
+    serialized_quote = serialize_model(quote)
+    serialized_quote["fees"] = fee_lines
+    serialized_quote["has_suspicious_fees"] = any(bool(fee["is_suspicious"]) for fee in fee_lines)
+    return serialized_quote
+
+
+async def request_dealers_contacted(db: AsyncSession, request_id: int) -> int:
+    count_result = await db.execute(
+        select(func.count(Conversation.id)).where(Conversation.vehicle_request_id == request_id)
+    )
+    return int(count_result.scalar_one() or 0)
+
+
+async def request_best_otd(db: AsyncSession, request_id: int) -> float | None:
+    conversation_result = await db.execute(
+        select(Conversation.id).where(Conversation.vehicle_request_id == request_id)
+    )
+    conversation_ids = conversation_result.scalars().all()
+    if not conversation_ids:
+        return None
+
+    best_result = await db.execute(
+        select(func.min(Quote.out_the_door_total)).where(Quote.conversation_id.in_(conversation_ids))
+    )
+    best_value = best_result.scalar_one_or_none()
+    return float(best_value) if best_value is not None else None
+
+
+async def serialize_vehicle_request_summary(
+    db: AsyncSession,
+    vehicle_request: VehicleRequest,
+) -> dict[str, Any]:
+    serialized_request = serialize_model(vehicle_request)
+    serialized_request["dealers_contacted"] = await request_dealers_contacted(db, vehicle_request.id)
+    serialized_request["best_otd"] = await request_best_otd(db, vehicle_request.id)
+    return serialized_request
+
+
+async def serialize_artifact(db: AsyncSession, artifact: Artifact) -> dict[str, Any]:
+    serialized_artifact = serialize_model(artifact, exclude={"blob_bytes"})
+    quote_result = await db.execute(
+        select(Quote.id).where(Quote.source_artifact_id == artifact.id).order_by(Quote.id.desc())
+    )
+    serialized_artifact["quote_ids"] = quote_result.scalars().all()
+    return serialized_artifact
+
+
+async def parse_and_persist_quote(
+    db: AsyncSession,
+    *,
+    conversation: Conversation,
+    raw_text: str,
+    source_message_id: int | None = None,
+    source_artifact_id: str | None = None,
+) -> Quote | None:
+    normalized_text = raw_text.strip()
+    if len(normalized_text) < 20:
+        return None
+
+    parsed = await parse_quote_text(normalized_text)
+    return await persist_quote_parse(
+        db,
+        conversation=conversation,
+        parsed=parsed,
+        source_message_id=source_message_id,
+        source_artifact_id=source_artifact_id,
+    )
 
 # ============================
 # Dashboard
 # ============================
 @app.get("/api/dashboard/stats")
 async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
-    from packages.db.models import ApprovalGate, GateStatus
-    
-    # Update active requests count dynamically from the DB
     result = await db.execute(select(func.count(VehicleRequest.id)))
     active_requests = result.scalar_one()
-    
-    # Calculate real pending approvals from DB
-    approvals_result = await db.execute(select(func.count(ApprovalGate.id)).where(ApprovalGate.status == GateStatus.PENDING))
+
+    approvals_result = await db.execute(
+        select(func.count(ApprovalGate.id)).where(ApprovalGate.status == GateStatus.PENDING)
+    )
     pending_approvals = approvals_result.scalar_one()
+
+    quote_count_result = await db.execute(select(func.count(Quote.id)))
+    quotes_received = quote_count_result.scalar_one()
 
     latest_audit_result = await db.execute(
         select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(1)
@@ -90,7 +219,7 @@ async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
     return {
         "active_requests": active_requests,
         "pending_approvals": pending_approvals,
-        "quotes_received": 8,
+        "quotes_received": quotes_received,
         "last_activity": last_activity,
     }
 
@@ -101,14 +230,7 @@ async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
 async def list_vehicle_requests(db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(VehicleRequest))
     requests = result.scalars().all()
-    # Add mock dealers_contacted and best_otd since we aren't joining quotes yet
-    out = []
-    for r in requests:
-        dict_r = {k: v for k, v in r.__dict__.items() if not k.startswith('_')}
-        dict_r["dealers_contacted"] = 0
-        dict_r["best_otd"] = None
-        out.append(dict_r)
-    return out
+    return [await serialize_vehicle_request_summary(db, vehicle_request) for vehicle_request in requests]
 
 @app.post("/api/vehicle-requests")
 async def create_vehicle_request(
@@ -116,8 +238,6 @@ async def create_vehicle_request(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    from packages.db.models import RequestStatus
-    # For MVP: autocreate the mock buyer if they don't exist
     buyer = await db.get(Buyer, req.buyer_id)
     if not buyer:
         buyer = Buyer(id=req.buyer_id, email=f"buyer{req.buyer_id}@mock.com", legal_name="MVP Demo Buyer")
@@ -129,12 +249,9 @@ async def create_vehicle_request(
     db.add(db_req)
     await db.commit()
     await db.refresh(db_req)
-    
-    # 2. Automatically Source Dealers and bootstrap conversations!
-    # Instead of doing it inline which blocks the response, we'd normally put it in a background task.
-    # For MVP, we will run it inline.
+
     from services.orchestrator.sourcing import source_dealers_for_request
-    await source_dealers_for_request(db_req, db)
+    bootstrapped_count = await source_dealers_for_request(db_req, db)
     await record_request_audit_event(
         db,
         request,
@@ -150,76 +267,287 @@ async def create_vehicle_request(
         },
     )
     await db.commit()
-
-    # Return formatted similar to what frontend expects
-    dict_r = {k: v for k, v in db_req.__dict__.items() if not k.startswith('_')}
-    dict_r["dealers_contacted"] = 2 # Hardcoded based on our orchestrator logic for now
-    dict_r["best_otd"] = None
-    return dict_r
+    serialized_request = await serialize_vehicle_request_summary(db, db_req)
+    serialized_request["dealers_contacted"] = bootstrapped_count
+    return serialized_request
 
 @app.get("/api/vehicle-requests/{request_id}")
 async def get_vehicle_request(request_id: int, db: AsyncSession = Depends(get_db)):
     req = await db.get(VehicleRequest, request_id)
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
-    
-    # Calculate dealers contacted from DB
-    from packages.db.models import Conversation
-    count_res = await db.execute(select(func.count(Conversation.id)).where(Conversation.vehicle_request_id == request_id))
-    dealers_contacted = count_res.scalar_one()
-    
-    dict_r = {k: v for k, v in req.__dict__.items() if not k.startswith('_')}
-    dict_r["dealers_contacted"] = dealers_contacted
-    dict_r["best_otd"] = None # calculate later
-    return dict_r
+
+    return await serialize_vehicle_request_summary(db, req)
 
 @app.get("/api/vehicle-requests/{request_id}/conversations")
 async def get_conversations(request_id: int, db: AsyncSession = Depends(get_db)):
-    from packages.db.models import Conversation, Dealer, Message, Quote
-
-    # Relationships are not configured for async eager loading in this MVP,
-    # so fetch the related dealer/messages/quotes explicitly.
     c_result = await db.execute(select(Conversation).where(Conversation.vehicle_request_id == request_id))
     conversations = c_result.scalars().all()
-    
+
     out = []
-    for c in conversations:
-        dealer = await db.get(Dealer, c.dealer_id)
-        
-        m_result = await db.execute(select(Message).where(Message.conversation_id == c.id).order_by(Message.id.asc()))
-        messages = [{k:v for k,v in m.__dict__.items() if not k.startswith('_')} for m in m_result.scalars().all()]
-        
-        q_result = await db.execute(select(Quote).where(Quote.conversation_id == c.id).order_by(Quote.id.desc()))
-        quotes = [{k:v for k,v in q.__dict__.items() if not k.startswith('_')} for q in q_result.scalars().all()]
-        
+    for conversation in conversations:
+        dealer = await db.get(Dealer, conversation.dealer_id)
+
+        m_result = await db.execute(
+            select(Message).where(Message.conversation_id == conversation.id).order_by(Message.id.asc())
+        )
+        messages = [serialize_message(message) for message in m_result.scalars().all()]
+
+        q_result = await db.execute(
+            select(Quote).where(Quote.conversation_id == conversation.id).order_by(Quote.id.desc())
+        )
+        quotes = [await serialize_quote(db, quote) for quote in q_result.scalars().all()]
+
         out.append({
-            "id": c.id,
-            "state": c.state,
-            "channel": c.channel,
-            "dealer": {k:v for k,v in dealer.__dict__.items() if not k.startswith('_')} if dealer else None,
+            "id": conversation.id,
+            "state": conversation.state.value if hasattr(conversation.state, "value") else str(conversation.state),
+            "channel": conversation.channel.value if hasattr(conversation.channel, "value") else str(conversation.channel),
+            "dealer": serialize_dealer(dealer) if dealer else None,
             "messages": messages,
             "quotes": quotes
         })
-        
+
     return out
+
+
+@app.get("/api/vehicle-requests/{request_id}/artifacts")
+async def list_request_artifacts(request_id: int, db: AsyncSession = Depends(get_db)):
+    request_record = await db.get(VehicleRequest, request_id)
+    if not request_record:
+        raise HTTPException(status_code=404, detail="Request not found")
+
+    artifact_result = await db.execute(
+        select(Artifact).where(Artifact.vehicle_request_id == request_id).order_by(Artifact.created_at.desc())
+    )
+    return [await serialize_artifact(db, artifact) for artifact in artifact_result.scalars().all()]
+
+
+@app.get("/api/dealers")
+async def list_dealers(db: AsyncSession = Depends(get_db)):
+    dealer_result = await db.execute(select(Dealer).order_by(Dealer.active.desc(), Dealer.response_score.desc(), Dealer.id.asc()))
+    return [serialize_dealer(dealer) for dealer in dealer_result.scalars().all()]
+
+
+@app.post("/api/dealers")
+async def create_dealer(
+    req: CreateDealerRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    require_admin_operator(request)
+    normalized_email = req.contact_email.strip().lower()
+    if not normalized_email:
+        raise HTTPException(status_code=400, detail="Dealer contact email is required")
+
+    dealer = Dealer(
+        rooftop_name=req.rooftop_name.strip(),
+        group_name=req.group_name.strip(),
+        state=req.state.strip().upper(),
+        city=req.city.strip(),
+        franchise_brand=req.franchise_brand.strip(),
+        primary_domain=req.primary_domain.strip().lower(),
+        contact_name=req.contact_name.strip() if req.contact_name else None,
+        contact_email=normalized_email,
+        response_score=req.response_score,
+        active=True,
+    )
+    db.add(dealer)
+    await db.flush()
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="dealer.created",
+        entity_type="dealer",
+        entity_id=str(dealer.id),
+        payload={
+            "rooftop_name": dealer.rooftop_name,
+            "franchise_brand": dealer.franchise_brand,
+            "contact_email": dealer.contact_email,
+        },
+    )
+    await db.commit()
+    await db.refresh(dealer)
+    return serialize_dealer(dealer)
+
+
+@app.post("/api/dealers/{dealer_id}/status")
+async def update_dealer_status(
+    dealer_id: int,
+    req: UpdateDealerStatusRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    require_admin_operator(request)
+    dealer = await db.get(Dealer, dealer_id)
+    if not dealer:
+        raise HTTPException(status_code=404, detail="Dealer not found")
+
+    dealer.active = req.active
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="dealer.status_updated",
+        entity_type="dealer",
+        entity_id=str(dealer.id),
+        payload={"active": dealer.active, "contact_email": dealer.contact_email},
+    )
+    await db.commit()
+    await db.refresh(dealer)
+    return serialize_dealer(dealer)
+
+
+@app.get("/api/compare-board")
+async def get_compare_board(db: AsyncSession = Depends(get_db)):
+    conversation_result = await db.execute(select(Conversation).order_by(Conversation.id.desc()))
+    rows: list[dict[str, Any]] = []
+
+    for conversation in conversation_result.scalars().all():
+        quote_result = await db.execute(
+            select(Quote).where(Quote.conversation_id == conversation.id).order_by(Quote.id.desc()).limit(1)
+        )
+        latest_quote = quote_result.scalar_one_or_none()
+        if latest_quote is None:
+            continue
+
+        dealer = await db.get(Dealer, conversation.dealer_id)
+        vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
+        suspicious_fee_result = await db.execute(
+            select(func.count(FeeLine.id)).where(
+                FeeLine.quote_id == latest_quote.id,
+                FeeLine.is_suspicious.is_(True),
+            )
+        )
+        rows.append(
+            {
+                "conversation_id": conversation.id,
+                "request_id": conversation.vehicle_request_id,
+                "request_label": (
+                    f"{vehicle_request.year_range or 'New'} {vehicle_request.make} {vehicle_request.model} {vehicle_request.trim}"
+                    if vehicle_request
+                    else "Unknown request"
+                ),
+                "dealer_name": dealer.rooftop_name if dealer else "Unknown Dealer",
+                "vehicle_price": latest_quote.vehicle_price,
+                "dealer_addons_total": latest_quote.dealer_addons_total,
+                "doc_fee": latest_quote.doc_fee,
+                "tax_and_registration": (latest_quote.tax or 0) + (latest_quote.registration or 0),
+                "clean_otd": latest_quote.out_the_door_total,
+                "parse_confidence": latest_quote.parse_confidence,
+                "quote_status": latest_quote.status.value if hasattr(latest_quote.status, "value") else str(latest_quote.status),
+                "conversation_state": conversation.state.value if hasattr(conversation.state, "value") else str(conversation.state),
+                "has_suspicious_fees": bool(suspicious_fee_result.scalar_one() or 0),
+            }
+        )
+
+    rows.sort(key=lambda row: row["clean_otd"] or float("inf"))
+    return rows
 
 # ============================
 # Upload & Parse
 # ============================
 @app.post("/api/uploads")
-async def upload_artifact(file: UploadFile = File(...)):
-    # Mock upload to S3 / Object Store
-    artifact_id = f"artifact_{int(time.time())}"
-    return {"artifact_id": artifact_id, "filename": file.filename}
+async def upload_artifact(
+    request: Request,
+    file: UploadFile = File(...),
+    vehicle_request_id: int | None = Form(default=None),
+    conversation_id: int | None = Form(default=None),
+    parse_quote: bool = Form(default=True),
+    db: AsyncSession = Depends(get_db),
+):
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
 
-from pydantic import BaseModel
+    if len(file_bytes) > artifact_size_limit_bytes():
+        raise HTTPException(status_code=413, detail="Artifact exceeds configured size limit")
 
-class ParseRequest(BaseModel):
-    raw_text: str
+    conversation: Conversation | None = None
+    if conversation_id is not None:
+        conversation = await db.get(Conversation, conversation_id)
+        if not conversation:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        if vehicle_request_id is not None and conversation.vehicle_request_id != vehicle_request_id:
+            raise HTTPException(status_code=400, detail="Conversation does not belong to the supplied request")
+        vehicle_request_id = conversation.vehicle_request_id
+
+    if vehicle_request_id is not None:
+        vehicle_request = await db.get(VehicleRequest, vehicle_request_id)
+        if not vehicle_request:
+            raise HTTPException(status_code=404, detail="Vehicle request not found")
+
+    prepared = prepare_artifact(
+        filename=file.filename or "upload.bin",
+        content_type=file.content_type,
+        blob_bytes=file_bytes,
+    )
+    actor_email = request.headers.get("x-otdzen-operator-email", "").strip().lower() or None
+
+    artifact = Artifact(
+        id=prepared.artifact_id,
+        vehicle_request_id=vehicle_request_id,
+        conversation_id=conversation_id,
+        filename=prepared.filename,
+        content_type=prepared.content_type,
+        size_bytes=prepared.size_bytes,
+        sha256=prepared.sha256,
+        extracted_text=prepared.extracted_text,
+        uploaded_by_email=actor_email,
+        blob_bytes=prepared.blob_bytes,
+    )
+    db.add(artifact)
+    await db.flush()
+
+    created_quote: Quote | None = None
+    if parse_quote and conversation and prepared.extracted_text:
+        created_quote = await parse_and_persist_quote(
+            db,
+            conversation=conversation,
+            raw_text=prepared.extracted_text,
+            source_artifact_id=artifact.id,
+        )
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="artifact.uploaded",
+        entity_type="artifact",
+        entity_id=artifact.id,
+        payload={
+            "vehicle_request_id": artifact.vehicle_request_id,
+            "conversation_id": artifact.conversation_id,
+            "filename": artifact.filename,
+            "content_type": artifact.content_type,
+            "size_bytes": artifact.size_bytes,
+            "quote_id": created_quote.id if created_quote else None,
+        },
+    )
+
+    if created_quote:
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="quote.ingested",
+            entity_type="quote",
+            entity_id=str(created_quote.id),
+            payload={
+                "conversation_id": conversation.id,
+                "dealer_id": conversation.dealer_id,
+                "source_artifact_id": artifact.id,
+                "out_the_door_total": created_quote.out_the_door_total,
+                "parse_confidence": created_quote.parse_confidence,
+            },
+        )
+
+    await db.commit()
+    await db.refresh(artifact)
+
+    return {
+        "artifact": await serialize_artifact(db, artifact),
+        "quote": await serialize_quote(db, created_quote) if created_quote else None,
+    }
 
 @app.post("/api/quotes/parse", response_model=QuoteParseResult)
 async def parse_quote(req: ParseRequest):
-    from services.ingest.parser import parse_quote_text
     return await parse_quote_text(req.raw_text)
 
 
@@ -425,21 +753,11 @@ async def get_audit_events(limit: int = 50, db: AsyncSession = Depends(get_db)):
 # ============================
 @app.post("/api/webhooks/inbound-email")
 async def process_inbound_email(payload: dict, request: Request, db: AsyncSession = Depends(get_db)):
-    """
-    Simulates receiving an inbound email from SendGrid/SES.
-    1. Extracts conversation ID from the 'to' address
-    2. Runs AI Parsing to extract Quote
-    3. Saves Message and Quote to actual database
-    """
-    from packages.db.models import Conversation, Message, MessageDirection, ConversationChannel, Quote, FeeLine, QuoteStatus
-    from services.ingest.parser import parse_quote_text, summarize_quote_components
     import re
-    
-    # 1. Parse 'to' address to find conversation ID
+
     to_address = payload.get("to", "")
     match = re.search(r"reply\+(\d+)@", to_address)
-    
-    # Find conversation based on email structure or fallback to latest for MVP
+
     if match:
         conv_id = int(match.group(1))
         conv = await db.get(Conversation, conv_id)
@@ -447,101 +765,68 @@ async def process_inbound_email(payload: dict, request: Request, db: AsyncSessio
         res = await db.execute(select(Conversation).order_by(Conversation.id.desc()).limit(1))
         conv = res.scalar_one_or_none()
         
-    if not conv:
+    if conv is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
-            
-    # 2. Save Message
+
     msg = Message(
         conversation_id=conv.id,
         direction=MessageDirection.INBOUND,
         channel=ConversationChannel.EMAIL,
         subject=payload.get("subject", "No Subject"),
-        body_text=payload.get("text", "")
+        body_text=payload.get("text", ""),
+        raw_payload=payload,
+        received_at=datetime.utcnow(),
     )
     db.add(msg)
-    await db.commit()
-    await db.refresh(msg)
-    
-    # 3. AI Parse the text
+    await db.flush()
+
     raw_text = payload.get("text", "")
-    if len(raw_text) > 20: 
-        try:
-            parsed = await parse_quote_text(raw_text)
-            quote_totals = summarize_quote_components(parsed)
-            
-            # 4. Save Quote
-            quote = Quote(
-                conversation_id=conv.id,
-                dealer_id=conv.dealer_id,
-                source_message_id=msg.id,
-                vehicle_price=parsed.vehicle_price,
-                dealer_discount=parsed.dealer_discount,
-                manufacturer_incentives=parsed.manufacturer_incentives,
-                dealer_addons_total=quote_totals.dealer_addons_total,
-                doc_fee=quote_totals.doc_fee,
-                tax=quote_totals.tax,
-                registration=quote_totals.registration,
-                other_fees_total=quote_totals.other_fees_total,
-                out_the_door_total=parsed.out_the_door_total,
-                comparable_score=parsed.comparable_score,
-                parse_confidence=parsed.parse_confidence,
-                status=QuoteStatus.VERIFIED if not parsed.is_ambiguous else QuoteStatus.DRAFT
-            )
-            db.add(quote)
-            await db.flush()
-            
-            # Save Fees
-            for fee in parsed.fees:
-                f = FeeLine(
-                    quote_id=quote.id,
-                    line_type=fee.type,
-                    label=fee.label,
-                    amount=fee.amount,
-                    is_mandatory=fee.is_mandatory,
-                    is_suspicious=fee.is_suspicious
-                )
-                db.add(f)
-            await record_request_audit_event(
-                db,
-                request,
-                event_type="quote.ingested",
-                entity_type="quote",
-                entity_id=str(quote.id),
-                payload={
-                    "conversation_id": conv.id,
-                    "dealer_id": conv.dealer_id,
-                    "out_the_door_total": parsed.out_the_door_total,
-                    "parse_confidence": parsed.parse_confidence,
-                },
-            )
-            await db.commit()
-            
-            # 5. Evaluate and Counter
-            from services.orchestrator.counter import evaluate_quote_and_draft_counter
-            from packages.db.models import VehicleRequest
-            req = await db.get(VehicleRequest, conv.vehicle_request_id)
-            if req:
-                await evaluate_quote_and_draft_counter(quote, req, conv, db)
-                
-        except Exception as e:
-            import logging
-            logging.error(f"Failed to parse inbound email: {e}")
-            
+    created_quote = await parse_and_persist_quote(
+        db,
+        conversation=conv,
+        raw_text=raw_text,
+        source_message_id=msg.id,
+    )
+
+    if created_quote:
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="quote.ingested",
+            entity_type="quote",
+            entity_id=str(created_quote.id),
+            payload={
+                "conversation_id": conv.id,
+                "dealer_id": conv.dealer_id,
+                "source_message_id": msg.id,
+                "out_the_door_total": created_quote.out_the_door_total,
+                "parse_confidence": created_quote.parse_confidence,
+            },
+        )
+
+    await db.commit()
+
+    if created_quote:
+        from services.orchestrator.counter import evaluate_quote_and_draft_counter
+
+        req = await db.get(VehicleRequest, conv.vehicle_request_id)
+        if req:
+            await evaluate_quote_and_draft_counter(created_quote, req, conv, db)
+
     return {"status": "processed"}
 
 # ============================
 # Policy & Approvals
 # ============================
-from pydantic import BaseModel
-
 class ResolveGateRequest(BaseModel):
     action: str  # "approve" or "reject"
 
 @app.get("/api/approvals")
 async def get_approvals(db: AsyncSession = Depends(get_db)):
-    from packages.db.models import ApprovalGate, GateStatus
-    res = await db.execute(select(ApprovalGate).where(ApprovalGate.status == GateStatus.PENDING).order_by(ApprovalGate.created_at.desc()))
-    return [{k:v for k,v in g.__dict__.items() if not k.startswith('_')} for g in res.scalars().all()]
+    res = await db.execute(
+        select(ApprovalGate).where(ApprovalGate.status == GateStatus.PENDING).order_by(ApprovalGate.created_at.desc())
+    )
+    return [serialize_model(gate) for gate in res.scalars().all()]
 
 @app.post("/api/approvals/{gate_id}/resolve")
 async def resolve_gate(
@@ -550,8 +835,6 @@ async def resolve_gate(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    from packages.db.models import ApprovalGate, GateStatus
-    import datetime
     gate = await db.get(ApprovalGate, gate_id)
     if not gate:
         raise HTTPException(status_code=404, detail="Gate not found")
@@ -560,8 +843,8 @@ async def resolve_gate(
         gate.status = GateStatus.APPROVED
     else:
         gate.status = GateStatus.REJECTED
-        
-    gate.resolved_at = datetime.datetime.utcnow()
+
+    gate.resolved_at = datetime.utcnow()
     await record_request_audit_event(
         db,
         request,
@@ -579,28 +862,35 @@ async def resolve_gate(
 
 @app.post("/api/messages/{message_id}/send")
 async def send_draft_message(message_id: int, request: Request, db: AsyncSession = Depends(get_db)):
-    from packages.db.models import Message, ConversationState, Conversation
-    import datetime
     msg = await db.get(Message, message_id)
     if not msg:
         raise HTTPException(status_code=404, detail="Message not found")
-        
+
     if msg.sent_at:
         raise HTTPException(status_code=400, detail="Message already sent")
-        
+
     conv = await db.get(Conversation, msg.conversation_id)
-    
-    # Send it using the adapter
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    dealer = await db.get(Dealer, conv.dealer_id)
+    if dealer is None or not dealer.contact_email:
+        raise HTTPException(status_code=400, detail="Dealer contact email is not configured")
+
     try:
-        thread_id = await email_adapter.send_outbound(
-            to_address="sales@mockdealer.com", # Hardcoded in MVP
+        provider_message_id = await email_adapter.send_outbound(
+            to_address=dealer.contact_email,
             subject=msg.subject,
             body=msg.body_text,
             conversation_id=conv.id
         )
-        msg.sent_at = datetime.datetime.utcnow()
-        if conv:
-            conv.state = ConversationState.AWAITING_DEALER
+        msg.sent_at = datetime.utcnow()
+        msg.raw_payload = {
+            "provider": email_adapter.provider,
+            "provider_message_id": provider_message_id,
+            "to_address": dealer.contact_email,
+        }
+        conv.state = ConversationState.AWAITING_DEALER
         await record_request_audit_event(
             db,
             request,
@@ -611,10 +901,20 @@ async def send_draft_message(message_id: int, request: Request, db: AsyncSession
                 "conversation_id": msg.conversation_id,
                 "subject": msg.subject,
                 "channel": msg.channel.value if hasattr(msg.channel, "value") else str(msg.channel),
+                "provider": email_adapter.provider,
+                "to_address": dealer.contact_email,
+                "provider_message_id": provider_message_id,
             },
         )
         await db.commit()
-        return {"status": "success", "sent_at": msg.sent_at.isoformat()}
+        return {
+            "status": "success",
+            "sent_at": msg.sent_at.isoformat(),
+            "provider_message_id": provider_message_id,
+            "provider": email_adapter.provider,
+        }
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as e:
         import logging
         logging.error(f"Failed to send email: {e}")
@@ -646,12 +946,15 @@ async def execute_gated_action(conversation_id: int, action: str, db: AsyncSessi
     return {"status": "success", "action": action, "conversation": conversation_id, "message": "Policy passed."}
 
 @app.post("/api/conversations/bootstrap")
-async def start_conversation(request_id: int):
-    # Mock starting a conversation with a dealer
-    message_id = await email_adapter.send_outbound(
-        to_address="sales@mockdealer.com",
-        subject="Request for new vehicle out-the-door price",
-        body="I'm interested in the 4Runner. Please provide a clean OTD quote.",
-        conversation_id=999
-    )
-    return {"status": RequestStatus.CONVERSATIONS_BOOTSTRAPPED, "thread": message_id}
+async def start_conversation(request_id: int, db: AsyncSession = Depends(get_db)):
+    vehicle_request = await db.get(VehicleRequest, request_id)
+    if vehicle_request is None:
+        raise HTTPException(status_code=404, detail="Request not found")
+
+    from services.orchestrator.sourcing import source_dealers_for_request
+
+    bootstrapped_count = await source_dealers_for_request(vehicle_request, db)
+    return {
+        "status": vehicle_request.status.value if hasattr(vehicle_request.status, "value") else str(vehicle_request.status),
+        "bootstrapped_count": bootstrapped_count,
+    }

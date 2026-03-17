@@ -38,6 +38,26 @@ services:
         sync: false
       - key: OTDZEN_INBOUND_WEBHOOK_SECRET
         sync: false
+      - key: OTDZEN_MAX_ARTIFACT_SIZE_BYTES
+        value: "10485760"
+      - key: OTDZEN_SMTP_HOST
+        sync: false
+      - key: OTDZEN_SMTP_PORT
+        sync: false
+      - key: OTDZEN_SMTP_USERNAME
+        sync: false
+      - key: OTDZEN_SMTP_PASSWORD
+        sync: false
+      - key: OTDZEN_SMTP_USE_SSL
+        sync: false
+      - key: OTDZEN_SMTP_USE_STARTTLS
+        sync: false
+      - key: OTDZEN_SMTP_FROM_EMAIL
+        sync: false
+      - key: OTDZEN_SMTP_FROM_NAME
+        sync: false
+      - key: OTDZEN_REPLY_TO_DOMAIN
+        sync: false
       - key: OPENAI_API_KEY
         sync: false
 

@@ -8,6 +8,7 @@ greenlet
 pydantic
 pydantic-settings
 python-multipart
+pypdf
 pytest
 instructor
 openai
