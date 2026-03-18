@@ -1206,6 +1206,16 @@ async def create_vehicle_request(
     if purchase_state is None:
         raise HTTPException(status_code=400, detail="Purchase state is required to source nearby dealers")
 
+    if not await vehicle_catalog_service.is_supported_model(
+        make=req.make,
+        model=req.model,
+        year=req.year_range,
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Selected model is not a current supported offering for this make and model year",
+        )
+
     db_request = VehicleRequest(
         **req.model_dump(exclude={"buyer_id", "purchase_state"}),
         buyer_id=buyer_record.id,

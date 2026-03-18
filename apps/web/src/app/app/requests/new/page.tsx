@@ -488,14 +488,23 @@ export default function NewRequestPage() {
       });
 
       if (!response.ok) {
-        throw new Error("Failed to create request");
+        let detail = "Failed to create request";
+        try {
+          const payload = (await response.json()) as { detail?: string };
+          if (payload.detail) {
+            detail = payload.detail;
+          }
+        } catch {
+          // Ignore JSON parsing failures and keep the generic message.
+        }
+        throw new Error(detail);
       }
 
       router.push("/app");
       router.refresh();
     } catch (error) {
       console.error(error);
-      alert("Error creating request. Please try again.");
+      alert(error instanceof Error ? error.message : "Error creating request. Please try again.");
     } finally {
       setLoading(false);
     }
