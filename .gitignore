@@ -2,6 +2,10 @@
 .venv/
 __pycache__/
 *.pyc
+*.err.log
+*.out.log
+otdzen.db
+.playwright-cli/
 
 apps/web/node_modules/
 apps/web/.next/
