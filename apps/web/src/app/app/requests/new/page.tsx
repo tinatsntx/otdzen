@@ -40,6 +40,7 @@ export default function NewRequestPage() {
   const [trimsLoading, setTrimsLoading] = useState(false);
   const [pricingLoading, setPricingLoading] = useState(false);
   const [pricingQueued, setPricingQueued] = useState(false);
+  const [modelReloadNonce, setModelReloadNonce] = useState(0);
   const [trimReloadNonce, setTrimReloadNonce] = useState(0);
   const [yearOptions, setYearOptions] = useState<string[]>([]);
   const [makeOptions, setMakeOptions] = useState<string[]>([]);
@@ -225,7 +226,7 @@ export default function NewRequestPage() {
     return () => {
       cancelled = true;
     };
-  }, [buyerSessionStatus, formData.make, formData.year_range]);
+  }, [buyerSessionStatus, formData.make, formData.year_range, modelReloadNonce]);
 
   useEffect(() => {
     let cancelled = false;
@@ -632,6 +633,18 @@ export default function NewRequestPage() {
                   className={inputClassName}
                 />
               )}
+              {buyerSessionStatus === "present" && !modelsLoading && formData.make && modelOptions.length === 0 ? (
+                <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300/15 bg-amber-300/8 px-3 py-2 text-xs text-amber-100">
+                  <span>Live model suggestions are unavailable for this make and year. Check the model name or retry.</span>
+                  <button
+                    type="button"
+                    onClick={() => setModelReloadNonce((current) => current + 1)}
+                    className="rounded-full border border-amber-300/30 px-3 py-1 font-medium uppercase tracking-[0.14em] transition hover:border-amber-200/45 hover:text-white"
+                  >
+                    Retry models
+                  </button>
+                </div>
+              ) : null}
             </Field>
             <Field
               label="Trim"
@@ -689,7 +702,7 @@ export default function NewRequestPage() {
                 ) : null}
                 {buyerSessionStatus === "present" && !trimsLoading && formData.model && trimOptions.length === 0 ? (
                   <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300/15 bg-amber-300/8 px-3 py-2 text-xs text-amber-100">
-                    <span>Live trim suggestions are unavailable right now. You can enter the trim manually or retry.</span>
+                    <span>Live trim suggestions are unavailable for this make, model, and year. Check the model name or retry.</span>
                     <button
                       type="button"
                       onClick={() => setTrimReloadNonce((current) => current + 1)}

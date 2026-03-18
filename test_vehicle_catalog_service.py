@@ -59,3 +59,56 @@ def test_vehicle_catalog_service_does_not_cache_empty_trim_results(monkeypatch):
         assert second.options == ["ES 250", "ES 350"]
 
     asyncio.run(scenario())
+
+
+def test_vehicle_catalog_service_falls_back_to_ai_model_suggestions(monkeypatch):
+    async def scenario():
+        service = VehicleCatalogService()
+
+        async def fake_fetch_nhtsa_json(path: str) -> dict[str, object]:
+            assert path == "GetModelsForMakeYear/make/Ford/modelyear/2026"
+            return {"Results": []}
+
+        async def fake_generate_model_suggestions(*, make: str, year: str) -> list[str]:
+            assert make == "Ford"
+            assert year == "2026"
+            return ["Bronco", "Explorer", "Maverick"]
+
+        monkeypatch.setattr(service, "_fetch_nhtsa_json", fake_fetch_nhtsa_json)
+        monkeypatch.setattr(service, "_generate_model_suggestions", fake_generate_model_suggestions)
+
+        result = await service.list_models(make="Ford", year="2026")
+
+        assert result.options == ["Bronco", "Explorer", "Maverick"]
+        assert result.source == "openai_model_suggestions"
+        assert result.allow_custom is True
+
+    asyncio.run(scenario())
+
+
+def test_vehicle_catalog_service_does_not_cache_empty_model_results(monkeypatch):
+    async def scenario():
+        service = VehicleCatalogService()
+        calls = 0
+
+        async def fake_load_models(*, make: str, year: str) -> VehicleCatalogOptionsOut:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return VehicleCatalogOptionsOut(options=[], source="manual_only", allow_custom=True)
+            return VehicleCatalogOptionsOut(
+                options=["Bronco", "Explorer"],
+                source="openai_model_suggestions",
+                allow_custom=True,
+            )
+
+        monkeypatch.setattr(service, "_load_models", fake_load_models)
+
+        first = await service.list_models(make="Ford", year="2026")
+        second = await service.list_models(make="Ford", year="2026")
+
+        assert calls == 2
+        assert first.options == []
+        assert second.options == ["Bronco", "Explorer"]
+
+    asyncio.run(scenario())

@@ -53,6 +53,10 @@ class TrimSuggestionResult(BaseModel):
     trims: list[str] = Field(default_factory=list)
 
 
+class ModelSuggestionResult(BaseModel):
+    models: list[str] = Field(default_factory=list)
+
+
 def _truthy_env(name: str, default: bool) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -123,6 +127,7 @@ class VehicleCatalogService:
         return await self._cached_options(
             cache_key=f"models:{normalized_year}:{normalized_make.casefold()}",
             ttl_seconds=_cache_ttl_seconds("OTDZEN_CATALOG_MODELS_TTL_SECONDS", 60 * 60 * 24),
+            cache_empty=False,
             loader=lambda: self._load_models(make=normalized_make, year=normalized_year),
         )
 
@@ -208,10 +213,18 @@ class VehicleCatalogService:
                 if isinstance(item, dict)
             ]
         )
+        if options:
+            return VehicleCatalogOptionsOut(
+                options=options,
+                source="nhtsa_vpic",
+                allow_custom=False,
+            )
+
+        ai_options = await self._generate_model_suggestions(make=make, year=year)
         return VehicleCatalogOptionsOut(
-            options=options,
-            source="nhtsa_vpic" if options else "manual_only",
-            allow_custom=not bool(options),
+            options=ai_options,
+            source="openai_model_suggestions" if ai_options else "manual_only",
+            allow_custom=True,
         )
 
     async def _load_trim_suggestions(self, *, make: str, model: str, year: str) -> VehicleCatalogOptionsOut:
@@ -275,6 +288,54 @@ class VehicleCatalogService:
                     timeout=float(os.getenv("OTDZEN_CATALOG_LLM_TIMEOUT_SECONDS", "20")),
                 )
                 return _normalize_options(result.trims[:12])
+            except Exception:
+                if attempt == 1:
+                    return []
+                await asyncio.sleep(0.5)
+
+        return []
+
+    async def _generate_model_suggestions(self, *, make: str, year: str) -> list[str]:
+        if not _truthy_env("OTDZEN_ENABLE_AI_CATALOG_TRIMS", True):
+            return []
+
+        api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        if not api_key:
+            return []
+
+        try:
+            import instructor
+            from openai import AsyncOpenAI
+        except ImportError:
+            return []
+
+        client = instructor.from_openai(AsyncOpenAI(api_key=api_key))
+        for attempt in range(2):
+            try:
+                result = await asyncio.wait_for(
+                    client.chat.completions.create(
+                        model=os.getenv("OTDZEN_CATALOG_MODEL", "gpt-4o-mini"),
+                        temperature=0,
+                        response_model=ModelSuggestionResult,
+                        messages=[
+                            {
+                                "role": "system",
+                                "content": (
+                                    "You maintain a US-market new-vehicle shopping catalog. "
+                                    "Return only official model names for the exact year and make. "
+                                    "Do not include trims, body styles, option packages, dealer labels, or duplicate aliases. "
+                                    "If you are not confident, return an empty list."
+                                ),
+                            },
+                            {
+                                "role": "user",
+                                "content": f"Year: {year}\nMake: {make}\nReturn up to 20 model names.",
+                            },
+                        ],
+                    ),
+                    timeout=float(os.getenv("OTDZEN_CATALOG_LLM_TIMEOUT_SECONDS", "20")),
+                )
+                return _normalize_options(result.models[:20])
             except Exception:
                 if attempt == 1:
                     return []
