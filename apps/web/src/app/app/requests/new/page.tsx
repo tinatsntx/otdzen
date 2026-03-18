@@ -45,6 +45,8 @@ export default function NewRequestPage() {
   const [yearOptions, setYearOptions] = useState<string[]>([]);
   const [makeOptions, setMakeOptions] = useState<string[]>([]);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const [modelSource, setModelSource] = useState("manual_only");
+  const [modelEntryMode, setModelEntryMode] = useState<"suggested" | "custom">("suggested");
   const [trimOptions, setTrimOptions] = useState<string[]>([]);
   const [trimSource, setTrimSource] = useState("manual_only");
   const [trimEntryMode, setTrimEntryMode] = useState<"suggested" | "custom">("suggested");
@@ -80,9 +82,22 @@ export default function NewRequestPage() {
     formData.radius_miles,
   );
   const pricingResearchActive = pricingQueued || pricingLoading;
+  const modelMatchesSuggestion = modelOptions.includes(formData.model);
+  const showCustomModelInput = modelEntryMode === "custom" || Boolean(formData.model && !modelMatchesSuggestion);
+  const modelPickerValue = modelMatchesSuggestion ? formData.model : showCustomModelInput ? "__custom__" : "";
   const trimMatchesSuggestion = trimOptions.includes(formData.trim);
   const showCustomTrimInput = trimOptions.length === 0 || trimEntryMode === "custom" || Boolean(formData.trim && !trimMatchesSuggestion);
   const trimPickerValue = trimMatchesSuggestion ? formData.trim : showCustomTrimInput ? "__custom__" : "";
+  const canSubmitRequest = Boolean(
+    buyerSessionStatus === "present" &&
+      formData.purchase_state &&
+      formData.year_range &&
+      formData.make &&
+      formData.model &&
+      formData.trim &&
+      formData.msrp_cap &&
+      formData.target_otd,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -194,6 +209,8 @@ export default function NewRequestPage() {
 
     if (buyerSessionStatus !== "present" || !formData.year_range || !formData.make) {
       setModelOptions([]);
+      setModelSource("manual_only");
+      setModelEntryMode("suggested");
       setModelsLoading(false);
       return () => {
         cancelled = true;
@@ -209,11 +226,16 @@ export default function NewRequestPage() {
         );
         if (!cancelled) {
           setModelOptions(response.options);
+          setModelSource(response.source);
+          if (response.options.length > 0) {
+            setModelEntryMode("suggested");
+          }
         }
       } catch (error) {
         console.error(error);
         if (!cancelled) {
           setModelOptions([]);
+          setModelSource("manual_only");
         }
       } finally {
         if (!cancelled) {
@@ -403,14 +425,17 @@ export default function NewRequestPage() {
     const { name, value } = event.target;
     setFormData((prev) => {
       if (name === "make") {
+        setModelEntryMode("suggested");
         setTrimEntryMode("suggested");
         return { ...prev, make: value, model: "", trim: "", msrp_cap: "", target_otd: "" };
       }
       if (name === "model") {
+        setModelEntryMode(modelOptions.includes(value) ? "suggested" : "custom");
         setTrimEntryMode("suggested");
         return { ...prev, model: value, trim: "", msrp_cap: "", target_otd: "" };
       }
       if (name === "year_range") {
+        setModelEntryMode("suggested");
         setTrimEntryMode("suggested");
         return { ...prev, year_range: value, model: "", trim: "", msrp_cap: "", target_otd: "" };
       }
@@ -433,6 +458,10 @@ export default function NewRequestPage() {
     event.preventDefault();
     if (buyerSessionStatus !== "present") {
       alert("Buyer sign-in is required before starting a deal rescue request.");
+      return;
+    }
+    if (!canSubmitRequest) {
+      alert("Complete the make, model, trim, and pricing fields before starting a deal rescue request.");
       return;
     }
     setLoading(true);
@@ -603,13 +632,31 @@ export default function NewRequestPage() {
                 />
               )}
             </Field>
-            <Field label="Model">
+            <Field
+              label="Model"
+              help={
+                modelSource === "openai_model_suggestions"
+                  ? "Choose a suggested model or switch to manual entry only if the catalog misses a newly released vehicle."
+                  : "Use the live model list when available. Manual model entry is a fallback, not the default."
+              }
+            >
+              <>
               {modelOptions.length > 0 ? (
                 <select
                   required
-                  name="model"
-                  value={formData.model}
-                  onChange={handleChange}
+                  value={modelPickerValue}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setModelEntryMode(value === "__custom__" ? "custom" : "suggested");
+                    setTrimEntryMode("suggested");
+                    setFormData((prev) => ({
+                      ...prev,
+                      model: value === "__custom__" ? "" : value,
+                      trim: "",
+                      msrp_cap: "",
+                      target_otd: "",
+                    }));
+                  }}
                   disabled={modelsLoading || !formData.make}
                   className={`${inputClassName} appearance-none`}
                 >
@@ -621,21 +668,46 @@ export default function NewRequestPage() {
                       {option}
                     </option>
                   ))}
+                  <option value="__custom__">Enter custom model manually</option>
                 </select>
               ) : (
-                <input
-                  required
-                  name="model"
-                  value={formData.model}
-                  onChange={handleChange}
-                  placeholder={modelsLoading ? "Loading models..." : formData.make ? "Enter model" : "Select make first"}
-                  disabled={modelsLoading || (!formData.make && makeOptions.length > 0)}
-                  className={inputClassName}
-                />
+                <>
+                  {showCustomModelInput ? (
+                    <input
+                      key={`model-input-${formData.year_range}-${formData.make}`}
+                      required
+                      name="model"
+                      value={formData.model}
+                      onChange={handleChange}
+                      placeholder={modelsLoading ? "Loading models..." : formData.make ? "Enter model carefully" : "Select make first"}
+                      disabled={modelsLoading || (!formData.make && makeOptions.length > 0)}
+                      autoComplete="off"
+                      className={inputClassName}
+                    />
+                  ) : (
+                    <input
+                      key={`model-placeholder-${formData.year_range}-${formData.make}`}
+                      value=""
+                      readOnly
+                      placeholder={modelsLoading ? "Loading models..." : formData.make ? "Retry models or enter manually" : "Select make first"}
+                      disabled
+                      className={inputClassName}
+                    />
+                  )}
+                </>
               )}
+              {modelsLoading ? (
+                <div className="mt-3 flex items-center gap-2 text-xs text-[var(--brand-teal)]">
+                  <LoaderCircle className="h-4 w-4 animate-spin" />
+                  <span>Finding likely models for this make and year...</span>
+                </div>
+              ) : null}
               {buyerSessionStatus === "present" && !modelsLoading && formData.make && modelOptions.length === 0 ? (
                 <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300/15 bg-amber-300/8 px-3 py-2 text-xs text-amber-100">
-                  <span>Live model suggestions are unavailable for this make and year. Check the model name or retry.</span>
+                  <span>
+                    Live model suggestions are unavailable for this make and year.
+                    {showCustomModelInput ? " You are in manual model mode." : " Retry first, or explicitly switch to manual entry."}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setModelReloadNonce((current) => current + 1)}
@@ -643,8 +715,18 @@ export default function NewRequestPage() {
                   >
                     Retry models
                   </button>
+                  {!showCustomModelInput ? (
+                    <button
+                      type="button"
+                      onClick={() => setModelEntryMode("custom")}
+                      className="rounded-full border border-white/15 px-3 py-1 font-medium uppercase tracking-[0.14em] text-slate-100 transition hover:border-white/30 hover:text-white"
+                    >
+                      Enter manually
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
+              </>
             </Field>
             <Field
               label="Trim"
@@ -686,11 +768,13 @@ export default function NewRequestPage() {
                 ) : null}
                 {showCustomTrimInput ? (
                   <input
+                    key={`trim-input-${formData.year_range}-${formData.make}-${formData.model}`}
                     required
                     name="trim"
                     value={formData.trim}
                     onChange={handleChange}
                     placeholder={trimsLoading ? "Loading trim suggestions..." : "TRD Pro"}
+                    autoComplete="off"
                     className={`${inputClassName} ${trimOptions.length > 0 ? "mt-3" : ""}`}
                   />
                 ) : null}
@@ -924,7 +1008,7 @@ export default function NewRequestPage() {
 
           <button
             type="submit"
-            disabled={loading || buyerSessionStatus !== "present"}
+            disabled={loading || !canSubmitRequest}
             className="w-full rounded-[1.4rem] border border-[var(--brand-teal)]/30 bg-[linear-gradient(135deg,rgba(18,181,203,0.3),rgba(18,181,203,0.16))] py-4 text-lg font-semibold text-white transition hover:bg-[linear-gradient(135deg,rgba(18,181,203,0.38),rgba(18,181,203,0.2))] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading
