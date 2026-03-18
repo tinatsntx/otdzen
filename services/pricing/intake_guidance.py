@@ -6,12 +6,15 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from io import BytesIO
 from typing import Literal
 from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 
 from openai import AsyncOpenAI
 from openai.types.responses.parsed_response import ParsedResponse
 from pydantic import BaseModel, Field
+from pypdf import PdfReader
 
 from packages.core.enums import FinanceMode
 from packages.core.us_states import us_state_name
@@ -70,6 +73,94 @@ def _normalize_money(value: float | None) -> float | None:
 def _source_title_from_url(url: str) -> str:
     hostname = urlparse(url).netloc.replace("www.", "").strip()
     return hostname or "Source"
+
+
+def _looks_like_gibberish_title(value: str) -> bool:
+    normalized = _normalize_string(value)
+    if not normalized:
+        return True
+
+    compact = normalized.replace(" ", "")
+    if not compact:
+        return True
+    if "\ufffd" in compact:
+        return True
+
+    safe_ascii = sum(1 for char in compact if char.isascii() and (char.isalnum() or char in ".,:&'\"/()-_|"))
+    non_ascii = sum(1 for char in compact if not char.isascii())
+    safe_ratio = safe_ascii / len(compact)
+
+    if non_ascii and safe_ratio < 0.65:
+        return True
+    if " " not in normalized and len(compact) >= 18 and non_ascii >= 4:
+        return True
+    if len(compact) >= 24 and safe_ratio < 0.55:
+        return True
+    return False
+
+
+def _normalize_source_title(value: str | None, url: str) -> str:
+    normalized = _normalize_string(value or "")
+    if not normalized or _looks_like_gibberish_title(normalized):
+        return _source_title_from_url(url)
+    return normalized[:96]
+
+
+def _source_url_is_non_us(url: str) -> bool:
+    parsed = urlparse(url)
+    hostname = parsed.netloc.casefold().strip()
+    path = parsed.path.casefold()
+    query = parsed.query.casefold()
+    combined = f"{hostname}{path}?{query}"
+
+    if not hostname or parsed.scheme not in {"http", "https"}:
+        return True
+    if hostname.endswith(".ca") or ".gc.ca" in hostname:
+        return True
+    if any(marker in combined for marker in ("ford.ca", "nrcan.gc.ca", "energuide", "vehicules.nrcan.gc.ca")):
+        return True
+    return False
+
+
+def _should_inspect_pdf_source(url: str) -> bool:
+    lowered = url.casefold()
+    return ".pdf" in lowered or "windowsticker" in lowered
+
+
+def _extract_pdf_text_excerpt(url: str) -> str | None:
+    request = Request(url, headers={"User-Agent": "OTDZEN/1.0"})
+
+    try:
+        with urlopen(request, timeout=5) as response:
+            content_type = response.headers.get("Content-Type", "").casefold()
+            if "pdf" not in content_type and not _should_inspect_pdf_source(url):
+                return ""
+            payload = response.read()
+    except Exception:
+        return None
+
+    try:
+        reader = PdfReader(BytesIO(payload))
+        if not reader.pages:
+            return ""
+        return _normalize_string(reader.pages[0].extract_text() or "")
+    except Exception:
+        return None
+
+
+def _pdf_text_is_canadian_window_sticker(text: str) -> bool:
+    lowered = text.casefold()
+    explicit_markers = (
+        "ford.ca",
+        "energuide",
+        "nrcan.gc.ca",
+        "vehicule",
+        "vehicules",
+        "gst/hst",
+        "not intended for sale or registration in us",
+    )
+    marker_hits = sum(1 for marker in explicit_markers if marker in lowered)
+    return marker_hits >= 2 or "not intended for sale or registration in us" in lowered
 
 
 @dataclass(slots=True)
@@ -192,18 +283,27 @@ class IntakePricingGuidanceService:
                         "content": (
                             "You generate current U.S. new-vehicle pricing guidance for a buyer intake form. "
                             "You must use web search before answering. "
-                            "Prefer official manufacturer pricing pages, reputable automotive pricing coverage, "
-                            "and current dealer inventory pages when needed. "
-                            "Return conservative, buyer-friendly guidance, not dealer-optimistic numbers. "
+                            "Use only current U.S. sources. Never use Canadian or other non-U.S. sources, "
+                            "including non-U.S. window stickers. "
+                            "Prefer official U.S. manufacturer pricing pages, current U.S. dealer inventory pages "
+                            "within the requested radius, and reputable U.S. automotive pricing coverage when needed. "
+                            "Most live market evidence should come from dealers in the purchase state and inside the requested radius. "
+                            "If you cannot verify current local dealer inventory inside that radius, say so in rationale and fall back to official U.S. pricing pages instead of using distant dealer pages. "
+                            "Return disciplined, buyer-friendly guidance that is still anchored to current evidence. "
                             "If the provided trim is partial or ambiguous, resolve it to the closest official trim "
                             "name or pricing basis you can support from current sources and return that in resolved_trim. "
                             "resolved_trim must be a short trim label only, with no explanation. "
-                            "Set suggested_msrp_cap to the realistic maximum sticker cap for the exact trim, "
-                            "including destination when clearly listed, but excluding dealer add-ons. "
+                            "Set suggested_msrp_cap to the realistic maximum sticker cap for the selected trim in the "
+                            "current U.S. market, including destination when clearly listed, but excluding dealer add-ons. "
+                            "If local U.S. inventory shows option packages, paint, or drivetrain differences above a base trim price, "
+                            "do not fall back to a lower base MSRP cap. "
                             "Set suggested_target_otd to a clean out-the-door target for the purchase state, "
                             "assuming a disciplined buyer shopping within the requested radius and excluding junk add-ons. "
-                            "If you must make an assumption to price a partial trim, choose a conservative, common trim "
-                            "under that variant family and explain the assumption in rationale. "
+                            "Treat dealer advertised prices as pre-tax and pre-fee unless the source explicitly says out-the-door. "
+                            "Do not invent a flat percentage discount or generic market adjustment. "
+                            "If you must make an assumption to price a partial trim, explain the assumption in rationale. "
+                            "At least one rationale bullet must state whether the guidance is trim-level only or tied to an exact local VIN, "
+                            "and must note when drivetrain, color, and option packages can materially change the sticker. "
                             "Use null when a number cannot be supported from current sources. "
                             "Keep rationale short and concrete. "
                             "Do not include raw URLs or citation markup inside rationale bullets."
@@ -236,7 +336,9 @@ class IntakePricingGuidanceService:
             for bullet in (_normalize_rationale(item) for item in parsed.rationale[:4])
             if bullet
         ]
-        sources = self._extract_sources(response)
+        sources = await self._extract_sources(response)
+        if not sources:
+            return VehiclePricingGuidanceOut(source="manual_only")
 
         return VehiclePricingGuidanceOut(
             resolved_trim=resolved_trim,
@@ -249,8 +351,8 @@ class IntakePricingGuidanceService:
             researched_at=datetime.now(UTC),
         )
 
-    def _extract_sources(self, response: ParsedResponse[PricingGuidanceResult]) -> list[VehiclePricingSourceOut]:
-        deduped: dict[str, VehiclePricingSourceOut] = {}
+    async def _extract_sources(self, response: ParsedResponse[PricingGuidanceResult]) -> list[VehiclePricingSourceOut]:
+        candidates: list[tuple[str, str | None]] = []
 
         for output in response.output:
             if output.type != "message":
@@ -261,13 +363,7 @@ class IntakePricingGuidanceService:
                 for annotation in content.annotations:
                     if annotation.type != "url_citation":
                         continue
-                    deduped.setdefault(
-                        annotation.url,
-                        VehiclePricingSourceOut(title=annotation.title or _source_title_from_url(annotation.url), url=annotation.url),
-                    )
-
-        if deduped:
-            return list(deduped.values())[:5]
+                    candidates.append((annotation.url, annotation.title))
 
         for output in response.output:
             if output.type != "web_search_call":
@@ -276,12 +372,30 @@ class IntakePricingGuidanceService:
             if action is None or action.type != "search" or not action.sources:
                 continue
             for source in action.sources:
-                deduped.setdefault(
-                    source.url,
-                    VehiclePricingSourceOut(title=_source_title_from_url(source.url), url=source.url),
-                )
+                candidates.append((source.url, getattr(source, "title", None)))
+
+        deduped: dict[str, VehiclePricingSourceOut] = {}
+        for url, title in candidates:
+            if url in deduped or not await self._is_allowed_source(url):
+                continue
+            deduped[url] = VehiclePricingSourceOut(title=_normalize_source_title(title, url), url=url)
+            if len(deduped) >= 5:
+                break
 
         return list(deduped.values())[:5]
+
+    async def _is_allowed_source(self, url: str) -> bool:
+        if _source_url_is_non_us(url):
+            return False
+        if not _should_inspect_pdf_source(url):
+            return True
+
+        pdf_text = await asyncio.to_thread(_extract_pdf_text_excerpt, url)
+        if pdf_text is None:
+            return "windowsticker" not in url.casefold()
+        if _pdf_text_is_canadian_window_sticker(pdf_text):
+            return False
+        return True
 
 
 intake_pricing_guidance_service = IntakePricingGuidanceService()

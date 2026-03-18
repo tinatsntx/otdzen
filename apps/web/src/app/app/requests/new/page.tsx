@@ -57,6 +57,7 @@ export default function NewRequestPage() {
     msrpSelectionKey: "",
     targetSelectionKey: "",
   });
+  const pricingGuidanceRef = useRef<VehiclePricingGuidanceResponse | null>(null);
 
   const [formData, setFormData] = useState({
     purchase_state: "",
@@ -65,6 +66,8 @@ export default function NewRequestPage() {
     model: "",
     trim: "",
     drivetrain: "",
+    color_preferences: "",
+    option_constraints: "",
     msrp_cap: "",
     target_otd: "",
     finance_mode: "cash",
@@ -82,6 +85,8 @@ export default function NewRequestPage() {
     formData.radius_miles,
   );
   const pricingResearchActive = pricingQueued || pricingLoading;
+  const pricingCardLoading = pricingResearchActive && !pricingGuidance;
+  const pricingRefreshing = pricingResearchActive && Boolean(pricingGuidance);
   const modelMatchesSuggestion = modelOptions.includes(formData.model);
   const showCustomModelInput = modelEntryMode === "custom" || Boolean(formData.model && !modelMatchesSuggestion);
   const modelPickerValue = modelMatchesSuggestion ? formData.model : showCustomModelInput ? "__custom__" : "";
@@ -98,6 +103,10 @@ export default function NewRequestPage() {
       formData.msrp_cap &&
       formData.target_otd,
   );
+
+  useEffect(() => {
+    pricingGuidanceRef.current = pricingGuidance;
+  }, [pricingGuidance]);
 
   useEffect(() => {
     let cancelled = false;
@@ -332,8 +341,6 @@ export default function NewRequestPage() {
       formData.finance_mode,
       formData.radius_miles,
     );
-    const currentTrimSelectionKey = buildTrimSelectionKey(formData.year_range, formData.make, formData.model);
-    setPricingGuidance(null);
     setPricingError(null);
     setPricingQueued(true);
 
@@ -357,18 +364,10 @@ export default function NewRequestPage() {
 
           if (!cancelled) {
             setPricingGuidance(guidance);
+            setPricingError(null);
             setFormData((prev) => {
               let changed = false;
               const next = { ...prev };
-
-              if (
-                guidance.resolved_trim &&
-                guidance.resolved_trim !== prev.trim &&
-                manualOverrideKeysRef.current.trimSelectionKey !== currentTrimSelectionKey
-              ) {
-                next.trim = guidance.resolved_trim;
-                changed = true;
-              }
 
               if (
                 guidance.suggested_msrp_cap !== null &&
@@ -392,8 +391,11 @@ export default function NewRequestPage() {
         } catch (error) {
           console.error(error);
           if (!cancelled) {
-            setPricingGuidance(null);
-            setPricingError("Current pricing guidance is temporarily unavailable. You can still enter your own numbers.");
+            setPricingError(
+              pricingGuidanceRef.current
+                ? "The latest pricing refresh failed. Previous guidance is still shown while you decide whether to keep it or enter your own numbers."
+                : "Current pricing guidance is temporarily unavailable. You can still enter your own numbers.",
+            );
           }
         } finally {
           if (!cancelled) {
@@ -474,6 +476,8 @@ export default function NewRequestPage() {
         model: formData.model,
         trim: formData.trim,
         drivetrain: formData.drivetrain || null,
+        color_preferences: parseConstraintInput(formData.color_preferences),
+        option_constraints: parseConstraintInput(formData.option_constraints),
         msrp_cap: Number.parseFloat(formData.msrp_cap),
         target_otd: Number.parseFloat(formData.target_otd),
         finance_mode: formData.finance_mode,
@@ -808,7 +812,7 @@ export default function NewRequestPage() {
                 {trimOptions.length > 0 ? (
                   <div className="mt-3">
                     <p className="mb-2 text-xs uppercase tracking-[0.18em] text-slate-500">Suggested trims</p>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex max-h-52 flex-wrap gap-2 overflow-y-auto pr-1">
                       {trimOptions.map((option) => {
                         const selected = option === formData.trim;
                         return (
@@ -838,17 +842,19 @@ export default function NewRequestPage() {
           </div>
 
           {buyerSessionStatus === "present" && (shouldShowPricingGuide(formData) || pricingLoading || pricingGuidance || pricingError) ? (
-            <div className="rounded-[1.5rem] border border-[var(--brand-teal)]/20 bg-[rgba(18,181,203,0.08)] p-5 text-sm text-slate-200">
+            <div className="min-h-[18rem] rounded-[1.5rem] border border-[var(--brand-teal)]/20 bg-[rgba(18,181,203,0.08)] p-5 text-sm text-slate-200">
               <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
                 <div>
                   <p className="font-semibold text-white">AI pricing guide</p>
                   <p className="text-slate-400">
-                    Editable intake suggestions based on current web research for this exact vehicle.
+                    Editable intake suggestions based on current U.S. web research, prioritizing dealers in your selected state and radius.
                   </p>
                 </div>
                 <p className="text-xs uppercase tracking-[0.22em] text-[var(--brand-teal)]">
-                  {pricingResearchActive
+                  {pricingCardLoading
                     ? "Researching now"
+                    : pricingRefreshing
+                      ? "Refreshing"
                     : pricingGuidance
                       ? `Confidence ${pricingGuidance.confidence}`
                       : shouldShowPricingGuide(formData) && !formData.trim
@@ -857,13 +863,20 @@ export default function NewRequestPage() {
                 </p>
               </div>
 
+              {pricingRefreshing ? (
+                <div className="mt-4 rounded-2xl border border-[var(--brand-teal)]/20 bg-black/20 px-4 py-3 text-sm text-slate-300">
+                  Refreshing pricing guidance for {formData.year_range} {formData.make} {formData.model} {formData.trim}.
+                  The current numbers stay visible until the latest research finishes.
+                </div>
+              ) : null}
+
               {!formData.trim ? (
                 <p className="mt-3 text-sm text-slate-300">
                   Select one of the trim suggestions above to generate pricing guidance for the client.
                 </p>
               ) : null}
 
-              {pricingResearchActive ? (
+              {pricingCardLoading ? (
                 <div className="mt-4 rounded-2xl border border-[var(--brand-teal)]/20 bg-black/20 p-4">
                   <div className="flex items-start gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--brand-teal)]/12 text-[var(--brand-teal)]">
@@ -936,6 +949,12 @@ export default function NewRequestPage() {
                 </div>
               ) : null}
 
+              {pricingGuidance ? (
+                <p className="mt-4 text-xs text-slate-400">
+                  Trim alone does not lock the exact sticker. Drivetrain, paint, and option packages can move both MSRP and discounting unless the guidance is tied to a specific local VIN.
+                </p>
+              ) : null}
+
               {pricingError ? <p className="mt-4 text-sm text-amber-200">{pricingError}</p> : null}
             </div>
           ) : null}
@@ -990,6 +1009,32 @@ export default function NewRequestPage() {
                 <option value="finance">Dealership financing</option>
                 <option value="lease">Lease</option>
               </select>
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+            <Field label="Color Preferences" help="Optional. Separate colors with commas or new lines if the client cares about paint.">
+              <textarea
+                name="color_preferences"
+                value={formData.color_preferences}
+                onChange={handleChange}
+                rows={3}
+                placeholder="Agate Black Metallic, Vapor Blue"
+                className={`${inputClassName} resize-none`}
+              />
+            </Field>
+            <Field
+              label="Option Constraints"
+              help="Optional. Use this for must-haves or excludes that can materially change the sticker."
+            >
+              <textarea
+                name="option_constraints"
+                value={formData.option_constraints}
+                onChange={handleChange}
+                rows={3}
+                placeholder={"Must have cold weather package\nNo moonroof\nPrefer Tech Pack 1"}
+                className={`${inputClassName} resize-none`}
+              />
             </Field>
           </div>
 
@@ -1108,6 +1153,13 @@ function formatResearchTimestamp(value: string) {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+function parseConstraintInput(value: string) {
+  return value
+    .split(/[\n,]+/)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
 }
 
 const inputClassName =

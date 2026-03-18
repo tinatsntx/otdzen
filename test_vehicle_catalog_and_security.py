@@ -406,7 +406,7 @@ def test_pricing_guidance_source_extraction_tolerates_missing_web_search_action(
         ]
     )
 
-    sources = intake_pricing_guidance_service._extract_sources(response)
+    sources = asyncio.run(intake_pricing_guidance_service._extract_sources(response))
 
     assert len(sources) == 1
     assert sources[0].title == "Lexus"
