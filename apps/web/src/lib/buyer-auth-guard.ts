@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 
-type BuyerAuthIntent = "login" | "register";
-export type BuyerAuthErrorCode = "invalid" | "rate" | "challenge" | "bot" | "origin";
+type BuyerAuthIntent = "login" | "register" | "reset";
+export type BuyerAuthErrorCode = "invalid" | "recovery" | "rate" | "challenge" | "bot" | "origin";
 
 type BuyerAuthGuardResult =
   | {

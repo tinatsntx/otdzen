@@ -201,8 +201,8 @@ export default function LandingPage() {
               The live control surface now sits behind a private boundary.
             </h2>
             <p className="mt-4 max-w-xl leading-7 text-slate-300">
-              The production app is no longer exposed as the public homepage. Operator access now lives behind
-              a gated path while the public site explains the product clearly.
+              The production app is no longer exposed as the public homepage. Staff/admin access now
+              lives behind a gated path while the public site explains the product clearly.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <Link
@@ -216,7 +216,7 @@ export default function LandingPage() {
                 href="/access"
                 className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/10"
               >
-                Operator Access
+                Staff/Admin Access
               </Link>
             </div>
           </div>
@@ -235,7 +235,7 @@ export default function LandingPage() {
             <FeatureCard
               icon={<MessagesSquare className="h-5 w-5 text-sky-300" />}
               title="Conversation tracking"
-              body="Operator views show inbound and outbound dealer traffic in one place."
+              body="Staff views show inbound and outbound dealer traffic in one place."
             />
             <FeatureCard
               icon={<LockKeyhole className="h-5 w-5 text-amber-300" />}

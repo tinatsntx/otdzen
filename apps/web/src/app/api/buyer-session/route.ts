@@ -12,6 +12,9 @@ import { guardBuyerAuthRequest, type BuyerAuthErrorCode } from "@/lib/buyer-auth
 
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 14;
 const RATE_LIMITED = "rate_limited";
+const RESET_COMPLETE = "reset_complete";
+type BuyerAuthIntent = "login" | "register" | "reset";
+type BuyerAuthNoticeCode = "reset";
 
 function buildRedirectResponse(path: string): NextResponse {
   return new NextResponse(null, {
@@ -22,10 +25,21 @@ function buildRedirectResponse(path: string): NextResponse {
   });
 }
 
-function buildAccessRedirectPath(nextPath: string, errorCode: BuyerAuthErrorCode = "invalid"): string {
+function buildAccessRedirectPath(
+  nextPath: string,
+  options: {
+    errorCode?: BuyerAuthErrorCode;
+    noticeCode?: BuyerAuthNoticeCode;
+  } = {},
+): string {
   const redirectUrl = new URL(`https://otdzen.app${BUYER_ACCESS_PATH}`);
   redirectUrl.searchParams.set("next", sanitizeBuyerNextPath(nextPath));
-  redirectUrl.searchParams.set("error", errorCode);
+  if (options.errorCode) {
+    redirectUrl.searchParams.set("error", options.errorCode);
+  }
+  if (options.noticeCode) {
+    redirectUrl.searchParams.set("notice", options.noticeCode);
+  }
   return `${redirectUrl.pathname}${redirectUrl.search}`;
 }
 
@@ -157,6 +171,38 @@ async function registerAgainstBackend(
   });
 }
 
+async function resetPasswordAgainstBackend(
+  request: NextRequest,
+  formData: FormData,
+): Promise<typeof RESET_COMPLETE | typeof RATE_LIMITED | null> {
+  const payload = {
+    email: `${formData.get("email") ?? ""}`.trim(),
+    legal_name: `${formData.get("legal_name") ?? ""}`.trim(),
+    home_state: `${formData.get("home_state") ?? ""}`.trim(),
+    phone: `${formData.get("phone") ?? ""}`.trim() || null,
+    password: `${formData.get("password") ?? ""}`,
+  };
+
+  const response = await fetch(new URL("/api/auth/reset-password", getUpstreamBaseUrl()), {
+    method: "POST",
+    headers: getUpstreamHeaders(request, { "content-type": "application/json", accept: "application/json" }),
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+
+  if (response.status === 401) {
+    return null;
+  }
+  if (response.status === 429) {
+    return RATE_LIMITED;
+  }
+  if (!response.ok) {
+    throw new Error(`Buyer password reset failed with status ${response.status}`);
+  }
+
+  return RESET_COMPLETE;
+}
+
 export async function GET(request: NextRequest) {
   const session = await getBuyerSession(request.cookies.get(BUYER_SESSION_COOKIE)?.value);
   if (!session) {
@@ -176,23 +222,27 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const formData = await request.formData();
   const nextPath = sanitizeBuyerNextPath(`${formData.get("next") ?? DEFAULT_BUYER_APP_PATH}`);
-  const intent = `${formData.get("intent") ?? "login"}`.trim().toLowerCase() === "register" ? "register" : "login";
+  const rawIntent = `${formData.get("intent") ?? "login"}`.trim().toLowerCase();
+  const intent: BuyerAuthIntent =
+    rawIntent === "register" ? "register" : rawIntent === "reset" ? "reset" : "login";
 
   const guardResult = await guardBuyerAuthRequest(request, formData, intent);
   if (!guardResult.allowed) {
-    const response = buildRedirectResponse(buildAccessRedirectPath(nextPath, guardResult.error));
+    const response = buildRedirectResponse(buildAccessRedirectPath(nextPath, { errorCode: guardResult.error }));
     if (guardResult.retryAfterSeconds) {
       response.headers.set("Retry-After", String(guardResult.retryAfterSeconds));
     }
     return response;
   }
 
-  let session: BuyerSession | typeof RATE_LIMITED | null = null;
+  let result: BuyerSession | typeof RATE_LIMITED | typeof RESET_COMPLETE | null = null;
   try {
     if (intent === "register") {
-      session = await registerAgainstBackend(request, formData);
+      result = await registerAgainstBackend(request, formData);
+    } else if (intent === "reset") {
+      result = await resetPasswordAgainstBackend(request, formData);
     } else {
-      session = await loginAgainstBackend(
+      result = await loginAgainstBackend(
         request,
         `${formData.get("email") ?? ""}`.trim(),
         `${formData.get("password") ?? ""}`,
@@ -200,21 +250,27 @@ export async function POST(request: NextRequest) {
     }
   } catch (error) {
     console.error("Buyer auth failed:", error);
-    session = null;
+    result = null;
   }
 
-  if (session === RATE_LIMITED) {
-    return buildRedirectResponse(buildAccessRedirectPath(nextPath, "rate"));
+  if (result === RATE_LIMITED) {
+    return buildRedirectResponse(buildAccessRedirectPath(nextPath, { errorCode: "rate" }));
   }
 
-  if (!session) {
-    return buildRedirectResponse(buildAccessRedirectPath(nextPath, "invalid"));
+  if (result === RESET_COMPLETE) {
+    return buildRedirectResponse(buildAccessRedirectPath(nextPath, { noticeCode: "reset" }));
+  }
+
+  if (!result) {
+    return buildRedirectResponse(
+      buildAccessRedirectPath(nextPath, { errorCode: intent === "reset" ? "recovery" : "invalid" }),
+    );
   }
 
   const response = buildRedirectResponse(nextPath);
   response.cookies.set({
     name: BUYER_SESSION_COOKIE,
-    value: await createBuyerSessionToken(session),
+    value: await createBuyerSessionToken(result),
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",

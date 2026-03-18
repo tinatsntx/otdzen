@@ -6,8 +6,8 @@ import {
 } from "@/lib/operator-auth";
 
 export const metadata: Metadata = {
-  title: "Operator Access | OTDZEN",
-  description: "Temporary operator access gate for the OTDZEN control surface.",
+  title: "Staff/Admin Access | OTDZEN",
+  description: "Private staff and admin access gate for the OTDZEN control surface.",
 };
 
 export const dynamic = "force-dynamic";
@@ -29,15 +29,15 @@ export default async function AccessPage({
           <BrandMark />
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-teal)]">
-              Private operator access
+              Private staff/admin access
             </p>
-            <h1 className="mt-1 text-2xl font-semibold text-white">Unlock the control surface</h1>
+            <h1 className="mt-1 text-2xl font-semibold text-white">Unlock the staff control surface</h1>
           </div>
         </div>
 
         <p className="mb-6 text-sm leading-7 text-slate-300">
-          The public site now lives at the root domain. Sign in to reach the private app for request
-          intake, quote review, conversations, and approvals.
+          This is the internal staff/admin login, not the buyer workspace. Sign in here to reach the
+          private app for request intake, quote review, conversations, and approvals.
         </p>
 
         <form action="/api/operator-session" method="post" className="space-y-5">
@@ -46,7 +46,7 @@ export default async function AccessPage({
             <>
               <div className="space-y-2">
                 <label htmlFor="email" className="text-sm font-medium text-slate-300">
-                  Operator email
+                  Staff email
                 </label>
                 <input
                   id="email"
@@ -75,7 +75,7 @@ export default async function AccessPage({
           ) : (
             <div className="space-y-2">
               <label htmlFor="passcode" className="text-sm font-medium text-slate-300">
-                Operator passcode
+                Staff passcode
               </label>
               <input
                 id="passcode"
@@ -90,7 +90,7 @@ export default async function AccessPage({
 
           {hasError ? (
             <p className="rounded-2xl border border-rose-400/25 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">
-              {usesNamedAccounts ? "The credentials were not accepted." : "The passcode was not accepted."}
+              {usesNamedAccounts ? "The staff credentials were not accepted." : "The staff passcode was not accepted."}
             </p>
           ) : null}
 

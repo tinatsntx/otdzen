@@ -7,7 +7,7 @@ export default function BuyerAuthHiddenFields({
   intent,
 }: {
   nextPath: string;
-  intent: "login" | "register";
+  intent: "login" | "register" | "reset";
 }) {
   const [startedAt] = useState(() => `${Date.now()}`);
 

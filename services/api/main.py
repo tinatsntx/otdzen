@@ -40,16 +40,23 @@ from packages.db.models import (
 )
 from packages.schemas.core import (
     BuyerLoginRequest,
+    BuyerPasswordResetRequest,
     BuyerRegisterRequest,
-    RequestCoverageOut,
     PolicyEvalRequest,
     QuoteParseResult,
+    RequestCoverageOut,
     VehicleCatalogOptionsOut,
     VehiclePricingGuidanceOut,
     VehicleRequestCreate,
 )
 from services.api.audit import record_audit_event, record_request_audit_event, serialize_audit_event
-from services.api.buyer_accounts import authenticate_buyer, create_buyer_account, normalize_buyer_email, serialize_buyer
+from services.api.buyer_accounts import (
+    authenticate_buyer,
+    create_buyer_account,
+    normalize_buyer_email,
+    reset_buyer_password,
+    serialize_buyer,
+)
 from services.api.operator_accounts import (
     authenticate_operator_user,
     hash_operator_password,
@@ -1084,6 +1091,36 @@ async def login_buyer(
         payload={"actor_name": buyer.legal_name, "actor_email": buyer.email},
     )
     await db.commit()
+    return serialize_buyer(buyer)
+
+
+@app.post("/api/auth/reset-password")
+async def reset_buyer_password_route(
+    req: BuyerPasswordResetRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    buyer = await reset_buyer_password(
+        db,
+        email=req.email,
+        legal_name=req.legal_name,
+        home_state=req.home_state,
+        password=req.password,
+        phone=req.phone,
+    )
+    if buyer is None:
+        raise HTTPException(status_code=401, detail="Could not verify buyer account")
+
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type="buyer.password_reset",
+        entity_type="buyer",
+        entity_id=str(buyer.id),
+        payload={"actor_name": buyer.legal_name, "actor_email": buyer.email},
+    )
+    await db.commit()
+    await db.refresh(buyer)
     return serialize_buyer(buyer)
 
 

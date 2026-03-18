@@ -19,6 +19,14 @@ class BuyerLoginRequest(BaseModel):
     password: str = Field(min_length=8)
 
 
+class BuyerPasswordResetRequest(BaseModel):
+    email: str
+    legal_name: str
+    home_state: str = Field(min_length=2, max_length=2)
+    password: str = Field(min_length=8)
+    phone: str | None = None
+
+
 class BuyerSessionOut(BaseModel):
     id: int
     email: str
