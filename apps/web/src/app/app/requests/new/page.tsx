@@ -33,12 +33,14 @@ async function fetchCatalogOptions<T>(path: string): Promise<T> {
 export default function NewRequestPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [buyerSessionStatus, setBuyerSessionStatus] = useState<"checking" | "present" | "missing">("checking");
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [catalogBootstrapping, setCatalogBootstrapping] = useState(true);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [trimsLoading, setTrimsLoading] = useState(false);
   const [pricingLoading, setPricingLoading] = useState(false);
   const [pricingQueued, setPricingQueued] = useState(false);
+  const [trimReloadNonce, setTrimReloadNonce] = useState(0);
   const [yearOptions, setYearOptions] = useState<string[]>([]);
   const [makeOptions, setMakeOptions] = useState<string[]>([]);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
@@ -84,6 +86,21 @@ export default function NewRequestPage() {
   useEffect(() => {
     let cancelled = false;
 
+    if (buyerSessionStatus === "checking") {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (buyerSessionStatus === "missing") {
+      setCatalogBootstrapping(false);
+      setCatalogError(null);
+      setMakeOptions([...CURATED_VEHICLE_MAKES]);
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const loadCatalog = async () => {
       setCatalogBootstrapping(true);
       try {
@@ -127,7 +144,7 @@ export default function NewRequestPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [buyerSessionStatus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -139,6 +156,9 @@ export default function NewRequestPage() {
           cache: "no-store",
         });
         if (!response.ok) {
+          if (!cancelled) {
+            setBuyerSessionStatus("missing");
+          }
           return;
         }
 
@@ -148,11 +168,17 @@ export default function NewRequestPage() {
           } | null;
         };
         const homeState = payload.buyer?.homeState?.trim().toUpperCase() ?? "";
-        if (!cancelled && homeState) {
-          setFormData((prev) => (prev.purchase_state ? prev : { ...prev, purchase_state: homeState }));
+        if (!cancelled) {
+          setBuyerSessionStatus(payload.buyer ? "present" : "missing");
+          if (homeState) {
+            setFormData((prev) => (prev.purchase_state ? prev : { ...prev, purchase_state: homeState }));
+          }
         }
       } catch (error) {
         console.error(error);
+        if (!cancelled) {
+          setBuyerSessionStatus("missing");
+        }
       }
     };
 
@@ -165,7 +191,7 @@ export default function NewRequestPage() {
   useEffect(() => {
     let cancelled = false;
 
-    if (!formData.year_range || !formData.make) {
+    if (buyerSessionStatus !== "present" || !formData.year_range || !formData.make) {
       setModelOptions([]);
       setModelsLoading(false);
       return () => {
@@ -199,12 +225,12 @@ export default function NewRequestPage() {
     return () => {
       cancelled = true;
     };
-  }, [formData.make, formData.year_range]);
+  }, [buyerSessionStatus, formData.make, formData.year_range]);
 
   useEffect(() => {
     let cancelled = false;
 
-    if (!formData.year_range || !formData.make || !formData.model) {
+    if (buyerSessionStatus !== "present" || !formData.year_range || !formData.make || !formData.model) {
       setTrimOptions([]);
       setTrimSource("manual_only");
       setTrimEntryMode("suggested");
@@ -252,12 +278,19 @@ export default function NewRequestPage() {
     return () => {
       cancelled = true;
     };
-  }, [formData.make, formData.model, formData.year_range]);
+  }, [buyerSessionStatus, formData.make, formData.model, formData.year_range, trimReloadNonce]);
 
   useEffect(() => {
     let cancelled = false;
 
-    if (!formData.purchase_state || !formData.year_range || !formData.make || !formData.model || !formData.trim) {
+    if (
+      buyerSessionStatus !== "present" ||
+      !formData.purchase_state ||
+      !formData.year_range ||
+      !formData.make ||
+      !formData.model ||
+      !formData.trim
+    ) {
       setPricingGuidance(null);
       setPricingError(null);
       setPricingLoading(false);
@@ -355,6 +388,7 @@ export default function NewRequestPage() {
       window.clearTimeout(timeoutHandle);
     };
   }, [
+    buyerSessionStatus,
     formData.purchase_state,
     formData.year_range,
     formData.make,
@@ -396,6 +430,10 @@ export default function NewRequestPage() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (buyerSessionStatus !== "present") {
+      alert("Buyer sign-in is required before starting a deal rescue request.");
+      return;
+    }
     setLoading(true);
 
     try {
@@ -461,6 +499,18 @@ export default function NewRequestPage() {
             OTDZEN keeps the make list to major U.S. consumer brands, then refreshes models from the live NHTSA catalog. Your purchase state is required so dealer sourcing starts in the right market.
           </p>
         </div>
+
+        {buyerSessionStatus === "missing" ? (
+          <div className="mb-6 rounded-[1.5rem] border border-amber-300/20 bg-amber-300/10 p-4 text-sm text-amber-100">
+            <p>Buyer sign-in is required for live catalog suggestions, pricing research, and request creation.</p>
+            <Link
+              href="/auth?next=/app/requests/new"
+              className="mt-3 inline-flex items-center rounded-full border border-amber-200/30 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-amber-50 transition hover:border-amber-100/50 hover:text-white"
+            >
+              Open Buyer Access
+            </Link>
+          </div>
+        ) : null}
 
         {catalogError ? (
           <div className="mb-6 rounded-[1.5rem] border border-amber-300/20 bg-amber-300/10 p-4 text-sm text-amber-100">
@@ -637,6 +687,18 @@ export default function NewRequestPage() {
                     <span>Finding likely trims for this vehicle...</span>
                   </div>
                 ) : null}
+                {buyerSessionStatus === "present" && !trimsLoading && formData.model && trimOptions.length === 0 ? (
+                  <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300/15 bg-amber-300/8 px-3 py-2 text-xs text-amber-100">
+                    <span>Live trim suggestions are unavailable right now. You can enter the trim manually or retry.</span>
+                    <button
+                      type="button"
+                      onClick={() => setTrimReloadNonce((current) => current + 1)}
+                      className="rounded-full border border-amber-300/30 px-3 py-1 font-medium uppercase tracking-[0.14em] transition hover:border-amber-200/45 hover:text-white"
+                    >
+                      Retry suggestions
+                    </button>
+                  </div>
+                ) : null}
                 {trimOptions.length > 0 ? (
                   <div className="mt-3">
                     <p className="mb-2 text-xs uppercase tracking-[0.18em] text-slate-500">Suggested trims</p>
@@ -669,7 +731,7 @@ export default function NewRequestPage() {
             </Field>
           </div>
 
-          {shouldShowPricingGuide(formData) || pricingLoading || pricingGuidance || pricingError ? (
+          {buyerSessionStatus === "present" && (shouldShowPricingGuide(formData) || pricingLoading || pricingGuidance || pricingError) ? (
             <div className="rounded-[1.5rem] border border-[var(--brand-teal)]/20 bg-[rgba(18,181,203,0.08)] p-5 text-sm text-slate-200">
               <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
                 <div>
@@ -849,10 +911,14 @@ export default function NewRequestPage() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || buyerSessionStatus !== "present"}
             className="w-full rounded-[1.4rem] border border-[var(--brand-teal)]/30 bg-[linear-gradient(135deg,rgba(18,181,203,0.3),rgba(18,181,203,0.16))] py-4 text-lg font-semibold text-white transition hover:bg-[linear-gradient(135deg,rgba(18,181,203,0.38),rgba(18,181,203,0.2))] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {loading ? "Starting Deal Rescue..." : "Start Deal Rescue"}
+            {loading
+              ? "Starting Deal Rescue..."
+              : buyerSessionStatus !== "present"
+                ? "Buyer Sign-In Required"
+                : "Start Deal Rescue"}
           </button>
         </form>
       </div>

@@ -136,6 +136,7 @@ class VehicleCatalogService:
         return await self._cached_options(
             cache_key=f"trims:{normalized_year}:{normalized_make.casefold()}:{normalized_model.casefold()}",
             ttl_seconds=_cache_ttl_seconds("OTDZEN_CATALOG_TRIMS_TTL_SECONDS", 60 * 60 * 24 * 7),
+            cache_empty=False,
             loader=lambda: self._load_trim_suggestions(
                 make=normalized_make,
                 model=normalized_model,
@@ -148,6 +149,7 @@ class VehicleCatalogService:
         *,
         cache_key: str,
         ttl_seconds: int,
+        cache_empty: bool = True,
         loader: Callable[[], Awaitable[VehicleCatalogOptionsOut]],
     ) -> VehicleCatalogOptionsOut:
         now = time.monotonic()
@@ -157,6 +159,8 @@ class VehicleCatalogService:
                 return cached.value
 
         loaded = await loader()
+        if not cache_empty and not loaded.options:
+            return loaded
 
         async with self._cache_lock:
             self._cache[cache_key] = CacheEntry(value=loaded, expires_at=time.monotonic() + ttl_seconds)
@@ -245,31 +249,38 @@ class VehicleCatalogService:
             return []
 
         client = instructor.from_openai(AsyncOpenAI(api_key=api_key))
-        try:
-            result = await client.chat.completions.create(
-                model=os.getenv("OTDZEN_CATALOG_MODEL", "gpt-4o-mini"),
-                temperature=0,
-                response_model=TrimSuggestionResult,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            "You maintain a US-market new-vehicle shopping catalog. "
-                            "Return only official trim names for the exact year, make, and model. "
-                            "If you are not confident, return an empty list. "
-                            "Do not include colors, drivetrain labels, packages, or dealer add-ons unless they are part of the trim name."
-                        ),
-                    },
-                    {
-                        "role": "user",
-                        "content": f"Year: {year}\nMake: {make}\nModel: {model}\nReturn up to 12 trim names.",
-                    },
-                ],
-            )
-        except Exception:
-            return []
+        for attempt in range(2):
+            try:
+                result = await asyncio.wait_for(
+                    client.chat.completions.create(
+                        model=os.getenv("OTDZEN_CATALOG_MODEL", "gpt-4o-mini"),
+                        temperature=0,
+                        response_model=TrimSuggestionResult,
+                        messages=[
+                            {
+                                "role": "system",
+                                "content": (
+                                    "You maintain a US-market new-vehicle shopping catalog. "
+                                    "Return only official trim names for the exact year, make, and model. "
+                                    "If you are not confident, return an empty list. "
+                                    "Do not include colors, drivetrain labels, packages, or dealer add-ons unless they are part of the trim name."
+                                ),
+                            },
+                            {
+                                "role": "user",
+                                "content": f"Year: {year}\nMake: {make}\nModel: {model}\nReturn up to 12 trim names.",
+                            },
+                        ],
+                    ),
+                    timeout=float(os.getenv("OTDZEN_CATALOG_LLM_TIMEOUT_SECONDS", "20")),
+                )
+                return _normalize_options(result.trims[:12])
+            except Exception:
+                if attempt == 1:
+                    return []
+                await asyncio.sleep(0.5)
 
-        return _normalize_options(result.trims[:12])
+        return []
 
 
 vehicle_catalog_service = VehicleCatalogService()
