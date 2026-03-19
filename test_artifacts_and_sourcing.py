@@ -308,7 +308,7 @@ def test_source_dealers_marks_request_as_needing_coverage_when_no_contacts_exist
         finally:
             await engine.dispose()
 
-    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_DISCOVERY", "false")
+    monkeypatch.setenv("OTDZEN_ENABLE_DEALER_DISCOVERY", "false")
     asyncio.run(scenario())
 
 
@@ -448,6 +448,68 @@ def test_source_dealers_falls_back_to_public_web_discovery_without_openai(monkey
             await engine.dispose()
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(dealer_discovery_service, "_discover_with_openai", fake_openai_discovery)
+    monkeypatch.setattr(dealer_discovery_service, "_discover_with_public_web", fake_public_web_discovery)
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+    asyncio.run(scenario())
+
+
+def test_source_dealers_still_uses_public_web_when_ai_discovery_is_disabled(monkeypatch):
+    async def fake_openai_discovery(**_kwargs):
+        raise AssertionError("AI discovery should not run when disabled")
+
+    async def fake_public_web_discovery(**_kwargs):
+        return [
+            DiscoveredDealerCandidate(
+                rooftop_name="Dallas Honda",
+                group_name="Dallas Honda",
+                city="Dallas",
+                state="TX",
+                primary_domain="dallashonda.example",
+                contact_email="sales@dallashonda.example",
+            )
+        ]
+
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer", home_state="TX")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    make="Honda",
+                    model="Accord",
+                    trim="Hybrid Touring",
+                    year_range="2026",
+                    drivetrain="FWD",
+                    msrp_cap=43000,
+                    target_otd=41500,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                session.add_all([buyer, request])
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+                await session.commit()
+
+                conversation_result = await session.execute(select(Conversation))
+                conversations = conversation_result.scalars().all()
+
+                assert bootstrapped_count == 1
+                assert len(conversations) == 1
+                assert conversations[0].dealer_email == "sales@dallashonda.example"
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_DISCOVERY", "false")
     monkeypatch.setattr(dealer_discovery_service, "_discover_with_openai", fake_openai_discovery)
     monkeypatch.setattr(dealer_discovery_service, "_discover_with_public_web", fake_public_web_discovery)
     monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")

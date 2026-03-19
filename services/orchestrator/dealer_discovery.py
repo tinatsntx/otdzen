@@ -281,7 +281,7 @@ class DealerDiscoveryService:
         *,
         max_dealers: int | None = None,
     ) -> list[Dealer]:
-        if not _truthy_env("OTDZEN_ENABLE_AI_DEALER_DISCOVERY", True):
+        if not _truthy_env("OTDZEN_ENABLE_DEALER_DISCOVERY", True):
             return []
 
         purchase_state = _normalize_text(request.purchase_state).upper()
@@ -295,7 +295,7 @@ class DealerDiscoveryService:
         candidates: list[DiscoveredDealerCandidate] = []
 
         api_key = os.getenv("OPENAI_API_KEY", "").strip()
-        if api_key:
+        if api_key and _truthy_env("OTDZEN_ENABLE_AI_DEALER_DISCOVERY", True):
             candidates = await self._discover_with_openai(
                 request=request,
                 state_name=state_name,
