@@ -190,7 +190,7 @@ def test_source_dealers_uses_existing_registry_contacts(monkeypatch):
                             group_name="Austin Auto Group",
                             state="TX",
                             city="Austin",
-                            franchise_brand="Honda",
+                            franchise_brand="Honda of Austin",
                             primary_domain="austinhonda.com",
                             contact_email="internet.sales@austinhonda.com",
                             response_score=0.9,

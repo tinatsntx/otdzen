@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -54,6 +55,31 @@ class DealerReplayResult:
     bootstrapped_conversations: int
 
 
+def _brand_tokens(value: str | None) -> list[str]:
+    normalized = re.sub(r"[^a-z0-9]+", " ", (value or "").strip().lower())
+    return [token for token in normalized.split() if token]
+
+
+def _contains_token_sequence(tokens: list[str], sequence: list[str]) -> bool:
+    if not tokens or not sequence or len(sequence) > len(tokens):
+        return False
+    for start in range(len(tokens) - len(sequence) + 1):
+        if tokens[start : start + len(sequence)] == sequence:
+            return True
+    return False
+
+
+def brand_matches_make(dealer_brand: str | None, request_make: str | None) -> bool:
+    dealer_tokens = _brand_tokens(dealer_brand)
+    request_tokens = _brand_tokens(request_make)
+    if not dealer_tokens or not request_tokens:
+        return False
+    return _contains_token_sequence(dealer_tokens, request_tokens) or _contains_token_sequence(
+        request_tokens,
+        dealer_tokens,
+    )
+
+
 async def resolve_request_purchase_state(request: VehicleRequest, db: AsyncSession) -> str | None:
     explicit_state = normalize_us_state_code(getattr(request, "purchase_state", None))
     if explicit_state:
@@ -99,14 +125,15 @@ async def _load_matching_dealers(request: VehicleRequest, db: AsyncSession) -> l
     dealer_query = (
         select(Dealer)
         .where(
-            func.lower(Dealer.franchise_brand) == request.make.strip().lower(),
             Dealer.active.is_(True),
             Dealer.contact_email.is_not(None),
         )
         .order_by(Dealer.response_score.desc(), Dealer.id.asc())
     )
     dealer_result = await db.execute(dealer_query)
-    return dealer_result.scalars().all()
+    return [
+        dealer for dealer in dealer_result.scalars().all() if brand_matches_make(dealer.franchise_brand, request.make)
+    ]
 
 
 async def summarize_request_dealer_coverage(request: VehicleRequest, db: AsyncSession) -> DealerCoverageSummary:
@@ -331,15 +358,13 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
 
 
 async def bootstrap_pending_requests_for_dealer(dealer: Dealer, db: AsyncSession) -> DealerReplayResult:
-    normalized_brand = dealer.franchise_brand.strip().lower()
     normalized_email = (dealer.contact_email or "").strip().lower()
-    if not dealer.active or not normalized_brand or not normalized_email:
+    if not dealer.active or not normalized_email:
         return DealerReplayResult(request_ids=[], bootstrapped_conversations=0)
 
     request_result = await db.execute(
         select(VehicleRequest)
         .where(
-            func.lower(VehicleRequest.make) == normalized_brand,
             VehicleRequest.status.in_([RequestStatus.SOURCING, RequestStatus.NO_DEALER_COVERAGE]),
         )
         .order_by(VehicleRequest.created_at.asc(), VehicleRequest.id.asc())
@@ -348,6 +373,8 @@ async def bootstrap_pending_requests_for_dealer(dealer: Dealer, db: AsyncSession
     request_ids: list[int] = []
     total_bootstrapped = 0
     for vehicle_request in request_result.scalars().all():
+        if not brand_matches_make(dealer.franchise_brand, vehicle_request.make):
+            continue
         bootstrapped_count = await source_dealers_for_request(vehicle_request, db)
         if bootstrapped_count <= 0:
             continue

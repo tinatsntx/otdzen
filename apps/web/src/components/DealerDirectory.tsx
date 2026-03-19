@@ -64,7 +64,13 @@ export default function DealerDirectory({
         contact_email: "",
         response_score: "0.75",
       });
-      setStatusMessage("Dealer contact added.");
+      const replayedRequestCount = created.replayed_request_ids?.length ?? 0;
+      const bootstrappedConversationCount = created.bootstrapped_conversations ?? 0;
+      setStatusMessage(
+        replayedRequestCount > 0 || bootstrappedConversationCount > 0
+          ? `Dealer contact added. Replayed ${replayedRequestCount} request(s) and bootstrapped ${bootstrappedConversationCount} conversation(s).`
+          : "Dealer contact added. No pending matching requests were found.",
+      );
     } catch (error) {
       console.error(error);
       setStatusMessage("Failed to create dealer.");
@@ -92,6 +98,13 @@ export default function DealerDirectory({
       const updated = (await response.json()) as DealerRecord;
       setDealers((current) =>
         current.map((dealer) => (dealer.id === dealerId ? updated : dealer)),
+      );
+      const replayedRequestCount = updated.replayed_request_ids?.length ?? 0;
+      const bootstrappedConversationCount = updated.bootstrapped_conversations ?? 0;
+      setStatusMessage(
+        replayedRequestCount > 0 || bootstrappedConversationCount > 0
+          ? `Dealer status updated. Replayed ${replayedRequestCount} request(s) and bootstrapped ${bootstrappedConversationCount} conversation(s).`
+          : "Dealer status updated.",
       );
     } catch (error) {
       console.error(error);
@@ -130,12 +143,17 @@ export default function DealerDirectory({
           />
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field
-              label="Brand"
-              value={createForm.franchise_brand}
-              onChange={(value) => setCreateForm((current) => ({ ...current, franchise_brand: value }))}
-              placeholder="Honda"
-            />
+            <div className="space-y-2">
+              <Field
+                label="Brand"
+                value={createForm.franchise_brand}
+                onChange={(value) => setCreateForm((current) => ({ ...current, franchise_brand: value }))}
+                placeholder="Honda"
+              />
+              <p className="text-xs text-slate-500">
+                Use the OEM make or a close variant like &quot;Honda of Plano&quot;.
+              </p>
+            </div>
             <Field
               label="Domain"
               value={createForm.primary_domain}

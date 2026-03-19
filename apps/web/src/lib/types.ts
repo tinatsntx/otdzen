@@ -51,6 +51,8 @@ export interface DealerRecord {
   contact_email: string | null;
   response_score: number;
   active: boolean;
+  replayed_request_ids?: number[];
+  bootstrapped_conversations?: number;
 }
 
 export interface InventoryUnitRecord {
