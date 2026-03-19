@@ -14,18 +14,19 @@ async function getInternalApiHeaders(initHeaders?: HeadersInit): Promise<Headers
   }
 
   const cookieStore = await cookies();
+  const operatorSession = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
+  if (operatorSession) {
+    headers.set("x-otdzen-operator-email", operatorSession.email);
+    headers.set("x-otdzen-operator-name", operatorSession.name);
+    headers.set("x-otdzen-operator-role", operatorSession.role);
+    return headers;
+  }
+
   const buyerSession = await getBuyerSession(cookieStore.get(BUYER_SESSION_COOKIE)?.value);
   if (buyerSession) {
     headers.set("x-otdzen-buyer-id", String(buyerSession.id));
     headers.set("x-otdzen-buyer-email", buyerSession.email);
     headers.set("x-otdzen-buyer-name", buyerSession.legalName);
-  }
-
-  const session = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
-  if (session) {
-    headers.set("x-otdzen-operator-email", session.email);
-    headers.set("x-otdzen-operator-name", session.name);
-    headers.set("x-otdzen-operator-role", session.role);
   }
 
   return headers;

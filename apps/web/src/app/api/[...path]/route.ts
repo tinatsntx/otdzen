@@ -69,20 +69,21 @@ async function buildUpstreamHeaders(request: NextRequest): Promise<Headers> {
     headers.set("x-otdzen-internal-key", internalKey);
   }
 
-  const buyerToken = request.cookies.get(BUYER_SESSION_COOKIE)?.value;
-  const buyerSession = await getBuyerSession(buyerToken);
-  if (buyerSession) {
-    headers.set("x-otdzen-buyer-id", String(buyerSession.id));
-    headers.set("x-otdzen-buyer-email", buyerSession.email);
-    headers.set("x-otdzen-buyer-name", buyerSession.legalName);
-  }
-
   const operatorToken = request.cookies.get(OPERATOR_SESSION_COOKIE)?.value;
   const operatorSession = await getOperatorSession(operatorToken);
   if (operatorSession) {
     headers.set("x-otdzen-operator-email", operatorSession.email);
     headers.set("x-otdzen-operator-name", operatorSession.name);
     headers.set("x-otdzen-operator-role", operatorSession.role);
+    return headers;
+  }
+
+  const buyerToken = request.cookies.get(BUYER_SESSION_COOKIE)?.value;
+  const buyerSession = await getBuyerSession(buyerToken);
+  if (buyerSession) {
+    headers.set("x-otdzen-buyer-id", String(buyerSession.id));
+    headers.set("x-otdzen-buyer-email", buyerSession.email);
+    headers.set("x-otdzen-buyer-name", buyerSession.legalName);
   }
 
   return headers;

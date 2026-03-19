@@ -55,12 +55,6 @@ export default function RootLayout({
                 Buyer Access
               </Link>
               <Link
-                href="/access"
-                className="rounded-full border border-white/10 px-4 py-2 text-sm font-medium text-slate-300 transition hover:border-white/20 hover:text-white"
-              >
-                Staff/Admin Access
-              </Link>
-              <Link
                 href="/app"
                 className="rounded-full border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/12 px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--brand-teal)]/18"
               >

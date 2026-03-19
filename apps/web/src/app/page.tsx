@@ -212,12 +212,6 @@ export default function LandingPage() {
                 Enter Deal Rescue
                 <ArrowRight className="h-4 w-4" />
               </Link>
-              <Link
-                href="/access"
-                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/10"
-              >
-                Staff/Admin Access
-              </Link>
             </div>
           </div>
 
@@ -243,6 +237,18 @@ export default function LandingPage() {
               body="A passcode wall is in place now until full account-based auth ships."
             />
           </div>
+        </div>
+      </section>
+
+      <section className="border-t border-white/10 pt-6 text-center">
+        <p className="text-xs uppercase tracking-[0.24em] text-slate-500">Internal use only</p>
+        <div className="mt-3">
+          <Link
+            href="/access"
+            className="text-sm font-medium text-slate-400 transition hover:text-white"
+          >
+            Staff/Admin Login
+          </Link>
         </div>
       </section>
     </div>
