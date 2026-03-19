@@ -64,7 +64,7 @@ export default function RequestRecoveryPanel({
     <section className="rounded-[1.5rem] border border-amber-300/20 bg-amber-300/10 p-5">
       <h2 className="text-lg font-semibold text-white">Dealer coverage recovery</h2>
       <p className="mt-2 max-w-3xl text-sm leading-7 text-amber-100/90">
-        No dealer threads have started yet. Retry sourcing after roster changes, or widen the search area and rerun outreach from here.
+        No dealer threads have started yet. Retry sourcing to rescan official dealer sites for this make, or widen the search area and rerun outreach from here.
       </p>
 
       <div className="mt-4">

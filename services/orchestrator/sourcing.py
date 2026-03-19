@@ -18,6 +18,7 @@ from packages.core.enums import (
 from packages.core.us_states import approximate_state_distance_miles, normalize_us_state_code
 from packages.db.models import AuditEvent, Buyer, Conversation, Dealer, InventoryUnit, Message, Quote, VehicleRequest
 from services.messaging.templates import OUTBOUND_TEMPLATE_VERSION, render_initial_quote_request
+from services.orchestrator.dealer_discovery import dealer_discovery_service
 from services.orchestrator.inventory import (
     dealer_inventory_research_service,
     inventory_sort_key,
@@ -261,6 +262,25 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
     )
 
     if coverage.matching_dealer_count == 0:
+        discovered_dealers = await dealer_discovery_service.discover_for_request(request, db)
+        if discovered_dealers:
+            await _record_request_system_event(
+                db,
+                request_id=request.id,
+                event_type="dealer_discovery.seeded",
+                payload={
+                    "make": request.make,
+                    "purchase_state": coverage.preferred_state,
+                    "radius_miles": request.radius_miles,
+                    "discovered_count": len(discovered_dealers),
+                    "dealer_ids": [dealer.id for dealer in discovered_dealers],
+                },
+            )
+            coverage_snapshot = await build_request_dealer_coverage(request, db, refresh_inventory=True)
+            coverage = coverage_snapshot.summary
+            ranked_entries = coverage_snapshot.entries
+
+    if coverage.matching_dealer_count == 0:
         logger.info("No active dealer contacts found for %s on request %s", request.make, request.id)
         request.status = RequestStatus.NO_DEALER_COVERAGE
         await _record_request_system_event(
@@ -271,6 +291,7 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
                 "make": request.make,
                 "purchase_state": coverage.preferred_state,
                 "radius_miles": request.radius_miles,
+                "discovery_attempted": True,
             },
         )
         await db.flush()

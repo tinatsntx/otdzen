@@ -16,6 +16,7 @@ from packages.db.models import AuditEvent, Buyer, Conversation, Dealer, FeeLine,
 from packages.schemas.core import FeeLineOut, QuoteParseResult
 from services.ingest.artifacts import prepare_artifact
 from services.ingest.persistence import persist_quote_parse
+from services.orchestrator.dealer_discovery import dealer_discovery_service
 from services.orchestrator.sourcing import source_dealers_for_request
 
 
@@ -307,6 +308,82 @@ def test_source_dealers_marks_request_as_needing_coverage_when_no_contacts_exist
         finally:
             await engine.dispose()
 
+    asyncio.run(scenario())
+
+
+def test_source_dealers_discovers_contacts_when_registry_is_empty(monkeypatch):
+    async def fake_discover_for_request(request: VehicleRequest, db):
+        dealer = Dealer(
+            rooftop_name="Austin Subaru",
+            group_name="Austin Subaru",
+            state="TX",
+            city="Austin",
+            franchise_brand=request.make,
+            primary_domain="austinsubaru.com",
+            contact_email="internet.sales@austinsubaru.com",
+            response_score=0.4,
+            active=True,
+        )
+        db.add(dealer)
+        await db.flush()
+        return [dealer]
+
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer", home_state="TX")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    make="Subaru",
+                    model="Outback",
+                    trim="Touring XT",
+                    year_range="2025",
+                    drivetrain="AWD",
+                    msrp_cap=45000,
+                    target_otd=43000,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                session.add_all([buyer, request])
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+                await session.commit()
+
+                conversation_result = await session.execute(select(Conversation))
+                audit_result = await session.execute(
+                    select(AuditEvent)
+                    .where(
+                        AuditEvent.entity_type == "vehicle_request",
+                        AuditEvent.entity_id == str(request.id),
+                    )
+                    .order_by(AuditEvent.id.asc())
+                )
+                refreshed_request = await session.get(VehicleRequest, request.id)
+
+                assert bootstrapped_count == 1
+                assert refreshed_request is not None
+                assert refreshed_request.status == RequestStatus.AWAITING_QUOTES
+                assert len(conversation_result.scalars().all()) == 1
+                assert any(
+                    event.event_type == "dealer_discovery.seeded"
+                    and event.payload_json.get("discovered_count") == 1
+                    for event in audit_result.scalars().all()
+                )
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(dealer_discovery_service, "discover_for_request", fake_discover_for_request)
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
     asyncio.run(scenario())
 
 

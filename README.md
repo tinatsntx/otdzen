@@ -8,6 +8,7 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 - IMAP fallback ingestion for `quotes@otdzen.com`
 - conversation/message persistence, attachment artifacts, audit events, and policy-gated sends
 - request-detail UI updates for message delivery status, attachment timelines, and inbound reprocessing
+- AI fallback dealer discovery when the managed roster is empty
 
 ## Local setup
 
@@ -42,6 +43,20 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 ```bash
 pnpm --dir apps/web dev
 ```
+
+## Dealer discovery fallback
+
+When no active dealer contacts exist in the managed roster for a request make, OTDZEN can now use OpenAI web search to discover official dealer rooftops and publicly listed sales/contact emails, seed them into the dealer registry, and continue sourcing automatically.
+
+Relevant env flags:
+
+- `OTDZEN_ENABLE_AI_DEALER_DISCOVERY=true`
+- `OTDZEN_DEALER_DISCOVERY_MODEL=gpt-5-mini`
+- `OTDZEN_MAX_DISCOVERED_DEALERS=20`
+
+Current limitation:
+
+- the request model still stores `purchase_state` plus a radius, but not an exact ZIP/city center, so discovery currently prioritizes broad in-state coverage rather than mathematically exact mileage filtering.
 
 ## SendGrid checklist
 
