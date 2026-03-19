@@ -281,7 +281,7 @@ class DealerDiscoveryService:
         *,
         max_dealers: int | None = None,
     ) -> list[Dealer]:
-        if not _truthy_env("OTDZEN_ENABLE_DEALER_DISCOVERY", True):
+        if _truthy_env("OTDZEN_DISABLE_DEALER_DISCOVERY", False):
             return []
 
         purchase_state = _normalize_text(request.purchase_state).upper()

@@ -308,7 +308,7 @@ def test_source_dealers_marks_request_as_needing_coverage_when_no_contacts_exist
         finally:
             await engine.dispose()
 
-    monkeypatch.setenv("OTDZEN_ENABLE_DEALER_DISCOVERY", "false")
+    monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
     asyncio.run(scenario())
 
 
