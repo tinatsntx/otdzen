@@ -1,0 +1,104 @@
+# OTDZEN Messaging Stack
+
+This repo now includes a production-oriented first pass of OTDZEN's dealer email stack:
+
+- SendGrid outbound send with non-PII `custom_args`
+- SendGrid Event Webhook delivery ingestion
+- SendGrid Inbound Parse ingestion
+- IMAP fallback ingestion for `quotes@otdzen.com`
+- conversation/message persistence, attachment artifacts, audit events, and policy-gated sends
+- request-detail UI updates for message delivery status, attachment timelines, and inbound reprocessing
+
+## Local setup
+
+1. Create and activate the Python virtualenv.
+2. Install dependencies:
+
+```bash
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+3. Copy `.env.example` to `.env` and fill in the required values.
+4. Run database migrations:
+
+```bash
+.\.venv\Scripts\python.exe -m alembic upgrade head
+```
+
+5. Optional: seed the demo conversation.
+
+```bash
+.\.venv\Scripts\python.exe seed_db.py
+```
+
+6. Start the API:
+
+```bash
+.\.venv\Scripts\python.exe -m uvicorn services.api.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+7. Start the web app:
+
+```bash
+pnpm --dir apps/web dev
+```
+
+## SendGrid checklist
+
+Configure these in Twilio SendGrid before expecting the full flow to work:
+
+1. Domain authentication for `otdzen.com`.
+2. Link branding for the same domain.
+3. Mail Send API key with send permission.
+4. Event Webhook pointed at `POST /api/webhooks/sendgrid/events`.
+5. Signed Event Webhook enabled, then copy the public key into `SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY`.
+6. Inbound Parse on `reply.otdzen.com` pointed at `POST /api/webhooks/sendgrid/inbound`.
+7. `send_raw=true` on the Parse setting so raw inbound payloads are preserved.
+8. Signed Parse Webhook enabled, then copy the public key into `SENDGRID_PARSE_WEBHOOK_PUBLIC_KEY`.
+
+### Reply routing
+
+- Preferred mode: `SENDGRID_PARSE_ENABLED=true`
+  - outbound `From`: `quotes@otdzen.com`
+  - outbound `Reply-To`: `dealer+<conversation_id>@reply.otdzen.com`
+- Fallback mode: `SENDGRID_PARSE_ENABLED=false`
+  - outbound `Reply-To`: `quotes@otdzen.com`
+  - inbound replies are collected over IMAP
+
+## IMAP fallback setup
+
+Enable IMAP fallback when the reply subdomain is not live yet:
+
+1. Set `IMAP_INGEST_ENABLED=true`.
+2. Fill in `IMAP_HOST`, `IMAP_PORT`, `IMAP_USERNAME`, and `IMAP_PASSWORD`.
+3. Keep `IMAP_USE_TLS=true` unless the mailbox provider requires plain IMAP.
+4. Tune `IMAP_POLL_SECONDS` for the mailbox rate limit you can tolerate.
+
+When IMAP fallback is enabled, the API starts a background polling loop on startup unless `OTDZEN_DISABLE_BACKGROUND_WORKERS=true`.
+
+## API endpoints
+
+- `POST /api/conversations/bootstrap`
+- `GET /api/conversations/:id`
+- `POST /api/conversations/:id/send-next`
+- `POST /api/messages/:id/send`
+- `POST /api/webhooks/sendgrid/events`
+- `POST /api/webhooks/sendgrid/inbound`
+- `POST /api/webhooks/inbound-email`
+- `GET /api/admin/messaging/health`
+- `POST /api/admin/messaging/reprocess-inbound/:messageId`
+
+## Tests
+
+Focused messaging coverage:
+
+```bash
+.\.venv\Scripts\python.exe -m pytest -q test_messaging_stack.py test_buyer_strategy_and_policy.py test_api_security.py
+```
+
+## Manual setup still required
+
+- Twilio SendGrid dashboard configuration and public-key copy/paste
+- DNS / MX / Inbound Parse routing for `reply.otdzen.com`
+- real mailbox credentials for `quotes@otdzen.com` if IMAP fallback is used
+- production secrets for `OTDZEN_API_INTERNAL_KEY`, `SENDGRID_API_KEY`, and mailbox credentials

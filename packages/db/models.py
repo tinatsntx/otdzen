@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float, Enum, JSON, LargeBinary
+from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float, Enum, JSON, LargeBinary, Text
 from datetime import datetime
 from .database import Base
 from packages.core.enums import (
@@ -123,6 +123,7 @@ class Conversation(Base):
     state = Column(Enum(ConversationState))
     subject_line = Column(String, nullable=True)
     thread_token = Column(String, nullable=True)
+    external_thread_key = Column(String, nullable=True)
     dealer_email = Column(String, nullable=True)
     last_message_at = Column(DateTime, nullable=True)
     disclosure_version = Column(String)
@@ -132,16 +133,25 @@ class Message(Base):
     __tablename__ = "messages"
     id = Column(Integer, primary_key=True, index=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"))
+    provider = Column(String, default="unknown")
+    provider_message_id = Column(String, nullable=True, index=True)
+    internet_message_id = Column(String, nullable=True, index=True)
     direction = Column(Enum(MessageDirection))
     channel = Column(Enum(ConversationChannel))
     subject = Column(String)
     body_text = Column(String)
+    body_html = Column(Text, nullable=True)
     from_address = Column(String, nullable=True)
     to_address = Column(String, nullable=True)
     external_message_id = Column(String, nullable=True)
     in_reply_to = Column(String, nullable=True)
+    references_raw = Column(Text, nullable=True)
     thread_id = Column(String, nullable=True)
+    raw_payload_path = Column(String, nullable=True)
     raw_payload = Column(JSON)
+    delivery_status = Column(String, nullable=True, default="draft")
+    parse_status = Column(String, nullable=True, default="pending")
+    imap_uid = Column(String, nullable=True, index=True)
     sent_at = Column(DateTime, nullable=True)
     received_at = Column(DateTime, nullable=True)
     model_trace_id = Column(String, nullable=True)
@@ -241,4 +251,29 @@ class BenchmarkSnapshot(Base):
     walk_away_threshold = Column(Float, nullable=False)
     recommended_next_counter = Column(Float, nullable=False)
     summary_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class EmailDeliveryEvent(Base):
+    __tablename__ = "email_delivery_events"
+    id = Column(Integer, primary_key=True, index=True)
+    message_id = Column(Integer, ForeignKey("messages.id"), nullable=False, index=True)
+    provider = Column(String, nullable=False)
+    event_type = Column(String, nullable=False)
+    provider_event_id = Column(String, nullable=True, index=True)
+    occurred_at = Column(DateTime, nullable=False)
+    payload_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MessageAttachment(Base):
+    __tablename__ = "message_attachments"
+    id = Column(Integer, primary_key=True, index=True)
+    message_id = Column(Integer, ForeignKey("messages.id"), nullable=False, index=True)
+    artifact_id = Column(String, ForeignKey("artifacts.id"), nullable=True)
+    filename = Column(String, nullable=False)
+    content_type = Column(String, nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    storage_path = Column(String, nullable=False)
+    sha256 = Column(String, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)

@@ -13,3 +13,4 @@ pytest
 instructor
 openai
 python-dotenv
+cryptography

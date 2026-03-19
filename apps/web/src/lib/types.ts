@@ -101,13 +101,23 @@ export interface MessageRecord {
   id: number;
   direction: "outbound" | "inbound";
   channel: string;
+  provider: string | null;
+  provider_message_id: string | null;
+  internet_message_id: string | null;
   subject: string;
   body_text: string;
+  body_html: string | null;
   from_address: string | null;
   to_address: string | null;
+  delivery_status: string | null;
+  parse_status: string | null;
+  raw_payload_path: string | null;
+  references_raw: string | null;
   sent_at: string | null;
   received_at: string | null;
   policy_status: string | null;
+  attachments: MessageAttachmentRecord[];
+  delivery_events: DeliveryEventRecord[];
 }
 
 export interface QuoteRecord {
@@ -135,9 +145,31 @@ export interface ConversationRecord {
   id: number;
   state: string;
   channel: string;
+  subject_line?: string | null;
+  last_message_at?: string | null;
   dealer: DealerRecord | null;
   messages: MessageRecord[];
   quotes: QuoteRecord[];
+}
+
+export interface DeliveryEventRecord {
+  id: number;
+  provider: string;
+  event_type: string;
+  provider_event_id: string | null;
+  occurred_at: string | null;
+  created_at: string | null;
+  payload_json: Record<string, unknown>;
+}
+
+export interface MessageAttachmentRecord {
+  id: number;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  storage_path: string;
+  sha256: string;
+  created_at: string | null;
 }
 
 export interface QuoteFeeRecord {
@@ -192,6 +224,19 @@ export interface AuditEventRecord {
   entity_id: string;
   payload_json: Record<string, unknown>;
   created_at: string | null;
+}
+
+export interface MessagingHealthRecord {
+  outbound_configured: boolean;
+  sendgrid_parse_enabled: boolean;
+  imap_ingest_enabled: boolean;
+  reply_mode: string;
+  imap_poll_seconds: number | null;
+  last_inbound_received_at: string | null;
+  last_delivery_event_at: string | null;
+  last_imap_sync_at: string | null;
+  pending_inbound_count: number;
+  unsent_outbound_count: number;
 }
 
 export interface OperatorUserRecord {

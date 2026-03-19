@@ -16,6 +16,7 @@ from packages.core.enums import (
 )
 from packages.core.us_states import approximate_state_distance_miles, normalize_us_state_code
 from packages.db.models import AuditEvent, Buyer, Conversation, Dealer, InventoryUnit, Message, Quote, VehicleRequest
+from services.messaging.templates import OUTBOUND_TEMPLATE_VERSION, render_initial_quote_request
 from services.orchestrator.inventory import (
     dealer_inventory_research_service,
     inventory_sort_key,
@@ -205,45 +206,6 @@ async def _record_request_system_event(
     await db.flush()
 
 
-def _message_subject(request: VehicleRequest, inventory_unit: InventoryUnit | None) -> str:
-    if inventory_unit is not None and inventory_unit.vin:
-        return f"Inquiry: {request.year_range} {request.make} {request.model} VIN {inventory_unit.vin}"
-    return f"Inquiry: {request.year_range} {request.make} {request.model}"
-
-
-def _message_body(request: VehicleRequest, inventory_unit: InventoryUnit | None) -> str:
-    finance_text = "I am paying cash" if request.finance_mode.value == "cash" else f"I plan to {request.finance_mode.value}"
-    inventory_context = f"I am looking to purchase a new {request.year_range} {request.make} {request.model} {request.trim} this week."
-
-    if inventory_unit is not None:
-        inventory_bits = []
-        if inventory_unit.vin:
-            inventory_bits.append(f"VIN {inventory_unit.vin}")
-        if inventory_unit.stock_number:
-            inventory_bits.append(f"stock {inventory_unit.stock_number}")
-        inventory_label = " / ".join(inventory_bits)
-        inventory_context = (
-            f"I am looking to purchase your in-stock {request.year_range} {request.make} {request.model} {request.trim}"
-            f"{f' ({inventory_label})' if inventory_label else ''} this week."
-        )
-        if inventory_unit.listing_url:
-            inventory_context += f"\nI found the unit on your site here: {inventory_unit.listing_url}"
-
-    return f"""Hi Internet Sales Team,
-
-{inventory_context}
-{finance_text}.
-My target is a clean out-the-door number with taxes and mandatory fees included.
-
-Could you please provide your best out-the-door price for this in-stock unit?
-Please break out any dealer add-ons or mandatory accessories in your quote.
-If there are optional protection packages or financing-only discounts, please identify them clearly.
-
-Thanks,
-OTDZEN AI Buyer Agent (on behalf of client)
-"""
-
-
 async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
     """
     Finds active dealer contacts for the requested brand and bootstraps real outreach drafts.
@@ -307,16 +269,19 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
             continue
 
         lead_unit = entry.inventory_units[0] if entry.inventory_units else None
+        rendered_template = render_initial_quote_request(request, inventory_unit=lead_unit)
         conv = Conversation(
             buyer_id=request.buyer_id,
             dealer_id=dealer.id,
             vehicle_request_id=request.id,
             channel=ConversationChannel.EMAIL,
             state=ConversationState.DRAFTING,
-            subject_line=f"{request.year_range} {request.make} {request.model} {request.trim} OTD request",
+            subject_line=rendered_template.subject,
             thread_token=f"request-{request.id}-dealer-{dealer.id}",
+            external_thread_key=f"request-{request.id}-dealer-{dealer.id}",
             dealer_email=dealer.contact_email,
             last_message_at=datetime.utcnow(),
+            disclosure_version=OUTBOUND_TEMPLATE_VERSION,
         )
         db.add(conv)
         await db.flush()
@@ -325,9 +290,12 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
             conversation_id=conv.id,
             direction=MessageDirection.OUTBOUND,
             channel=ConversationChannel.EMAIL,
-            subject=_message_subject(request, lead_unit),
-            body_text=_message_body(request, lead_unit),
+            provider="sendgrid",
+            subject=rendered_template.subject,
+            body_text=rendered_template.body_text,
             to_address=dealer.contact_email,
+            delivery_status="draft",
+            parse_status="not_applicable",
         )
         db.add(msg)
         bootstrapped += 1

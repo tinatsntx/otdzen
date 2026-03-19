@@ -1,0 +1,422 @@
+import asyncio
+import json
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
+
+from packages.core.enums import (
+    ConversationChannel,
+    ConversationState,
+    FinanceMode,
+    MessageDirection,
+    RequestStatus,
+)
+from packages.db.database import Base, get_db
+from packages.db.models import Artifact, Buyer, Conversation, Dealer, EmailDeliveryEvent, Message, MessageAttachment, VehicleRequest
+from packages.schemas.core import QuoteParseResult
+from services.api.main import app, email_adapter, poll_imap_inbox
+from services.messaging.adapter import ImapEnvelope, OutboundSendResult
+
+
+def _client() -> TestClient:
+    return TestClient(app, base_url="https://api.otdzen.app")
+
+
+def _buyer_headers() -> dict[str, str]:
+    return {
+        "x-otdzen-internal-key": "topsecret",
+        "x-otdzen-buyer-id": "1",
+        "x-otdzen-buyer-email": "buyer@example.com",
+        "x-otdzen-buyer-name": "Buyer",
+    }
+
+
+async def _seed_basic_thread(session) -> None:
+    buyer = Buyer(
+        id=1,
+        email="buyer@example.com",
+        legal_name="Buyer",
+        home_state="TX",
+        active=True,
+    )
+    dealer = Dealer(
+        id=1,
+        rooftop_name="City Toyota",
+        group_name="City Auto",
+        state="TX",
+        city="Austin",
+        franchise_brand="Toyota",
+        primary_domain="citytoyota.com",
+        contact_email="sales@citytoyota.com",
+        response_score=0.9,
+        active=True,
+    )
+    request = VehicleRequest(
+        id=1,
+        buyer_id=1,
+        purchase_state="TX",
+        make="Toyota",
+        model="4Runner",
+        trim="TRD Pro",
+        year_range="2026",
+        drivetrain="4WD",
+        msrp_cap=62000,
+        target_otd=39800,
+        finance_mode=FinanceMode.CASH,
+        radius_miles=250,
+        status=RequestStatus.AWAITING_QUOTES,
+    )
+    conversation = Conversation(
+        id=1,
+        buyer_id=1,
+        dealer_id=1,
+        vehicle_request_id=1,
+        channel=ConversationChannel.EMAIL,
+        state=ConversationState.DRAFTING,
+        subject_line="OTD request: 2026 Toyota 4Runner",
+        dealer_email="sales@citytoyota.com",
+        disclosure_version="email-v1-2026-03",
+    )
+    session.add_all([buyer, dealer, request, conversation])
+    await session.flush()
+
+
+def test_send_message_allowed_and_persisted(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def fake_send_outbound(**_kwargs):
+            return OutboundSendResult(
+                provider="sendgrid",
+                reply_to="dealer+1@reply.otdzen.com",
+                provider_message_id="provider-1",
+                internet_message_id="internet-1",
+                request_payload={"mock": True},
+                response_payload={"headers": {"X-Message-Id": "provider-1"}},
+                status_code=202,
+            )
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                session.add(
+                    Message(
+                        id=1,
+                        conversation_id=1,
+                        direction=MessageDirection.OUTBOUND,
+                        channel=ConversationChannel.EMAIL,
+                        subject="Dealer quote request",
+                        body_text="Please send your best itemized out-the-door quote.",
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setattr(email_adapter, "send_outbound", fake_send_outbound)
+            client = _client()
+            response = client.post("/api/messages/1/send", headers=_buyer_headers())
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["provider_message_id"] == "provider-1"
+            assert payload["internet_message_id"] == "internet-1"
+
+            async with session_factory() as session:
+                message = await session.get(Message, 1)
+                assert message is not None
+                assert message.sent_at is not None
+                assert message.provider_message_id == "provider-1"
+                assert message.delivery_status == "queued"
+                assert message.raw_payload_path is not None
+                assert "OTDZEN Buying Desk" in (message.body_text or "")
+
+                event_result = await session.execute(select(EmailDeliveryEvent))
+                events = event_result.scalars().all()
+                assert len(events) == 1
+                assert events[0].event_type == "queued"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_event_webhook_updates_message_status(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                session.add(
+                    Message(
+                        id=1,
+                        conversation_id=1,
+                        provider="sendgrid",
+                        direction=MessageDirection.OUTBOUND,
+                        channel=ConversationChannel.EMAIL,
+                        subject="Dealer quote request",
+                        body_text="Please send your best itemized out-the-door quote.",
+                        provider_message_id="provider-1",
+                        delivery_status="queued",
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("SENDGRID_EVENT_WEBHOOK_ALLOW_UNSIGNED", "true")
+            client = _client()
+            response = client.post(
+                "/api/webhooks/sendgrid/events",
+                headers={"content-type": "application/json"},
+                content=json.dumps(
+                    [
+                        {
+                            "event": "delivered",
+                            "timestamp": 1710806400,
+                            "message_id": "1",
+                            "sg_event_id": "evt-1",
+                            "sg_message_id": "provider-1",
+                        }
+                    ]
+                ),
+            )
+            assert response.status_code == 200
+
+            async with session_factory() as session:
+                message = await session.get(Message, 1)
+                assert message is not None
+                assert message.delivery_status == "delivered"
+
+                event_result = await session.execute(select(EmailDeliveryEvent))
+                events = event_result.scalars().all()
+                assert len(events) == 1
+                assert events[0].provider_event_id == "evt-1"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_inbound_parse_webhook_creates_message_and_attachment_records(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("SENDGRID_PARSE_ALLOW_UNSIGNED", "true")
+            client = _client()
+            response = client.post(
+                "/api/webhooks/sendgrid/inbound",
+                data={
+                    "to": "dealer+1@reply.otdzen.com",
+                    "from": "sales@citytoyota.com",
+                    "subject": "Re: OTD request",
+                    "text": "Vehicle price $38,000. Tax $2,000. Doc fee $150. OTD $40,500.",
+                },
+                files={
+                    "attachment1": ("quote.txt", b"Vehicle price $38,000. Tax $2,000. Doc fee $150. OTD $40,500.", "text/plain")
+                },
+            )
+            assert response.status_code == 200
+
+            async with session_factory() as session:
+                message_result = await session.execute(select(Message).where(Message.direction == MessageDirection.INBOUND))
+                messages = message_result.scalars().all()
+                assert len(messages) == 1
+                assert messages[0].parse_status in {"parsed", "needs_clarification"}
+
+                attachment_result = await session.execute(select(MessageAttachment))
+                assert len(attachment_result.scalars().all()) == 1
+
+                artifact_result = await session.execute(select(Artifact))
+                assert len(artifact_result.scalars().all()) >= 2
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_imap_poller_dedupes_seen_messages(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def fake_poll_inbound(*, max_messages: int = 20):
+            assert max_messages == 20
+            raw_message = (
+                b"From: sales@citytoyota.com\r\n"
+                b"To: dealer+1@reply.otdzen.com\r\n"
+                b"Subject: Re: OTD request\r\n"
+                b"Message-ID: <dealer-1>\r\n"
+                b"\r\n"
+                b"Vehicle price $38,000. Tax $2,000. Doc fee $150. OTD $40,500."
+            )
+            return [ImapEnvelope(uid="101", raw_message=raw_message)]
+
+        original_poll = email_adapter.poll_inbound
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                await session.commit()
+
+            monkeypatch.setattr(email_adapter, "poll_inbound", fake_poll_inbound)
+
+            async with session_factory() as session:
+                first = await poll_imap_inbox(session)
+                second = await poll_imap_inbox(session)
+                assert first["processed"] == 1
+                assert second["duplicates"] == 1
+
+                message_result = await session.execute(select(Message).where(Message.direction == MessageDirection.INBOUND))
+                messages = message_result.scalars().all()
+                assert len(messages) == 1
+                assert messages[0].imap_uid == "101"
+        finally:
+            email_adapter.poll_inbound = original_poll
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_malformed_event_webhook_payload_is_ignored(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("SENDGRID_EVENT_WEBHOOK_ALLOW_UNSIGNED", "true")
+            client = _client()
+            response = client.post(
+                "/api/webhooks/sendgrid/events",
+                headers={"content-type": "application/json"},
+                content="not-json",
+            )
+
+            assert response.status_code == 200
+            assert response.json()["status"] == "ignored"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_low_confidence_parse_sets_needs_clarification(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def fake_parse_quote_text(_raw_text: str) -> QuoteParseResult:
+            return QuoteParseResult(
+                comparable_score=0.4,
+                parse_confidence=0.4,
+                out_the_door_total=41000,
+                vehicle_price=38500,
+                dealer_discount=0,
+                manufacturer_incentives=0,
+                fees=[],
+                is_ambiguous=True,
+            )
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setattr("services.api.main.parse_quote_text", fake_parse_quote_text)
+            client = _client()
+            response = client.post(
+                "/api/webhooks/inbound-email",
+                json={
+                    "to": "dealer+1@reply.otdzen.com",
+                    "from": "sales@citytoyota.com",
+                    "subject": "Re: OTD request",
+                    "text": "We are at $41,000 OTD.",
+                },
+            )
+            assert response.status_code == 200
+            assert response.json()["status"] == "needs_clarification"
+
+            async with session_factory() as session:
+                result = await session.execute(select(Message).where(Message.direction == MessageDirection.INBOUND))
+                messages = result.scalars().all()
+                assert len(messages) == 1
+                assert messages[0].parse_status == "needs_clarification"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())

@@ -2,6 +2,7 @@ import logging
 
 from packages.db.models import Quote, VehicleRequest, Conversation, Message, MessageDirection, ConversationChannel, ConversationState
 from sqlalchemy.ext.asyncio import AsyncSession
+from services.messaging.templates import OUTBOUND_TEMPLATE_VERSION, render_counter_request
 from services.pricing.money import money_to_cents
 
 logger = logging.getLogger("otdzen.counter")
@@ -33,28 +34,21 @@ async def evaluate_quote_and_draft_counter(quote: Quote, request: VehicleRequest
         tone = "collaborative"
         rebuttal = f"We are getting close, but ${evaluated_otd:,.2f} is still above our target."
         
-    ai_body = f"""Hi Internet Sales Team,
-
-Thanks for providing the breakdown. {rebuttal} 
-
-My client is a ready, qualified buyer looking to close this week. We have a firm target out-the-door price of ${request.target_otd:,.2f}. 
-If you can meet this number by matching discounts from other local dealers and waiving any optional protection packages, we can proceed to sign right away.
-
-Let me know if we can make a deal at ${request.target_otd:,.2f} OTD.
-
-Best,
-OTDZEN AI Buyer Agent
-"""
+    rendered_template = render_counter_request(request, evaluated_otd=evaluated_otd)
     msg = Message(
         conversation_id=conversation.id,
         direction=MessageDirection.OUTBOUND,
         channel=ConversationChannel.EMAIL,
-        subject="Re: Inquiry: " + (conversation.id and f"#{conversation.id}" or "Quote Follow-up"),
-        body_text=ai_body
+        provider="sendgrid",
+        subject=rendered_template.subject,
+        body_text=rendered_template.body_text,
+        delivery_status="draft",
+        parse_status="not_applicable",
     )
     
     db.add(msg)
     conversation.state = ConversationState.COUNTERING
+    conversation.disclosure_version = OUTBOUND_TEMPLATE_VERSION
     
     await db.commit()
     logger.info(f"Counter-offer drafted with {tone} tone and saved for Conversation {conversation.id}")

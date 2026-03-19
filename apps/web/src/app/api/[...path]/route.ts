@@ -9,6 +9,8 @@ const ALLOWED_POST_PROXY_PATHS = [
   /^uploads$/,
   /^approvals\/\d+\/resolve$/,
   /^messages\/\d+\/send$/,
+  /^conversations\/\d+\/send-next$/,
+  /^admin\/messaging\/reprocess-inbound\/\d+$/,
   /^auth\/login$/,
   /^auth\/register$/,
   /^dealers$/,
@@ -18,6 +20,8 @@ const ALLOWED_POST_PROXY_PATHS = [
   /^operator-users\/\d+\/rotate-password$/,
 ];
 const ALLOWED_GET_PROXY_PATHS = [
+  /^conversations\/\d+$/,
+  /^admin\/messaging\/health$/,
   /^vehicle-catalog\/years$/,
   /^vehicle-catalog\/makes$/,
   /^vehicle-catalog\/models$/,

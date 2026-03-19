@@ -1,13 +1,20 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime
+from email.policy import default as email_default_policy
+from email.parser import BytesParser
+import json
+import logging
+import os
+import secrets
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -22,7 +29,7 @@ from packages.core.enums import (
     RequestStatus,
 )
 from packages.core.us_states import normalize_us_state_code
-from packages.db.database import get_db
+from packages.db.database import AsyncSessionLocal, get_db
 from packages.db.models import (
     ApprovalGate,
     Artifact,
@@ -31,9 +38,11 @@ from packages.db.models import (
     Buyer,
     Conversation,
     Dealer,
+    EmailDeliveryEvent,
     FeeLine,
     InventoryUnit,
     Message,
+    MessageAttachment,
     OperatorUser,
     Quote,
     VehicleRequest,
@@ -78,6 +87,7 @@ from services.ingest.parser import parse_quote_text
 from services.ingest.persistence import persist_quote_parse
 from services.messaging.adapter import email_adapter
 from services.messaging.threading import extract_thread_headers, match_conversation_for_inbound
+from services.messaging.templates import OUTBOUND_TEMPLATE_VERSION, ensure_disclosure
 from services.orchestrator.counter import evaluate_quote_and_draft_counter
 from services.orchestrator.sourcing import (
     build_request_dealer_coverage,
@@ -91,7 +101,9 @@ from services.pricing.intake_guidance import intake_pricing_guidance_service
 from services.pricing.money import cents_to_float
 
 
+logger = logging.getLogger("otdzen.api")
 app = FastAPI(title="OTDZEN API", docs_url=None, redoc_url=None, openapi_url=None)
+_imap_poller_task: asyncio.Task[None] | None = None
 
 app.add_middleware(
     CORSMiddleware,
@@ -122,6 +134,52 @@ BUYER_NAME_HEADER = "x-otdzen-buyer-name"
 OPERATOR_EMAIL_HEADER = "x-otdzen-operator-email"
 OPERATOR_NAME_HEADER = "x-otdzen-operator-name"
 OPERATOR_ROLE_HEADER = "x-otdzen-operator-role"
+
+
+def background_workers_enabled() -> bool:
+    return os.getenv("OTDZEN_DISABLE_BACKGROUND_WORKERS", "").strip().lower() not in {"1", "true", "yes"}
+
+
+async def imap_polling_loop() -> None:
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                result = await poll_imap_inbox(db, request=None, max_messages=20)
+                await record_request_audit_event(
+                    db,
+                    None,
+                    event_type="messaging.imap_poll",
+                    entity_type="messaging",
+                    entity_id="imap",
+                    payload=result,
+                )
+                await db.commit()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("IMAP polling loop failed")
+        await asyncio.sleep(email_adapter.imap_poll_seconds)
+
+
+@app.on_event("startup")
+async def start_background_workers() -> None:
+    global _imap_poller_task
+    if _imap_poller_task is None and background_workers_enabled() and email_adapter.imap_enabled:
+        _imap_poller_task = asyncio.create_task(imap_polling_loop())
+
+
+@app.on_event("shutdown")
+async def stop_background_workers() -> None:
+    global _imap_poller_task
+    if _imap_poller_task is None:
+        return
+    _imap_poller_task.cancel()
+    try:
+        await _imap_poller_task
+    except asyncio.CancelledError:
+        pass
+    finally:
+        _imap_poller_task = None
 
 
 class CreateDealerRequest(BaseModel):
@@ -197,10 +255,32 @@ def serialize_dealer(dealer: Dealer) -> dict[str, Any]:
     return serialize_model(dealer)
 
 
-def serialize_message(message: Message) -> dict[str, Any]:
-    payload = serialize_model(message)
+def serialize_delivery_event(event: EmailDeliveryEvent) -> dict[str, Any]:
+    return serialize_model(event)
+
+
+def serialize_message_attachment(attachment: MessageAttachment) -> dict[str, Any]:
+    return serialize_model(attachment)
+
+
+async def serialize_message(db: AsyncSession, message: Message) -> dict[str, Any]:
+    payload = serialize_model(message, exclude={"raw_payload"})
     payload["direction"] = message.direction.value if hasattr(message.direction, "value") else message.direction
     payload["channel"] = message.channel.value if hasattr(message.channel, "value") else message.channel
+    attachment_result = await db.execute(
+        select(MessageAttachment).where(MessageAttachment.message_id == message.id).order_by(MessageAttachment.id.asc())
+    )
+    delivery_result = await db.execute(
+        select(EmailDeliveryEvent)
+        .where(EmailDeliveryEvent.message_id == message.id)
+        .order_by(EmailDeliveryEvent.occurred_at.asc(), EmailDeliveryEvent.id.asc())
+    )
+    payload["attachments"] = [
+        serialize_message_attachment(attachment) for attachment in attachment_result.scalars().all()
+    ]
+    payload["delivery_events"] = [
+        serialize_delivery_event(event) for event in delivery_result.scalars().all()
+    ]
     return payload
 
 
@@ -246,6 +326,58 @@ def serialize_inventory_unit(unit: InventoryUnit) -> dict[str, Any]:
     if serialized.get("source_metadata") is None:
         serialized["source_metadata"] = {}
     return serialized
+
+
+async def persist_blob_artifact(
+    db: AsyncSession,
+    *,
+    filename: str,
+    content_type: str | None,
+    blob_bytes: bytes,
+    vehicle_request_id: int | None,
+    conversation_id: int | None,
+    uploaded_by_email: str | None,
+) -> Artifact:
+    prepared = prepare_artifact(
+        filename=filename,
+        content_type=content_type,
+        blob_bytes=blob_bytes,
+    )
+    artifact = Artifact(
+        id=prepared.artifact_id,
+        vehicle_request_id=vehicle_request_id,
+        conversation_id=conversation_id,
+        filename=prepared.filename,
+        content_type=prepared.content_type,
+        size_bytes=prepared.size_bytes,
+        sha256=prepared.sha256,
+        extracted_text=prepared.extracted_text,
+        uploaded_by_email=uploaded_by_email,
+        blob_bytes=prepared.blob_bytes,
+    )
+    db.add(artifact)
+    await db.flush()
+    return artifact
+
+
+async def serialize_conversation(db: AsyncSession, conversation: Conversation) -> dict[str, Any]:
+    dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+    message_result = await db.execute(
+        select(Message).where(Message.conversation_id == conversation.id).order_by(Message.id.asc())
+    )
+    quote_result = await db.execute(
+        select(Quote).where(Quote.conversation_id == conversation.id).order_by(Quote.id.desc())
+    )
+    return {
+        "id": conversation.id,
+        "state": conversation.state.value if hasattr(conversation.state, "value") else str(conversation.state),
+        "channel": conversation.channel.value if hasattr(conversation.channel, "value") else str(conversation.channel),
+        "subject_line": conversation.subject_line,
+        "last_message_at": conversation.last_message_at.isoformat() if conversation.last_message_at else None,
+        "dealer": serialize_dealer(dealer) if dealer else None,
+        "messages": [await serialize_message(db, message) for message in message_result.scalars().all()],
+        "quotes": [await serialize_quote(db, quote) for quote in quote_result.scalars().all()],
+    }
 
 
 def require_admin_operator(request: Request) -> tuple[str, str, str]:
@@ -718,18 +850,100 @@ async def parse_and_persist_quote(
     source_message_id: int | None = None,
     source_artifact_id: str | None = None,
 ) -> Quote | None:
+    quote, _parsed = await parse_and_persist_quote_result(
+        db,
+        conversation=conversation,
+        raw_text=raw_text,
+        source_message_id=source_message_id,
+        source_artifact_id=source_artifact_id,
+    )
+    return quote
+
+
+async def parse_and_persist_quote_result(
+    db: AsyncSession,
+    *,
+    conversation: Conversation,
+    raw_text: str,
+    source_message_id: int | None = None,
+    source_artifact_id: str | None = None,
+) -> tuple[Quote | None, QuoteParseResult | None]:
     normalized_text = raw_text.strip()
     if len(normalized_text) < 20:
-        return None
+        return None, None
 
     parsed = await parse_quote_text(normalized_text)
-    return await persist_quote_parse(
+    quote = await persist_quote_parse(
         db,
         conversation=conversation,
         parsed=parsed,
         source_message_id=source_message_id,
         source_artifact_id=source_artifact_id,
     )
+    return quote, parsed
+
+
+def build_parse_source_text(
+    message: Message,
+    *,
+    attachment_artifacts: list[Artifact],
+) -> str:
+    parts = [message.body_text or ""]
+    if not message.body_text and message.body_html:
+        html_prepared = prepare_artifact(
+            filename=f"message-{message.id}.html",
+            content_type="text/html",
+            blob_bytes=message.body_html.encode("utf-8"),
+        )
+        if html_prepared.extracted_text:
+            parts.append(html_prepared.extracted_text)
+
+    for artifact in attachment_artifacts:
+        if artifact.extracted_text:
+            parts.append(f"Attachment {artifact.filename}\n{artifact.extracted_text}")
+
+    return "\n\n".join(part.strip() for part in parts if part and part.strip())
+
+
+def message_needs_clarification(parsed: QuoteParseResult | None) -> bool:
+    if parsed is None:
+        return False
+    return parsed.is_ambiguous or parsed.parse_confidence < 0.75
+
+
+async def build_message_attachment_artifacts(
+    db: AsyncSession,
+    *,
+    message: Message,
+    attachments: list[tuple[str, str | None, bytes]],
+    vehicle_request_id: int | None,
+    uploaded_by_email: str | None,
+) -> list[Artifact]:
+    artifacts: list[Artifact] = []
+    for filename, content_type, blob_bytes in attachments:
+        artifact = await persist_blob_artifact(
+            db,
+            filename=filename,
+            content_type=content_type,
+            blob_bytes=blob_bytes,
+            vehicle_request_id=vehicle_request_id,
+            conversation_id=message.conversation_id,
+            uploaded_by_email=uploaded_by_email,
+        )
+        db.add(
+            MessageAttachment(
+                message_id=message.id,
+                artifact_id=artifact.id,
+                filename=artifact.filename,
+                content_type=artifact.content_type,
+                size_bytes=artifact.size_bytes,
+                storage_path=artifact.id,
+                sha256=artifact.sha256,
+            )
+        )
+        artifacts.append(artifact)
+    await db.flush()
+    return artifacts
 
 
 async def latest_thread_reference(db: AsyncSession, conversation_id: int) -> str | None:
@@ -737,13 +951,15 @@ async def latest_thread_reference(db: AsyncSession, conversation_id: int) -> str
         select(Message)
         .where(
             Message.conversation_id == conversation_id,
-            Message.external_message_id.is_not(None),
+            (Message.internet_message_id.is_not(None)) | (Message.external_message_id.is_not(None)),
         )
         .order_by(Message.id.desc())
         .limit(1)
     )
     latest_message = message_result.scalar_one_or_none()
-    return latest_message.external_message_id if latest_message is not None else None
+    if latest_message is None:
+        return None
+    return latest_message.internet_message_id or latest_message.external_message_id
 
 
 async def find_gate_override(
@@ -832,11 +1048,24 @@ async def send_message_via_policy(
             "gate_required": policy_decision.gate_required,
             "matched_terms": policy_decision.matched_terms,
             "severity": policy_decision.severity,
+            "reasons": policy_decision.reasons,
         },
     )
     message.policy_decision_id = str(audit_event.id)
+    conversation.policy_snapshot_id = str(audit_event.id)
+
+    if policy_decision.injected_disclosure:
+        message.body_text = ensure_disclosure(message.body_text)
+        message.policy_status = "inject"
 
     if not policy_decision.allowed:
+        if not policy_decision.gate_required:
+            message.policy_status = "blocked"
+            await db.commit()
+            raise HTTPException(
+                status_code=400,
+                detail={"message": policy_decision.reason or "Outbound message failed policy validation"},
+            )
         gate_type = GateType(policy_decision.gate_required)
         gate_override = await find_gate_override(
             db,
@@ -881,26 +1110,68 @@ async def send_message_via_policy(
                 },
             )
 
-    provider_message_id = await email_adapter.send_outbound(
+    latest_reference = await latest_thread_reference(db, conversation.id)
+    send_result = await email_adapter.send_outbound(
         to_address=dealer.contact_email,
         subject=message.subject or conversation.subject_line or "OTDZEN request",
-        body=message.body_text or "",
+        body_text=message.body_text or "",
+        body_html=message.body_html,
         conversation_id=conversation.id,
-        in_reply_to=await latest_thread_reference(db, conversation.id),
+        message_id=message.id,
+        dealer_id=dealer.id if dealer.id else None,
+        vehicle_request_id=conversation.vehicle_request_id,
+        in_reply_to=latest_reference,
+        references=latest_reference,
+    )
+    outbound_artifact = await persist_blob_artifact(
+        db,
+        filename=f"outbound-message-{message.id}.json",
+        content_type="application/json",
+        blob_bytes=json.dumps(send_result.request_payload).encode("utf-8"),
+        vehicle_request_id=conversation.vehicle_request_id,
+        conversation_id=conversation.id,
+        uploaded_by_email=request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
+        or request.headers.get(BUYER_EMAIL_HEADER, "").strip().lower()
+        or None,
     )
     now = datetime.utcnow()
     message.sent_at = now
-    message.external_message_id = provider_message_id
+    message.provider = send_result.provider
+    message.provider_message_id = send_result.provider_message_id
+    message.internet_message_id = send_result.internet_message_id
+    message.external_message_id = send_result.internet_message_id
     message.to_address = dealer.contact_email
     message.from_address = email_adapter.from_email or None
+    message.in_reply_to = latest_reference
+    message.references_raw = latest_reference
+    message.thread_id = conversation.external_thread_key or conversation.thread_token or message.thread_id
+    message.raw_payload_path = outbound_artifact.id
     message.raw_payload = {
-        "provider": email_adapter.provider,
-        "provider_message_id": provider_message_id,
+        "provider": send_result.provider,
+        "provider_message_id": send_result.provider_message_id,
+        "internet_message_id": send_result.internet_message_id,
         "to_address": dealer.contact_email,
+        "reply_to": send_result.reply_to,
+        "response": send_result.response_payload,
     }
-    message.policy_status = "allowed"
+    message.delivery_status = "queued"
+    message.parse_status = "not_applicable"
+    message.policy_status = "allowed" if policy_decision.severity == "allow" else policy_decision.severity
     conversation.state = ConversationState.AWAITING_DEALER
     conversation.last_message_at = now
+    conversation.disclosure_version = conversation.disclosure_version or OUTBOUND_TEMPLATE_VERSION
+    if send_result.provider_message_id and not conversation.external_thread_key:
+        conversation.external_thread_key = send_result.provider_message_id
+    db.add(
+        EmailDeliveryEvent(
+            message_id=message.id,
+            provider=send_result.provider,
+            event_type="queued",
+            provider_event_id=send_result.provider_message_id,
+            occurred_at=now,
+            payload_json=send_result.response_payload,
+        )
+    )
     await record_request_audit_event(
         db,
         request,
@@ -910,18 +1181,409 @@ async def send_message_via_policy(
         payload={
             "conversation_id": message.conversation_id,
             "subject": message.subject,
-            "provider": email_adapter.provider,
+            "provider": send_result.provider,
             "to_address": dealer.contact_email,
-            "provider_message_id": provider_message_id,
+            "provider_message_id": send_result.provider_message_id,
+            "internet_message_id": send_result.internet_message_id,
+            "delivery_status": message.delivery_status,
         },
     )
     await db.commit()
     return {
         "status": "success",
         "sent_at": now.isoformat(),
-        "provider_message_id": provider_message_id,
-        "provider": email_adapter.provider,
+        "provider_message_id": send_result.provider_message_id,
+        "internet_message_id": send_result.internet_message_id,
+        "provider": send_result.provider,
     }
+
+
+def request_actor_email(request: Request | None) -> str | None:
+    if request is None:
+        return None
+    operator_email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
+    if operator_email:
+        return operator_email
+    buyer_email = request.headers.get(BUYER_EMAIL_HEADER, "").strip().lower()
+    return buyer_email or None
+
+
+def map_delivery_status(event_type: str) -> str:
+    return {
+        "processed": "processed",
+        "delivered": "delivered",
+        "deferred": "deferred",
+        "bounce": "bounced",
+        "dropped": "dropped",
+        "open": "opened",
+        "click": "clicked",
+        "spamreport": "spam_reported",
+    }.get(event_type.lower(), event_type.lower())
+
+
+def extract_rfc822_parts(raw_message: bytes) -> tuple[dict[str, str | None], str, str | None, list[tuple[str, str | None, bytes]]]:
+    parsed_message = BytesParser(policy=email_default_policy).parsebytes(raw_message)
+    headers = {
+        "subject": str(parsed_message.get("subject", "")).strip() or None,
+        "from": str(parsed_message.get("from", "")).strip() or None,
+        "to": str(parsed_message.get("to", "")).strip() or None,
+        "message_id": str(parsed_message.get("message-id", "")).strip() or None,
+        "in_reply_to": str(parsed_message.get("in-reply-to", "")).strip() or None,
+        "references": str(parsed_message.get("references", "")).strip() or None,
+    }
+    body_text = ""
+    body_html: str | None = None
+    attachments: list[tuple[str, str | None, bytes]] = []
+    unnamed_index = 0
+
+    if parsed_message.is_multipart():
+        for part in parsed_message.walk():
+            if part.get_content_maintype() == "multipart":
+                continue
+            content_type = part.get_content_type()
+            content_disposition = part.get_content_disposition()
+            filename = part.get_filename()
+            payload_bytes = part.get_payload(decode=True) or b""
+            if content_disposition == "attachment" or filename:
+                unnamed_index += 1
+                attachments.append(
+                    (
+                        filename or f"attachment-{unnamed_index}.bin",
+                        content_type,
+                        payload_bytes,
+                    )
+                )
+                continue
+
+            try:
+                content = part.get_content()
+            except Exception:
+                content = payload_bytes.decode("utf-8", errors="replace")
+            if content_type == "text/plain" and not body_text:
+                body_text = str(content)
+            elif content_type == "text/html" and not body_html:
+                body_html = str(content)
+    else:
+        try:
+            content = parsed_message.get_content()
+        except Exception:
+            content = raw_message.decode("utf-8", errors="replace")
+        if parsed_message.get_content_type() == "text/html":
+            body_html = str(content)
+        else:
+            body_text = str(content)
+
+    return headers, body_text, body_html, attachments
+
+
+async def parse_inbound_message(
+    db: AsyncSession,
+    *,
+    request: Request | None,
+    conversation: Conversation,
+    message: Message,
+    attachment_artifacts: list[Artifact],
+) -> tuple[Quote | None, QuoteParseResult | None]:
+    parse_source_text = build_parse_source_text(message, attachment_artifacts=attachment_artifacts)
+    created_quote, parsed = await parse_and_persist_quote_result(
+        db,
+        conversation=conversation,
+        raw_text=parse_source_text,
+        source_message_id=message.id,
+    )
+    if created_quote is None or parsed is None:
+        message.parse_status = "skipped"
+        return None, None
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="quote.ingested",
+        entity_type="quote",
+        entity_id=str(created_quote.id),
+        payload={
+            "conversation_id": conversation.id,
+            "dealer_id": conversation.dealer_id,
+            "source_message_id": message.id,
+            "out_the_door_total": created_quote.out_the_door_total,
+            "clean_out_the_door_total": created_quote.clean_out_the_door_total,
+            "parse_confidence": created_quote.parse_confidence,
+        },
+    )
+
+    if message_needs_clarification(parsed):
+        message.parse_status = "needs_clarification"
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="message.parse_needs_clarification",
+            entity_type="message",
+            entity_id=str(message.id),
+            payload={
+                "conversation_id": conversation.id,
+                "parse_confidence": parsed.parse_confidence,
+                "is_ambiguous": parsed.is_ambiguous,
+            },
+        )
+        return created_quote, parsed
+
+    message.parse_status = "parsed"
+    conversation.state = ConversationState.AWAITING_BUYER
+    return created_quote, parsed
+
+
+async def ingest_inbound_message(
+    db: AsyncSession,
+    *,
+    request: Request | None,
+    conversation: Conversation,
+    provider: str,
+    payload: dict[str, Any],
+    raw_payload_bytes: bytes,
+    raw_payload_filename: str,
+    raw_payload_content_type: str,
+    body_text: str,
+    body_html: str | None,
+    attachments: list[tuple[str, str | None, bytes]],
+    imap_uid: str | None = None,
+) -> dict[str, Any]:
+    headers = extract_thread_headers(payload)
+    internet_message_id = headers["message_id"]
+    duplicate_filters = []
+    if internet_message_id:
+        duplicate_filters.append(Message.internet_message_id == internet_message_id)
+        duplicate_filters.append(Message.external_message_id == internet_message_id)
+    if imap_uid:
+        duplicate_filters.append(Message.imap_uid == imap_uid)
+    if duplicate_filters:
+        duplicate_result = await db.execute(select(Message).where(or_(*duplicate_filters)).limit(1))
+        duplicate_message = duplicate_result.scalar_one_or_none()
+        if duplicate_message is not None:
+            return {"status": "duplicate", "message_id": duplicate_message.id}
+
+    raw_artifact = await persist_blob_artifact(
+        db,
+        filename=raw_payload_filename,
+        content_type=raw_payload_content_type,
+        blob_bytes=raw_payload_bytes,
+        vehicle_request_id=conversation.vehicle_request_id,
+        conversation_id=conversation.id,
+        uploaded_by_email=request_actor_email(request),
+    )
+    now = datetime.utcnow()
+    message = Message(
+        conversation_id=conversation.id,
+        provider=provider,
+        direction=MessageDirection.INBOUND,
+        channel=ConversationChannel.EMAIL,
+        subject=headers["subject"] or "Dealer reply",
+        body_text=body_text or "",
+        body_html=body_html,
+        from_address=headers["from"],
+        to_address=headers["to"],
+        internet_message_id=internet_message_id,
+        external_message_id=internet_message_id,
+        in_reply_to=headers["in_reply_to"],
+        references_raw=headers["references"],
+        thread_id=conversation.external_thread_key or headers["references"] or internet_message_id,
+        raw_payload_path=raw_artifact.id,
+        raw_payload=payload,
+        delivery_status="received",
+        parse_status="queued",
+        received_at=now,
+        policy_status="ingested",
+        imap_uid=imap_uid,
+    )
+    db.add(message)
+    await db.flush()
+
+    attachment_artifacts = await build_message_attachment_artifacts(
+        db,
+        message=message,
+        attachments=attachments,
+        vehicle_request_id=conversation.vehicle_request_id,
+        uploaded_by_email=request_actor_email(request),
+    )
+
+    conversation.last_message_at = message.received_at
+    conversation.state = ConversationState.AWAITING_PARSE
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="message.ingested",
+        entity_type="message",
+        entity_id=str(message.id),
+        payload={
+            "conversation_id": conversation.id,
+            "provider": provider,
+            "from_address": message.from_address,
+            "internet_message_id": message.internet_message_id,
+            "attachment_count": len(attachment_artifacts),
+        },
+    )
+
+    created_quote, parsed = await parse_inbound_message(
+        db,
+        request=request,
+        conversation=conversation,
+        message=message,
+        attachment_artifacts=attachment_artifacts,
+    )
+    await db.commit()
+
+    if created_quote is not None and parsed is not None and not message_needs_clarification(parsed):
+        vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
+        if vehicle_request is not None:
+            await evaluate_quote_and_draft_counter(created_quote, vehicle_request, conversation, db)
+
+    return {
+        "status": "needs_clarification" if message.parse_status == "needs_clarification" else "processed",
+        "message_id": message.id,
+        "quote_id": created_quote.id if created_quote else None,
+    }
+
+
+async def locate_message_for_delivery_event(db: AsyncSession, event: dict[str, Any]) -> Message | None:
+    message_id = str(event.get("message_id", "")).strip()
+    if message_id.isdigit():
+        message = await db.get(Message, int(message_id))
+        if message is not None:
+            return message
+
+    provider_message_id = str(event.get("sg_message_id", "")).strip() or None
+    smtp_message_id = str(event.get("smtp-id", "")).strip().strip("<>") or None
+    filters = []
+    if provider_message_id:
+        filters.append(Message.provider_message_id == provider_message_id)
+    if smtp_message_id:
+        filters.append(Message.internet_message_id == smtp_message_id)
+        filters.append(Message.external_message_id == smtp_message_id)
+    if not filters:
+        return None
+
+    result = await db.execute(select(Message).where(or_(*filters)).order_by(Message.id.desc()).limit(1))
+    return result.scalar_one_or_none()
+
+
+async def process_delivery_events(
+    db: AsyncSession,
+    *,
+    request: Request | None,
+    events: list[dict[str, Any]],
+) -> dict[str, int]:
+    processed = 0
+    duplicates = 0
+    unmatched = 0
+
+    for event in events:
+        event_type = str(event.get("event", "")).strip().lower()
+        if not event_type:
+            continue
+        provider_event_id = str(event.get("sg_event_id", "")).strip() or None
+        if provider_event_id:
+            existing_result = await db.execute(
+                select(EmailDeliveryEvent)
+                .where(EmailDeliveryEvent.provider_event_id == provider_event_id)
+                .limit(1)
+            )
+            if existing_result.scalar_one_or_none() is not None:
+                duplicates += 1
+                continue
+
+        message = await locate_message_for_delivery_event(db, event)
+        if message is None:
+            unmatched += 1
+            continue
+
+        raw_timestamp = event.get("timestamp")
+        try:
+            occurred_at = datetime.utcfromtimestamp(int(raw_timestamp))
+        except (TypeError, ValueError):
+            occurred_at = datetime.utcnow()
+        message.delivery_status = map_delivery_status(event_type)
+        if not message.provider_message_id:
+            message.provider_message_id = str(event.get("sg_message_id", "")).strip() or None
+        smtp_message_id = str(event.get("smtp-id", "")).strip().strip("<>")
+        if smtp_message_id and not message.internet_message_id:
+            message.internet_message_id = smtp_message_id
+            message.external_message_id = smtp_message_id
+
+        db.add(
+            EmailDeliveryEvent(
+                message_id=message.id,
+                provider="sendgrid",
+                event_type=event_type,
+                provider_event_id=provider_event_id,
+                occurred_at=occurred_at,
+                payload_json=event,
+            )
+        )
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="message.delivery_event",
+            entity_type="message",
+            entity_id=str(message.id),
+            payload={
+                "event_type": event_type,
+                "delivery_status": message.delivery_status,
+                "provider_event_id": provider_event_id,
+            },
+        )
+        processed += 1
+
+    await db.commit()
+    return {"processed": processed, "duplicates": duplicates, "unmatched": unmatched}
+
+
+async def poll_imap_inbox(
+    db: AsyncSession,
+    *,
+    request: Request | None = None,
+    max_messages: int = 20,
+) -> dict[str, int]:
+    envelopes = await email_adapter.poll_inbound(max_messages=max_messages)
+    processed = 0
+    duplicates = 0
+    unmatched = 0
+
+    for envelope in envelopes:
+        headers, body_text, body_html, attachments = extract_rfc822_parts(envelope.raw_message)
+        payload = {
+            "from": headers["from"],
+            "to": headers["to"],
+            "subject": headers["subject"],
+            "message_id": headers["message_id"],
+            "in_reply_to": headers["in_reply_to"],
+            "references": headers["references"],
+            "email": envelope.raw_message.decode("utf-8", errors="replace"),
+            "source": "imap",
+        }
+        conversation = await match_conversation_for_inbound(db, payload)
+        if conversation is None:
+            unmatched += 1
+            continue
+
+        result = await ingest_inbound_message(
+            db,
+            request=request,
+            conversation=conversation,
+            provider="imap",
+            payload=payload,
+            raw_payload_bytes=envelope.raw_message,
+            raw_payload_filename=f"imap-{envelope.uid}.eml",
+            raw_payload_content_type="message/rfc822",
+            body_text=body_text,
+            body_html=body_html,
+            attachments=attachments,
+            imap_uid=envelope.uid,
+        )
+        if result["status"] == "duplicate":
+            duplicates += 1
+        else:
+            processed += 1
+
+    return {"processed": processed, "duplicates": duplicates, "unmatched": unmatched}
 
 
 async def auto_send_bootstrapped_messages(
@@ -1287,30 +1949,52 @@ async def get_conversations(
     conversation_result = await db.execute(
         select(Conversation).where(Conversation.vehicle_request_id == request_id).order_by(Conversation.id.asc())
     )
-    conversations = conversation_result.scalars().all()
-    output: list[dict[str, Any]] = []
+    return [await serialize_conversation(db, conversation) for conversation in conversation_result.scalars().all()]
 
-    for conversation in conversations:
-        dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
-        message_result = await db.execute(
-            select(Message).where(Message.conversation_id == conversation.id).order_by(Message.id.asc())
-        )
-        quote_result = await db.execute(
-            select(Quote).where(Quote.conversation_id == conversation.id).order_by(Quote.id.desc())
-        )
-        output.append(
-            {
-                "id": conversation.id,
-                "state": conversation.state.value if hasattr(conversation.state, "value") else str(conversation.state),
-                "channel": conversation.channel.value if hasattr(conversation.channel, "value") else str(conversation.channel),
-                "subject_line": conversation.subject_line,
-                "dealer": serialize_dealer(dealer) if dealer else None,
-                "messages": [serialize_message(message) for message in message_result.scalars().all()],
-                "quotes": [await serialize_quote(db, quote) for quote in quote_result.scalars().all()],
-            }
-        )
 
-    return output
+@app.get("/api/conversations/{conversation_id}")
+async def get_conversation_detail(
+    conversation_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+    return await serialize_conversation(db, conversation)
+
+
+@app.post("/api/conversations/{conversation_id}/send-next")
+async def send_next_conversation_message(
+    conversation_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+    dealer = await db.get(Dealer, conversation.dealer_id)
+    if dealer is None or not dealer.contact_email:
+        raise HTTPException(status_code=400, detail="Dealer contact email is not configured")
+
+    message_result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.direction == MessageDirection.OUTBOUND,
+            Message.sent_at.is_(None),
+        )
+        .order_by(Message.id.asc())
+        .limit(1)
+    )
+    message = message_result.scalar_one_or_none()
+    if message is None:
+        raise HTTPException(status_code=404, detail="No unsent outbound message found")
+
+    return await send_message_via_policy(db, request, message=message, conversation=conversation, dealer=dealer)
 
 
 @app.get("/api/vehicle-requests/{request_id}/artifacts")
@@ -1730,90 +2414,245 @@ async def get_audit_events(
     return [serialize_audit_event(event) for event in result.scalars().all()]
 
 
+def legacy_inbound_secret_valid(request: Request) -> bool:
+    configured_secret = os.getenv("OTDZEN_INBOUND_WEBHOOK_SECRET", "").strip()
+    if not configured_secret:
+        return True
+    supplied_secret = request.headers.get("x-otdzen-webhook-secret", "")
+    if not supplied_secret:
+        return False
+    return secrets.compare_digest(supplied_secret, configured_secret)
+
+
+@app.post("/api/webhooks/sendgrid/events")
+async def process_sendgrid_events_webhook(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    raw_body = await request.body()
+    if not email_adapter.verify_event_signature(
+        signature=request.headers.get("x-twilio-email-event-webhook-signature"),
+        timestamp=request.headers.get("x-twilio-email-event-webhook-timestamp"),
+        payload=raw_body,
+    ):
+        raise HTTPException(status_code=403, detail="Invalid SendGrid event webhook signature")
+
+    await record_request_audit_event(
+        db,
+        None,
+        event_type="webhook.received",
+        entity_type="sendgrid_event_webhook",
+        entity_id="sendgrid",
+        payload={"payload_bytes": len(raw_body)},
+    )
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except json.JSONDecodeError:
+        await db.commit()
+        return {"status": "ignored", "processed": 0, "duplicates": 0, "unmatched": 0}
+
+    events = payload if isinstance(payload, list) else []
+    result = await process_delivery_events(
+        db,
+        request=None,
+        events=[event for event in events if isinstance(event, dict)],
+    )
+    return {"status": "processed", **result}
+
+
+@app.post("/api/webhooks/sendgrid/inbound")
+async def process_sendgrid_inbound(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    raw_body = await request.body()
+    if not email_adapter.verify_parse_signature(
+        signature=request.headers.get("x-twilio-email-event-webhook-signature"),
+        timestamp=request.headers.get("x-twilio-email-event-webhook-timestamp"),
+        payload=raw_body,
+    ):
+        raise HTTPException(status_code=403, detail="Invalid SendGrid inbound webhook signature")
+
+    form = await request.form()
+    payload: dict[str, Any] = {}
+    attachments: list[tuple[str, str | None, bytes]] = []
+    for key, value in form.multi_items():
+        if hasattr(value, "filename") and hasattr(value, "read"):
+            attachments.append((getattr(value, "filename", None) or key, getattr(value, "content_type", None), await value.read()))
+        else:
+            payload[key] = str(value)
+
+    await record_request_audit_event(
+        db,
+        None,
+        event_type="webhook.received",
+        entity_type="sendgrid_inbound_webhook",
+        entity_id="sendgrid",
+        payload={"payload_bytes": len(raw_body), "attachment_count": len(attachments)},
+    )
+    conversation = await match_conversation_for_inbound(db, payload)
+    if conversation is None:
+        await db.commit()
+        return {"status": "unmatched"}
+
+    return await ingest_inbound_message(
+        db,
+        request=None,
+        conversation=conversation,
+        provider="sendgrid",
+        payload=payload,
+        raw_payload_bytes=raw_body,
+        raw_payload_filename=f"sendgrid-inbound-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}.multipart",
+        raw_payload_content_type=request.headers.get("content-type", "multipart/form-data"),
+        body_text=payload.get("text", "") or "",
+        body_html=payload.get("html") or None,
+        attachments=attachments,
+    )
+
+
 @app.post("/api/webhooks/inbound-email")
 async def process_inbound_email(
     payload: dict[str, Any],
     request: Request,
     db: AsyncSession = Depends(get_db),
-) -> dict[str, str]:
+) -> dict[str, Any]:
+    if not legacy_inbound_secret_valid(request):
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    await record_request_audit_event(
+        db,
+        None,
+        event_type="webhook.received",
+        entity_type="legacy_inbound_webhook",
+        entity_id="inbound_email",
+        payload={"payload_bytes": len(json.dumps(payload))},
+    )
     conversation = await match_conversation_for_inbound(db, payload)
+    if conversation is None:
+        await db.commit()
+        return {"status": "unmatched"}
+
+    return await ingest_inbound_message(
+        db,
+        request=request,
+        conversation=conversation,
+        provider="legacy_webhook",
+        payload=payload,
+        raw_payload_bytes=json.dumps(payload).encode("utf-8"),
+        raw_payload_filename=f"legacy-inbound-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}.json",
+        raw_payload_content_type="application/json",
+        body_text=payload.get("text", "") or payload.get("body_text", "") or "",
+        body_html=payload.get("html") or None,
+        attachments=[],
+    )
+
+
+@app.get("/api/admin/messaging/health")
+async def get_messaging_health(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    require_admin_operator(request)
+    last_inbound_result = await db.execute(
+        select(Message.received_at)
+        .where(Message.direction == MessageDirection.INBOUND)
+        .order_by(Message.received_at.desc(), Message.id.desc())
+        .limit(1)
+    )
+    last_delivery_result = await db.execute(
+        select(EmailDeliveryEvent.occurred_at)
+        .order_by(EmailDeliveryEvent.occurred_at.desc(), EmailDeliveryEvent.id.desc())
+        .limit(1)
+    )
+    last_imap_poll_result = await db.execute(
+        select(AuditEvent.created_at)
+        .where(
+            AuditEvent.entity_type == "messaging",
+            AuditEvent.entity_id == "imap",
+            AuditEvent.event_type == "messaging.imap_poll",
+        )
+        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+        .limit(1)
+    )
+    pending_parse_result = await db.execute(
+        select(func.count(Message.id)).where(
+            Message.direction == MessageDirection.INBOUND,
+            Message.parse_status.in_(["queued", "needs_clarification"]),
+        )
+    )
+    unsent_outbound_result = await db.execute(
+        select(func.count(Message.id)).where(
+            Message.direction == MessageDirection.OUTBOUND,
+            Message.sent_at.is_(None),
+        )
+    )
+    return {
+        "outbound_configured": email_adapter.is_configured(),
+        "sendgrid_parse_enabled": email_adapter.parse_enabled,
+        "imap_ingest_enabled": email_adapter.imap_enabled,
+        "reply_mode": "sendgrid_parse" if email_adapter.parse_enabled else "mailbox_reply_to",
+        "imap_poll_seconds": email_adapter.imap_poll_seconds if email_adapter.imap_enabled else None,
+        "last_inbound_received_at": last_inbound_result.scalar_one_or_none(),
+        "last_delivery_event_at": last_delivery_result.scalar_one_or_none(),
+        "last_imap_sync_at": last_imap_poll_result.scalar_one_or_none(),
+        "pending_inbound_count": int(pending_parse_result.scalar_one() or 0),
+        "unsent_outbound_count": int(unsent_outbound_result.scalar_one() or 0),
+    }
+
+
+@app.post("/api/admin/messaging/reprocess-inbound/{message_id}")
+async def reprocess_inbound_message(
+    message_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    require_admin_operator(request)
+    message = await db.get(Message, message_id)
+    if message is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if message.direction != MessageDirection.INBOUND:
+        raise HTTPException(status_code=400, detail="Only inbound messages can be reprocessed")
+
+    conversation = await db.get(Conversation, message.conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    headers = extract_thread_headers(payload)
-    external_message_id = headers["message_id"]
-    if external_message_id:
-        duplicate_result = await db.execute(
-            select(Message).where(Message.external_message_id == external_message_id).limit(1)
-        )
-        if duplicate_result.scalar_one_or_none() is not None:
-            return {"status": "duplicate"}
-
-    message = Message(
-        conversation_id=conversation.id,
-        direction=MessageDirection.INBOUND,
-        channel=ConversationChannel.EMAIL,
-        subject=headers["subject"] or "Dealer reply",
-        body_text=payload.get("text", "") or "",
-        from_address=headers["from"],
-        to_address=headers["to"],
-        external_message_id=external_message_id,
-        in_reply_to=headers["in_reply_to"],
-        thread_id=headers["references"] or external_message_id,
-        raw_payload=payload,
-        received_at=datetime.utcnow(),
-        policy_status="ingested",
+    attachment_result = await db.execute(
+        select(MessageAttachment).where(MessageAttachment.message_id == message.id).order_by(MessageAttachment.id.asc())
     )
-    db.add(message)
-    await db.flush()
+    attachment_artifacts: list[Artifact] = []
+    for attachment in attachment_result.scalars().all():
+        if attachment.artifact_id:
+            artifact = await db.get(Artifact, attachment.artifact_id)
+            if artifact is not None:
+                attachment_artifacts.append(artifact)
 
-    conversation.last_message_at = message.received_at
-    conversation.state = ConversationState.AWAITING_PARSE
+    created_quote, parsed = await parse_inbound_message(
+        db,
+        request=request,
+        conversation=conversation,
+        message=message,
+        attachment_artifacts=attachment_artifacts,
+    )
     await record_request_audit_event(
         db,
         request,
-        event_type="message.ingested",
+        event_type="message.reprocessed",
         entity_type="message",
         entity_id=str(message.id),
         payload={
             "conversation_id": conversation.id,
-            "from_address": message.from_address,
-            "external_message_id": message.external_message_id,
+            "parse_status": message.parse_status,
+            "quote_id": created_quote.id if created_quote else None,
+            "parse_confidence": parsed.parse_confidence if parsed else None,
         },
     )
-
-    created_quote = await parse_and_persist_quote(
-        db,
-        conversation=conversation,
-        raw_text=message.body_text or "",
-        source_message_id=message.id,
-    )
-    if created_quote is not None:
-        await record_request_audit_event(
-            db,
-            request,
-            event_type="quote.ingested",
-            entity_type="quote",
-            entity_id=str(created_quote.id),
-            payload={
-                "conversation_id": conversation.id,
-                "dealer_id": conversation.dealer_id,
-                "source_message_id": message.id,
-                "out_the_door_total": created_quote.out_the_door_total,
-                "clean_out_the_door_total": created_quote.clean_out_the_door_total,
-                "parse_confidence": created_quote.parse_confidence,
-            },
-        )
-        conversation.state = ConversationState.AWAITING_BUYER
-
     await db.commit()
-
-    if created_quote is not None:
-        vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
-        if vehicle_request is not None:
-            await evaluate_quote_and_draft_counter(created_quote, vehicle_request, conversation, db)
-
-    return {"status": "processed"}
+    return {
+        "status": message.parse_status,
+        "message": await serialize_message(db, message),
+        "quote": await serialize_quote(db, created_quote) if created_quote else None,
+    }
 
 
 @app.get("/api/approvals")

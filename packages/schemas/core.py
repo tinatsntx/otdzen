@@ -230,31 +230,65 @@ class PolicyEvalResponse(BaseModel):
     allowed: bool
     gate_required: Optional[str] = None
     reason: Optional[str] = None
-    severity: str = "block"
+    severity: str = "allow"
     matched_terms: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+    injected_disclosure: str | None = None
+    approval_gate_created: bool = False
+
+
+class EmailDeliveryEventOut(BaseModel):
+    id: int
+    provider: str
+    event_type: str
+    provider_event_id: str | None = None
+    occurred_at: datetime | None = None
+    created_at: datetime | None = None
+    payload_json: Dict[str, Any] = Field(default_factory=dict)
+
+
+class MessageAttachmentOut(BaseModel):
+    id: int
+    filename: str
+    content_type: str
+    size_bytes: int
+    storage_path: str
+    sha256: str
+    created_at: datetime | None = None
 
 
 class MessageOut(BaseModel):
-    id: int
-    direction: str
-    channel: str
-    subject: str | None = None
-    body_text: str | None = None
-    from_address: str | None = None
-    to_address: str | None = None
-    sent_at: datetime | None = None
-    received_at: datetime | None = None
-    policy_status: str | None = None
+  id: int
+  direction: str
+  channel: str
+  provider: str | None = None
+  provider_message_id: str | None = None
+  internet_message_id: str | None = None
+  subject: str | None = None
+  body_text: str | None = None
+  body_html: str | None = None
+  from_address: str | None = None
+  to_address: str | None = None
+  delivery_status: str | None = None
+  parse_status: str | None = None
+  raw_payload_path: str | None = None
+  references_raw: str | None = None
+  sent_at: datetime | None = None
+  received_at: datetime | None = None
+  policy_status: str | None = None
+  attachments: list[MessageAttachmentOut] = Field(default_factory=list)
+  delivery_events: list[EmailDeliveryEventOut] = Field(default_factory=list)
 
 
 class ConversationOut(BaseModel):
-    id: int
-    state: str
-    channel: str
-    subject_line: str | None = None
-    dealer: Dict[str, Any] | None = None
-    messages: list[MessageOut] = Field(default_factory=list)
-    quotes: list[QuoteOut] = Field(default_factory=list)
+  id: int
+  state: str
+  channel: str
+  subject_line: str | None = None
+  last_message_at: datetime | None = None
+  dealer: Dict[str, Any] | None = None
+  messages: list[MessageOut] = Field(default_factory=list)
+  quotes: list[QuoteOut] = Field(default_factory=list)
 
 
 class ArtifactOut(BaseModel):

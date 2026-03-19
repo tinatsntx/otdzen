@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeft, CarFront, FileStack, Fingerprint, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
 import MessageAction from "@/components/MessageAction";
+import MessageReprocessAction from "@/components/MessageReprocessAction";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
 import type {
@@ -9,6 +10,7 @@ import type {
   ArtifactRecord,
   CompareBoardRow,
   ConversationRecord,
+  MessagingHealthRecord,
   RequestCoverageRecord,
   StrategyResponse,
   VehicleRequestSummary,
@@ -79,13 +81,22 @@ async function getRequestActivity(id: string) {
   }
 }
 
+async function getMessagingHealth() {
+  try {
+    return await fetchApiJson<MessagingHealthRecord>("/api/admin/messaging/health");
+  } catch (error) {
+    console.error("Failed to fetch messaging health:", error);
+    return null;
+  }
+}
+
 export default async function RequestDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [request, conversations, artifacts, compareTable, strategy, coverage, activity] = await Promise.all([
+  const [request, conversations, artifacts, compareTable, strategy, coverage, activity, messagingHealth] = await Promise.all([
     getRequestDetail(id),
     getRequestConversations(id),
     getRequestArtifacts(id),
@@ -93,6 +104,7 @@ export default async function RequestDetailPage({
     getStrategy(id),
     getRequestCoverage(id),
     getRequestActivity(id),
+    getMessagingHealth(),
   ]);
 
   if (!request) {
@@ -321,8 +333,56 @@ export default async function RequestDetailPage({
                               {message.subject}
                             </p>
                             <p className="whitespace-pre-wrap text-sm">{message.body_text}</p>
+                            <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-slate-400">
+                              <span>{message.direction === "outbound" ? formatTimestamp(message.sent_at) : formatTimestamp(message.received_at)}</span>
+                              {message.delivery_status ? (
+                                <span className={statusBadgeClassName(message.delivery_status, "delivery")}>
+                                  {formatDeliveryStatusLabel(message.delivery_status)}
+                                </span>
+                              ) : null}
+                              {message.parse_status && message.parse_status !== "not_applicable" ? (
+                                <span className={statusBadgeClassName(message.parse_status, "parse")}>
+                                  {formatParseStatusLabel(message.parse_status)}
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {message.attachments.length > 0 ? (
+                              <div className="mt-3 space-y-2">
+                                {message.attachments.map((attachment) => (
+                                  <div
+                                    key={attachment.id}
+                                    className="rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-xs text-slate-300"
+                                  >
+                                    <p className="font-medium text-white">{attachment.filename}</p>
+                                    <p className="mt-1 text-slate-400">
+                                      {attachment.content_type} | {formatKilobytes(attachment.size_bytes)}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+
+                            {message.delivery_events.length > 0 ? (
+                              <div className="mt-3 space-y-2 rounded-2xl border border-white/10 bg-black/20 p-3">
+                                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                                  Delivery timeline
+                                </p>
+                                {message.delivery_events.map((event) => (
+                                  <div key={event.id} className="flex items-center justify-between gap-3 text-xs text-slate-300">
+                                    <span>{formatDeliveryStatusLabel(event.event_type)}</span>
+                                    <span className="text-slate-500">{formatTimestamp(event.occurred_at ?? event.created_at)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+
                             {message.direction === "outbound" && !message.sent_at ? (
                               <MessageAction messageId={message.id} />
+                            ) : null}
+                            {message.direction === "inbound" &&
+                            ["needs_clarification", "skipped"].includes(message.parse_status ?? "") ? (
+                              <MessageReprocessAction messageId={message.id} />
                             ) : null}
                           </div>
                         </div>
@@ -336,6 +396,38 @@ export default async function RequestDetailPage({
         </div>
 
         <div className="space-y-6">
+          {messagingHealth ? (
+            <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-5 shadow-lg backdrop-blur-sm">
+              <div className="mb-4 flex items-center gap-3">
+                <div className="rounded-2xl bg-sky-300/10 p-3 text-sky-300">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold text-white">Messaging diagnostics</h3>
+                  <p className="text-sm text-slate-400">
+                    Webhook, reply-routing, and IMAP fallback status for the current environment.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <Metric label="Outbound" value={messagingHealth.outbound_configured ? "Configured" : "Missing"} />
+                <Metric label="Reply mode" value={messagingHealth.reply_mode.replace(/_/g, " ")} />
+                <Metric label="Pending inbound" value={messagingHealth.pending_inbound_count.toString()} />
+                <Metric label="Draft sends" value={messagingHealth.unsent_outbound_count.toString()} />
+              </div>
+
+              <div className="mt-4 space-y-2 text-sm text-slate-400">
+                <p>Last inbound: <span className="text-slate-200">{formatTimestamp(messagingHealth.last_inbound_received_at)}</span></p>
+                <p>Last delivery event: <span className="text-slate-200">{formatTimestamp(messagingHealth.last_delivery_event_at)}</span></p>
+                <p>Last IMAP sync: <span className="text-slate-200">{formatTimestamp(messagingHealth.last_imap_sync_at)}</span></p>
+                {messagingHealth.imap_ingest_enabled && messagingHealth.imap_poll_seconds ? (
+                  <p>IMAP polling cadence: <span className="text-slate-200">{messagingHealth.imap_poll_seconds}s</span></p>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+
           <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-5 shadow-lg backdrop-blur-sm">
             <div className="mb-4 flex items-center gap-3">
               <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
@@ -610,4 +702,43 @@ function formatDealerDistance(value: number | null) {
     return "";
   }
   return ` | ~${Math.round(value)} mi`;
+}
+
+function formatKilobytes(value: number) {
+  return `${(value / 1024).toFixed(1)} KB`;
+}
+
+function formatDeliveryStatusLabel(value: string) {
+  return value.replace(/_/g, " ");
+}
+
+function formatParseStatusLabel(value: string) {
+  return value.replace(/_/g, " ");
+}
+
+function statusBadgeClassName(value: string, kind: "delivery" | "parse") {
+  const base = "inline-flex rounded-full border px-2.5 py-1";
+  if (kind === "parse") {
+    const parsePalette: Record<string, string> = {
+      parsed: "border-emerald-300/20 bg-emerald-300/10 text-emerald-100",
+      queued: "border-sky-300/20 bg-sky-300/10 text-sky-100",
+      needs_clarification: "border-amber-300/20 bg-amber-300/10 text-amber-100",
+      skipped: "border-white/10 bg-white/5 text-slate-300",
+    };
+    return `${base} ${parsePalette[value] ?? parsePalette.skipped}`;
+  }
+
+  const deliveryPalette: Record<string, string> = {
+    queued: "border-sky-300/20 bg-sky-300/10 text-sky-100",
+    processed: "border-sky-300/20 bg-sky-300/10 text-sky-100",
+    delivered: "border-emerald-300/20 bg-emerald-300/10 text-emerald-100",
+    opened: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
+    clicked: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
+    deferred: "border-amber-300/20 bg-amber-300/10 text-amber-100",
+    bounced: "border-rose-300/20 bg-rose-300/10 text-rose-100",
+    dropped: "border-rose-300/20 bg-rose-300/10 text-rose-100",
+    spam_reported: "border-rose-300/20 bg-rose-300/10 text-rose-100",
+    received: "border-white/10 bg-white/5 text-slate-300",
+  };
+  return `${base} ${deliveryPalette[value] ?? deliveryPalette.received}`;
 }

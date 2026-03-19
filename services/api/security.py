@@ -11,7 +11,11 @@ from starlette.responses import JSONResponse, Response
 
 
 PUBLIC_PATHS = {"/health"}
-WEBHOOK_PATH = "/api/webhooks/inbound-email"
+WEBHOOK_PATHS = {
+    "/api/webhooks/inbound-email",
+    "/api/webhooks/sendgrid/events",
+    "/api/webhooks/sendgrid/inbound",
+}
 AUTH_API_PATHS = {"/api/auth/login", "/api/auth/register"}
 CATALOG_API_PREFIX = "/api/vehicle-catalog/"
 
@@ -105,12 +109,8 @@ def _authorize_request(request: Request) -> bool:
     if internal_key and supplied_key and secrets.compare_digest(supplied_key, internal_key):
         return True
 
-    if request.url.path == WEBHOOK_PATH:
-        webhook_secret = get_inbound_webhook_secret()
-        supplied_secret = request.headers.get("x-otdzen-webhook-secret", "")
-        if webhook_secret and supplied_secret and secrets.compare_digest(supplied_secret, webhook_secret):
-            return True
-        return False
+    if request.url.path in WEBHOOK_PATHS:
+        return True
 
     # Local development fallback when no internal key is configured.
     if not internal_key:

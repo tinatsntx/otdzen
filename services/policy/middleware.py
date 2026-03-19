@@ -3,6 +3,7 @@ import re
 
 from packages.schemas.core import PolicyEvalRequest, PolicyEvalResponse
 from packages.db.models import GateType
+from services.messaging.templates import disclosure_footer, disclosure_present
 
 logger = logging.getLogger("otdzen.policy")
 
@@ -70,7 +71,9 @@ class PolicyService:
             allowed=False, 
             gate_required=required_gate.value,
             reason=f"Requires buyer approval for: {required_gate.value}",
+            reasons=[f"buyer_approval_required:{required_gate.value}"],
             matched_terms=[request.action_type],
+            severity="block",
         )
 
     async def evaluate_outbound_message(
@@ -79,9 +82,23 @@ class PolicyService:
         subject: str | None,
         body: str | None,
     ) -> PolicyEvalResponse:
-        message_text = f"{subject or ''}\n{body or ''}".strip().lower()
-        if not message_text:
-            return PolicyEvalResponse(allowed=True, severity="allow")
+        normalized_subject = (subject or "").strip()
+        normalized_body = (body or "").strip()
+        if not normalized_subject or not normalized_body:
+            missing_fields = []
+            if not normalized_subject:
+                missing_fields.append("subject")
+            if not normalized_body:
+                missing_fields.append("body_text")
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Outbound send is missing required template fields",
+                severity="block",
+                matched_terms=missing_fields,
+                reasons=[f"missing_{field}" for field in missing_fields],
+            )
+
+        message_text = f"{normalized_subject}\n{normalized_body}".lower()
 
         for gate_type, patterns in MESSAGE_RULES.items():
             matched_terms = [
@@ -97,8 +114,17 @@ class PolicyService:
                     reason=f"Outbound send requests buyer approval for {gate_type.value.replace('_', ' ')}",
                     severity="block",
                     matched_terms=matched_terms,
+                    reasons=[f"buyer_approval_required:{gate_type.value}"],
                 )
 
-        return PolicyEvalResponse(allowed=True, severity="allow")
+        if not disclosure_present(normalized_body):
+            return PolicyEvalResponse(
+                allowed=True,
+                severity="inject",
+                reasons=["disclosure_missing"],
+                injected_disclosure=disclosure_footer(),
+            )
+
+        return PolicyEvalResponse(allowed=True, severity="allow", reasons=["policy_passed"])
 
 policy_service = PolicyService()
