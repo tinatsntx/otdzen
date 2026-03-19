@@ -249,6 +249,8 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
         logger.warning("Request %s is not in SOURCING state. Skipping.", request.id)
         return 0
 
+    buyer = await db.get(Buyer, request.buyer_id) if request.buyer_id else None
+    membership_plan = get_buyer_membership_plan(buyer)
     coverage_snapshot = await build_request_dealer_coverage(request, db, refresh_inventory=True)
     coverage = coverage_snapshot.summary
     ranked_entries = coverage_snapshot.entries
@@ -263,7 +265,12 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
     )
 
     if coverage.matching_dealer_count == 0:
-        discovered_dealers = await dealer_discovery_service.discover_for_request(request, db)
+        discovery_limit = max(membership_plan.max_dealer_outreach, 5)
+        discovered_dealers = await dealer_discovery_service.discover_for_request(
+            request,
+            db,
+            max_dealers=discovery_limit,
+        )
         if discovered_dealers:
             await _record_request_system_event(
                 db,
@@ -316,8 +323,6 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
         select(Conversation.dealer_id).where(Conversation.vehicle_request_id == request.id)
     )
     existing_dealer_ids = set(existing_result.scalars().all())
-    buyer = await db.get(Buyer, request.buyer_id) if request.buyer_id else None
-    membership_plan = get_buyer_membership_plan(buyer)
     available_slots = max(membership_plan.max_dealer_outreach - len(existing_dealer_ids), 0)
 
     if coverage.matching_dealer_count > membership_plan.max_dealer_outreach:

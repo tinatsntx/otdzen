@@ -104,6 +104,7 @@ def test_create_vehicle_request_uses_buyer_home_state_and_surfaces_no_coverage(m
 
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_DISCOVERY", "false")
             client = _client()
             response = client.post(
                 "/api/vehicle-requests",
