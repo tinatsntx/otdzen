@@ -80,6 +80,10 @@ from services.api.security import (
     get_allowed_hosts,
     get_allowed_origins,
 )
+from services.billing.membership import (
+    count_active_requests_for_buyer,
+    get_buyer_membership_plan,
+)
 from services.catalog.vehicle_catalog import vehicle_catalog_service
 from services.evaluation.benchmarking import DealCandidate, BenchmarkSnapshotValues, build_benchmark_snapshot
 from services.ingest.artifacts import artifact_size_limit_bytes, prepare_artifact
@@ -106,6 +110,7 @@ from services.pricing.money import cents_to_float
 logger = logging.getLogger("otdzen.api")
 app = FastAPI(title="OTDZEN API", docs_url=None, redoc_url=None, openapi_url=None)
 _imap_poller_task: asyncio.Task[None] | None = None
+_outbound_retry_task: asyncio.Task[None] | None = None
 
 app.add_middleware(
     CORSMiddleware,
@@ -142,6 +147,16 @@ def background_workers_enabled() -> bool:
     return os.getenv("OTDZEN_DISABLE_BACKGROUND_WORKERS", "").strip().lower() not in {"1", "true", "yes"}
 
 
+def outbound_retry_seconds() -> int:
+    raw_value = os.getenv("OTDZEN_OUTBOUND_RETRY_SECONDS", "").strip()
+    if raw_value:
+        try:
+            return max(int(raw_value), 15)
+        except ValueError:
+            pass
+    return 60
+
+
 async def imap_polling_loop() -> None:
     while True:
         try:
@@ -163,25 +178,56 @@ async def imap_polling_loop() -> None:
         await asyncio.sleep(email_adapter.imap_poll_seconds)
 
 
+async def outbound_retry_loop() -> None:
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                sent_count = await auto_send_bootstrapped_messages(db, request=None, request_id=None)
+                if sent_count > 0:
+                    await record_request_audit_event(
+                        db,
+                        None,
+                        event_type="messaging.outbound_retry",
+                        entity_type="messaging",
+                        entity_id="outbound",
+                        payload={"sent_count": sent_count},
+                    )
+                    await db.commit()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Outbound retry loop failed")
+        await asyncio.sleep(outbound_retry_seconds())
+
+
 @app.on_event("startup")
 async def start_background_workers() -> None:
-    global _imap_poller_task
+    global _imap_poller_task, _outbound_retry_task
     if _imap_poller_task is None and background_workers_enabled() and email_adapter.imap_enabled:
         _imap_poller_task = asyncio.create_task(imap_polling_loop())
+    if _outbound_retry_task is None and background_workers_enabled() and email_adapter.is_configured():
+        _outbound_retry_task = asyncio.create_task(outbound_retry_loop())
 
 
 @app.on_event("shutdown")
 async def stop_background_workers() -> None:
-    global _imap_poller_task
-    if _imap_poller_task is None:
-        return
-    _imap_poller_task.cancel()
-    try:
-        await _imap_poller_task
-    except asyncio.CancelledError:
-        pass
-    finally:
-        _imap_poller_task = None
+    global _imap_poller_task, _outbound_retry_task
+    if _imap_poller_task is not None:
+        _imap_poller_task.cancel()
+        try:
+            await _imap_poller_task
+        except asyncio.CancelledError:
+            pass
+        finally:
+            _imap_poller_task = None
+    if _outbound_retry_task is not None:
+        _outbound_retry_task.cancel()
+        try:
+            await _outbound_retry_task
+        except asyncio.CancelledError:
+            pass
+        finally:
+            _outbound_retry_task = None
 
 
 class CreateDealerRequest(BaseModel):
@@ -501,7 +547,15 @@ def build_request_status_note(
     within_radius_count: int,
     dealers_contacted: int,
     effective_status: RequestStatus,
+    membership_label: str,
+    dealer_outreach_cap: int,
 ) -> str | None:
+    if dealers_contacted >= dealer_outreach_cap and matching_dealer_count > dealers_contacted:
+        return (
+            f"{membership_label} plan automatically contacted the first {dealer_outreach_cap} eligible "
+            f"{vehicle_request.make} dealers for this request. Upgrade to widen AI dealer competition."
+        )
+
     if effective_status == RequestStatus.NO_DEALER_COVERAGE:
         if matching_dealer_count == 0:
             return f"No active {vehicle_request.make} dealer contacts are available in the roster yet."
@@ -546,6 +600,8 @@ async def summarize_request_status(
 ) -> tuple[RequestStatus, str | None, str | None, DealerCoverageSummary]:
     purchase_state = await resolve_request_purchase_state(vehicle_request, db)
     coverage = await summarize_request_dealer_coverage(vehicle_request, db)
+    buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+    membership_plan = get_buyer_membership_plan(buyer)
 
     effective_status = vehicle_request.status
     if dealers_contacted > 0 and vehicle_request.status in {
@@ -579,6 +635,8 @@ async def summarize_request_status(
         within_radius_count=coverage.within_radius_count,
         dealers_contacted=dealers_contacted,
         effective_status=effective_status,
+        membership_label=membership_plan.label,
+        dealer_outreach_cap=membership_plan.max_dealer_outreach,
     )
     return effective_status, purchase_state, status_note, coverage
 
@@ -612,7 +670,8 @@ def coverage_outreach_status(
     conversation: Conversation | None,
     *,
     has_inventory_match: bool,
-    has_unsent_outbound: bool,
+    has_draft_outbound: bool,
+    has_send_failed_outbound: bool,
     has_sent_outbound: bool,
     has_inbound: bool,
     quote_count: int,
@@ -628,8 +687,10 @@ def coverage_outreach_status(
         return "dealer_replied", "Dealer replied but no normalized quote is attached yet."
     if has_sent_outbound or conversation.state == ConversationState.AWAITING_DEALER:
         return "awaiting_reply", "Initial outreach was sent and is awaiting dealer response."
-    if has_unsent_outbound or conversation.state == ConversationState.DRAFTING:
-        return "draft_ready", "Draft outreach exists but has not been sent yet."
+    if has_send_failed_outbound:
+        return "auto_retry", "Automated RFQ send hit a delivery error and will retry automatically."
+    if has_draft_outbound or conversation.state == ConversationState.DRAFTING:
+        return "queued_for_send", "Automated RFQ is queued for send."
     return "thread_started", "Dealer thread exists but no outbound status is available yet."
 
 
@@ -674,8 +735,17 @@ async def build_request_coverage_payload(
         status, reason = coverage_outreach_status(
             conversation,
             has_inventory_match=bool(entry.inventory_units),
-            has_unsent_outbound=any(
-                message.direction == MessageDirection.OUTBOUND and message.sent_at is None for message in messages
+            has_draft_outbound=any(
+                message.direction == MessageDirection.OUTBOUND
+                and message.sent_at is None
+                and (message.delivery_status or "draft") == "draft"
+                for message in messages
+            ),
+            has_send_failed_outbound=any(
+                message.direction == MessageDirection.OUTBOUND
+                and message.sent_at is None
+                and (message.delivery_status or "") == "send_failed"
+                for message in messages
             ),
             has_sent_outbound=any(
                 message.direction == MessageDirection.OUTBOUND and message.sent_at is not None for message in messages
@@ -1050,7 +1120,7 @@ async def create_or_update_approval_gate(
 
 async def send_message_via_policy(
     db: AsyncSession,
-    request: Request,
+    request: Request | None,
     *,
     message: Message,
     conversation: Conversation,
@@ -1085,6 +1155,7 @@ async def send_message_via_policy(
     if not policy_decision.allowed:
         if not policy_decision.gate_required:
             message.policy_status = "blocked"
+            message.delivery_status = "blocked"
             await db.commit()
             raise HTTPException(
                 status_code=400,
@@ -1111,7 +1182,8 @@ async def send_message_via_policy(
                     "dealer_email": dealer.contact_email,
                 },
             )
-            message.policy_status = "blocked"
+            message.policy_status = "approval_required"
+            message.delivery_status = "approval_required"
             await record_request_audit_event(
                 db,
                 request,
@@ -1154,9 +1226,7 @@ async def send_message_via_policy(
         blob_bytes=json.dumps(send_result.request_payload).encode("utf-8"),
         vehicle_request_id=conversation.vehicle_request_id,
         conversation_id=conversation.id,
-        uploaded_by_email=request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
-        or request.headers.get(BUYER_EMAIL_HEADER, "").strip().lower()
-        or None,
+        uploaded_by_email=request_actor_email(request),
     )
     now = datetime.utcnow()
     message.sent_at = now
@@ -1612,23 +1682,27 @@ async def poll_imap_inbox(
 
 async def auto_send_bootstrapped_messages(
     db: AsyncSession,
-    request: Request,
+    request: Request | None,
     *,
-    request_id: int,
+    request_id: int | None,
 ) -> int:
     if not email_adapter.is_configured():
         return 0
 
-    message_result = await db.execute(
+    message_query = (
         select(Message)
         .join(Conversation, Conversation.id == Message.conversation_id)
         .where(
-            Conversation.vehicle_request_id == request_id,
             Message.direction == MessageDirection.OUTBOUND,
             Message.sent_at.is_(None),
+            Message.delivery_status.in_(["draft", "send_failed"]),
         )
         .order_by(Message.id.asc())
     )
+    if request_id is not None:
+        message_query = message_query.where(Conversation.vehicle_request_id == request_id)
+
+    message_result = await db.execute(message_query)
     sent_count = 0
     for message in message_result.scalars().all():
         conversation = await db.get(Conversation, message.conversation_id)
@@ -1637,13 +1711,59 @@ async def auto_send_bootstrapped_messages(
         dealer = await db.get(Dealer, conversation.dealer_id)
         if dealer is None or not dealer.contact_email:
             continue
-        send_result = await send_message_via_policy(db, request, message=message, conversation=conversation, dealer=dealer)
+        try:
+            send_result = await send_message_via_policy(
+                db,
+                request,
+                message=message,
+                conversation=conversation,
+                dealer=dealer,
+            )
+        except HTTPException:
+            continue
+        except RuntimeError as exc:
+            message.delivery_status = "send_failed"
+            message.policy_status = "send_failed"
+            await record_request_audit_event(
+                db,
+                request,
+                event_type="message.auto_send_failed",
+                entity_type="message",
+                entity_id=str(message.id),
+                payload={
+                    "conversation_id": conversation.id,
+                    "dealer_id": dealer.id,
+                    "dealer_name": dealer.rooftop_name,
+                    "error": str(exc),
+                },
+            )
+            await db.commit()
+            continue
+        except Exception:
+            logger.exception("Automatic outbound send failed for message %s", message.id)
+            message.delivery_status = "send_failed"
+            message.policy_status = "send_failed"
+            await record_request_audit_event(
+                db,
+                request,
+                event_type="message.auto_send_failed",
+                entity_type="message",
+                entity_id=str(message.id),
+                payload={
+                    "conversation_id": conversation.id,
+                    "dealer_id": dealer.id,
+                    "dealer_name": dealer.rooftop_name,
+                    "error": "Unhandled automatic send failure",
+                },
+            )
+            await db.commit()
+            continue
         await record_request_audit_event(
             db,
             request,
             event_type="dealer_outreach.auto_sent",
             entity_type="vehicle_request",
-            entity_id=str(request_id),
+            entity_id=str(conversation.vehicle_request_id),
             payload={
                 "conversation_id": conversation.id,
                 "dealer_id": dealer.id,
@@ -1741,6 +1861,7 @@ async def register_buyer(
             password=req.password,
             home_state=req.home_state,
             phone=req.phone,
+            subscription_tier=req.subscription_tier,
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -1884,9 +2005,21 @@ async def create_vehicle_request(
             legal_name=request.headers.get(BUYER_NAME_HEADER, "Deal Rescue Buyer") or "Deal Rescue Buyer",
             home_state=fallback_purchase_state,
             active=True,
+            subscription_tier="free",
         )
         db.add(buyer_record)
         await db.flush()
+
+    membership_plan = get_buyer_membership_plan(buyer_record)
+    active_request_count = await count_active_requests_for_buyer(db, buyer_record.id)
+    if active_request_count >= membership_plan.max_active_requests:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"{membership_plan.label} plan supports up to {membership_plan.max_active_requests} active "
+                "Deal Rescue request(s). Upgrade to widen automated dealer competition."
+            ),
+        )
 
     purchase_state = normalize_us_state_code(req.purchase_state) or normalize_us_state_code(buyer_record.home_state)
     if purchase_state is None:

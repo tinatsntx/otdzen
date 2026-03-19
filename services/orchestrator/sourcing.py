@@ -17,6 +17,7 @@ from packages.core.enums import (
 )
 from packages.core.us_states import approximate_state_distance_miles, normalize_us_state_code
 from packages.db.models import AuditEvent, Buyer, Conversation, Dealer, InventoryUnit, Message, Quote, VehicleRequest
+from services.billing.membership import get_buyer_membership_plan
 from services.messaging.templates import OUTBOUND_TEMPLATE_VERSION, render_initial_quote_request
 from services.orchestrator.dealer_discovery import dealer_discovery_service
 from services.orchestrator.inventory import (
@@ -315,9 +316,29 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
         select(Conversation.dealer_id).where(Conversation.vehicle_request_id == request.id)
     )
     existing_dealer_ids = set(existing_result.scalars().all())
+    buyer = await db.get(Buyer, request.buyer_id) if request.buyer_id else None
+    membership_plan = get_buyer_membership_plan(buyer)
+    available_slots = max(membership_plan.max_dealer_outreach - len(existing_dealer_ids), 0)
+
+    if coverage.matching_dealer_count > membership_plan.max_dealer_outreach:
+        await _record_request_system_event(
+            db,
+            request_id=request.id,
+            event_type="dealer_sourcing.plan_capped",
+            payload={
+                "plan_tier": membership_plan.tier,
+                "plan_label": membership_plan.label,
+                "max_dealer_outreach": membership_plan.max_dealer_outreach,
+                "matching_dealers": coverage.matching_dealer_count,
+                "existing_threads": len(existing_dealer_ids),
+            },
+        )
+
     bootstrapped = 0
 
-    for entry in ranked_entries[:8]:
+    for entry in ranked_entries:
+        if available_slots <= 0:
+            break
         dealer = entry.dealer
         if dealer.id in existing_dealer_ids:
             continue
@@ -353,6 +374,7 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
         )
         db.add(msg)
         bootstrapped += 1
+        available_slots -= 1
 
         await _record_request_system_event(
             db,

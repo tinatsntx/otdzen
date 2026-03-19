@@ -43,6 +43,7 @@ async def seed_data() -> None:
             legal_name="Demo Buyer",
             home_state="TX",
             active=True,
+            subscription_tier="pro",
         )
         dealer = Dealer(
             id=1,

@@ -12,6 +12,7 @@ class BuyerRegisterRequest(BaseModel):
     password: str = Field(min_length=8)
     home_state: str = Field(min_length=2, max_length=2)
     phone: str | None = None
+    subscription_tier: str | None = None
 
 
 class BuyerLoginRequest(BaseModel):
@@ -33,6 +34,7 @@ class BuyerSessionOut(BaseModel):
     legal_name: str
     home_state: str | None = None
     phone: str | None = None
+    subscription_tier: str | None = None
     created_at: datetime | None = None
     last_login_at: datetime | None = None
 

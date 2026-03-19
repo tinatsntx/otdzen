@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft, CarFront, FileStack, Fingerprint, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
-import MessageAction from "@/components/MessageAction";
 import MessageReprocessAction from "@/components/MessageReprocessAction";
 import RequestRecoveryPanel from "@/components/RequestRecoveryPanel";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
@@ -390,9 +389,6 @@ export default async function RequestDetailPage({
                               </div>
                             ) : null}
 
-                            {message.direction === "outbound" && !message.sent_at ? (
-                              <MessageAction messageId={message.id} />
-                            ) : null}
                             {message.direction === "inbound" &&
                             ["needs_clarification", "skipped"].includes(message.parse_status ?? "") ? (
                               <MessageReprocessAction messageId={message.id} />
@@ -427,7 +423,7 @@ export default async function RequestDetailPage({
                 <Metric label="Outbound" value={messagingHealth.outbound_configured ? "Configured" : "Missing"} />
                 <Metric label="Reply mode" value={messagingHealth.reply_mode.replace(/_/g, " ")} />
                 <Metric label="Pending inbound" value={messagingHealth.pending_inbound_count.toString()} />
-                <Metric label="Draft sends" value={messagingHealth.unsent_outbound_count.toString()} />
+                <Metric label="Queued outbound" value={messagingHealth.unsent_outbound_count.toString()} />
               </div>
 
               <div className="mt-4 space-y-2 text-sm text-slate-400">
@@ -687,7 +683,8 @@ function formatCoverageStatusLabel(value: string) {
   const labels: Record<string, string> = {
     inventory_verified: "Inventory verified",
     not_contacted: "Ready to source",
-    draft_ready: "Draft ready",
+    queued_for_send: "Queued for automatic send",
+    auto_retry: "Retrying automatic send",
     awaiting_reply: "Sent",
     dealer_replied: "Dealer replied",
     quote_received: "Quote received",
@@ -701,7 +698,8 @@ function coverageStatusClassName(value: string) {
   const palette: Record<string, string> = {
     inventory_verified: "border-sky-300/20 bg-sky-300/10 text-sky-200",
     not_contacted: "border-white/10 bg-black/20 text-slate-300",
-    draft_ready: "border-amber-300/20 bg-amber-300/10 text-amber-100",
+    queued_for_send: "border-amber-300/20 bg-amber-300/10 text-amber-100",
+    auto_retry: "border-rose-300/20 bg-rose-300/10 text-rose-100",
     awaiting_reply: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     dealer_replied: "border-emerald-300/20 bg-emerald-300/10 text-emerald-200",
     quote_received: "border-emerald-300/20 bg-emerald-300/10 text-emerald-200",
@@ -722,7 +720,16 @@ function formatKilobytes(value: number) {
 }
 
 function formatDeliveryStatusLabel(value: string) {
-  return value.replace(/_/g, " ");
+  const labels: Record<string, string> = {
+    draft: "request for quote not sent yet",
+    queued: "request for quote sent",
+    processed: "request for quote sent",
+    delivered: "request delivered",
+    send_failed: "automatic send retrying",
+    approval_required: "approval required",
+    blocked: "send blocked",
+  };
+  return labels[value] ?? value.replace(/_/g, " ");
 }
 
 function formatParseStatusLabel(value: string) {
@@ -742,9 +749,13 @@ function statusBadgeClassName(value: string, kind: "delivery" | "parse") {
   }
 
   const deliveryPalette: Record<string, string> = {
+    draft: "border-amber-300/20 bg-amber-300/10 text-amber-100",
     queued: "border-sky-300/20 bg-sky-300/10 text-sky-100",
     processed: "border-sky-300/20 bg-sky-300/10 text-sky-100",
     delivered: "border-emerald-300/20 bg-emerald-300/10 text-emerald-100",
+    send_failed: "border-rose-300/20 bg-rose-300/10 text-rose-100",
+    approval_required: "border-amber-300/20 bg-amber-300/10 text-amber-100",
+    blocked: "border-rose-300/20 bg-rose-300/10 text-rose-100",
     opened: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     clicked: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     deferred: "border-amber-300/20 bg-amber-300/10 text-amber-100",

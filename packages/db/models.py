@@ -19,6 +19,7 @@ class Buyer(Base):
     __tablename__ = "buyers"
     id = Column(Integer, primary_key=True, index=True)
     account_status = Column(String, default="active")
+    subscription_tier = Column(String, default="free")
     home_state = Column(String)
     email = Column(String, unique=True, index=True)
     phone = Column(String, nullable=True)

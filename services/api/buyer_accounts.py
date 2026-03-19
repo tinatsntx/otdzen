@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.db.models import Buyer
+from services.billing.membership import default_buyer_membership_tier, get_buyer_membership_plan, normalize_membership_tier
 from services.api.operator_accounts import hash_operator_password, verify_operator_password_hash
 
 
@@ -55,6 +56,7 @@ async def create_buyer_account(
     password: str,
     home_state: str,
     phone: str | None = None,
+    subscription_tier: str | None = None,
 ) -> Buyer:
     normalized_email = normalize_buyer_email(email)
     result = await db.execute(select(Buyer).where(Buyer.email == normalized_email))
@@ -70,6 +72,10 @@ async def create_buyer_account(
         phone=phone.strip() if phone else None,
         active=True,
         account_status="active",
+        subscription_tier=normalize_membership_tier(
+            subscription_tier,
+            default=default_buyer_membership_tier(),
+        ),
     )
     db.add(buyer)
     await db.flush()
@@ -114,12 +120,19 @@ async def reset_buyer_password(
 
 
 def serialize_buyer(buyer: Buyer) -> dict[str, str | int | None]:
+    membership_plan = get_buyer_membership_plan(buyer)
     return {
         "id": buyer.id,
         "email": buyer.email,
         "legal_name": buyer.legal_name,
         "home_state": buyer.home_state,
         "phone": buyer.phone,
+        "subscription_tier": membership_plan.tier,
+        "plan_label": membership_plan.label,
+        "plan_limits": {
+            "max_active_requests": membership_plan.max_active_requests,
+            "max_dealer_outreach": membership_plan.max_dealer_outreach,
+        },
         "created_at": buyer.created_at.isoformat() if buyer.created_at else None,
         "last_login_at": buyer.last_login_at.isoformat() if buyer.last_login_at else None,
     }
