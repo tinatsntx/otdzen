@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowUpRight, CalendarClock, CarFront, FileText, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import ApprovalCard from "@/components/ApprovalCard";
+import RequestBootstrapAction from "@/components/RequestBootstrapAction";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
 import type { ApprovalRecord, DashboardStats, VehicleRequestSummary } from "@/lib/types";
@@ -120,44 +121,52 @@ export default async function DashboardPage() {
           ) : (
             <div className="overflow-hidden rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.76)] backdrop-blur-sm">
               {requests.map((request) => (
-                <Link
+                <div
                   key={request.id}
-                  href={`/app/requests/${request.id}`}
-                  className="block border-b border-white/5 p-6 transition hover:bg-white/[0.03]"
+                  className="border-b border-white/5 p-6 transition hover:bg-white/[0.03]"
                 >
-                  <div className="mb-4 flex items-start justify-between gap-4">
-                    <div>
-                      <h3 className="text-xl font-bold text-white">
-                        {request.year_range ?? "New"} {request.make} {request.model} {request.trim}
-                      </h3>
-                      <p className="text-sm text-slate-400">
-                        Target OTD: ${request.target_otd.toLocaleString()} | {request.finance_mode}
-                      </p>
-                      <p className="mt-1 text-sm text-slate-500">
-                        {formatRequestSearchArea(request) ?? "Search area not set"}
-                      </p>
-                      {request.status_note ? (
-                        <p className="mt-2 max-w-2xl text-sm text-slate-300">{request.status_note}</p>
-                      ) : null}
-                    </div>
-                    <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 px-2.5 py-0.5 text-xs font-medium capitalize text-[var(--brand-teal)]">
-                      {formatRequestStatusLabel(request.status)}
-                    </span>
-                  </div>
-
-                  <div className="flex space-x-6 text-sm">
-                    <div className="flex flex-col">
-                      <span className="text-slate-500">Dealers Contacted</span>
-                      <span className="font-medium text-white">{request.dealers_contacted || 0}</span>
-                    </div>
-                    <div className="flex flex-col">
-                      <span className="text-slate-500">Best Clean OTD</span>
-                      <span className={`font-medium ${request.best_clean_otd ? "text-emerald-300" : "text-slate-400"}`}>
-                        {request.best_clean_otd ? `$${request.best_clean_otd.toLocaleString()}` : "Pending"}
+                  <Link href={`/app/requests/${request.id}`} className="block">
+                    <div className="mb-4 flex items-start justify-between gap-4">
+                      <div>
+                        <h3 className="text-xl font-bold text-white">
+                          {request.year_range ?? "New"} {request.make} {request.model} {request.trim}
+                        </h3>
+                        <p className="text-sm text-slate-400">
+                          Target OTD: ${request.target_otd.toLocaleString()} | {request.finance_mode}
+                        </p>
+                        <p className="mt-1 text-sm text-slate-500">
+                          {formatRequestSearchArea(request) ?? "Search area not set"}
+                        </p>
+                        {request.status_note ? (
+                          <p className="mt-2 max-w-2xl text-sm text-slate-300">{request.status_note}</p>
+                        ) : null}
+                      </div>
+                      <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 px-2.5 py-0.5 text-xs font-medium capitalize text-[var(--brand-teal)]">
+                        {formatRequestStatusLabel(request.status)}
                       </span>
                     </div>
-                  </div>
-                </Link>
+
+                    <div className="flex space-x-6 text-sm">
+                      <div className="flex flex-col">
+                        <span className="text-slate-500">Dealers Contacted</span>
+                        <span className="font-medium text-white">{request.dealers_contacted || 0}</span>
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-slate-500">Best Clean OTD</span>
+                        <span className={`font-medium ${request.best_clean_otd ? "text-emerald-300" : "text-slate-400"}`}>
+                          {request.best_clean_otd ? `$${request.best_clean_otd.toLocaleString()}` : "Pending"}
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+
+                  {request.retry_sourcing_available ? (
+                    <div className="mt-4 flex flex-col items-start gap-3 rounded-2xl border border-amber-300/15 bg-amber-300/10 px-4 py-3 text-sm text-amber-100 sm:flex-row sm:items-center sm:justify-between">
+                      <p>Matching dealer contacts are available now. Retry sourcing to start quote outreach.</p>
+                      <RequestBootstrapAction requestId={request.id} compact />
+                    </div>
+                  ) : null}
+                </div>
               ))}
             </div>
           )}

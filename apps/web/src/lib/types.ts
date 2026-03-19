@@ -26,6 +26,7 @@ export interface VehicleRequestSummary {
   best_otd: number | null;
   best_clean_otd: number | null;
   auto_sent_threads?: number;
+  retry_sourcing_available?: boolean;
 }
 
 export interface ApprovalRecord {

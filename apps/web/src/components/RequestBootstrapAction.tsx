@@ -1,0 +1,51 @@
+"use client"
+
+import { useState } from "react"
+import { Loader2, RefreshCcw } from "lucide-react"
+import { getApiUrl } from "@/lib/api"
+
+export default function RequestBootstrapAction({
+  requestId,
+  compact = false,
+}: {
+  requestId: number
+  compact?: boolean
+}) {
+  const [status, setStatus] = useState<"idle" | "working">("idle")
+  const [error, setError] = useState<string | null>(null)
+
+  const handleClick = async () => {
+    setStatus("working")
+    setError(null)
+    try {
+      const response = await fetch(getApiUrl(`/api/conversations/bootstrap?request_id=${requestId}`), {
+        method: "POST",
+      })
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { detail?: string } | null
+        setStatus("idle")
+        setError(payload?.detail ?? "Failed to retry dealer sourcing.")
+        return
+      }
+      window.location.reload()
+    } catch (caughtError) {
+      console.error(caughtError)
+      setStatus("idle")
+      setError("Failed to retry dealer sourcing.")
+    }
+  }
+
+  const buttonClassName = compact
+    ? "inline-flex items-center gap-2 rounded-full border border-[var(--brand-teal)]/30 bg-[var(--brand-teal)]/10 px-3 py-1.5 text-xs font-medium text-[var(--brand-teal)] transition hover:bg-[var(--brand-teal)]/15 disabled:opacity-60"
+    : "inline-flex items-center gap-2 rounded-full border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/12 px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--brand-teal)]/18 disabled:opacity-60"
+
+  return (
+    <div className={compact ? "mt-3 flex flex-col items-start gap-2" : "mt-4 flex flex-col items-start gap-2"}>
+      {error ? <p className="text-xs text-rose-300">{error}</p> : null}
+      <button onClick={handleClick} disabled={status !== "idle"} className={buttonClassName}>
+        {status === "working" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
+        Retry dealer sourcing
+      </button>
+    </div>
+  )
+}

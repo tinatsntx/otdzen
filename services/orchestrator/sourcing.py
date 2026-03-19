@@ -48,6 +48,12 @@ class DealerCoverageSnapshot:
     entries: list[DealerCoverageEntry]
 
 
+@dataclass(frozen=True)
+class DealerReplayResult:
+    request_ids: list[int]
+    bootstrapped_conversations: int
+
+
 async def resolve_request_purchase_state(request: VehicleRequest, db: AsyncSession) -> str | None:
     explicit_state = normalize_us_state_code(getattr(request, "purchase_state", None))
     if explicit_state:
@@ -322,3 +328,33 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
     await db.flush()
     logger.info("Successfully bootstrapped %s conversations for Request %s", bootstrapped, request.id)
     return bootstrapped
+
+
+async def bootstrap_pending_requests_for_dealer(dealer: Dealer, db: AsyncSession) -> DealerReplayResult:
+    normalized_brand = dealer.franchise_brand.strip().lower()
+    normalized_email = (dealer.contact_email or "").strip().lower()
+    if not dealer.active or not normalized_brand or not normalized_email:
+        return DealerReplayResult(request_ids=[], bootstrapped_conversations=0)
+
+    request_result = await db.execute(
+        select(VehicleRequest)
+        .where(
+            func.lower(VehicleRequest.make) == normalized_brand,
+            VehicleRequest.status.in_([RequestStatus.SOURCING, RequestStatus.NO_DEALER_COVERAGE]),
+        )
+        .order_by(VehicleRequest.created_at.asc(), VehicleRequest.id.asc())
+    )
+
+    request_ids: list[int] = []
+    total_bootstrapped = 0
+    for vehicle_request in request_result.scalars().all():
+        bootstrapped_count = await source_dealers_for_request(vehicle_request, db)
+        if bootstrapped_count <= 0:
+            continue
+        request_ids.append(vehicle_request.id)
+        total_bootstrapped += bootstrapped_count
+
+    return DealerReplayResult(
+        request_ids=request_ids,
+        bootstrapped_conversations=total_bootstrapped,
+    )

@@ -3,6 +3,7 @@ import { ArrowLeft, CarFront, FileStack, Fingerprint, MessagesSquare, Scale, Shi
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
 import MessageAction from "@/components/MessageAction";
 import MessageReprocessAction from "@/components/MessageReprocessAction";
+import RequestBootstrapAction from "@/components/RequestBootstrapAction";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
 import type {
@@ -152,6 +153,16 @@ export default async function RequestDetailPage({
           Status: {formatRequestStatusLabel(request.status)}
         </div>
       </header>
+
+      {request.retry_sourcing_available ? (
+        <section className="rounded-[1.5rem] border border-amber-300/20 bg-amber-300/10 p-5">
+          <h2 className="text-lg font-semibold text-white">Dealer coverage is available, but outreach has not started</h2>
+          <p className="mt-2 max-w-3xl text-sm leading-7 text-amber-100/90">
+            Matching active dealer contacts now exist for this request, but the original sourcing pass ran before they were in the roster. Use the retry action below to bootstrap outreach now.
+          </p>
+          <RequestBootstrapAction requestId={request.id} />
+        </section>
+      ) : null}
 
       {strategy ? (
         <section className="rounded-[1.8rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-6 backdrop-blur-sm">

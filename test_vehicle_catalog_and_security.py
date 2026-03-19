@@ -3,6 +3,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -376,6 +377,188 @@ def test_request_coverage_endpoint_returns_inventory_and_outreach_status(monkeyp
             assert payload["dealers"][0]["inventory_match_count"] == 1
             assert payload["dealers"][0]["inventory_units"][0]["vin"] == "2HKRS6H90SH123456"
             assert payload["dealers"][0]["outreach_status"] == "awaiting_reply"
+        finally:
+            reset_rate_limit_store()
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_vehicle_request_summary_flags_retry_when_dealer_coverage_appears_later(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                session.add_all(
+                    [
+                        Buyer(
+                            id=1,
+                            email="buyer@example.com",
+                            legal_name="Buyer",
+                            home_state="TX",
+                            active=True,
+                        ),
+                        VehicleRequest(
+                            id=1,
+                            buyer_id=1,
+                            purchase_state="TX",
+                            make="Honda",
+                            model="Accord",
+                            trim="Hybrid Touring",
+                            year_range="2026",
+                            drivetrain="FWD",
+                            msrp_cap=43000,
+                            target_otd=41500,
+                            finance_mode=FinanceMode.CASH,
+                            radius_miles=100,
+                            status=RequestStatus.NO_DEALER_COVERAGE,
+                        ),
+                        Dealer(
+                            id=1,
+                            rooftop_name="Plano Honda",
+                            group_name="North Texas Auto",
+                            state="TX",
+                            city="Plano",
+                            franchise_brand="Honda",
+                            primary_domain="planohonda.com",
+                            contact_email="internet.sales@planohonda.com",
+                            response_score=0.8,
+                            active=True,
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+            reset_rate_limit_store()
+            client = _client()
+            headers = {
+                "x-otdzen-internal-key": "topsecret",
+                "x-otdzen-buyer-id": "1",
+                "x-otdzen-buyer-email": "buyer@example.com",
+                "x-otdzen-buyer-name": "Buyer",
+            }
+
+            response = client.get("/api/vehicle-requests/1", headers=headers)
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["status"] == "sourcing_candidates"
+            assert payload["dealers_contacted"] == 0
+            assert payload["retry_sourcing_available"] is True
+            assert "Retry dealer sourcing" in payload["status_note"]
+        finally:
+            reset_rate_limit_store()
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_create_dealer_bootstraps_existing_matching_requests(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                session.add_all(
+                    [
+                        Buyer(
+                            id=1,
+                            email="buyer@example.com",
+                            legal_name="Buyer",
+                            home_state="TX",
+                            active=True,
+                        ),
+                        VehicleRequest(
+                            id=1,
+                            buyer_id=1,
+                            purchase_state="TX",
+                            make="Honda",
+                            model="Accord",
+                            trim="Hybrid Touring",
+                            year_range="2026",
+                            drivetrain="FWD",
+                            msrp_cap=43000,
+                            target_otd=41500,
+                            finance_mode=FinanceMode.CASH,
+                            radius_miles=100,
+                            status=RequestStatus.NO_DEALER_COVERAGE,
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+            reset_rate_limit_store()
+            client = _client()
+            headers = {
+                "x-otdzen-internal-key": "topsecret",
+                "x-otdzen-operator-email": "admin@example.com",
+                "x-otdzen-operator-name": "Admin",
+                "x-otdzen-operator-role": "admin",
+            }
+
+            response = client.post(
+                "/api/dealers",
+                headers=headers,
+                json={
+                    "rooftop_name": "Plano Honda",
+                    "group_name": "North Texas Auto",
+                    "state": "TX",
+                    "city": "Plano",
+                    "franchise_brand": "Honda",
+                    "primary_domain": "planohonda.com",
+                    "contact_name": "Internet Sales",
+                    "contact_email": "internet.sales@planohonda.com",
+                    "response_score": 0.8,
+                },
+            )
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["replayed_request_ids"] == [1]
+            assert payload["bootstrapped_conversations"] == 1
+
+            async with session_factory() as session:
+                request = await session.get(VehicleRequest, 1)
+                conversation_result = await session.execute(select(Conversation))
+                message_result = await session.execute(select(Message))
+
+                assert request is not None
+                assert request.status == RequestStatus.AWAITING_QUOTES
+                assert len(conversation_result.scalars().all()) == 1
+                assert len(message_result.scalars().all()) == 1
         finally:
             reset_rate_limit_store()
             app.dependency_overrides.clear()

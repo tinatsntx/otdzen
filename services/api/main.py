@@ -90,7 +90,9 @@ from services.messaging.threading import extract_thread_headers, match_conversat
 from services.messaging.templates import OUTBOUND_TEMPLATE_VERSION, ensure_disclosure
 from services.orchestrator.counter import evaluate_quote_and_draft_counter
 from services.orchestrator.sourcing import (
+    bootstrap_pending_requests_for_dealer,
     build_request_dealer_coverage,
+    DealerCoverageSummary,
     resolve_request_purchase_state,
     source_dealers_for_request,
     summarize_request_dealer_coverage,
@@ -536,7 +538,7 @@ async def summarize_request_status(
     vehicle_request: VehicleRequest,
     *,
     dealers_contacted: int,
-) -> tuple[RequestStatus, str | None, str | None]:
+) -> tuple[RequestStatus, str | None, str | None, DealerCoverageSummary]:
     purchase_state = await resolve_request_purchase_state(vehicle_request, db)
     coverage = await summarize_request_dealer_coverage(vehicle_request, db)
 
@@ -552,6 +554,18 @@ async def summarize_request_status(
         elif vehicle_request.status == RequestStatus.NO_DEALER_COVERAGE and coverage.matching_dealer_count > 0:
             effective_status = RequestStatus.SOURCING
 
+    if (
+        effective_status == RequestStatus.SOURCING
+        and dealers_contacted == 0
+        and coverage.matching_dealer_count > 0
+    ):
+        return (
+            effective_status,
+            purchase_state,
+            "Matching dealer contacts are now available for this request. Retry dealer sourcing to start outreach.",
+            coverage,
+        )
+
     status_note = build_request_status_note(
         vehicle_request,
         purchase_state=purchase_state,
@@ -561,7 +575,7 @@ async def summarize_request_status(
         dealers_contacted=dealers_contacted,
         effective_status=effective_status,
     )
-    return effective_status, purchase_state, status_note
+    return effective_status, purchase_state, status_note, coverage
 
 
 async def serialize_vehicle_request_summary(
@@ -570,7 +584,7 @@ async def serialize_vehicle_request_summary(
 ) -> dict[str, Any]:
     serialized_request = serialize_model(vehicle_request)
     dealers_contacted = await request_dealers_contacted(db, vehicle_request.id)
-    effective_status, purchase_state, status_note = await summarize_request_status(
+    effective_status, purchase_state, status_note, coverage = await summarize_request_status(
         db,
         vehicle_request,
         dealers_contacted=dealers_contacted,
@@ -579,6 +593,11 @@ async def serialize_vehicle_request_summary(
     serialized_request["purchase_state"] = purchase_state
     serialized_request["status_note"] = status_note
     serialized_request["dealers_contacted"] = dealers_contacted
+    serialized_request["retry_sourcing_available"] = (
+        effective_status == RequestStatus.SOURCING
+        and dealers_contacted == 0
+        and coverage.matching_dealer_count > 0
+    )
     serialized_request["best_otd"] = await request_best_otd(db, vehicle_request.id)
     serialized_request["best_clean_otd"] = await request_best_clean_otd(db, vehicle_request.id)
     return serialized_request
@@ -2090,6 +2109,7 @@ async def create_dealer(
     )
     db.add(dealer)
     await db.flush()
+    replay_result = await bootstrap_pending_requests_for_dealer(dealer, db)
     await record_request_audit_event(
         db,
         request,
@@ -2100,11 +2120,16 @@ async def create_dealer(
             "rooftop_name": dealer.rooftop_name,
             "franchise_brand": dealer.franchise_brand,
             "contact_email": dealer.contact_email,
+            "replayed_request_ids": replay_result.request_ids,
+            "bootstrapped_conversations": replay_result.bootstrapped_conversations,
         },
     )
     await db.commit()
     await db.refresh(dealer)
-    return serialize_dealer(dealer)
+    serialized = serialize_dealer(dealer)
+    serialized["replayed_request_ids"] = replay_result.request_ids
+    serialized["bootstrapped_conversations"] = replay_result.bootstrapped_conversations
+    return serialized
 
 
 @app.post("/api/dealers/{dealer_id}/status")
@@ -2119,18 +2144,32 @@ async def update_dealer_status(
     if not dealer:
         raise HTTPException(status_code=404, detail="Dealer not found")
 
+    was_active = bool(dealer.active)
     dealer.active = req.active
+    replay_result = (
+        await bootstrap_pending_requests_for_dealer(dealer, db)
+        if dealer.active and not was_active
+        else None
+    )
     await record_request_audit_event(
         db,
         request,
         event_type="dealer.status_updated",
         entity_type="dealer",
         entity_id=str(dealer.id),
-        payload={"active": dealer.active, "contact_email": dealer.contact_email},
+        payload={
+            "active": dealer.active,
+            "contact_email": dealer.contact_email,
+            "replayed_request_ids": replay_result.request_ids if replay_result else [],
+            "bootstrapped_conversations": replay_result.bootstrapped_conversations if replay_result else 0,
+        },
     )
     await db.commit()
     await db.refresh(dealer)
-    return serialize_dealer(dealer)
+    serialized = serialize_dealer(dealer)
+    serialized["replayed_request_ids"] = replay_result.request_ids if replay_result else []
+    serialized["bootstrapped_conversations"] = replay_result.bootstrapped_conversations if replay_result else 0
+    return serialized
 
 
 @app.get("/api/compare-board")
