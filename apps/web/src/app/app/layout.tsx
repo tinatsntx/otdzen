@@ -27,7 +27,7 @@ export default async function BuyerLayout({
   if (operatorSession) {
     return (
       <div className="space-y-8">
-        <section className="rounded-[2rem] border border-white/10 bg-[linear-gradient(135deg,rgba(15,23,42,0.94),rgba(18,181,203,0.16))] p-6 shadow-[0_24px_80px_rgba(7,20,42,0.32)]">
+        <section className="rounded-[1.6rem] border border-white/10 bg-[linear-gradient(135deg,rgba(15,23,42,0.94),rgba(18,181,203,0.16))] p-4 shadow-[0_24px_80px_rgba(7,20,42,0.32)] sm:rounded-[2rem] sm:p-6">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-teal)]">
@@ -53,7 +53,7 @@ export default async function BuyerLayout({
                 </p>
               ) : null}
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
               <div className="inline-flex items-center gap-2 rounded-full border border-sky-300/20 bg-sky-300/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.22em] text-sky-100">
                 <Shield className="h-4 w-4" />
                 Staff-authenticated
@@ -62,31 +62,31 @@ export default async function BuyerLayout({
             </div>
           </div>
 
-          <div className="mt-6 flex flex-wrap gap-3">
+          <div className="mt-6 flex gap-3 overflow-x-auto pb-1 no-scrollbar sm:flex-wrap">
             <Link
               href="/app"
-              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
+              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
             >
               <LayoutDashboard className="h-4 w-4 text-[var(--brand-teal)]" />
               Operations
             </Link>
             <Link
               href="/app/dealers"
-              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
+              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
             >
               <Store className="h-4 w-4 text-amber-300" />
               Dealers
             </Link>
             <Link
               href="/app/compare"
-              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
+              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
             >
               <Scale className="h-4 w-4 text-sky-300" />
               Compare Table
             </Link>
             <Link
               href="/app/activity"
-              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
+              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
             >
               <ShieldAlert className="h-4 w-4 text-emerald-300" />
               Audit Trail
@@ -94,7 +94,7 @@ export default async function BuyerLayout({
             {operatorSession.role === "admin" ? (
               <Link
                 href="/app/operators"
-                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
+                className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
               >
                 <Users className="h-4 w-4 text-violet-300" />
                 Operators
@@ -110,13 +110,13 @@ export default async function BuyerLayout({
 
   return (
     <div className="space-y-8">
-      <section className="rounded-[2rem] border border-white/10 bg-[linear-gradient(135deg,rgba(15,23,42,0.94),rgba(18,181,203,0.12))] p-6 shadow-[0_24px_80px_rgba(7,20,42,0.32)]">
+      <section className="rounded-[1.6rem] border border-white/10 bg-[linear-gradient(135deg,rgba(15,23,42,0.94),rgba(18,181,203,0.12))] p-4 shadow-[0_24px_80px_rgba(7,20,42,0.32)] sm:rounded-[2rem] sm:p-6">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-teal)]">
               Buyer workspace
             </p>
-            <h1 className="mt-3 font-outfit text-3xl font-semibold tracking-tight text-white">
+            <h1 className="mt-3 font-outfit text-2xl font-semibold tracking-tight text-white sm:text-3xl">
               Run Deal Rescue without surrendering approvals or auditability.
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-300">
@@ -131,7 +131,7 @@ export default async function BuyerLayout({
               </p>
             ) : null}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-emerald-300/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.22em] text-emerald-200">
               <ShieldCheck className="h-4 w-4" />
               Buyer-authenticated
@@ -140,31 +140,31 @@ export default async function BuyerLayout({
           </div>
         </div>
 
-        <div className="mt-6 flex flex-wrap gap-3">
+        <div className="mt-6 flex gap-3 overflow-x-auto pb-1 no-scrollbar sm:flex-wrap">
           <Link
             href="/app"
-            className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
+            className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
           >
             <LayoutDashboard className="h-4 w-4 text-[var(--brand-teal)]" />
             Dashboard
           </Link>
           <Link
             href="/app/requests/new"
-            className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
+            className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
           >
             <PlusCircle className="h-4 w-4 text-sky-300" />
             New Request
           </Link>
           <Link
             href="/app/compare"
-            className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
+            className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
           >
             <Scale className="h-4 w-4 text-amber-300" />
             Compare Table
           </Link>
           <Link
             href="/app/activity"
-            className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
+            className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:border-white/20 hover:bg-white/10"
           >
             <ShieldAlert className="h-4 w-4 text-emerald-300" />
             Approval Activity

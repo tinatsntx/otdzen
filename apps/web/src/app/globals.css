@@ -49,6 +49,7 @@
     color: var(--color-foreground);
     font-family: var(--font-manrope), sans-serif;
     @apply antialiased min-h-screen;
+    overflow-x: hidden;
     background-image:
       radial-gradient(circle at top, rgba(18, 181, 203, 0.18), transparent 32%),
       linear-gradient(180deg, #07142a 0%, #0c1830 40%, #091120 100%);
@@ -61,5 +62,16 @@
   h5,
   h6 {
     font-family: var(--font-outfit), sans-serif;
+  }
+}
+
+@layer utilities {
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 }

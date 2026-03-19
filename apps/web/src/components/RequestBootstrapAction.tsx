@@ -18,13 +18,18 @@ export default function RequestBootstrapAction({
     setStatus("working")
     setError(null)
     try {
-      const response = await fetch(getApiUrl(`/api/conversations/bootstrap?request_id=${requestId}`), {
+      const response = await fetch(getApiUrl(`/api/vehicle-requests/${requestId}/bootstrap`), {
         method: "POST",
+        credentials: "same-origin",
       })
       if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { detail?: string } | null
+        const payload = (await response.json().catch(() => null)) as { detail?: string | { message?: string } } | null
         setStatus("idle")
-        setError(payload?.detail ?? "Failed to retry dealer sourcing.")
+        setError(
+          typeof payload?.detail === "string"
+            ? payload.detail
+            : payload?.detail?.message ?? "Failed to retry dealer sourcing.",
+        )
         return
       }
       window.location.reload()
@@ -37,7 +42,7 @@ export default function RequestBootstrapAction({
 
   const buttonClassName = compact
     ? "inline-flex items-center gap-2 rounded-full border border-[var(--brand-teal)]/30 bg-[var(--brand-teal)]/10 px-3 py-1.5 text-xs font-medium text-[var(--brand-teal)] transition hover:bg-[var(--brand-teal)]/15 disabled:opacity-60"
-    : "inline-flex items-center gap-2 rounded-full border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/12 px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--brand-teal)]/18 disabled:opacity-60"
+    : "inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/12 px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--brand-teal)]/18 disabled:opacity-60 sm:w-auto"
 
   return (
     <div className={compact ? "mt-3 flex flex-col items-start gap-2" : "mt-4 flex flex-col items-start gap-2"}>

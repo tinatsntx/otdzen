@@ -123,7 +123,7 @@ export default async function RequestDetailPage({
     ["needs_dealer_coverage", "sourcing_candidates"].includes(request.status);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-1000">
+    <div className="mx-auto max-w-7xl space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000 sm:space-y-8">
       <Link
         href="/app"
         className="inline-flex items-center text-sm font-medium text-slate-400 transition hover:text-white"
@@ -137,11 +137,11 @@ export default async function RequestDetailPage({
           <p className="mb-2 text-xs font-semibold uppercase tracking-[0.26em] text-[var(--brand-teal)]">
             Deal Rescue request
           </p>
-          <h1 className="mb-2 flex items-center gap-3 text-3xl font-bold tracking-tight text-white">
-            <CarFront className="h-8 w-8 text-[var(--brand-teal)]" />
+          <h1 className="mb-2 flex items-center gap-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            <CarFront className="h-7 w-7 text-[var(--brand-teal)] sm:h-8 sm:w-8" />
             {request.year_range ?? "New"} {request.make} {request.model} {request.trim}
           </h1>
-          <p className="text-lg text-slate-300">
+          <p className="text-base text-slate-300 sm:text-lg">
             Target OTD: <span className="text-white">${request.target_otd.toLocaleString()}</span> | Mode:{" "}
             <span className="capitalize text-white">{request.finance_mode}</span>
           </p>
@@ -152,7 +152,7 @@ export default async function RequestDetailPage({
             <p className="mt-2 max-w-3xl text-sm text-slate-300">{request.status_note}</p>
           ) : null}
         </div>
-        <div className="rounded-full border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 px-4 py-2 text-sm font-medium capitalize text-[var(--brand-teal)]">
+        <div className="self-start rounded-full border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 px-4 py-2 text-sm font-medium capitalize text-[var(--brand-teal)] md:self-auto">
           Status: {formatRequestStatusLabel(request.status)}
         </div>
       </header>
@@ -166,13 +166,13 @@ export default async function RequestDetailPage({
       ) : null}
 
       {strategy ? (
-        <section className="rounded-[1.8rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-6 backdrop-blur-sm">
+        <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-4 backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6">
           <div className="mb-5 flex items-center gap-3">
             <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-2xl font-semibold text-white">Deterministic strategy</h2>
+              <h2 className="text-xl font-semibold text-white sm:text-2xl">Deterministic strategy</h2>
               <p className="text-sm text-slate-400">
                 Benchmark snapshot #{strategy.benchmark_snapshot.id} from {strategy.benchmark_snapshot.sample_size} live quote(s)
               </p>
@@ -210,13 +210,13 @@ export default async function RequestDetailPage({
 
       <div className="grid grid-cols-1 gap-8 xl:grid-cols-[1.65fr_0.95fr]">
         <div className="space-y-8">
-          <section className="rounded-[1.8rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-6 backdrop-blur-sm">
+          <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-4 backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6">
             <div className="mb-5 flex items-center gap-3">
               <div className="rounded-2xl bg-white/5 p-3 text-slate-300">
                 <Scale className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-2xl font-semibold text-white">Compare table</h2>
+                <h2 className="text-xl font-semibold text-white sm:text-2xl">Compare table</h2>
                 <p className="text-sm text-slate-400">
                   Quotes are ranked on clean OTD after stripping suspicious add-ons.
                 </p>
@@ -268,7 +268,7 @@ export default async function RequestDetailPage({
           </section>
 
           <section className="space-y-6">
-            <h2 className="flex items-center gap-2 text-2xl font-semibold">
+            <h2 className="flex items-center gap-2 text-xl font-semibold sm:text-2xl">
               <MessagesSquare className="h-6 w-6 text-slate-400" />
               Dealer threads
             </h2>
@@ -286,19 +286,19 @@ export default async function RequestDetailPage({
                 return (
                   <div
                     key={conversation.id}
-                    className="overflow-hidden rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.78)] backdrop-blur-sm"
+                    className="overflow-hidden rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.78)] backdrop-blur-sm sm:rounded-[1.5rem]"
                   >
-                    <div className="flex items-center justify-between border-b border-white/5 bg-white/[0.02] p-4">
+                    <div className="flex flex-col gap-3 border-b border-white/5 bg-white/[0.02] p-4 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex flex-col">
                         <h4 className="text-lg font-semibold text-white">
                           {conversation.dealer?.rooftop_name || "Unknown Dealer"}
                         </h4>
-                        <span className="text-sm text-slate-500">
+                        <span className="break-words text-sm text-slate-500">
                           {conversation.dealer?.city}, {conversation.dealer?.state}
                           {conversation.dealer?.contact_email ? ` | ${conversation.dealer.contact_email}` : ""}
                         </span>
                       </div>
-                      <div className="text-right">
+                      <div className="text-left sm:text-right">
                         {latestQuote ? (
                           <>
                             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Latest clean OTD</p>
@@ -312,7 +312,7 @@ export default async function RequestDetailPage({
                       </div>
                     </div>
 
-                    <div className="space-y-6 p-6">
+                    <div className="space-y-6 p-4 sm:p-6">
                       {latestQuote ? (
                         <div className="grid gap-3 rounded-[1.2rem] border border-white/10 bg-white/[0.03] p-4 md:grid-cols-4">
                           <Metric label="Vehicle" value={formatMoney(latestQuote.vehicle_price)} />
@@ -335,7 +335,7 @@ export default async function RequestDetailPage({
                               : `${conversation.dealer?.rooftop_name ?? "Dealer"} Sales`}
                           </p>
                           <div
-                            className={`max-w-[88%] rounded-2xl p-4 ${
+                            className={`max-w-full rounded-2xl p-4 sm:max-w-[88%] ${
                               message.direction === "outbound"
                                 ? "rounded-tr-sm border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/12 text-slate-100"
                                 : "rounded-tl-sm border border-white/5 bg-white/5 text-slate-300"
@@ -406,7 +406,7 @@ export default async function RequestDetailPage({
 
         <div className="space-y-6">
           {messagingHealth ? (
-            <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-5 shadow-lg backdrop-blur-sm">
+            <section className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5">
               <div className="mb-4 flex items-center gap-3">
                 <div className="rounded-2xl bg-sky-300/10 p-3 text-sky-300">
                   <ShieldCheck className="h-5 w-5" />
@@ -437,7 +437,7 @@ export default async function RequestDetailPage({
             </section>
           ) : null}
 
-          <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-5 shadow-lg backdrop-blur-sm">
+            <section className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5">
             <div className="mb-4 flex items-center gap-3">
               <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
                 <MessagesSquare className="h-5 w-5" />
@@ -538,7 +538,7 @@ export default async function RequestDetailPage({
             )}
           </section>
 
-          <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-5 shadow-lg backdrop-blur-sm">
+            <section className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5">
             <div className="mb-4 flex items-center gap-3">
               <div className="rounded-2xl bg-emerald-300/10 p-3 text-emerald-300">
                 <Fingerprint className="h-5 w-5" />
@@ -559,7 +559,7 @@ export default async function RequestDetailPage({
               <div className="space-y-3">
                 {activity.slice(0, 10).map((event) => (
                   <article key={event.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
                         <p className="text-sm font-semibold text-white">{formatEventLabel(event.event_type)}</p>
                         <p className="mt-1 text-xs text-slate-400">
@@ -579,7 +579,7 @@ export default async function RequestDetailPage({
             )}
           </section>
 
-          <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-5 shadow-lg backdrop-blur-sm">
+            <section className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5">
             <div className="mb-4 flex items-center gap-3">
               <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
                 <FileStack className="h-5 w-5" />
@@ -605,7 +605,7 @@ export default async function RequestDetailPage({
                     key={artifact.id}
                     className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4"
                   >
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
                         <p className="text-sm font-medium text-white">{artifact.filename}</p>
                         <p className="mt-1 text-xs text-slate-400">
@@ -640,7 +640,7 @@ function MetricCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{label}</p>
-      <p className="mt-2 text-lg font-semibold text-white">{value}</p>
+      <p className="mt-2 text-base font-semibold text-white sm:text-lg">{value}</p>
     </div>
   );
 }
@@ -649,7 +649,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{label}</p>
-      <p className="mt-2 text-base font-semibold text-white">{value}</p>
+      <p className="mt-2 text-sm font-semibold text-white sm:text-base">{value}</p>
     </div>
   );
 }

@@ -38,6 +38,7 @@ export default function RequestRecoveryPanel({
     try {
       const response = await fetch(getApiUrl(`/api/vehicle-requests/${requestId}/search-area`), {
         method: "POST",
+        credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
         },
@@ -47,9 +48,13 @@ export default function RequestRecoveryPanel({
         }),
       })
       if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { detail?: string } | null
+        const payload = (await response.json().catch(() => null)) as { detail?: string | { message?: string } } | null
         setStatus("idle")
-        setError(payload?.detail ?? "Failed to update search area.")
+        setError(
+          typeof payload?.detail === "string"
+            ? payload.detail
+            : payload?.detail?.message ?? "Failed to update search area.",
+        )
         return
       }
       window.location.reload()
@@ -61,7 +66,7 @@ export default function RequestRecoveryPanel({
   }
 
   return (
-    <section className="rounded-[1.5rem] border border-amber-300/20 bg-amber-300/10 p-5">
+    <section className="rounded-[1.4rem] border border-amber-300/20 bg-amber-300/10 p-4 sm:rounded-[1.5rem] sm:p-5">
       <h2 className="text-lg font-semibold text-white">Dealer coverage recovery</h2>
       <p className="mt-2 max-w-3xl text-sm leading-7 text-amber-100/90">
         No dealer threads have started yet. Retry sourcing to rescan official dealer sites for this make, or widen the search area and rerun outreach from here.
@@ -71,7 +76,7 @@ export default function RequestRecoveryPanel({
         <RequestBootstrapAction requestId={requestId} />
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-5 grid gap-4 rounded-[1.3rem] border border-white/10 bg-black/15 p-4 md:grid-cols-[0.6fr_0.8fr_auto] md:items-end">
+      <form onSubmit={handleSubmit} className="mt-5 grid gap-4 rounded-[1.2rem] border border-white/10 bg-black/15 p-4 md:grid-cols-[0.6fr_0.8fr_auto] md:items-end">
         <label className="space-y-2">
           <span className="text-sm font-medium text-slate-200">Purchase state</span>
           <input
@@ -99,7 +104,7 @@ export default function RequestRecoveryPanel({
         <button
           type="submit"
           disabled={status !== "idle"}
-          className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/12 px-4 py-3 text-sm font-medium text-white transition hover:bg-[var(--brand-teal)]/18 disabled:opacity-60"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/12 px-4 py-3 text-sm font-medium text-white transition hover:bg-[var(--brand-teal)]/18 disabled:opacity-60 md:w-auto"
         >
           {status === "saving" ? <Loader2 className="h-4 w-4 animate-spin" /> : <MapPinned className="h-4 w-4" />}
           Update search area

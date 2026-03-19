@@ -1,6 +1,5 @@
 import { NextRequest } from "next/server";
-import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
-import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
+import { buildUpstreamHeaders, getUpstreamBaseUrl } from "@/lib/api-proxy";
 
 export const dynamic = "force-dynamic";
 
@@ -31,62 +30,10 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^vehicle-catalog\/pricing-guidance$/,
 ];
 
-function getUpstreamBaseUrl(): string {
-  return process.env.OTDZEN_API_URL ?? process.env.NEXT_PUBLIC_OTDZEN_API_URL ?? "http://127.0.0.1:8000";
-}
-
 function isAllowedProxyPath(path: string[], method: string): boolean {
   const normalizedPath = path.join("/");
   const patterns = method === "GET" ? ALLOWED_GET_PROXY_PATHS : ALLOWED_POST_PROXY_PATHS;
   return patterns.some((pattern) => pattern.test(normalizedPath));
-}
-
-async function buildUpstreamHeaders(request: NextRequest): Promise<Headers> {
-  const headers = new Headers();
-  const contentType = request.headers.get("content-type");
-  const accept = request.headers.get("accept");
-  const internalKey = process.env.OTDZEN_API_INTERNAL_KEY;
-
-  if (contentType) {
-    headers.set("content-type", contentType);
-  }
-
-  if (accept) {
-    headers.set("accept", accept);
-  }
-
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    headers.set("x-forwarded-for", forwardedFor);
-  }
-
-  const userAgent = request.headers.get("user-agent");
-  if (userAgent) {
-    headers.set("user-agent", userAgent);
-  }
-
-  if (internalKey) {
-    headers.set("x-otdzen-internal-key", internalKey);
-  }
-
-  const operatorToken = request.cookies.get(OPERATOR_SESSION_COOKIE)?.value;
-  const operatorSession = await getOperatorSession(operatorToken);
-  if (operatorSession) {
-    headers.set("x-otdzen-operator-email", operatorSession.email);
-    headers.set("x-otdzen-operator-name", operatorSession.name);
-    headers.set("x-otdzen-operator-role", operatorSession.role);
-    return headers;
-  }
-
-  const buyerToken = request.cookies.get(BUYER_SESSION_COOKIE)?.value;
-  const buyerSession = await getBuyerSession(buyerToken);
-  if (buyerSession) {
-    headers.set("x-otdzen-buyer-id", String(buyerSession.id));
-    headers.set("x-otdzen-buyer-email", buyerSession.email);
-    headers.set("x-otdzen-buyer-name", buyerSession.legalName);
-  }
-
-  return headers;
 }
 
 async function proxy(request: NextRequest, path: string[]): Promise<Response> {
