@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 
 const ALLOWED_POST_PROXY_PATHS = [
   /^vehicle-requests$/,
+  /^vehicle-requests\/\d+\/search-area$/,
   /^conversations\/bootstrap$/,
   /^uploads$/,
   /^approvals\/\d+\/resolve$/,

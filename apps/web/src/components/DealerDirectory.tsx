@@ -66,9 +66,10 @@ export default function DealerDirectory({
       });
       const replayedRequestCount = created.replayed_request_ids?.length ?? 0;
       const bootstrappedConversationCount = created.bootstrapped_conversations ?? 0;
+      const sentConversationCount = created.sent_conversations ?? 0;
       setStatusMessage(
         replayedRequestCount > 0 || bootstrappedConversationCount > 0
-          ? `Dealer contact added. Replayed ${replayedRequestCount} request(s) and bootstrapped ${bootstrappedConversationCount} conversation(s).`
+          ? `Dealer contact added. Replayed ${replayedRequestCount} request(s), bootstrapped ${bootstrappedConversationCount} conversation(s), and sent ${sentConversationCount} outreach message(s).`
           : "Dealer contact added. No pending matching requests were found.",
       );
     } catch (error) {
@@ -101,9 +102,10 @@ export default function DealerDirectory({
       );
       const replayedRequestCount = updated.replayed_request_ids?.length ?? 0;
       const bootstrappedConversationCount = updated.bootstrapped_conversations ?? 0;
+      const sentConversationCount = updated.sent_conversations ?? 0;
       setStatusMessage(
         replayedRequestCount > 0 || bootstrappedConversationCount > 0
-          ? `Dealer status updated. Replayed ${replayedRequestCount} request(s) and bootstrapped ${bootstrappedConversationCount} conversation(s).`
+          ? `Dealer status updated. Replayed ${replayedRequestCount} request(s), bootstrapped ${bootstrappedConversationCount} conversation(s), and sent ${sentConversationCount} outreach message(s).`
           : "Dealer status updated.",
       );
     } catch (error) {

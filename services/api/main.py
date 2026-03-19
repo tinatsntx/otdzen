@@ -200,6 +200,11 @@ class UpdateDealerStatusRequest(BaseModel):
     active: bool
 
 
+class UpdateVehicleRequestSearchAreaRequest(BaseModel):
+    purchase_state: str | None = None
+    radius_miles: int
+
+
 class ParseRequest(BaseModel):
     raw_text: str
 
@@ -2110,6 +2115,12 @@ async def create_dealer(
     db.add(dealer)
     await db.flush()
     replay_result = await bootstrap_pending_requests_for_dealer(dealer, db)
+    replay_sent_count = 0
+    for replay_request_id in replay_result.request_ids:
+        try:
+            replay_sent_count += await auto_send_bootstrapped_messages(db, request, request_id=replay_request_id)
+        except RuntimeError:
+            continue
     await record_request_audit_event(
         db,
         request,
@@ -2122,6 +2133,7 @@ async def create_dealer(
             "contact_email": dealer.contact_email,
             "replayed_request_ids": replay_result.request_ids,
             "bootstrapped_conversations": replay_result.bootstrapped_conversations,
+            "sent_conversations": replay_sent_count,
         },
     )
     await db.commit()
@@ -2129,6 +2141,7 @@ async def create_dealer(
     serialized = serialize_dealer(dealer)
     serialized["replayed_request_ids"] = replay_result.request_ids
     serialized["bootstrapped_conversations"] = replay_result.bootstrapped_conversations
+    serialized["sent_conversations"] = replay_sent_count
     return serialized
 
 
@@ -2151,6 +2164,13 @@ async def update_dealer_status(
         if dealer.active and not was_active
         else None
     )
+    replay_sent_count = 0
+    if replay_result:
+        for replay_request_id in replay_result.request_ids:
+            try:
+                replay_sent_count += await auto_send_bootstrapped_messages(db, request, request_id=replay_request_id)
+            except RuntimeError:
+                continue
     await record_request_audit_event(
         db,
         request,
@@ -2162,6 +2182,7 @@ async def update_dealer_status(
             "contact_email": dealer.contact_email,
             "replayed_request_ids": replay_result.request_ids if replay_result else [],
             "bootstrapped_conversations": replay_result.bootstrapped_conversations if replay_result else 0,
+            "sent_conversations": replay_sent_count,
         },
     )
     await db.commit()
@@ -2169,6 +2190,7 @@ async def update_dealer_status(
     serialized = serialize_dealer(dealer)
     serialized["replayed_request_ids"] = replay_result.request_ids if replay_result else []
     serialized["bootstrapped_conversations"] = replay_result.bootstrapped_conversations if replay_result else 0
+    serialized["sent_conversations"] = replay_sent_count
     return serialized
 
 
@@ -2825,16 +2847,69 @@ async def start_conversation(
 ) -> dict[str, Any]:
     vehicle_request = await ensure_request_access(db, request, request_id)
     bootstrapped_count = await source_dealers_for_request(vehicle_request, db)
+    sent_count = 0
+    try:
+        sent_count = await auto_send_bootstrapped_messages(db, request, request_id=vehicle_request.id)
+    except RuntimeError:
+        sent_count = 0
     await record_request_audit_event(
         db,
         request,
         event_type="conversations.bootstrapped",
         entity_type="vehicle_request",
         entity_id=str(vehicle_request.id),
-        payload={"bootstrapped_count": bootstrapped_count},
+        payload={"bootstrapped_count": bootstrapped_count, "sent_count": sent_count},
     )
     await db.commit()
     return {
         "status": vehicle_request.status.value if hasattr(vehicle_request.status, "value") else str(vehicle_request.status),
         "bootstrapped_count": bootstrapped_count,
+        "sent_count": sent_count,
     }
+
+
+@app.post("/api/vehicle-requests/{request_id}/search-area")
+async def update_vehicle_request_search_area(
+    request_id: int,
+    req: UpdateVehicleRequestSearchAreaRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    vehicle_request = await ensure_request_access(db, request, request_id)
+    purchase_state = normalize_us_state_code(req.purchase_state) or normalize_us_state_code(vehicle_request.purchase_state)
+    if purchase_state is None:
+        raise HTTPException(status_code=400, detail="Purchase state is required")
+    if req.radius_miles < 25 or req.radius_miles > 1000:
+        raise HTTPException(status_code=400, detail="Radius must be between 25 and 1000 miles")
+
+    vehicle_request.purchase_state = purchase_state
+    vehicle_request.radius_miles = int(req.radius_miles)
+    if vehicle_request.status in {RequestStatus.NO_DEALER_COVERAGE, RequestStatus.SOURCING}:
+        vehicle_request.status = RequestStatus.SOURCING
+
+    bootstrapped_count = await source_dealers_for_request(vehicle_request, db)
+    sent_count = 0
+    try:
+        sent_count = await auto_send_bootstrapped_messages(db, request, request_id=vehicle_request.id)
+    except RuntimeError:
+        sent_count = 0
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="vehicle_request.search_area_updated",
+        entity_type="vehicle_request",
+        entity_id=str(vehicle_request.id),
+        payload={
+            "purchase_state": vehicle_request.purchase_state,
+            "radius_miles": vehicle_request.radius_miles,
+            "bootstrapped_count": bootstrapped_count,
+            "sent_count": sent_count,
+        },
+    )
+    await db.commit()
+    await db.refresh(vehicle_request)
+    serialized_request = await serialize_vehicle_request_summary(db, vehicle_request)
+    serialized_request["bootstrapped_count"] = bootstrapped_count
+    serialized_request["sent_count"] = sent_count
+    return serialized_request

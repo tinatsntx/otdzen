@@ -53,6 +53,7 @@ export interface DealerRecord {
   active: boolean;
   replayed_request_ids?: number[];
   bootstrapped_conversations?: number;
+  sent_conversations?: number;
 }
 
 export interface InventoryUnitRecord {

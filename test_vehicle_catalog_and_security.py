@@ -11,6 +11,7 @@ from packages.core.enums import ConversationChannel, ConversationState, FinanceM
 from packages.db.database import Base, get_db
 from packages.db.models import Buyer, Conversation, Dealer, InventoryUnit, Message, VehicleRequest
 from packages.schemas.core import VehicleCatalogOptionsOut, VehiclePricingGuidanceOut
+import services.api.main as api_main
 from services.api.main import app
 from services.api.security import reset_rate_limit_store
 from services.catalog.vehicle_catalog import vehicle_catalog_service
@@ -559,6 +560,187 @@ def test_create_dealer_bootstraps_existing_matching_requests(monkeypatch):
                 assert request.status == RequestStatus.AWAITING_QUOTES
                 assert len(conversation_result.scalars().all()) == 1
                 assert len(message_result.scalars().all()) == 1
+        finally:
+            reset_rate_limit_store()
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_search_area_update_endpoint_retries_request_bootstrap(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                session.add_all(
+                    [
+                        Buyer(
+                            id=1,
+                            email="buyer@example.com",
+                            legal_name="Buyer",
+                            home_state="TX",
+                            active=True,
+                        ),
+                        VehicleRequest(
+                            id=1,
+                            buyer_id=1,
+                            purchase_state="TX",
+                            make="Honda",
+                            model="Accord",
+                            trim="Hybrid Touring",
+                            year_range="2026",
+                            drivetrain="FWD",
+                            msrp_cap=43000,
+                            target_otd=41500,
+                            finance_mode=FinanceMode.CASH,
+                            radius_miles=100,
+                            status=RequestStatus.NO_DEALER_COVERAGE,
+                        ),
+                        Dealer(
+                            id=1,
+                            rooftop_name="Plano Honda",
+                            group_name="North Texas Auto",
+                            state="TX",
+                            city="Plano",
+                            franchise_brand="Honda of Plano",
+                            primary_domain="planohonda.com",
+                            contact_email="internet.sales@planohonda.com",
+                            response_score=0.8,
+                            active=True,
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+            reset_rate_limit_store()
+            client = _client()
+            headers = {
+                "x-otdzen-internal-key": "topsecret",
+                "x-otdzen-buyer-id": "1",
+                "x-otdzen-buyer-email": "buyer@example.com",
+                "x-otdzen-buyer-name": "Buyer",
+            }
+
+            response = client.post(
+                "/api/vehicle-requests/1/search-area",
+                headers=headers,
+                json={"purchase_state": "TX", "radius_miles": 150},
+            )
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["bootstrapped_count"] == 1
+            assert payload["dealers_contacted"] == 1
+
+            async with session_factory() as session:
+                conversation_result = await session.execute(select(Conversation))
+                assert len(conversation_result.scalars().all()) == 1
+        finally:
+            reset_rate_limit_store()
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_bootstrap_endpoint_returns_sent_count(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def fake_auto_send(_db, _request, *, request_id: int) -> int:
+            assert request_id == 1
+            return 1
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                session.add_all(
+                    [
+                        Buyer(
+                            id=1,
+                            email="buyer@example.com",
+                            legal_name="Buyer",
+                            home_state="TX",
+                            active=True,
+                        ),
+                        VehicleRequest(
+                            id=1,
+                            buyer_id=1,
+                            purchase_state="TX",
+                            make="Honda",
+                            model="Accord",
+                            trim="Hybrid Touring",
+                            year_range="2026",
+                            drivetrain="FWD",
+                            msrp_cap=43000,
+                            target_otd=41500,
+                            finance_mode=FinanceMode.CASH,
+                            radius_miles=100,
+                            status=RequestStatus.NO_DEALER_COVERAGE,
+                        ),
+                        Dealer(
+                            id=1,
+                            rooftop_name="Plano Honda",
+                            group_name="North Texas Auto",
+                            state="TX",
+                            city="Plano",
+                            franchise_brand="Honda of Plano",
+                            primary_domain="planohonda.com",
+                            contact_email="internet.sales@planohonda.com",
+                            response_score=0.8,
+                            active=True,
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+            monkeypatch.setattr(api_main, "auto_send_bootstrapped_messages", fake_auto_send)
+            reset_rate_limit_store()
+            client = _client()
+            headers = {
+                "x-otdzen-internal-key": "topsecret",
+                "x-otdzen-buyer-id": "1",
+                "x-otdzen-buyer-email": "buyer@example.com",
+                "x-otdzen-buyer-name": "Buyer",
+            }
+
+            response = client.post("/api/conversations/bootstrap?request_id=1", headers=headers)
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["bootstrapped_count"] == 1
+            assert payload["sent_count"] == 1
         finally:
             reset_rate_limit_store()
             app.dependency_overrides.clear()
