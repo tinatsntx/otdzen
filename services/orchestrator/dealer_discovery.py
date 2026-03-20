@@ -62,6 +62,12 @@ def _truthy_env(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _guessed_dealer_emails_enabled() -> bool:
+    if _truthy_env("OTDZEN_DISABLE_GUESSED_DEALER_EMAILS", False):
+        return False
+    return True
+
+
 def _int_env(name: str, default: int, minimum: int) -> int:
     raw = os.getenv(name, "").strip()
     if not raw:
@@ -198,6 +204,67 @@ def _extract_location_from_text(text: str, *, state_code: str, state_name: str) 
         if candidates:
             return _sanitize_location_candidate(candidates[-1]) or candidates[-1], state_code
     return None, None
+
+
+def _slug_to_title(value: str | None) -> str | None:
+    cleaned = re.sub(r"[^a-z]+", " ", (value or "").strip().lower())
+    tokens = [token for token in cleaned.split() if token]
+    if not tokens:
+        return None
+    return " ".join(token.capitalize() for token in tokens)
+
+
+def _extract_city_from_rooftop_name(name: str | None, make: str | None) -> str | None:
+    cleaned = _normalize_text(name)
+    if not cleaned:
+        return None
+
+    of_match = re.search(r"\bof\s+([A-Za-z .'\-]+)$", cleaned, flags=re.IGNORECASE)
+    if of_match:
+        return _sanitize_location_candidate(of_match.group(1))
+
+    make_tokens = _brand_tokens(make)
+    name_tokens = cleaned.split()
+    lowered_name_tokens = [token.lower() for token in name_tokens]
+    if make_tokens and len(lowered_name_tokens) >= len(make_tokens):
+        for start in range(len(lowered_name_tokens) - len(make_tokens) + 1):
+            if lowered_name_tokens[start : start + len(make_tokens)] != make_tokens:
+                continue
+            prefix_tokens = name_tokens[:start]
+            if len(prefix_tokens) >= 2:
+                candidate = _sanitize_location_candidate(" ".join(prefix_tokens))
+                if candidate:
+                    return candidate
+    return None
+
+
+def _extract_city_from_domain(domain: str | None, make: str | None) -> str | None:
+    normalized_domain = _normalize_domain(domain)
+    if not normalized_domain:
+        return None
+
+    host_label = normalized_domain.split(".", 1)[0]
+    host_label = re.sub(r"[^a-z0-9]+", "", host_label.lower())
+    if not host_label:
+        return None
+
+    make_slug = "".join(_brand_tokens(make))
+    if not make_slug:
+        return None
+
+    match = re.search(rf"{re.escape(make_slug)}(?:cars?)?of([a-z]+)$", host_label)
+    if match:
+        return _slug_to_title(match.group(1))
+
+    match = re.search(rf"{re.escape(make_slug)}([a-z]+)$", host_label)
+    if match:
+        return _slug_to_title(match.group(1))
+
+    match = re.search(rf"([a-z]+){re.escape(make_slug)}$", host_label)
+    if match:
+        return _slug_to_title(match.group(1))
+
+    return None
 
 
 def _prefer_email(emails: list[str], domain: str) -> str | None:
@@ -553,7 +620,15 @@ class DealerDiscoveryService:
             state_code=purchase_state,
             state_name=state_name,
         )
-        guessed_email = self._guess_contact_email(domain) if _truthy_env("OTDZEN_ENABLE_GUESSED_DEALER_EMAILS", True) else None
+        if city is None and site_name:
+            city = _extract_city_from_rooftop_name(site_name, make)
+            if city:
+                state = purchase_state
+        if city is None:
+            city = _extract_city_from_domain(domain, make)
+            if city:
+                state = purchase_state
+        guessed_email = self._guess_contact_email(domain) if _guessed_dealer_emails_enabled() else None
         if guessed_email and site_name and city and state == purchase_state and _text_matches_make(site_name, make):
             return DiscoveredDealerCandidate(
                 rooftop_name=site_name,
@@ -601,6 +676,10 @@ class DealerDiscoveryService:
                     state_code=purchase_state,
                     state_name=state_name,
                 )
+            if city is None and site_name:
+                city = _extract_city_from_rooftop_name(site_name, make)
+                if city:
+                    state = purchase_state
             emails.extend(_extract_emails(page_html))
 
         if fetched_primary_page and not emails:
@@ -631,10 +710,14 @@ class DealerDiscoveryService:
                         state_code=purchase_state,
                         state_name=state_name,
                     )
+                if city is None and site_name:
+                    city = _extract_city_from_rooftop_name(site_name, make)
+                    if city:
+                        state = purchase_state
                 emails.extend(_extract_emails(page_html))
 
         preferred_email = _prefer_email(emails, domain)
-        if not preferred_email and _truthy_env("OTDZEN_ENABLE_GUESSED_DEALER_EMAILS", True):
+        if not preferred_email and _guessed_dealer_emails_enabled():
             preferred_email = self._guess_contact_email(domain)
         if not preferred_email or not site_name or not city or state != purchase_state or not _text_matches_make(site_name, make):
             return None

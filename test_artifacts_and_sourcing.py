@@ -540,6 +540,74 @@ def test_public_web_candidate_guesses_sales_email_when_site_blocks_scraping(monk
     assert candidate.contact_email == "sales@hondacarsofmckinney.com"
 
 
+def test_public_web_candidate_infers_city_from_rooftop_name_when_search_result_has_no_location(monkeypatch):
+    def fake_fetch_text(_url: str) -> str:
+        raise RuntimeError("blocked")
+
+    monkeypatch.setattr(dealer_discovery_service, "_fetch_text", fake_fetch_text)
+    candidate = dealer_discovery_service._candidate_from_search_result_sync(
+        SearchResult(
+            url="https://www.roundrockhonda.com/",
+            title="New & Used Honda Dealership Round Rock TX - Round Rock Honda",
+            snippet="Browse new Honda inventory and schedule service online.",
+        ),
+        "Honda",
+        "TX",
+        "Texas",
+    )
+
+    assert candidate is not None
+    assert candidate.rooftop_name == "Round Rock Honda"
+    assert candidate.city == "Round Rock"
+    assert candidate.state == "TX"
+    assert candidate.contact_email == "sales@roundrockhonda.com"
+
+
+def test_public_web_candidate_infers_city_from_domain_when_title_is_sparse(monkeypatch):
+    def fake_fetch_text(_url: str) -> str:
+        raise RuntimeError("blocked")
+
+    monkeypatch.setattr(dealer_discovery_service, "_fetch_text", fake_fetch_text)
+    candidate = dealer_discovery_service._candidate_from_search_result_sync(
+        SearchResult(
+            url="https://www.johneaglehondaofdallas.com/",
+            title="John Eagle Honda of Dallas | Honda Dallas",
+            snippet="Shop new Honda vehicles and used cars online.",
+        ),
+        "Honda",
+        "TX",
+        "Texas",
+    )
+
+    assert candidate is not None
+    assert candidate.rooftop_name == "John Eagle Honda of Dallas"
+    assert candidate.city == "Dallas"
+    assert candidate.state == "TX"
+    assert candidate.contact_email == "sales@johneaglehondaofdallas.com"
+
+
+def test_public_web_candidate_still_guesses_email_when_legacy_enable_flag_is_false(monkeypatch):
+    def fake_fetch_text(_url: str) -> str:
+        raise RuntimeError("blocked")
+
+    monkeypatch.setenv("OTDZEN_ENABLE_GUESSED_DEALER_EMAILS", "false")
+    monkeypatch.delenv("OTDZEN_DISABLE_GUESSED_DEALER_EMAILS", raising=False)
+    monkeypatch.setattr(dealer_discovery_service, "_fetch_text", fake_fetch_text)
+    candidate = dealer_discovery_service._candidate_from_search_result_sync(
+        SearchResult(
+            url="https://www.hondacarsofmckinney.com/",
+            title="Honda Cars of McKinney - New & Used Honda Dealership in McKinney, TX",
+            snippet="Visit Honda Cars of McKinney in McKinney, TX for new Honda inventory and sales support.",
+        ),
+        "Honda",
+        "TX",
+        "Texas",
+    )
+
+    assert candidate is not None
+    assert candidate.contact_email == "sales@hondacarsofmckinney.com"
+
+
 def test_source_dealers_prefers_exact_inventory_and_records_request_activity(monkeypatch):
     async def scenario():
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
