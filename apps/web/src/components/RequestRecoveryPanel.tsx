@@ -29,7 +29,7 @@ export default function RequestRecoveryPanel({
       return
     }
     if (!Number.isFinite(normalizedRadius) || normalizedRadius < 25 || normalizedRadius > 1000) {
-      setError("Radius must be between 25 and 1000 miles.")
+      setError("Approximate expansion must be between 25 and 1000 miles.")
       return
     }
 
@@ -69,7 +69,7 @@ export default function RequestRecoveryPanel({
     <section className="rounded-[1.4rem] border border-amber-300/20 bg-amber-300/10 p-4 sm:rounded-[1.5rem] sm:p-5">
       <h2 className="text-lg font-semibold text-white">Dealer coverage recovery</h2>
       <p className="mt-2 max-w-3xl text-sm leading-7 text-amber-100/90">
-        No dealer threads have started yet. Retry sourcing to rescan official dealer sites for this make, or widen the search area and rerun outreach from here.
+        No dealer threads have started yet. Retry sourcing to rescan official dealer sites for this make, or adjust the statewide coverage preference and approximate expansion from here.
       </p>
 
       <div className="mt-4">
@@ -89,7 +89,7 @@ export default function RequestRecoveryPanel({
         </label>
 
         <label className="space-y-2">
-          <span className="text-sm font-medium text-slate-200">Search radius (miles)</span>
+          <span className="text-sm font-medium text-slate-200">Approximate expansion (miles)</span>
           <input
             value={radius}
             onChange={(event) => setRadius(event.target.value)}
@@ -107,9 +107,13 @@ export default function RequestRecoveryPanel({
           className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/12 px-4 py-3 text-sm font-medium text-white transition hover:bg-[var(--brand-teal)]/18 disabled:opacity-60 md:w-auto"
         >
           {status === "saving" ? <Loader2 className="h-4 w-4 animate-spin" /> : <MapPinned className="h-4 w-4" />}
-          Update search area
+          Update coverage
         </button>
       </form>
+
+      <p className="mt-3 text-xs leading-6 text-amber-100/75">
+        OTDZEN currently discovers dealers statewide first. This mileage value is only an approximate out-of-state expansion limit until exact ZIP or city-centered radius search is live.
+      </p>
 
       {error ? <p className="mt-3 text-xs text-rose-300">{error}</p> : null}
     </section>

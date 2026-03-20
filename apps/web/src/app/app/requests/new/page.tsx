@@ -579,12 +579,15 @@ export default function NewRequestPage() {
                 ))}
               </select>
             </Field>
-            <Field label="Radius (Miles)" help="How far from the purchase state OTDZEN should search first.">
+            <Field
+              label="Approximate expansion"
+              help="OTDZEN starts statewide, then uses this only as an approximate out-of-state expansion limit until exact ZIP or city-centered search is available."
+            >
               <select name="radius_miles" value={formData.radius_miles} onChange={handleChange} className={`${inputClassName} appearance-none`}>
-                <option value="50">Within 50 miles</option>
-                <option value="100">Within 100 miles</option>
-                <option value="250">Within 250 miles</option>
-                <option value="500">Within 500 miles</option>
+                <option value="50">Approximate 50-mile expansion</option>
+                <option value="100">Approximate 100-mile expansion</option>
+                <option value="250">Approximate 250-mile expansion</option>
+                <option value="500">Approximate 500-mile expansion</option>
               </select>
             </Field>
           </div>

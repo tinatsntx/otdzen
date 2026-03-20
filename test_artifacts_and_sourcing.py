@@ -608,6 +608,73 @@ def test_public_web_candidate_still_guesses_email_when_legacy_enable_flag_is_fal
     assert candidate.contact_email == "sales@hondacarsofmckinney.com"
 
 
+def test_public_web_discovery_caps_slow_scrapes_and_dedupes_domains(monkeypatch):
+    slow_calls: list[str] = []
+
+    def fake_search(_query: str, _limit: int) -> list[SearchResult]:
+        return [
+            SearchResult(
+                url="https://dealer-one.example/",
+                title="Dealer One Honda",
+                snippet="Texas Honda dealer inventory.",
+            ),
+            SearchResult(
+                url="https://dealer-two.example/",
+                title="Dealer Two Honda",
+                snippet="Texas Honda dealer inventory.",
+            ),
+        ]
+
+    def fake_quick(*_args, **_kwargs):
+        return None
+
+    def fake_slow(result: SearchResult, *_args, **_kwargs):
+        slow_calls.append(result.url)
+        if result.url.endswith("dealer-one.example/"):
+            return DiscoveredDealerCandidate(
+                rooftop_name="Dealer One Honda",
+                group_name="Dealer One Honda",
+                city="Austin",
+                state="TX",
+                primary_domain="dealer-one.example",
+                contact_email="sales@dealer-one.example",
+            )
+        return None
+
+    async def scenario():
+        request = VehicleRequest(
+            id=1,
+            buyer_id=1,
+            purchase_state="TX",
+            make="Honda",
+            model="Accord",
+            trim="Hybrid Touring",
+            year_range="2026",
+            drivetrain="FWD",
+            msrp_cap=43000,
+            target_otd=41500,
+            finance_mode=FinanceMode.CASH,
+            radius_miles=100,
+            status=RequestStatus.SOURCING,
+        )
+        discovered = await dealer_discovery_service._discover_with_public_web(
+            request=request,
+            purchase_state="TX",
+            state_name="Texas",
+            max_dealers=3,
+        )
+
+        assert len(discovered) == 1
+        assert discovered[0].primary_domain == "dealer-one.example"
+        assert slow_calls == ["https://dealer-one.example/"]
+
+    monkeypatch.setenv("OTDZEN_PUBLIC_WEB_SLOW_RESULT_LIMIT", "1")
+    monkeypatch.setattr(dealer_discovery_service, "_duckduckgo_search_sync", fake_search)
+    monkeypatch.setattr(dealer_discovery_service, "_candidate_from_search_result_quick", fake_quick)
+    monkeypatch.setattr(dealer_discovery_service, "_candidate_from_search_result_sync", fake_slow)
+    asyncio.run(scenario())
+
+
 def test_source_dealers_prefers_exact_inventory_and_records_request_activity(monkeypatch):
     async def scenario():
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")

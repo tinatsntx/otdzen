@@ -558,13 +558,24 @@ def build_request_status_note(
 
     if effective_status == RequestStatus.NO_DEALER_COVERAGE:
         if matching_dealer_count == 0:
-            return f"No active {vehicle_request.make} dealer contacts are available in the roster yet."
+            if purchase_state:
+                return (
+                    f"Automatic dealer discovery has not found any active {vehicle_request.make} rooftops in "
+                    f"{purchase_state} yet. Retry dealer sourcing to rescan official dealer sites."
+                )
+            return (
+                f"Automatic dealer discovery has not found any active {vehicle_request.make} rooftops yet. "
+                "Retry dealer sourcing to rescan official dealer sites."
+            )
         if purchase_state:
             return (
-                f"No active {vehicle_request.make} dealer contacts are available inside the configured "
-                f"{purchase_state} search area yet. Increase the radius or add a dealer to continue."
+                f"No active {vehicle_request.make} rooftops are currently eligible inside the configured "
+                f"{purchase_state} coverage preference. Broaden approximate expansion or retry dealer sourcing."
             )
-        return f"No active {vehicle_request.make} dealer contacts are available in the roster yet."
+        return (
+            f"No active {vehicle_request.make} rooftops are currently eligible for automatic outreach. "
+            "Retry dealer sourcing to rescan official dealer sites."
+        )
 
     if (
         purchase_state
@@ -573,8 +584,8 @@ def build_request_status_note(
         and dealers_contacted > 0
     ):
         return (
-            f"No active {vehicle_request.make} contacts were available inside the configured "
-            f"{purchase_state} search area, so outreach expanded to the wider roster."
+            f"No active {vehicle_request.make} rooftops were available inside the configured "
+            f"{purchase_state} coverage preference, so outreach expanded to the wider dealer set."
         )
 
     if (
@@ -585,8 +596,8 @@ def build_request_status_note(
         and dealers_contacted > 0
     ):
         return (
-            f"No in-state {vehicle_request.make} contacts were available in {purchase_state}, "
-            "so outreach started with the closest out-of-state dealers inside the search area."
+            f"No in-state {vehicle_request.make} rooftops were available in {purchase_state}, "
+            "so outreach started with the closest out-of-state dealers inside the approximate expansion limit."
         )
 
     return None

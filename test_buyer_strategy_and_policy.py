@@ -132,7 +132,7 @@ def test_create_vehicle_request_uses_buyer_home_state_and_surfaces_no_coverage(m
             payload = response.json()
             assert payload["purchase_state"] == "TX"
             assert payload["status"] == "needs_dealer_coverage"
-            assert "Subaru dealer contacts" in payload["status_note"]
+            assert "Automatic dealer discovery" in payload["status_note"]
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

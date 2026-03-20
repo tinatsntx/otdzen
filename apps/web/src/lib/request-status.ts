@@ -25,5 +25,5 @@ export function formatRequestSearchArea(request: Pick<VehicleRequestSummary, "pu
   if (!request.purchase_state) {
     return null;
   }
-  return `Search area: ${request.purchase_state} within ${request.radius_miles} miles`;
+  return `Coverage: ${request.purchase_state} statewide, with approximate expansion up to ${request.radius_miles} miles if needed`;
 }

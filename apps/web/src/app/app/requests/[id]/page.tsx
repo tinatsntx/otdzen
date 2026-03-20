@@ -445,7 +445,7 @@ export default async function RequestDetailPage({
               <div>
                 <h3 className="text-lg font-semibold text-white">Dealer coverage</h3>
                 <p className="text-sm text-slate-400">
-                  Exact units, search-area eligibility, and live outreach status.
+                  Exact units, statewide coverage preference, and live outreach status.
                 </p>
               </div>
             </div>
@@ -454,14 +454,14 @@ export default async function RequestDetailPage({
               <>
                 <div className="grid grid-cols-2 gap-3">
                   <Metric label="Matching dealers" value={coverage.total_matching_dealers.toString()} />
-                  <Metric label="In search area" value={coverage.in_search_area_dealers.toString()} />
+                  <Metric label="In preferred coverage" value={coverage.in_search_area_dealers.toString()} />
                   <Metric label="Exact inventory" value={coverage.exact_inventory_dealers.toString()} />
                   <Metric label="Threads started" value={coverage.dealers_contacted.toString()} />
                 </div>
 
                 {coverage.search_expanded ? (
                   <p className="mt-4 rounded-2xl border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-sm text-amber-100">
-                    No matching dealers were found inside the current search area, so sourcing expanded to the wider roster.
+                    No matching dealers were found inside the current preferred coverage, so sourcing expanded to the wider dealer set.
                   </p>
                 ) : null}
 
@@ -478,7 +478,7 @@ export default async function RequestDetailPage({
                             <p className="text-sm font-semibold text-white">{entry.dealer.rooftop_name}</p>
                             <p className="mt-1 text-xs text-slate-400">
                               {entry.dealer.city}, {entry.dealer.state}
-                              {entry.within_search_area ? " | In search area" : " | Expanded roster"}
+                              {entry.within_search_area ? " | Preferred coverage" : " | Expanded coverage"}
                               {formatDealerDistance(entry.approximate_distance_miles)}
                             </p>
                           </div>
