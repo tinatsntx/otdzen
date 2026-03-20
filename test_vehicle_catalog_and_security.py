@@ -273,6 +273,12 @@ def test_request_coverage_endpoint_returns_inventory_and_outreach_status(monkeyp
             async with session_factory() as session:
                 yield session
 
+        original_build_request_dealer_coverage = api_main.build_request_dealer_coverage
+
+        async def wrapped_build_request_dealer_coverage(request, db, *, refresh_inventory: bool):
+            assert refresh_inventory is False
+            return await original_build_request_dealer_coverage(request, db, refresh_inventory=refresh_inventory)
+
         try:
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
@@ -355,6 +361,7 @@ def test_request_coverage_endpoint_returns_inventory_and_outreach_status(monkeyp
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
+            monkeypatch.setattr(api_main, "build_request_dealer_coverage", wrapped_build_request_dealer_coverage)
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
             reset_rate_limit_store()

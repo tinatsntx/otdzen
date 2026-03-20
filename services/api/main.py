@@ -709,7 +709,7 @@ async def build_request_coverage_payload(
     db: AsyncSession,
     vehicle_request: VehicleRequest,
 ) -> dict[str, Any]:
-    coverage_snapshot = await build_request_dealer_coverage(vehicle_request, db, refresh_inventory=True)
+    coverage_snapshot = await build_request_dealer_coverage(vehicle_request, db, refresh_inventory=False)
     conversation_result = await db.execute(
         select(Conversation)
         .where(Conversation.vehicle_request_id == vehicle_request.id)
