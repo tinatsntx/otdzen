@@ -142,7 +142,7 @@ export default async function DashboardPage() {
                   key={request.id}
                   className="border-b border-white/5 p-6 transition hover:bg-white/[0.03]"
                 >
-                  <Link href={`/app/requests/${request.id}`} className="block">
+                  <Link href={`/app/requests/${request.id}`} prefetch={false} className="block">
                     <div className="mb-4 flex items-start justify-between gap-4">
                       <div>
                         <h3 className="text-xl font-bold text-white">

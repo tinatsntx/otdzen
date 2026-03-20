@@ -5,6 +5,10 @@ import { getApiUrl } from "@/lib/api";
 import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 
+type FetchApiJsonOptions = RequestInit & {
+  timeoutMs?: number;
+};
+
 async function getInternalApiHeaders(initHeaders?: HeadersInit): Promise<Headers> {
   const headers = new Headers(initHeaders);
   const internalKey = process.env.OTDZEN_API_INTERNAL_KEY;
@@ -32,16 +36,29 @@ async function getInternalApiHeaders(initHeaders?: HeadersInit): Promise<Headers
   return headers;
 }
 
-export async function fetchApiJson<T>(path: string, init?: RequestInit): Promise<T | null> {
-  const res = await fetch(getApiUrl(path), {
-    ...init,
-    cache: init?.cache ?? "no-store",
-    headers: await getInternalApiHeaders(init?.headers),
-  });
+export async function fetchApiJson<T>(path: string, init?: FetchApiJsonOptions): Promise<T | null> {
+  const { timeoutMs = 8_000, ...requestInit } = init ?? {};
+  const signal =
+    requestInit.signal ??
+    (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined);
 
-  if (!res.ok) {
+  try {
+    const res = await fetch(getApiUrl(path), {
+      ...requestInit,
+      cache: requestInit.cache ?? "no-store",
+      headers: await getInternalApiHeaders(requestInit.headers),
+      signal,
+    });
+
+    if (!res.ok) {
+      return null;
+    }
+
+    return (await res.json()) as T;
+  } catch (error) {
+    console.error(`Failed API request for ${path}:`, error);
     return null;
   }
-
-  return (await res.json()) as T;
 }
