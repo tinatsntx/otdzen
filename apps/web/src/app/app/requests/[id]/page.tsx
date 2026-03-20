@@ -402,6 +402,8 @@ export default async function RequestDetailPage({
               })
             )}
           </section>
+
+          <ArtifactSection requestId={request.id} conversations={conversations} artifacts={artifacts} />
         </div>
 
         <div className="space-y-6">
@@ -579,60 +581,73 @@ export default async function RequestDetailPage({
             )}
           </section>
 
-            <section className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5">
-            <div className="mb-4 flex items-center gap-3">
-              <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
-                <FileStack className="h-5 w-5" />
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Artifacts</h3>
-                <p className="text-sm text-slate-400">
-                  Upload dealer PDFs, email exports, or text quotes for audit-backed parsing.
-                </p>
-              </div>
-            </div>
-
-            <ArtifactUploadPanel requestId={request.id} conversations={conversations} />
-
-            <div className="mt-5 space-y-3">
-              {artifacts.length === 0 ? (
-                <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-slate-500">
-                  No uploaded artifacts yet.
-                </div>
-              ) : (
-                artifacts.map((artifact) => (
-                  <div
-                    key={artifact.id}
-                    className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4"
-                  >
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div>
-                        <p className="text-sm font-medium text-white">{artifact.filename}</p>
-                        <p className="mt-1 text-xs text-slate-400">
-                          {(artifact.size_bytes / 1024).toFixed(1)} KB | {artifact.content_type}
-                        </p>
-                      </div>
-                      <span className="rounded-full border border-white/10 bg-black/20 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-slate-300">
-                        {artifact.quote_ids.length > 0 ? `Quote ${artifact.quote_ids[0]}` : "Stored"}
-                      </span>
-                    </div>
-                    {artifact.extracted_text ? (
-                      <p className="mt-3 line-clamp-5 whitespace-pre-wrap text-xs leading-6 text-slate-400">
-                        {artifact.extracted_text}
-                      </p>
-                    ) : (
-                      <p className="mt-3 text-xs text-slate-500">
-                        No extractable text was found in this artifact.
-                      </p>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-          </section>
         </div>
       </div>
     </div>
+  );
+}
+
+function ArtifactSection({
+  requestId,
+  conversations,
+  artifacts,
+}: {
+  requestId: number;
+  conversations: ConversationRecord[];
+  artifacts: ArtifactRecord[];
+}) {
+  return (
+    <section className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5">
+      <div className="mb-4 flex items-center gap-3">
+        <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
+          <FileStack className="h-5 w-5" />
+        </div>
+        <div>
+          <h3 className="text-lg font-semibold text-white">Artifacts</h3>
+          <p className="text-sm text-slate-400">
+            Upload dealer PDFs, email exports, or text quotes directly alongside the dealer thread they belong to.
+          </p>
+        </div>
+      </div>
+
+      <ArtifactUploadPanel requestId={requestId} conversations={conversations} />
+
+      <div className="mt-5 space-y-3">
+        {artifacts.length === 0 ? (
+          <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-slate-500">
+            No uploaded artifacts yet.
+          </div>
+        ) : (
+          artifacts.map((artifact) => (
+            <div
+              key={artifact.id}
+              className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4"
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <p className="text-sm font-medium text-white">{artifact.filename}</p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    {(artifact.size_bytes / 1024).toFixed(1)} KB | {artifact.content_type}
+                  </p>
+                </div>
+                <span className="rounded-full border border-white/10 bg-black/20 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-slate-300">
+                  {artifact.quote_ids.length > 0 ? `Quote ${artifact.quote_ids[0]}` : "Stored"}
+                </span>
+              </div>
+              {artifact.extracted_text ? (
+                <p className="mt-3 line-clamp-5 whitespace-pre-wrap text-xs leading-6 text-slate-400">
+                  {artifact.extracted_text}
+                </p>
+              ) : (
+                <p className="mt-3 text-xs text-slate-500">
+                  No extractable text was found in this artifact.
+                </p>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+    </section>
   );
 }
 

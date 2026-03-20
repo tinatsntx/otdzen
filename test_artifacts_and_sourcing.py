@@ -609,6 +609,64 @@ def test_public_web_candidate_still_guesses_email_when_legacy_enable_flag_is_fal
     assert candidate.contact_email == "sales@hondacarsofmckinney.com"
 
 
+def test_public_web_candidate_rejects_service_mailbox_and_uses_sales_contact_page(monkeypatch):
+    def fake_fetch_text(url: str) -> str:
+        if url == "https://planetford59.com/":
+            return """
+                <html>
+                  <head><title>Planet Ford 59 | Ford dealership in Humble, TX</title></head>
+                  <body>Contact us at mobileservice@planetford59.com for mobile service.</body>
+                </html>
+            """
+        if url == "https://planetford59.com/contact-us":
+            return "<html><body>Email our internet sales team at sales@planetford59.com.</body></html>"
+        raise RuntimeError(f"unexpected url {url}")
+
+    monkeypatch.setattr(dealer_discovery_service, "_fetch_text", fake_fetch_text)
+    candidate = dealer_discovery_service._candidate_from_search_result_sync(
+        SearchResult(
+            url="https://planetford59.com/",
+            title="Planet Ford 59 | Ford dealership in Humble, TX",
+            snippet="Shop new Ford vehicles in Humble, TX.",
+        ),
+        "Ford",
+        "TX",
+        "Texas",
+    )
+
+    assert candidate is not None
+    assert candidate.contact_email == "sales@planetford59.com"
+
+
+def test_public_web_candidate_falls_back_to_guessed_sales_when_only_service_email_exists(monkeypatch):
+    def fake_fetch_text(url: str) -> str:
+        if url == "https://planetford59.com/":
+            return """
+                <html>
+                  <head><title>Planet Ford 59 | Ford dealership in Humble, TX</title></head>
+                  <body>Contact us at mobileservice@planetford59.com for mobile service.</body>
+                </html>
+            """
+        if url == "https://planetford59.com/contact-us":
+            return "<html><body>No sales email listed here.</body></html>"
+        raise RuntimeError(f"unexpected url {url}")
+
+    monkeypatch.setattr(dealer_discovery_service, "_fetch_text", fake_fetch_text)
+    candidate = dealer_discovery_service._candidate_from_search_result_sync(
+        SearchResult(
+            url="https://planetford59.com/",
+            title="Planet Ford 59 | Ford dealership in Humble, TX",
+            snippet="Shop new Ford vehicles in Humble, TX.",
+        ),
+        "Ford",
+        "TX",
+        "Texas",
+    )
+
+    assert candidate is not None
+    assert candidate.contact_email == "sales@planetford59.com"
+
+
 def test_public_web_discovery_caps_slow_scrapes_and_dedupes_domains(monkeypatch):
     slow_calls: list[str] = []
 

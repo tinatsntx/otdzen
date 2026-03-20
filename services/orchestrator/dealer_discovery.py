@@ -51,6 +51,29 @@ UNWANTED_EMAIL_PREFIXES = ("privacy@", "support@", "customerservice@", "help@", 
 UNWANTED_EMAIL_HOST_PATTERNS = ("sentry.io", "mailinator.com")
 UNWANTED_EMAIL_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".css", ".js")
 GUESSED_EMAIL_ALIASES = ("sales", "contact", "info")
+PREFERRED_EMAIL_TOKENS = ("internet", "sales", "quote", "contact", "info", "eprice", "bdc", "newcar", "newcars")
+REJECTED_EMAIL_TOKENS = (
+    "service",
+    "parts",
+    "collision",
+    "bodyshop",
+    "body-shop",
+    "finance",
+    "accounting",
+    "payroll",
+    "career",
+    "careers",
+    "recruit",
+    "hr",
+    "hiring",
+    "warranty",
+    "support",
+    "help",
+    "privacy",
+    "detail",
+    "rental",
+    "leasing",
+)
 
 
 def _truthy_env(name: str, default: bool) -> bool:
@@ -296,6 +319,9 @@ def _prefer_email(emails: list[str], domain: str) -> str | None:
             continue
         if any(host.endswith(suffix) for suffix in UNWANTED_EMAIL_SUFFIXES):
             continue
+        mailbox = email_value.split("@", 1)[0]
+        if any(token in mailbox for token in REJECTED_EMAIL_TOKENS):
+            continue
         filtered_emails.append(email_value)
     if not filtered_emails:
         return None
@@ -303,7 +329,7 @@ def _prefer_email(emails: list[str], domain: str) -> str | None:
     def rank(email_value: str) -> tuple[int, int, int, str]:
         mailbox = email_value.split("@", 1)[0]
         host = email_value.split("@", 1)[1] if "@" in email_value else ""
-        preferred_mailbox = any(token in mailbox for token in ("internet", "sales", "quote", "contact", "info"))
+        preferred_mailbox = any(token in mailbox for token in PREFERRED_EMAIL_TOKENS)
         same_domain = host == domain or host.endswith(f".{domain}") or domain.endswith(f".{host}")
         unwanted = any(email_value.startswith(prefix) for prefix in UNWANTED_EMAIL_PREFIXES)
         return (
@@ -750,7 +776,12 @@ class DealerDiscoveryService:
                     state = purchase_state
             emails.extend(_extract_emails(page_html))
 
-        if fetched_primary_page and not emails:
+        preferred_email = _prefer_email(emails, domain)
+        has_department_email = bool(
+            preferred_email and any(token in preferred_email.split("@", 1)[0] for token in PREFERRED_EMAIL_TOKENS)
+        )
+
+        if fetched_primary_page and not has_department_email:
             for path in COMMON_CONTACT_PATHS[: _public_web_contact_path_limit()]:
                 page_url = f"https://{domain}{path}"
                 if page_url in seen_pages:
@@ -783,10 +814,20 @@ class DealerDiscoveryService:
                     if city:
                         state = purchase_state
                 emails.extend(_extract_emails(page_html))
+                preferred_email = _prefer_email(emails, domain)
+                if preferred_email and any(
+                    token in preferred_email.split("@", 1)[0] for token in PREFERRED_EMAIL_TOKENS
+                ):
+                    has_department_email = True
+                    break
 
         preferred_email = _prefer_email(emails, domain)
         if not preferred_email and _guessed_dealer_emails_enabled():
             preferred_email = self._guess_contact_email(domain)
+        elif preferred_email and not any(
+            token in preferred_email.split("@", 1)[0] for token in PREFERRED_EMAIL_TOKENS
+        ) and _guessed_dealer_emails_enabled():
+            preferred_email = self._guess_contact_email(domain) or preferred_email
         if not preferred_email or not site_name or not city or state != purchase_state or not _text_matches_make(site_name, make):
             return None
 
