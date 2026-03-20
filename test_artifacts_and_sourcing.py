@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from packages.core.enums import (
     ConversationChannel,
     ConversationState,
+    MessageDirection,
     FeeLineType,
     FinanceMode,
     QuoteStatus,
@@ -265,6 +266,97 @@ def test_source_dealers_uses_existing_registry_contacts(monkeypatch):
                 assert refreshed_request.status == RequestStatus.AWAITING_QUOTES
                 assert dealer is not None
                 assert dealer.state == "TX"
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+    asyncio.run(scenario())
+
+
+def test_source_dealers_retargets_existing_conversation_when_discovery_finds_better_email(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                dealer = Dealer(
+                    rooftop_name="Planet Ford 59",
+                    group_name="Planet Ford",
+                    state="TX",
+                    city="Humble",
+                    franchise_brand="Ford",
+                    primary_domain="planetford59.com",
+                    contact_email="sales@planetford59.com",
+                    response_score=0.8,
+                    active=True,
+                )
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    make="Ford",
+                    model="Escape",
+                    trim="ST-Line",
+                    year_range="2026",
+                    drivetrain="AWD",
+                    msrp_cap=36000,
+                    target_otd=34795,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                session.add_all([buyer, dealer, request])
+                await session.flush()
+
+                conversation = Conversation(
+                    buyer_id=buyer.id,
+                    dealer_id=dealer.id,
+                    vehicle_request_id=request.id,
+                    channel=ConversationChannel.EMAIL,
+                    state=ConversationState.AWAITING_DEALER,
+                    subject_line="Old subject",
+                    dealer_email="mobileservice@planetford59.com",
+                    last_message_at=None,
+                )
+                session.add(conversation)
+                await session.flush()
+
+                session.add(
+                    Message(
+                        conversation_id=conversation.id,
+                        direction=MessageDirection.OUTBOUND,
+                        channel=ConversationChannel.EMAIL,
+                        provider="sendgrid",
+                        subject="Old subject",
+                        body_text="old body",
+                        to_address="mobileservice@planetford59.com",
+                        delivery_status="queued",
+                        parse_status="not_applicable",
+                        sent_at=None,
+                    )
+                )
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+                await session.commit()
+
+                refreshed_conversation = await session.get(Conversation, conversation.id)
+                message_result = await session.execute(
+                    select(Message).where(Message.conversation_id == conversation.id).order_by(Message.id.asc())
+                )
+                messages = message_result.scalars().all()
+
+                assert bootstrapped_count == 1
+                assert refreshed_conversation is not None
+                assert refreshed_conversation.dealer_email == "sales@planetford59.com"
+                assert refreshed_conversation.state == ConversationState.DRAFTING
+                assert len(messages) == 2
+                assert messages[-1].to_address == "sales@planetford59.com"
+                assert messages[-1].delivery_status == "draft"
         finally:
             await engine.dispose()
 

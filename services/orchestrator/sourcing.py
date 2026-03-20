@@ -57,6 +57,11 @@ class DealerReplayResult:
     bootstrapped_conversations: int
 
 
+def _normalize_email(value: str | None) -> str:
+    normalized = (value or "").strip().lower()
+    return normalized if "@" in normalized else ""
+
+
 def _brand_tokens(value: str | None) -> list[str]:
     normalized = re.sub(r"[^a-z0-9]+", " ", (value or "").strip().lower())
     return [token for token in normalized.split() if token]
@@ -320,9 +325,15 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
     )
 
     existing_result = await db.execute(
-        select(Conversation.dealer_id).where(Conversation.vehicle_request_id == request.id)
+        select(Conversation)
+        .where(Conversation.vehicle_request_id == request.id)
+        .order_by(Conversation.id.asc())
     )
-    existing_dealer_ids = set(existing_result.scalars().all())
+    existing_conversations = existing_result.scalars().all()
+    existing_conversations_by_dealer: dict[int, list[Conversation]] = {}
+    for conversation in existing_conversations:
+        existing_conversations_by_dealer.setdefault(conversation.dealer_id, []).append(conversation)
+    existing_dealer_ids = set(existing_conversations_by_dealer.keys())
     available_slots = max(membership_plan.max_dealer_outreach - len(existing_dealer_ids), 0)
 
     if coverage.matching_dealer_count > membership_plan.max_dealer_outreach:
@@ -342,14 +353,73 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
     bootstrapped = 0
 
     for entry in ranked_entries:
-        if available_slots <= 0:
-            break
         dealer = entry.dealer
-        if dealer.id in existing_dealer_ids:
-            continue
-
         lead_unit = entry.inventory_units[0] if entry.inventory_units else None
         rendered_template = render_initial_quote_request(request, inventory_unit=lead_unit)
+        existing_conversations_for_dealer = existing_conversations_by_dealer.get(dealer.id, [])
+        if existing_conversations_for_dealer:
+            normalized_dealer_email = _normalize_email(dealer.contact_email)
+            if not normalized_dealer_email:
+                continue
+            if any(
+                _normalize_email(conversation.dealer_email) == normalized_dealer_email
+                for conversation in existing_conversations_for_dealer
+            ):
+                continue
+
+            existing_conversation = existing_conversations_for_dealer[-1]
+            pending_result = await db.execute(
+                select(Message.id)
+                .where(
+                    Message.conversation_id == existing_conversation.id,
+                    Message.direction == MessageDirection.OUTBOUND,
+                    Message.sent_at.is_(None),
+                    Message.delivery_status.in_(["draft", "send_failed"]),
+                    func.lower(Message.to_address) == normalized_dealer_email,
+                )
+                .limit(1)
+            )
+            if pending_result.scalar_one_or_none() is not None:
+                continue
+
+            previous_email = existing_conversation.dealer_email
+            existing_conversation.dealer_email = dealer.contact_email
+            existing_conversation.subject_line = rendered_template.subject
+            existing_conversation.state = ConversationState.DRAFTING
+            existing_conversation.last_message_at = datetime.utcnow()
+            db.add(
+                Message(
+                    conversation_id=existing_conversation.id,
+                    direction=MessageDirection.OUTBOUND,
+                    channel=ConversationChannel.EMAIL,
+                    provider="sendgrid",
+                    subject=rendered_template.subject,
+                    body_text=rendered_template.body_text,
+                    to_address=dealer.contact_email,
+                    delivery_status="draft",
+                    parse_status="not_applicable",
+                )
+            )
+            bootstrapped += 1
+            await _record_request_system_event(
+                db,
+                request_id=request.id,
+                event_type="dealer_sourcing.recipient_retargeted",
+                payload={
+                    "dealer_id": dealer.id,
+                    "dealer_name": dealer.rooftop_name,
+                    "conversation_id": existing_conversation.id,
+                    "old_email": previous_email,
+                    "new_email": dealer.contact_email,
+                    "within_search_area": entry.within_search_area,
+                    "approximate_distance_miles": entry.approximate_distance_miles,
+                },
+            )
+            continue
+
+        if available_slots <= 0:
+            break
+
         conv = Conversation(
             buyer_id=request.buyer_id,
             dealer_id=dealer.id,
