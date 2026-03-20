@@ -17,6 +17,7 @@ from packages.schemas.core import FeeLineOut, QuoteParseResult
 from services.ingest.artifacts import prepare_artifact
 from services.ingest.persistence import persist_quote_parse
 from services.orchestrator.dealer_discovery import DiscoveredDealerCandidate, SearchResult, dealer_discovery_service
+from services.orchestrator.inventory import dealer_inventory_research_service
 from services.orchestrator.sourcing import source_dealers_for_request
 
 
@@ -779,4 +780,76 @@ def test_source_dealers_prefers_exact_inventory_and_records_request_activity(mon
             await engine.dispose()
 
     monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+    asyncio.run(scenario())
+
+
+def test_source_dealers_uses_cached_inventory_during_bootstrap(monkeypatch):
+    async def fail_sync_inventory(*_args, **_kwargs):
+        raise AssertionError("bootstrap should not trigger live inventory research")
+
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer", home_state="TX")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    make="Honda",
+                    model="CR-V",
+                    trim="Sport Touring",
+                    year_range="2025",
+                    drivetrain="AWD",
+                    msrp_cap=42000,
+                    target_otd=41000,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                dealer = Dealer(
+                    rooftop_name="Plano Honda",
+                    group_name="North Texas Auto",
+                    state="TX",
+                    city="Plano",
+                    franchise_brand="Honda",
+                    primary_domain="planohonda.com",
+                    contact_email="internet.sales@planohonda.com",
+                    response_score=0.8,
+                    active=True,
+                )
+                session.add_all([buyer, request, dealer])
+                await session.flush()
+
+                session.add(
+                    InventoryUnit(
+                        dealer_id=dealer.id,
+                        year_range="2025",
+                        make="Honda",
+                        model="CR-V",
+                        trim="Sport Touring",
+                        drivetrain="AWD",
+                        vin="2HKRS6H90SH123456",
+                        stock_number="PH-101",
+                        msrp=39895,
+                        advertised_price=39495,
+                        listing_url="https://planohonda.com/new/2HKRS6H90SH123456",
+                        availability_status="in_stock",
+                        source="seeded_test",
+                    )
+                )
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+                await session.commit()
+
+                assert bootstrapped_count == 1
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setattr(dealer_inventory_research_service, "sync_inventory_for_request", fail_sync_inventory)
     asyncio.run(scenario())

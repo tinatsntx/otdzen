@@ -251,7 +251,7 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
 
     buyer = await db.get(Buyer, request.buyer_id) if request.buyer_id else None
     membership_plan = get_buyer_membership_plan(buyer)
-    coverage_snapshot = await build_request_dealer_coverage(request, db, refresh_inventory=True)
+    coverage_snapshot = await build_request_dealer_coverage(request, db, refresh_inventory=False)
     coverage = coverage_snapshot.summary
     ranked_entries = coverage_snapshot.entries
 
@@ -284,7 +284,7 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
                     "dealer_ids": [dealer.id for dealer in discovered_dealers],
                 },
             )
-            coverage_snapshot = await build_request_dealer_coverage(request, db, refresh_inventory=True)
+            coverage_snapshot = await build_request_dealer_coverage(request, db, refresh_inventory=False)
             coverage = coverage_snapshot.summary
             ranked_entries = coverage_snapshot.entries
 
