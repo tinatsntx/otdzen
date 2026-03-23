@@ -13,7 +13,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -28,6 +28,7 @@ from packages.core.enums import (
     QuoteStatus,
     RequestStatus,
 )
+from packages.core.local_market import normalize_market_city
 from packages.core.us_states import normalize_us_state_code
 from packages.db.database import AsyncSessionLocal, get_db
 from packages.db.models import (
@@ -248,6 +249,7 @@ class UpdateDealerStatusRequest(BaseModel):
 
 class UpdateVehicleRequestSearchAreaRequest(BaseModel):
     purchase_state: str | None = None
+    search_city: str | None = Field(default=None, max_length=80)
     radius_miles: int
 
 
@@ -542,6 +544,7 @@ def build_request_status_note(
     vehicle_request: VehicleRequest,
     *,
     purchase_state: str | None,
+    search_city: str | None,
     matching_dealer_count: int,
     in_state_dealer_count: int,
     within_radius_count: int,
@@ -550,6 +553,8 @@ def build_request_status_note(
     membership_label: str,
     dealer_outreach_cap: int,
 ) -> str | None:
+    market_label = describe_request_market(purchase_state, search_city)
+
     if dealers_contacted >= dealer_outreach_cap and matching_dealer_count > dealers_contacted:
         return (
             f"{membership_label} plan automatically contacted the first {dealer_outreach_cap} eligible "
@@ -558,19 +563,19 @@ def build_request_status_note(
 
     if effective_status == RequestStatus.NO_DEALER_COVERAGE:
         if matching_dealer_count == 0:
-            if purchase_state:
+            if purchase_state or search_city:
                 return (
                     f"Automatic dealer discovery has not found any active {vehicle_request.make} rooftops in "
-                    f"{purchase_state} yet. Retry dealer sourcing to rescan official dealer sites."
+                    f"{market_label} yet. Retry dealer sourcing to rescan official dealer sites."
                 )
             return (
                 f"Automatic dealer discovery has not found any active {vehicle_request.make} rooftops yet. "
                 "Retry dealer sourcing to rescan official dealer sites."
             )
-        if purchase_state:
+        if purchase_state or search_city:
             return (
                 f"No active {vehicle_request.make} rooftops are currently eligible inside the configured "
-                f"{purchase_state} coverage preference. Broaden approximate expansion or retry dealer sourcing."
+                f"{market_label} preference. Broaden approximate expansion or retry dealer sourcing."
             )
         return (
             f"No active {vehicle_request.make} rooftops are currently eligible for automatic outreach. "
@@ -578,14 +583,14 @@ def build_request_status_note(
         )
 
     if (
-        purchase_state
+        (purchase_state or search_city)
         and matching_dealer_count > 0
         and within_radius_count == 0
         and dealers_contacted > 0
     ):
         return (
             f"No active {vehicle_request.make} rooftops were available inside the configured "
-            f"{purchase_state} coverage preference, so outreach expanded to the wider dealer set."
+            f"{market_label} preference, so outreach expanded to the wider dealer set."
         )
 
     if (
@@ -610,6 +615,7 @@ async def summarize_request_status(
     dealers_contacted: int,
 ) -> tuple[RequestStatus, str | None, str | None, DealerCoverageSummary]:
     purchase_state = await resolve_request_purchase_state(vehicle_request, db)
+    search_city = normalize_market_city(vehicle_request.search_city)
     coverage = await summarize_request_dealer_coverage(vehicle_request, db)
     buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
     membership_plan = get_buyer_membership_plan(buyer)
@@ -631,16 +637,26 @@ async def summarize_request_status(
         and dealers_contacted == 0
         and coverage.matching_dealer_count > 0
     ):
+        ready_note = (
+            f"Matching dealer contacts are now available in the {describe_request_market(purchase_state, search_city)} "
+            "search set. Retry dealer sourcing to start outreach."
+        )
+        if (search_city or purchase_state) and coverage.within_radius_count == 0:
+            ready_note = (
+                f"No dealers are currently cached inside the {describe_request_market(purchase_state, search_city)} "
+                "preference, but wider matching rooftops are available. Retry dealer sourcing to widen outreach."
+            )
         return (
             effective_status,
             purchase_state,
-            "Matching dealer contacts are now available for this request. Retry dealer sourcing to start outreach.",
+            ready_note,
             coverage,
         )
 
     status_note = build_request_status_note(
         vehicle_request,
         purchase_state=purchase_state,
+        search_city=search_city,
         matching_dealer_count=coverage.matching_dealer_count,
         in_state_dealer_count=coverage.in_state_dealer_count,
         within_radius_count=coverage.within_radius_count,
@@ -665,6 +681,7 @@ async def serialize_vehicle_request_summary(
     )
     serialized_request["status"] = effective_status.value
     serialized_request["purchase_state"] = purchase_state
+    serialized_request["search_city"] = normalize_market_city(vehicle_request.search_city)
     serialized_request["status_note"] = status_note
     serialized_request["dealers_contacted"] = dealers_contacted
     serialized_request["retry_sourcing_available"] = (
@@ -790,6 +807,7 @@ async def build_request_coverage_payload(
 
     return {
         "purchase_state": coverage_snapshot.summary.preferred_state,
+        "search_city": coverage_snapshot.summary.preferred_city,
         "radius_miles": vehicle_request.radius_miles,
         "search_expanded": coverage_snapshot.search_expanded,
         "total_matching_dealers": coverage_snapshot.summary.matching_dealer_count,
@@ -1313,6 +1331,34 @@ def request_actor_email(request: Request | None) -> str | None:
     return buyer_email or None
 
 
+def describe_request_market(purchase_state: str | None, search_city: str | None) -> str:
+    if purchase_state and search_city:
+        return f"{search_city} area in {purchase_state}"
+    if purchase_state:
+        return purchase_state
+    if search_city:
+        return f"{search_city} area"
+    return "the configured search area"
+
+
+def boost_dealer_response_score(
+    dealer: Dealer | None,
+    *,
+    created_quote: Quote | None,
+    parsed: QuoteParseResult | None,
+) -> None:
+    if dealer is None:
+        return
+
+    current = max(float(dealer.response_score or 0.0), 0.0)
+    increment = 0.14
+    if created_quote is not None:
+        increment += 0.18
+    if parsed is not None and not message_needs_clarification(parsed):
+        increment += 0.08
+    dealer.response_score = min(current + increment, 1.0)
+
+
 def map_delivery_status(event_type: str) -> str:
     return {
         "processed": "processed",
@@ -1533,6 +1579,12 @@ async def ingest_inbound_message(
         conversation=conversation,
         message=message,
         attachment_artifacts=attachment_artifacts,
+    )
+    dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+    boost_dealer_response_score(
+        dealer,
+        created_quote=created_quote,
+        parsed=parsed,
     )
     await db.commit()
 
@@ -2033,6 +2085,7 @@ async def create_vehicle_request(
         )
 
     purchase_state = normalize_us_state_code(req.purchase_state) or normalize_us_state_code(buyer_record.home_state)
+    search_city = normalize_market_city(req.search_city)
     if purchase_state is None:
         raise HTTPException(status_code=400, detail="Purchase state is required to source nearby dealers")
 
@@ -2047,9 +2100,10 @@ async def create_vehicle_request(
         )
 
     db_request = VehicleRequest(
-        **req.model_dump(exclude={"buyer_id", "purchase_state"}),
+        **req.model_dump(exclude={"buyer_id", "purchase_state", "search_city"}),
         buyer_id=buyer_record.id,
         purchase_state=purchase_state,
+        search_city=search_city,
         status=RequestStatus.SOURCING,
     )
     db.add(db_request)
@@ -2065,6 +2119,7 @@ async def create_vehicle_request(
         payload={
             "buyer_id": db_request.buyer_id,
             "purchase_state": db_request.purchase_state,
+            "search_city": db_request.search_city,
             "make": db_request.make,
             "model": db_request.model,
             "trim": db_request.trim,
@@ -3021,12 +3076,18 @@ async def update_vehicle_request_search_area(
 ) -> dict[str, Any]:
     vehicle_request = await ensure_request_access(db, request, request_id)
     purchase_state = normalize_us_state_code(req.purchase_state) or normalize_us_state_code(vehicle_request.purchase_state)
+    search_city = (
+        normalize_market_city(req.search_city)
+        if req.search_city is not None
+        else normalize_market_city(vehicle_request.search_city)
+    )
     if purchase_state is None:
         raise HTTPException(status_code=400, detail="Purchase state is required")
     if req.radius_miles < 25 or req.radius_miles > 1000:
         raise HTTPException(status_code=400, detail="Radius must be between 25 and 1000 miles")
 
     vehicle_request.purchase_state = purchase_state
+    vehicle_request.search_city = search_city
     vehicle_request.radius_miles = int(req.radius_miles)
     if vehicle_request.status in {RequestStatus.NO_DEALER_COVERAGE, RequestStatus.SOURCING}:
         vehicle_request.status = RequestStatus.SOURCING
@@ -3046,6 +3107,7 @@ async def update_vehicle_request_search_area(
         entity_id=str(vehicle_request.id),
         payload={
             "purchase_state": vehicle_request.purchase_state,
+            "search_city": vehicle_request.search_city,
             "radius_miles": vehicle_request.radius_miles,
             "bootstrapped_count": bootstrapped_count,
             "sent_count": sent_count,

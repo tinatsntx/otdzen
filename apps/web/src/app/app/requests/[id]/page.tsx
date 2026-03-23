@@ -161,6 +161,7 @@ export default async function RequestDetailPage({
         <RequestRecoveryPanel
           requestId={request.id}
           purchaseState={request.purchase_state}
+          searchCity={request.search_city}
           radiusMiles={request.radius_miles}
         />
       ) : null}
@@ -447,7 +448,7 @@ export default async function RequestDetailPage({
               <div>
                 <h3 className="text-lg font-semibold text-white">Dealer coverage</h3>
                 <p className="text-sm text-slate-400">
-                  Exact units, statewide coverage preference, and live outreach status.
+                  Exact units, preferred local-market coverage, and live outreach status.
                 </p>
               </div>
             </div>
@@ -456,7 +457,7 @@ export default async function RequestDetailPage({
               <>
                 <div className="grid grid-cols-2 gap-3">
                   <Metric label="Matching dealers" value={coverage.total_matching_dealers.toString()} />
-                  <Metric label="In preferred coverage" value={coverage.in_search_area_dealers.toString()} />
+                  <Metric label="In preferred market" value={coverage.in_search_area_dealers.toString()} />
                   <Metric label="Exact inventory" value={coverage.exact_inventory_dealers.toString()} />
                   <Metric label="Threads started" value={coverage.dealers_contacted.toString()} />
                 </div>

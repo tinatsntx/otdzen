@@ -49,6 +49,7 @@ class VehicleRequest(Base):
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"))
     purchase_state = Column(String, nullable=True)
+    search_city = Column(String, nullable=True)
     make = Column(String)
     model = Column(String)
     trim = Column(String)

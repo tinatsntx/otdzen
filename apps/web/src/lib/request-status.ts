@@ -21,9 +21,14 @@ export function formatRequestStatusLabel(status: string): string {
   return STATUS_LABELS[status] ?? status.replace(/_/g, " ");
 }
 
-export function formatRequestSearchArea(request: Pick<VehicleRequestSummary, "purchase_state" | "radius_miles">): string | null {
+export function formatRequestSearchArea(
+  request: Pick<VehicleRequestSummary, "purchase_state" | "search_city" | "radius_miles">,
+): string | null {
   if (!request.purchase_state) {
     return null;
+  }
+  if (request.search_city) {
+    return `Coverage: ${request.search_city} area in ${request.purchase_state}, with approximate expansion up to ${request.radius_miles} miles if needed`;
   }
   return `Coverage: ${request.purchase_state} statewide, with approximate expansion up to ${request.radius_miles} miles if needed`;
 }

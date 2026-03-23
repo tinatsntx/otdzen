@@ -64,6 +64,7 @@ class VehiclePricingGuidanceOut(BaseModel):
 class VehicleRequestCreate(BaseModel):
     buyer_id: int | None = None
     purchase_state: str | None = Field(default=None, min_length=2, max_length=2)
+    search_city: str | None = Field(default=None, max_length=80)
     year_range: str
     make: str
     model: str
@@ -127,6 +128,7 @@ class RequestCoverageDealerOut(BaseModel):
 
 class RequestCoverageOut(BaseModel):
     purchase_state: str | None = None
+    search_city: str | None = None
     radius_miles: int | None = None
     search_expanded: bool = False
     total_matching_dealers: int = 0

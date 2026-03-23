@@ -43,13 +43,13 @@ export default function RootLayout({
                 Workflow
               </Link>
               <Link
-                href="/auth"
+                href="/auth?next=/app"
                 className="shrink-0 rounded-full border border-white/10 px-4 py-2 text-sm font-medium text-slate-300 transition hover:border-white/20 hover:text-white"
               >
                 Buyer Access
               </Link>
               <Link
-                href="/app"
+                href="/auth?next=/app/requests/new"
                 className="shrink-0 rounded-full border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/12 px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--brand-teal)]/18"
               >
                 Open Deal Rescue
@@ -70,13 +70,13 @@ export default function RootLayout({
                 Guardrails
               </Link>
               <Link
-                href="/auth"
+                href="/auth?next=/app"
                 className="rounded-full border border-white/10 px-4 py-2 text-sm font-medium text-slate-300 transition hover:border-white/20 hover:text-white"
               >
                 Buyer Access
               </Link>
               <Link
-                href="/app"
+                href="/auth?next=/app/requests/new"
                 className="rounded-full border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/12 px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--brand-teal)]/18"
               >
                 Open Deal Rescue

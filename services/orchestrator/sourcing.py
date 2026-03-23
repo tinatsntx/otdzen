@@ -15,6 +15,7 @@ from packages.core.enums import (
     MessageDirection,
     RequestStatus,
 )
+from packages.core.local_market import cities_share_local_market, normalize_market_city
 from packages.core.us_states import approximate_state_distance_miles, normalize_us_state_code
 from packages.db.models import AuditEvent, Buyer, Conversation, Dealer, InventoryUnit, Message, Quote, VehicleRequest
 from services.billing.membership import get_buyer_membership_plan
@@ -31,6 +32,7 @@ logger = logging.getLogger("otdzen.sourcing")
 @dataclass(frozen=True)
 class DealerCoverageSummary:
     preferred_state: str | None
+    preferred_city: str | None
     matching_dealer_count: int
     in_state_dealer_count: int
     within_radius_count: int
@@ -100,14 +102,38 @@ async def resolve_request_purchase_state(request: VehicleRequest, db: AsyncSessi
     return normalize_us_state_code(buyer.home_state if buyer is not None else None)
 
 
+def resolve_request_search_city(request: VehicleRequest) -> str | None:
+    return normalize_market_city(getattr(request, "search_city", None))
+
+
+def dealer_in_preferred_market(
+    request: VehicleRequest,
+    preferred_state: str | None,
+    preferred_city: str | None,
+    dealer: Dealer,
+) -> bool:
+    if preferred_state is None:
+        return True
+
+    dealer_state = normalize_us_state_code(dealer.state)
+    if dealer_state != preferred_state:
+        return False
+    if preferred_city is None:
+        return True
+    return cities_share_local_market(preferred_state, preferred_city, dealer.city)
+
+
 def dealer_distance_miles(request: VehicleRequest, preferred_state: str | None, dealer: Dealer) -> float | None:
     if preferred_state is None:
         return None
     dealer_state = normalize_us_state_code(dealer.state)
     if dealer_state is None:
         return None
-    if dealer_state == preferred_state:
+    preferred_city = resolve_request_search_city(request)
+    if dealer_state == preferred_state and dealer_in_preferred_market(request, preferred_state, preferred_city, dealer):
         return 0.0
+    if dealer_state == preferred_state:
+        return None
     return approximate_state_distance_miles(preferred_state, dealer_state)
 
 
@@ -118,8 +144,9 @@ def dealer_within_search_area(request: VehicleRequest, preferred_state: str | No
     dealer_state = normalize_us_state_code(dealer.state)
     if dealer_state is None:
         return False
+    preferred_city = resolve_request_search_city(request)
     if dealer_state == preferred_state:
-        return True
+        return dealer_in_preferred_market(request, preferred_state, preferred_city, dealer)
 
     distance = dealer_distance_miles(request, preferred_state, dealer)
     if distance is None:
@@ -145,6 +172,7 @@ async def _load_matching_dealers(request: VehicleRequest, db: AsyncSession) -> l
 
 async def summarize_request_dealer_coverage(request: VehicleRequest, db: AsyncSession) -> DealerCoverageSummary:
     preferred_state = await resolve_request_purchase_state(request, db)
+    preferred_city = resolve_request_search_city(request)
     dealers = await _load_matching_dealers(request, db)
     in_state_dealer_count = 0
     within_radius_count = 0
@@ -157,6 +185,7 @@ async def summarize_request_dealer_coverage(request: VehicleRequest, db: AsyncSe
 
     return DealerCoverageSummary(
         preferred_state=preferred_state,
+        preferred_city=preferred_city,
         matching_dealer_count=len(dealers),
         in_state_dealer_count=in_state_dealer_count,
         within_radius_count=within_radius_count,
@@ -202,6 +231,7 @@ async def build_request_dealer_coverage(
         )
         return (
             0 if dealer_within_search_area(request, summary.preferred_state, dealer) else 1,
+            0 if normalize_us_state_code(dealer.state) == summary.preferred_state else 1,
             0 if units else 1,
             best_price,
             distance if distance is not None else float("inf"),

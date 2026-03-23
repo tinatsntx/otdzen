@@ -8,13 +8,16 @@ import RequestBootstrapAction from "@/components/RequestBootstrapAction"
 export default function RequestRecoveryPanel({
   requestId,
   purchaseState,
+  searchCity,
   radiusMiles,
 }: {
   requestId: number
   purchaseState: string | null
+  searchCity?: string | null
   radiusMiles: number
 }) {
   const [stateCode, setStateCode] = useState(purchaseState ?? "")
+  const [city, setCity] = useState(searchCity ?? "")
   const [radius, setRadius] = useState(String(radiusMiles))
   const [status, setStatus] = useState<"idle" | "saving">("idle")
   const [error, setError] = useState<string | null>(null)
@@ -44,6 +47,7 @@ export default function RequestRecoveryPanel({
         },
         body: JSON.stringify({
           purchase_state: normalizedState,
+          search_city: city.trim() || null,
           radius_miles: normalizedRadius,
         }),
       })
@@ -69,14 +73,14 @@ export default function RequestRecoveryPanel({
     <section className="rounded-[1.4rem] border border-amber-300/20 bg-amber-300/10 p-4 sm:rounded-[1.5rem] sm:p-5">
       <h2 className="text-lg font-semibold text-white">Dealer coverage recovery</h2>
       <p className="mt-2 max-w-3xl text-sm leading-7 text-amber-100/90">
-        No dealer threads have started yet. Retry sourcing to rescan official dealer sites for this make, or adjust the statewide coverage preference and approximate expansion from here.
+        No dealer threads have started yet. Retry sourcing to rescan official dealer sites for this make, or adjust the preferred local market and approximate expansion from here.
       </p>
 
       <div className="mt-4">
         <RequestBootstrapAction requestId={requestId} />
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-5 grid gap-4 rounded-[1.2rem] border border-white/10 bg-black/15 p-4 md:grid-cols-[0.6fr_0.8fr_auto] md:items-end">
+      <form onSubmit={handleSubmit} className="mt-5 grid gap-4 rounded-[1.2rem] border border-white/10 bg-black/15 p-4 md:grid-cols-[0.5fr_0.7fr_0.7fr_auto] md:items-end">
         <label className="space-y-2">
           <span className="text-sm font-medium text-slate-200">Purchase state</span>
           <input
@@ -84,6 +88,16 @@ export default function RequestRecoveryPanel({
             onChange={(event) => setStateCode(event.target.value)}
             maxLength={2}
             placeholder="TX"
+            className="w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]"
+          />
+        </label>
+
+        <label className="space-y-2">
+          <span className="text-sm font-medium text-slate-200">Primary city or local market</span>
+          <input
+            value={city}
+            onChange={(event) => setCity(event.target.value)}
+            placeholder="Dallas"
             className="w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]"
           />
         </label>
@@ -112,7 +126,7 @@ export default function RequestRecoveryPanel({
       </form>
 
       <p className="mt-3 text-xs leading-6 text-amber-100/75">
-        OTDZEN currently discovers dealers statewide first. This mileage value is only an approximate out-of-state expansion limit until exact ZIP or city-centered radius search is live.
+        OTDZEN now prefers the selected local market first, then widens only when needed. This mileage value is still an approximate expansion limit until exact ZIP or map-centered radius search is live.
       </p>
 
       {error ? <p className="mt-3 text-xs text-rose-300">{error}</p> : null}

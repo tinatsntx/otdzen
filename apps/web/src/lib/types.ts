@@ -11,6 +11,7 @@ export interface VehicleRequestSummary {
   id: number;
   buyer_id: number;
   purchase_state: string | null;
+  search_city?: string | null;
   make: string;
   model: string;
   trim: string;
@@ -92,6 +93,7 @@ export interface RequestCoverageDealerRecord {
 
 export interface RequestCoverageRecord {
   purchase_state: string | null;
+  search_city?: string | null;
   radius_miles: number | null;
   search_expanded: boolean;
   total_matching_dealers: number;

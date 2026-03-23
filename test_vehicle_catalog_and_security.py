@@ -424,6 +424,7 @@ def test_vehicle_request_summary_flags_retry_when_dealer_coverage_appears_later(
                             id=1,
                             buyer_id=1,
                             purchase_state="TX",
+                            search_city="Dallas",
                             make="Honda",
                             model="Accord",
                             trim="Hybrid Touring",
@@ -648,16 +649,20 @@ def test_search_area_update_endpoint_retries_request_bootstrap(monkeypatch):
             response = client.post(
                 "/api/vehicle-requests/1/search-area",
                 headers=headers,
-                json={"purchase_state": "TX", "radius_miles": 150},
+                json={"purchase_state": "TX", "search_city": "Plano", "radius_miles": 150},
             )
 
             assert response.status_code == 200
             payload = response.json()
             assert payload["bootstrapped_count"] == 1
             assert payload["dealers_contacted"] == 1
+            assert payload["search_city"] == "Plano"
 
             async with session_factory() as session:
+                request = await session.get(VehicleRequest, 1)
                 conversation_result = await session.execute(select(Conversation))
+                assert request is not None
+                assert request.search_city == "Plano"
                 assert len(conversation_result.scalars().all()) == 1
         finally:
             reset_rate_limit_store()

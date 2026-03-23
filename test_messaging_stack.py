@@ -245,6 +245,9 @@ def test_inbound_parse_webhook_creates_message_and_attachment_records(monkeypatc
 
             async with session_factory() as session:
                 await _seed_basic_thread(session)
+                dealer = await session.get(Dealer, 1)
+                assert dealer is not None
+                dealer.response_score = 0.2
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
@@ -269,6 +272,9 @@ def test_inbound_parse_webhook_creates_message_and_attachment_records(monkeypatc
                 messages = message_result.scalars().all()
                 assert len(messages) == 1
                 assert messages[0].parse_status in {"parsed", "needs_clarification"}
+                dealer = await session.get(Dealer, 1)
+                assert dealer is not None
+                assert dealer.response_score > 0.2
 
                 attachment_result = await session.execute(select(MessageAttachment))
                 assert len(attachment_result.scalars().all()) == 1

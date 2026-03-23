@@ -273,6 +273,79 @@ def test_source_dealers_uses_existing_registry_contacts(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_source_dealers_prefers_local_market_before_statewide(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    search_city="Dallas",
+                    make="Honda",
+                    model="Accord",
+                    trim="Hybrid Touring",
+                    year_range="2026",
+                    drivetrain="FWD",
+                    msrp_cap=43000,
+                    target_otd=41500,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                session.add_all(
+                    [
+                        buyer,
+                        request,
+                        Dealer(
+                            rooftop_name="Austin Honda",
+                            group_name="Austin Auto Group",
+                            state="TX",
+                            city="Austin",
+                            franchise_brand="Honda",
+                            primary_domain="austinhonda.com",
+                            contact_email="internet.sales@austinhonda.com",
+                            response_score=0.95,
+                            active=True,
+                        ),
+                        Dealer(
+                            rooftop_name="Plano Honda",
+                            group_name="North Texas Auto",
+                            state="TX",
+                            city="Plano",
+                            franchise_brand="Honda of Plano",
+                            primary_domain="planohonda.com",
+                            contact_email="internet.sales@planohonda.com",
+                            response_score=0.7,
+                            active=True,
+                        ),
+                    ]
+                )
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+
+                conversation_result = await session.execute(select(Conversation).order_by(Conversation.id.asc()))
+                conversations = conversation_result.scalars().all()
+                assert bootstrapped_count == 1
+                assert len(conversations) == 1
+
+                dealer = await session.get(Dealer, conversations[0].dealer_id)
+                assert dealer is not None
+                assert dealer.city == "Plano"
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+    asyncio.run(scenario())
+
+
 def test_source_dealers_retargets_existing_conversation_when_discovery_finds_better_email(monkeypatch):
     async def scenario():
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")

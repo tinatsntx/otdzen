@@ -61,6 +61,7 @@ export default function NewRequestPage() {
 
   const [formData, setFormData] = useState({
     purchase_state: "",
+    search_city: "",
     year_range: "",
     make: "",
     model: "",
@@ -471,6 +472,7 @@ export default function NewRequestPage() {
     try {
       const payload = {
         purchase_state: formData.purchase_state,
+        search_city: formData.search_city || null,
         year_range: formData.year_range,
         make: formData.make,
         model: formData.model,
@@ -562,7 +564,7 @@ export default function NewRequestPage() {
         ) : null}
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
             <Field label="Purchase state" help="Dealer sourcing starts here before expanding wider.">
               <select
                 required
@@ -580,8 +582,20 @@ export default function NewRequestPage() {
               </select>
             </Field>
             <Field
+              label="Primary city or local market"
+              help="Dallas, Fort Worth, Austin, and similar local markets are preferred before OTDZEN widens coverage."
+            >
+              <input
+                name="search_city"
+                value={formData.search_city}
+                onChange={handleChange}
+                placeholder="Dallas"
+                className={inputClassName}
+              />
+            </Field>
+            <Field
               label="Approximate expansion"
-              help="OTDZEN starts statewide, then uses this only as an approximate out-of-state expansion limit until exact ZIP or city-centered search is available."
+              help="OTDZEN starts with the selected local market when provided, then uses this only as an approximate expansion limit until exact ZIP or city-centered search is available."
             >
               <select name="radius_miles" value={formData.radius_miles} onChange={handleChange} className={`${inputClassName} appearance-none`}>
                 <option value="50">Approximate 50-mile expansion</option>

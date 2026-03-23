@@ -14,7 +14,7 @@ const workflowSteps = [
   {
     eyebrow: "01",
     title: "Target the exact vehicle",
-    body: "Set the trim, MSRP ceiling, buying radius, and target out-the-door number you actually care about.",
+    body: "Set the trim, MSRP ceiling, preferred city or local market, and target out-the-door number you actually care about.",
   },
   {
     eyebrow: "02",
@@ -55,15 +55,21 @@ export default function LandingPage() {
 
           <div className="flex flex-wrap gap-3">
             <Link
-              href="/auth"
+              href="/auth?next=/app/requests/new"
               className="inline-flex items-center gap-2 rounded-full border border-[var(--brand-teal)]/35 bg-[linear-gradient(135deg,rgba(18,181,203,0.3),rgba(18,181,203,0.16))] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[linear-gradient(135deg,rgba(18,181,203,0.4),rgba(18,181,203,0.24))]"
             >
               Open Deal Rescue
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
-              href="/#workflow"
+              href="/auth?next=/app"
               className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm font-medium text-slate-200 transition hover:border-white/20 hover:bg-white/8"
+            >
+              Buyer Access
+            </Link>
+            <Link
+              href="/#workflow"
+              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-transparent px-5 py-3 text-sm font-medium text-slate-300 transition hover:border-white/20 hover:bg-white/5"
             >
               See The Workflow
             </Link>
@@ -83,7 +89,7 @@ export default function LandingPage() {
               <SignalCard
                 icon={<Radar className="h-5 w-5 text-[var(--brand-teal)]" />}
                 label="Dealer coverage"
-                value="Radius and rooftop filtering"
+                value="Local-market and rooftop filtering"
               />
               <SignalCard
                 icon={<CircleDollarSign className="h-5 w-5 text-emerald-300" />}
@@ -206,10 +212,17 @@ export default function LandingPage() {
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <Link
-                href="/auth"
+                href="/auth?next=/app"
                 className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-slate-100"
               >
-                Enter Deal Rescue
+                Buyer Access
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/auth?next=/app/requests/new"
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/15 px-5 py-3 text-sm font-semibold text-white transition hover:bg-[var(--brand-teal)]/20"
+              >
+                Start New Rescue
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
