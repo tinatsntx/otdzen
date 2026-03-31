@@ -61,10 +61,208 @@ class VehiclePricingGuidanceOut(BaseModel):
     researched_at: datetime | None = None
 
 
+class OfficialSourceRefOut(BaseModel):
+    source_category: str
+    authority_name: str
+    source_url: str
+    source_title: str
+    jurisdiction: str | None = None
+    effective_from: str | None = None
+    effective_to: str | None = None
+    last_verified_at: datetime | None = None
+    notes: str | None = None
+
+
+class VehicleIdentitySnapshotOut(BaseModel):
+    id: int | None = None
+    vehicle_request_id: int | None = None
+    inventory_unit_id: int | None = None
+    vin: str | None = None
+    stock_number: str | None = None
+    year: int | None = None
+    make: str | None = None
+    model: str | None = None
+    trim_label: str | None = None
+    body_class: str | None = None
+    drivetrain: str | None = None
+    fuel_type: str | None = None
+    manufacturer_name: str | None = None
+    vpic_decoded: bool = False
+    vpic_payload_json: Dict[str, Any] = Field(default_factory=dict)
+    fueleconomy_vehicle_id: str | None = None
+    confidence: str = "low"
+    unresolved_fields_json: List[str] = Field(default_factory=list)
+    created_at: datetime | None = None
+
+
+class MsrpResolutionOut(BaseModel):
+    id: int | None = None
+    vehicle_identity_snapshot_id: int | None = None
+    base_msrp: float | None = None
+    factory_options_total: float | None = None
+    destination_charge: float | None = None
+    monroney_total_price: float | None = None
+    credit_program_msrp: float | None = None
+    displayed_dealer_msrp: float | None = None
+    source_rank: int = 4
+    source_type: str = "trim_estimate"
+    vin_specific: bool = False
+    confidence: str = "low"
+    mismatches_json: List[str] = Field(default_factory=list)
+    raw_source_refs_json: List[Dict[str, Any] | str] = Field(default_factory=list)
+    created_at: datetime | None = None
+
+
+class IncentiveEvaluationDto(BaseModel):
+    incentive_id: str
+    incentive_type: str
+    label: str
+    amount: float | None = None
+    eligible: bool | None = None
+    eligibility_reason: str | None = None
+    source_type: str
+    verified: bool = False
+    effective_from: str | None = None
+    effective_to: str | None = None
+
+
+class StatePricingBreakdownDto(BaseModel):
+    state_code: str
+    title_fee: float | None = None
+    registration_fee: float | None = None
+    state_tax: float | None = None
+    local_tax: float | None = None
+    mandatory_non_tax_fees: float | None = None
+    dealer_doc_fee_assumed: float | None = None
+    fees_low_total: float | None = None
+    fees_high_total: float | None = None
+    missing_inputs: List[str] = Field(default_factory=list)
+    missing_location_precision: bool = False
+    explanation: List[str] = Field(default_factory=list)
+    source_refs: List[OfficialSourceRefOut] = Field(default_factory=list)
+
+
+class TargetPriceSnapshotOut(BaseModel):
+    id: int | None = None
+    vehicle_request_id: int | None = None
+    inventory_unit_id: int | None = None
+    msrp_resolution_id: int | None = None
+    pricing_mode: str = "provisional"
+    target_mode: str = "provisional"
+    target_selling_price: float | None = None
+    target_otd: float | None = None
+    target_otd_low: float | None = None
+    target_otd_high: float | None = None
+    verified_oem_incentives_total: float | None = None
+    conditional_incentives_total: float | None = None
+    dealer_doc_fee_assumed: float | None = None
+    title_fee: float | None = None
+    registration_fee: float | None = None
+    state_tax: float | None = None
+    local_tax: float | None = None
+    mandatory_non_tax_fees: float | None = None
+    buyer_accepted_addons: float | None = None
+    formula_version: str = "pricing-v1"
+    confidence: str = "low"
+    missing_inputs_json: List[str] = Field(default_factory=list)
+    source_refs_json: List[Dict[str, Any]] = Field(default_factory=list)
+    created_at: datetime | None = None
+
+
+class ResolveVehicleRequest(BaseModel):
+    vehicle_request_id: int | None = None
+    inventory_unit_id: int | None = None
+    vin: str | None = None
+    stock_number: str | None = None
+    year: int | None = None
+    make: str | None = None
+    model: str | None = None
+    trim_label: str | None = None
+    drivetrain: str | None = None
+    listing_url: str | None = None
+
+
+class ResolveVehicleResponse(BaseModel):
+    identity_snapshot: VehicleIdentitySnapshotOut
+    source_refs: List[OfficialSourceRefOut] = Field(default_factory=list)
+
+
+class ResolveMsrpRequest(BaseModel):
+    vehicle_request_id: int | None = None
+    inventory_unit_id: int | None = None
+    vehicle_identity_snapshot_id: int | None = None
+    vin: str | None = None
+    year: int | None = None
+    make: str | None = None
+    model: str | None = None
+    trim_label: str | None = None
+    base_msrp: float | None = None
+    factory_options_total: float | None = None
+    destination_charge: float | None = None
+    monroney_total_price: float | None = None
+    credit_program_msrp: float | None = None
+    displayed_dealer_msrp: float | None = None
+    dealer_addons_total: float | None = None
+    source_type_hint: str | None = None
+
+
+class ResolveMsrpResponse(BaseModel):
+    msrp_resolution: MsrpResolutionOut
+    source_refs: List[OfficialSourceRefOut] = Field(default_factory=list)
+
+
+class ComputeTargetPriceRequest(BaseModel):
+    vehicle_request_id: int | None = None
+    inventory_unit_id: int | None = None
+    quote_id: int | None = None
+    msrp_resolution_id: int | None = None
+    vehicle_identity_snapshot_id: int | None = None
+    registration_state: str | None = None
+    registration_county: str | None = None
+    registration_zip: str | None = None
+    target_otd: float | None = None
+    walk_away_otd: float | None = None
+    pricing_mode: str | None = None
+    target_mode: str | None = None
+    planned_discount: float | None = None
+    verified_oem_incentives_total: float = 0
+    conditional_incentives_total: float = 0
+    dealer_doc_fee: float | None = None
+    buyer_accepted_addons: float = 0
+    mandatory_non_tax_fees: float | None = None
+    local_tax_rate: float | None = None
+    is_initial_registration: bool | None = None
+    vehicle_weight_lbs: int | None = None
+    is_zero_emission: bool | None = None
+
+
+class ComputeTargetPriceResponse(BaseModel):
+    target_price_snapshot: TargetPriceSnapshotOut
+    state_pricing: StatePricingBreakdownDto
+    incentives: List[IncentiveEvaluationDto] = Field(default_factory=list)
+    source_refs: List[OfficialSourceRefOut] = Field(default_factory=list)
+    explanation: List[str] = Field(default_factory=list)
+
+
+class PricePlanOut(BaseModel):
+    vehicle_request_id: int
+    vehicle_identity_snapshot: VehicleIdentitySnapshotOut | None = None
+    msrp_resolution: MsrpResolutionOut | None = None
+    target_price_snapshot: TargetPriceSnapshotOut | None = None
+    state_pricing: StatePricingBreakdownDto | None = None
+    incentives: List[IncentiveEvaluationDto] = Field(default_factory=list)
+    source_refs: List[OfficialSourceRefOut] = Field(default_factory=list)
+    latest_quote_id: int | None = None
+    explanation: List[str] = Field(default_factory=list)
+
+
 class VehicleRequestCreate(BaseModel):
     buyer_id: int | None = None
     purchase_state: str | None = Field(default=None, min_length=2, max_length=2)
     search_city: str | None = Field(default=None, max_length=80)
+    registration_zip: str | None = Field(default=None, max_length=10)
+    registration_county: str | None = Field(default=None, max_length=80)
+    registration_state: str | None = Field(default=None, min_length=2, max_length=2)
     year_range: str
     make: str
     model: str
@@ -74,7 +272,11 @@ class VehicleRequestCreate(BaseModel):
     option_constraints: List[str] = Field(default_factory=list)
     msrp_cap: float
     target_otd: float
+    walk_away_otd: float | None = None
     finance_mode: FinanceMode
+    pricing_mode: str | None = None
+    target_mode: str | None = None
+    pricing_confidence: str | None = None
     radius_miles: int
     notes: str | None = None
 
@@ -103,6 +305,17 @@ class InventoryUnitOut(BaseModel):
     vin: str | None = None
     stock_number: str | None = None
     msrp: float | None = None
+    base_msrp: float | None = None
+    factory_options_total: float | None = None
+    destination_charge: float | None = None
+    monroney_total_price: float | None = None
+    credit_program_msrp: float | None = None
+    displayed_dealer_msrp: float | None = None
+    msrp_source_rank: int | None = None
+    msrp_source_type: str | None = None
+    msrp_vin_specific: bool | None = None
+    msrp_confidence: str | None = None
+    msrp_last_verified_at: datetime | None = None
     advertised_price: float | None = None
     listing_url: str | None = None
     availability_status: str | None = None
@@ -161,6 +374,8 @@ class QuoteOut(BaseModel):
     vehicle_price: float | None = None
     dealer_discount: float = 0
     manufacturer_incentives: float = 0
+    clean_selling_price: float | None = None
+    conditional_rebates_total: float | None = None
     dealer_addons_total: float = 0
     doc_fee: float = 0
     tax: float = 0
@@ -168,6 +383,11 @@ class QuoteOut(BaseModel):
     other_fees_total: float = 0
     out_the_door_total: float
     clean_out_the_door_total: float
+    source_ranked_msrp_resolution_id: int | None = None
+    vehicle_identity_snapshot_id: int | None = None
+    target_price_snapshot_id: int | None = None
+    comparability_status: str | None = None
+    non_comparable_reason_codes_json: list[str] = Field(default_factory=list)
     comparable_score: float
     parse_confidence: float
     status: QuoteStatus

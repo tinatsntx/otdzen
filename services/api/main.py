@@ -53,8 +53,15 @@ from packages.schemas.core import (
     BuyerLoginRequest,
     BuyerPasswordResetRequest,
     BuyerRegisterRequest,
+    ComputeTargetPriceRequest,
+    ComputeTargetPriceResponse,
+    PricePlanOut,
     PolicyEvalRequest,
     QuoteParseResult,
+    ResolveMsrpRequest,
+    ResolveMsrpResponse,
+    ResolveVehicleRequest,
+    ResolveVehicleResponse,
     RequestCoverageOut,
     VehicleCatalogOptionsOut,
     VehiclePricingGuidanceOut,
@@ -115,6 +122,13 @@ from services.orchestrator.sourcing import (
 )
 from services.policy.middleware import policy_service
 from services.pricing.clean_otd import QuoteFinancials, quote_financials_from_models
+from services.pricing.intelligence import (
+    build_request_price_plan,
+    compute_target_payload,
+    recompute_quote_target,
+    resolve_msrp_payload,
+    resolve_vehicle_payload,
+)
 from services.pricing.intake_guidance import intake_pricing_guidance_service
 from services.pricing.money import cents_to_float
 
@@ -729,6 +743,7 @@ async def serialize_vehicle_request_summary(
     )
     serialized_request["status"] = effective_status.value
     serialized_request["purchase_state"] = purchase_state
+    serialized_request["registration_state"] = normalize_us_state_code(vehicle_request.registration_state) or purchase_state
     serialized_request["search_city"] = normalize_market_city(vehicle_request.search_city)
     serialized_request["status_note"] = status_note
     serialized_request["dealers_contacted"] = dealers_contacted
@@ -2335,6 +2350,7 @@ async def create_vehicle_request(
         )
 
     purchase_state = normalize_us_state_code(req.purchase_state) or normalize_us_state_code(buyer_record.home_state)
+    registration_state = normalize_us_state_code(req.registration_state) or purchase_state
     search_city = normalize_market_city(req.search_city)
     if purchase_state is None:
         raise HTTPException(status_code=400, detail="Purchase state is required to source nearby dealers")
@@ -2350,9 +2366,23 @@ async def create_vehicle_request(
         )
 
     db_request = VehicleRequest(
-        **req.model_dump(exclude={"buyer_id", "purchase_state", "search_city"}),
+        **req.model_dump(
+            exclude={
+                "buyer_id",
+                "purchase_state",
+                "search_city",
+                "registration_state",
+                "pricing_mode",
+                "target_mode",
+                "pricing_confidence",
+            }
+        ),
         buyer_id=buyer_record.id,
         purchase_state=purchase_state,
+        registration_state=registration_state,
+        pricing_mode=req.pricing_mode or ("buyer_defined" if req.target_otd is not None else "provisional"),
+        target_mode=req.target_mode or ("buyer_defined" if req.target_otd is not None else "provisional"),
+        pricing_confidence=req.pricing_confidence or "low",
         search_city=search_city,
         status=RequestStatus.SOURCING,
     )
@@ -2399,6 +2429,18 @@ async def get_vehicle_request(
 ) -> dict[str, Any]:
     vehicle_request = await ensure_request_access(db, request, request_id)
     return await serialize_vehicle_request_summary(db, vehicle_request)
+
+
+@app.get("/api/vehicle-requests/{request_id}/price-plan")
+async def get_request_price_plan(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> PricePlanOut:
+    vehicle_request = await ensure_request_access(db, request, request_id)
+    payload = await build_request_price_plan(db, vehicle_request)
+    await db.commit()
+    return PricePlanOut.model_validate(payload)
 
 
 @app.get("/api/vehicle-requests/{request_id}/coverage")
@@ -2511,6 +2553,86 @@ async def get_request_strategy(
     )
     await db.commit()
     return strategy
+
+
+@app.post("/api/pricing/resolve-vehicle")
+async def post_resolve_vehicle(
+    req: ResolveVehicleRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> ResolveVehicleResponse:
+    await require_buyer(request, db)
+    if req.vehicle_request_id is not None:
+        await ensure_request_access(db, request, req.vehicle_request_id)
+    try:
+        payload = await resolve_vehicle_payload(db, **req.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await db.commit()
+    return ResolveVehicleResponse.model_validate(payload)
+
+
+@app.post("/api/pricing/resolve-msrp")
+async def post_resolve_msrp(
+    req: ResolveMsrpRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> ResolveMsrpResponse:
+    await require_buyer(request, db)
+    if req.vehicle_request_id is not None:
+        await ensure_request_access(db, request, req.vehicle_request_id)
+    try:
+        payload = await resolve_msrp_payload(db, **req.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await db.commit()
+    return ResolveMsrpResponse.model_validate(payload)
+
+
+@app.post("/api/pricing/compute-target")
+async def post_compute_target(
+    req: ComputeTargetPriceRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> ComputeTargetPriceResponse:
+    await require_buyer(request, db)
+    if req.vehicle_request_id is not None:
+        await ensure_request_access(db, request, req.vehicle_request_id)
+    elif req.quote_id is not None:
+        quote = await db.get(Quote, req.quote_id)
+        if quote is None:
+            raise HTTPException(status_code=404, detail="Quote not found")
+        conversation = await db.get(Conversation, quote.conversation_id)
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        await ensure_request_access(db, request, conversation.vehicle_request_id)
+    try:
+        payload = await compute_target_payload(db, **req.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await db.commit()
+    return ComputeTargetPriceResponse.model_validate(payload)
+
+
+@app.post("/api/quotes/{quote_id}/recompute-target")
+async def post_recompute_quote_target(
+    quote_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    quote = await db.get(Quote, quote_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    conversation = await db.get(Conversation, quote.conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+    try:
+        payload = await recompute_quote_target(db, quote)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await db.commit()
+    return payload
 
 
 @app.get("/api/vehicle-requests/{request_id}/activity")
