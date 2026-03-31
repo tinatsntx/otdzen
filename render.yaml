@@ -68,7 +68,7 @@ services:
     region: oregon
     branch: main
     autoDeploy: true
-    buildCommand: corepack enable && pnpm --dir apps/web install --frozen-lockfile && pnpm --dir apps/web build
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --dir apps/web build
     startCommand: corepack enable && pnpm --dir apps/web exec next start --hostname 0.0.0.0 --port $PORT
     envVars:
       - key: NODE_ENV
