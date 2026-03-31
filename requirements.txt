@@ -14,3 +14,4 @@ instructor
 openai
 python-dotenv
 cryptography
+playwright

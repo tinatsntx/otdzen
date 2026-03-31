@@ -141,6 +141,28 @@ async def match_conversation_for_inbound(
 
     from_address = headers["from"]
     if from_address:
+        conversation_result = await db.execute(
+            select(Conversation)
+            .where(
+                Conversation.dealer_email == from_address,
+                Conversation.channel == ConversationChannel.EMAIL,
+            )
+            .order_by(Conversation.id.desc())
+        )
+        conversation = conversation_result.scalar_one_or_none()
+        if conversation is not None:
+            if headers["subject"]:
+                latest_subject_result = await db.execute(
+                    select(Message.subject)
+                    .where(Message.conversation_id == conversation.id)
+                    .order_by(Message.id.desc())
+                    .limit(1)
+                )
+                latest_subject = latest_subject_result.scalar_one_or_none()
+                if latest_subject and normalize_subject_line(latest_subject) != normalize_subject_line(headers["subject"]):
+                    return None
+            return conversation
+
         dealer_result = await db.execute(
             select(Dealer).where(Dealer.contact_email == from_address).order_by(Dealer.id.asc())
         )

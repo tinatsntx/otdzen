@@ -37,22 +37,31 @@ from packages.db.models import (
     AuditEvent,
     BenchmarkSnapshot,
     Buyer,
+    ContactEvidence,
     Conversation,
     DealerEventTag,
     Dealer,
+    DealerContactPoint,
     EmailDeliveryEvent,
     FeeLine,
     InventoryUnit,
+    MaskedNumberBinding,
     Message,
     MessageAttachment,
     OperatorUser,
     Quote,
+    RouteStrategy,
+    SmsBridgeState,
     VehicleRequest,
+    WebformAttempt,
+    WebformRecipe,
 )
 from packages.schemas.core import (
     BuyerLoginRequest,
     BuyerPasswordResetRequest,
     BuyerRegisterRequest,
+    MaskedNumberAllocateRequest,
+    RouteStrategySelectRequest,
     ComputeTargetPriceRequest,
     ComputeTargetPriceResponse,
     PricePlanOut,
@@ -66,6 +75,9 @@ from packages.schemas.core import (
     VehicleCatalogOptionsOut,
     VehiclePricingGuidanceOut,
     VehicleRequestCreate,
+    WebformPrepareRequest,
+    WebformRecipeCreate,
+    WebformSubmitRequest,
 )
 from services.api.audit import record_audit_event, record_request_audit_event, serialize_audit_event
 from services.api.buyer_accounts import (
@@ -105,12 +117,23 @@ from services.messaging.dealer_tags import (
     pick_reply_driving_tag,
     render_dealer_tag_follow_up,
 )
+from services.messaging.routing import find_recipe_for_contact_point, seed_contact_points_for_dealer, select_route_strategy
+from services.messaging.sms_bridge import (
+    allocate_masked_number_binding,
+    bootstrap_email_handoff_from_bridge,
+    get_or_create_sms_bridge_state,
+    normalize_sms_phone,
+    parse_sms_bridge_entities,
+    release_masked_number_binding,
+)
 from services.messaging.threading import extract_thread_headers, match_conversation_for_inbound
 from services.messaging.templates import (
     OUTBOUND_TEMPLATE_VERSION,
     ensure_disclosure,
     render_clarification_request,
+    render_initial_quote_request,
 )
+from services.messaging.webforms import build_webform_submission_payload, execute_webform_recipe
 from services.orchestrator.counter import evaluate_quote_and_draft_counter
 from services.orchestrator.sourcing import (
     bootstrap_pending_requests_for_dealer,
@@ -355,6 +378,63 @@ def serialize_dealer_event_tag(tag: DealerEventTag) -> dict[str, Any]:
     return payload
 
 
+def serialize_dealer_contact_point(point: DealerContactPoint) -> dict[str, Any]:
+    payload = serialize_model(point)
+    if payload.get("metadata_json") is None:
+        payload["metadata_json"] = {}
+    return payload
+
+
+def serialize_route_strategy(strategy: RouteStrategy) -> dict[str, Any]:
+    payload = serialize_model(strategy)
+    if payload.get("rationale_json") is None:
+        payload["rationale_json"] = []
+    return payload
+
+
+def serialize_masked_number_binding(binding: MaskedNumberBinding) -> dict[str, Any]:
+    payload = serialize_model(binding)
+    if payload.get("metadata_json") is None:
+        payload["metadata_json"] = {}
+    return payload
+
+
+def serialize_sms_bridge_state(state: SmsBridgeState) -> dict[str, Any]:
+    payload = serialize_model(state)
+    if payload.get("metadata_json") is None:
+        payload["metadata_json"] = {}
+    return payload
+
+
+def serialize_webform_recipe(recipe: WebformRecipe) -> dict[str, Any]:
+    payload = serialize_model(recipe)
+    if payload.get("recipe_json") is None:
+        payload["recipe_json"] = {}
+    return payload
+
+
+def serialize_contact_evidence(evidence: ContactEvidence) -> dict[str, Any]:
+    payload = serialize_model(evidence)
+    if payload.get("payload_json") is None:
+        payload["payload_json"] = {}
+    return payload
+
+
+async def serialize_webform_attempt(db: AsyncSession, attempt: WebformAttempt) -> dict[str, Any]:
+    payload = serialize_model(attempt)
+    if payload.get("request_payload_json") is None:
+        payload["request_payload_json"] = {}
+    if payload.get("result_json") is None:
+        payload["result_json"] = {}
+    evidence_result = await db.execute(
+        select(ContactEvidence)
+        .where(ContactEvidence.webform_attempt_id == attempt.id)
+        .order_by(ContactEvidence.id.asc())
+    )
+    payload["evidence"] = [serialize_contact_evidence(item) for item in evidence_result.scalars().all()]
+    return payload
+
+
 async def load_message_dealer_tags(db: AsyncSession, message_id: int) -> list[dict[str, Any]]:
     tag_result = await db.execute(
         select(DealerEventTag)
@@ -489,12 +569,25 @@ async def serialize_conversation(db: AsyncSession, conversation: Conversation) -
         "state": conversation.state.value if hasattr(conversation.state, "value") else str(conversation.state),
         "channel": conversation.channel.value if hasattr(conversation.channel, "value") else str(conversation.channel),
         "subject_line": conversation.subject_line,
+        "dealer_email": conversation.dealer_email,
+        "channel_strategy": conversation.channel_strategy,
+        "preferred_record_channel": conversation.preferred_record_channel,
+        "masked_number_binding_id": conversation.masked_number_binding_id,
+        "route_strategy_id": conversation.route_strategy_id,
         "last_message_at": conversation.last_message_at.isoformat() if conversation.last_message_at else None,
         "dealer": serialize_dealer(dealer) if dealer else None,
         "messages": [await serialize_message(db, message) for message in message_result.scalars().all()],
         "quotes": [await serialize_quote(db, quote) for quote in quote_result.scalars().all()],
         "dealer_tags": await load_conversation_dealer_tags(db, conversation.id),
     }
+
+
+def resolve_conversation_email_target(conversation: Conversation, dealer: Dealer | None) -> str | None:
+    email_target = (conversation.dealer_email or "").strip().lower()
+    if email_target and "@" in email_target:
+        return email_target
+    dealer_email = (dealer.contact_email or "").strip().lower() if dealer is not None else ""
+    return dealer_email or None
 
 
 def require_admin_operator(request: Request) -> tuple[str, str, str]:
@@ -1377,9 +1470,14 @@ async def send_message_via_policy(
     conversation: Conversation,
     dealer: Dealer,
 ) -> dict[str, Any]:
+    target_email = resolve_conversation_email_target(conversation, dealer)
+    if not target_email:
+        raise HTTPException(status_code=400, detail="Dealer contact email is not configured")
+
     policy_decision = await policy_service.evaluate_outbound_message(
         subject=message.subject,
         body=message.body_text,
+        channel=message.channel.value if hasattr(message.channel, "value") else str(message.channel),
     )
     audit_event = await record_request_audit_event(
         db,
@@ -1430,7 +1528,7 @@ async def send_message_via_policy(
                 metadata={
                     "matched_terms": policy_decision.matched_terms,
                     "message_subject": message.subject,
-                    "dealer_email": dealer.contact_email,
+                    "dealer_email": target_email,
                 },
             )
             message.policy_status = "approval_required"
@@ -1459,7 +1557,7 @@ async def send_message_via_policy(
 
     latest_reference = await latest_thread_reference(db, conversation.id)
     send_result = await email_adapter.send_outbound(
-        to_address=dealer.contact_email,
+        to_address=target_email,
         subject=message.subject or conversation.subject_line or "OTDZEN request",
         body_text=message.body_text or "",
         body_html=message.body_html,
@@ -1485,7 +1583,7 @@ async def send_message_via_policy(
     message.provider_message_id = send_result.provider_message_id
     message.internet_message_id = send_result.internet_message_id
     message.external_message_id = send_result.internet_message_id
-    message.to_address = dealer.contact_email
+    message.to_address = target_email
     message.from_address = email_adapter.from_email or None
     message.in_reply_to = latest_reference
     message.references_raw = latest_reference
@@ -1495,7 +1593,7 @@ async def send_message_via_policy(
         "provider": send_result.provider,
         "provider_message_id": send_result.provider_message_id,
         "internet_message_id": send_result.internet_message_id,
-        "to_address": dealer.contact_email,
+        "to_address": target_email,
         "reply_to": send_result.reply_to,
         "response": send_result.response_payload,
     }
@@ -1527,7 +1625,7 @@ async def send_message_via_policy(
             "conversation_id": message.conversation_id,
             "subject": message.subject,
             "provider": send_result.provider,
-            "to_address": dealer.contact_email,
+            "to_address": target_email,
             "provider_message_id": send_result.provider_message_id,
             "internet_message_id": send_result.internet_message_id,
             "delivery_status": message.delivery_status,
@@ -2037,7 +2135,8 @@ async def auto_send_bootstrapped_messages(
         if conversation is None:
             continue
         dealer = await db.get(Dealer, conversation.dealer_id)
-        if dealer is None or not dealer.contact_email:
+        target_email = resolve_conversation_email_target(conversation, dealer)
+        if dealer is None or not target_email:
             continue
         try:
             send_result = await send_message_via_policy(
@@ -2096,7 +2195,7 @@ async def auto_send_bootstrapped_messages(
                 "conversation_id": conversation.id,
                 "dealer_id": dealer.id,
                 "dealer_name": dealer.rooftop_name,
-                "to_address": dealer.contact_email,
+                "to_address": target_email,
                 "sent_at": send_result["sent_at"],
             },
         )
@@ -2765,6 +2864,425 @@ async def update_dealer_status(
     return serialized
 
 
+@app.get("/api/dealers/{dealer_id}/contact-points")
+async def get_dealer_contact_points(
+    dealer_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    require_admin_operator(request)
+    dealer = await db.get(Dealer, dealer_id)
+    if dealer is None:
+        raise HTTPException(status_code=404, detail="Dealer not found")
+    contact_points = await seed_contact_points_for_dealer(db, dealer)
+    await db.commit()
+    return [serialize_dealer_contact_point(point) for point in contact_points]
+
+
+@app.post("/api/dealers/{dealer_id}/contact-points/discover")
+async def discover_dealer_contact_points(
+    dealer_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    require_admin_operator(request)
+    dealer = await db.get(Dealer, dealer_id)
+    if dealer is None:
+        raise HTTPException(status_code=404, detail="Dealer not found")
+
+    existing_result = await db.execute(select(func.count(DealerContactPoint.id)).where(DealerContactPoint.dealer_id == dealer.id))
+    before_count = int(existing_result.scalar_one() or 0)
+    contact_points = await seed_contact_points_for_dealer(db, dealer)
+    after_count = len(contact_points)
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="dealer.contact_points_discovered",
+        entity_type="dealer",
+        entity_id=str(dealer.id),
+        payload={"contact_point_count": after_count, "new_points": max(after_count - before_count, 0)},
+    )
+    await db.commit()
+    return {
+        "dealer_id": dealer.id,
+        "contact_point_count": after_count,
+        "new_points": max(after_count - before_count, 0),
+        "contact_points": [serialize_dealer_contact_point(point) for point in contact_points],
+    }
+
+
+@app.get("/api/admin/webform-recipes")
+async def list_webform_recipes(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    require_admin_operator(request)
+    recipe_result = await db.execute(
+        select(WebformRecipe).order_by(WebformRecipe.active.desc(), WebformRecipe.id.desc())
+    )
+    return [serialize_webform_recipe(recipe) for recipe in recipe_result.scalars().all()]
+
+
+@app.post("/api/admin/webform-recipes")
+async def create_webform_recipe(
+    req: WebformRecipeCreate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    require_admin_operator(request)
+    recipe = WebformRecipe(
+        dealer_id=req.dealer_id,
+        dealer_domain=(req.dealer_domain or "").strip().lower() or None,
+        form_url=req.form_url.strip(),
+        version_label=req.version_label.strip(),
+        recipe_json=req.recipe_json,
+        active=req.active,
+    )
+    db.add(recipe)
+    await db.flush()
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="webform_recipe.created",
+        entity_type="webform_recipe",
+        entity_id=str(recipe.id),
+        payload={"dealer_id": recipe.dealer_id, "dealer_domain": recipe.dealer_domain, "form_url": recipe.form_url},
+    )
+    await db.commit()
+    return serialize_webform_recipe(recipe)
+
+
+@app.post("/api/conversations/{conversation_id}/route-strategy/select")
+async def select_conversation_route_strategy(
+    conversation_id: int,
+    req: RouteStrategySelectRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+    dealer = await db.get(Dealer, conversation.dealer_id)
+    if dealer is None:
+        raise HTTPException(status_code=404, detail="Dealer not found")
+    try:
+        strategy, contact_point = await select_route_strategy(
+            db,
+            conversation=conversation,
+            dealer=dealer,
+            preferred_channel=(req.preferred_channel or "").strip().lower() or None,
+            force_contact_point_id=req.force_contact_point_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="route_strategy.selected",
+        entity_type="conversation",
+        entity_id=str(conversation.id),
+        payload={
+            "strategy_id": strategy.id,
+            "contact_point_id": contact_point.id,
+            "channel": strategy.channel,
+            "score": strategy.score,
+        },
+    )
+    await db.commit()
+    return {
+        "strategy": serialize_route_strategy(strategy),
+        "contact_point": serialize_dealer_contact_point(contact_point),
+    }
+
+
+@app.post("/api/conversations/{conversation_id}/webform/prepare")
+async def prepare_conversation_webform(
+    conversation_id: int,
+    req: WebformPrepareRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+
+    try:
+        attempt, contact_point, recipe = await prepare_webform_attempt_record(
+            db,
+            conversation=conversation,
+            contact_point_id=req.contact_point_id,
+            recipe_id=req.recipe_id,
+            fields_json=req.fields_json,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="webform_attempt.prepared",
+        entity_type="webform_attempt",
+        entity_id=str(attempt.id),
+        payload={"conversation_id": conversation.id, "contact_point_id": contact_point.id, "recipe_id": recipe.id if recipe else None},
+    )
+    await db.commit()
+    return {
+        "attempt": await serialize_webform_attempt(db, attempt),
+        "contact_point": serialize_dealer_contact_point(contact_point),
+        "recipe": serialize_webform_recipe(recipe) if recipe is not None else None,
+    }
+
+
+@app.post("/api/conversations/{conversation_id}/webform/submit")
+async def submit_conversation_webform(
+    conversation_id: int,
+    req: WebformSubmitRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+
+    try:
+        attempt, contact_point, recipe = await prepare_webform_attempt_record(
+            db,
+            conversation=conversation,
+            contact_point_id=req.contact_point_id,
+            recipe_id=req.recipe_id,
+            fields_json=req.fields_json,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    request_payload = attempt.request_payload_json or {}
+    try:
+        execution = await execute_webform_recipe(
+            target_url=str(request_payload.get("target_url") or ""),
+            recipe_json=recipe.recipe_json if recipe is not None else {},
+            fields=request_payload.get("fields") or {},
+        )
+    except RuntimeError as exc:
+        attempt.status = "failed"
+        attempt.result_json = {"error": str(exc)}
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="webform_attempt.failed",
+            entity_type="webform_attempt",
+            entity_id=str(attempt.id),
+            payload={"conversation_id": conversation.id, "error": str(exc)},
+        )
+        await db.commit()
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    attempt.status = execution.status
+    attempt.result_json = execution.result_json
+    attempt.submitted_at = datetime.utcnow()
+    if execution.screenshot_bytes:
+        screenshot_artifact = await persist_blob_artifact(
+            db,
+            filename=f"webform-attempt-{attempt.id}.png",
+            content_type="image/png",
+            blob_bytes=execution.screenshot_bytes,
+            vehicle_request_id=conversation.vehicle_request_id,
+            conversation_id=conversation.id,
+            uploaded_by_email=request_actor_email(request),
+        )
+        attempt.screenshot_artifact_id = screenshot_artifact.id
+        db.add(
+            ContactEvidence(
+                conversation_id=conversation.id,
+                dealer_contact_point_id=contact_point.id,
+                webform_attempt_id=attempt.id,
+                artifact_id=screenshot_artifact.id,
+                evidence_type="webform_screenshot",
+                payload_json={"artifact_id": screenshot_artifact.id},
+            )
+        )
+    if execution.dom_html:
+        dom_artifact = await persist_blob_artifact(
+            db,
+            filename=f"webform-attempt-{attempt.id}.html",
+            content_type="text/html",
+            blob_bytes=execution.dom_html.encode("utf-8"),
+            vehicle_request_id=conversation.vehicle_request_id,
+            conversation_id=conversation.id,
+            uploaded_by_email=request_actor_email(request),
+        )
+        attempt.dom_artifact_id = dom_artifact.id
+        db.add(
+            ContactEvidence(
+                conversation_id=conversation.id,
+                dealer_contact_point_id=contact_point.id,
+                webform_attempt_id=attempt.id,
+                artifact_id=dom_artifact.id,
+                evidence_type="webform_dom",
+                payload_json={"artifact_id": dom_artifact.id},
+            )
+        )
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="webform_attempt.submitted",
+        entity_type="webform_attempt",
+        entity_id=str(attempt.id),
+        payload={
+            "conversation_id": conversation.id,
+            "contact_point_id": contact_point.id,
+            "recipe_id": recipe.id if recipe else None,
+            "status": attempt.status,
+        },
+    )
+    await db.commit()
+    return {
+        "attempt": await serialize_webform_attempt(db, attempt),
+        "contact_point": serialize_dealer_contact_point(contact_point),
+        "recipe": serialize_webform_recipe(recipe) if recipe is not None else None,
+    }
+
+
+@app.get("/api/webform-attempts/{attempt_id}")
+async def get_webform_attempt(
+    attempt_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    attempt = await db.get(WebformAttempt, attempt_id)
+    if attempt is None:
+        raise HTTPException(status_code=404, detail="Webform attempt not found")
+    conversation = await db.get(Conversation, attempt.conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+    return await serialize_webform_attempt(db, attempt)
+
+
+@app.post("/api/conversations/{conversation_id}/masked-number/allocate")
+async def allocate_conversation_masked_number(
+    conversation_id: int,
+    req: MaskedNumberAllocateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+    dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+
+    try:
+        binding, state = await allocate_masked_number_binding(
+            db,
+            conversation=conversation,
+            dealer=dealer,
+            buyer_id=conversation.buyer_id,
+            dealer_phone=req.dealer_phone,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="sms_bridge.binding_allocated",
+        entity_type="conversation",
+        entity_id=str(conversation.id),
+        payload={"binding_id": binding.id, "masked_number": binding.phone_number, "dealer_phone": binding.external_number},
+    )
+    await db.commit()
+    return {
+        "conversation_id": conversation.id,
+        "binding": serialize_masked_number_binding(binding),
+        "state": serialize_sms_bridge_state(state),
+    }
+
+
+@app.post("/api/conversations/{conversation_id}/masked-number/release")
+async def release_conversation_masked_number(
+    conversation_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+    binding, state = await release_masked_number_binding(db, conversation=conversation)
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="sms_bridge.binding_released",
+        entity_type="conversation",
+        entity_id=str(conversation.id),
+        payload={"binding_id": binding.id if binding else None},
+    )
+    await db.commit()
+    return {
+        "conversation_id": conversation.id,
+        "binding": serialize_masked_number_binding(binding) if binding is not None else None,
+        "state": serialize_sms_bridge_state(state) if state is not None else None,
+    }
+
+
+@app.get("/api/conversations/{conversation_id}/sms-bridge")
+async def get_conversation_sms_bridge(
+    conversation_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+    return await load_sms_bridge_payload(db, conversation)
+
+
+@app.post("/api/conversations/{conversation_id}/handoff/bootstrap-email")
+async def bootstrap_conversation_email_handoff(
+    conversation_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+    dealer = await db.get(Dealer, conversation.dealer_id)
+    vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
+    if dealer is None or vehicle_request is None:
+        raise HTTPException(status_code=404, detail="Conversation context is incomplete")
+    try:
+        state, draft = await bootstrap_email_handoff_from_bridge(
+            db,
+            conversation=conversation,
+            dealer=dealer,
+            vehicle_request=vehicle_request,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="sms_bridge.email_bootstrapped",
+        entity_type="conversation",
+        entity_id=str(conversation.id),
+        payload={"email": conversation.dealer_email, "message_id": draft.id},
+    )
+    await db.commit()
+    return {
+        "conversation_id": conversation.id,
+        "state": serialize_sms_bridge_state(state),
+        "draft_message": await serialize_message(db, draft),
+    }
+
+
 @app.get("/api/compare-board")
 async def get_compare_board(request: Request, db: AsyncSession = Depends(get_db)) -> list[dict[str, Any]]:
     buyer = await current_buyer(request, db)
@@ -3056,6 +3574,186 @@ def legacy_inbound_secret_valid(request: Request) -> bool:
     return secrets.compare_digest(supplied_secret, configured_secret)
 
 
+def masked_sms_secret_valid(request: Request) -> bool:
+    configured_secret = os.getenv("TWILIO_WEBHOOK_SECRET", "").strip()
+    if not configured_secret:
+        return True
+    supplied_secret = request.headers.get("x-otdzen-webhook-secret", "")
+    if not supplied_secret:
+        return False
+    return secrets.compare_digest(supplied_secret, configured_secret)
+
+
+async def request_payload_from_form_or_json(request: Request) -> dict[str, Any]:
+    content_type = request.headers.get("content-type", "").lower()
+    if "application/json" in content_type:
+        try:
+            payload = await request.json()
+        except Exception:
+            return {}
+        if not isinstance(payload, dict):
+            return {}
+        return {str(key): value for key, value in payload.items()}
+
+    form = await request.form()
+    payload: dict[str, Any] = {}
+    for key, value in form.multi_items():
+        if hasattr(value, "filename"):
+            continue
+        payload[str(key)] = str(value)
+    return payload
+
+
+async def latest_sms_bridge_state(db: AsyncSession, conversation_id: int) -> SmsBridgeState | None:
+    result = await db.execute(
+        select(SmsBridgeState)
+        .where(SmsBridgeState.conversation_id == conversation_id)
+        .order_by(SmsBridgeState.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def active_masked_binding_for_conversation(
+    db: AsyncSession,
+    conversation_id: int,
+) -> MaskedNumberBinding | None:
+    result = await db.execute(
+        select(MaskedNumberBinding)
+        .where(
+            MaskedNumberBinding.conversation_id == conversation_id,
+            MaskedNumberBinding.status == "active",
+        )
+        .order_by(MaskedNumberBinding.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def active_masked_binding_for_number(
+    db: AsyncSession,
+    phone_number: str | None,
+) -> MaskedNumberBinding | None:
+    normalized_number = normalize_sms_phone(phone_number)
+    if normalized_number is None:
+        return None
+    result = await db.execute(
+        select(MaskedNumberBinding)
+        .where(
+            MaskedNumberBinding.phone_number == normalized_number,
+            MaskedNumberBinding.status == "active",
+        )
+        .order_by(MaskedNumberBinding.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def load_sms_bridge_payload(db: AsyncSession, conversation: Conversation) -> dict[str, Any]:
+    binding = await active_masked_binding_for_conversation(db, conversation.id)
+    state = await latest_sms_bridge_state(db, conversation.id)
+    return {
+        "conversation_id": conversation.id,
+        "binding": serialize_masked_number_binding(binding) if binding is not None else None,
+        "state": serialize_sms_bridge_state(state) if state is not None else None,
+    }
+
+
+async def resolve_webform_context(
+    db: AsyncSession,
+    *,
+    conversation: Conversation,
+    contact_point_id: int | None,
+    recipe_id: int | None,
+) -> tuple[Dealer, VehicleRequest, Buyer | None, DealerContactPoint, WebformRecipe | None]:
+    dealer = await db.get(Dealer, conversation.dealer_id)
+    if dealer is None:
+        raise ValueError("Dealer not found for conversation")
+    vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
+    if vehicle_request is None:
+        raise ValueError("Vehicle request not found for conversation")
+    buyer = await db.get(Buyer, conversation.buyer_id) if conversation.buyer_id else None
+
+    if contact_point_id is not None:
+        contact_point = await db.get(DealerContactPoint, contact_point_id)
+        if contact_point is None or contact_point.dealer_id != dealer.id:
+            raise ValueError("Dealer contact point not found")
+    else:
+        contact_points = await seed_contact_points_for_dealer(db, dealer)
+        contact_point = next((point for point in contact_points if point.channel == "webform" and point.is_active), None)
+        if contact_point is None:
+            raise ValueError("No active webform contact point is available")
+    if contact_point.channel != "webform":
+        raise ValueError("Selected contact point is not a webform route")
+
+    recipe = await db.get(WebformRecipe, recipe_id) if recipe_id is not None else None
+    if recipe is None:
+        recipe = await find_recipe_for_contact_point(db, dealer=dealer, contact_point=contact_point)
+    return dealer, vehicle_request, buyer, contact_point, recipe
+
+
+async def prepare_webform_attempt_record(
+    db: AsyncSession,
+    *,
+    conversation: Conversation,
+    contact_point_id: int | None,
+    recipe_id: int | None,
+    fields_json: dict[str, Any] | None,
+) -> tuple[WebformAttempt, DealerContactPoint, WebformRecipe | None]:
+    dealer, vehicle_request, buyer, contact_point, recipe = await resolve_webform_context(
+        db,
+        conversation=conversation,
+        contact_point_id=contact_point_id,
+        recipe_id=recipe_id,
+    )
+    target_url = recipe.form_url if recipe is not None else contact_point.endpoint_url
+    if not target_url:
+        raise ValueError("Webform route is missing a target URL")
+
+    rendered = render_initial_quote_request(vehicle_request)
+    binding = await active_masked_binding_for_conversation(db, conversation.id)
+    fields = build_webform_submission_payload(
+        buyer_name=buyer.legal_name if buyer is not None else "OTDZEN Buying Desk",
+        sender_email=email_adapter.from_email or email_adapter.reply_to_address(conversation.id),
+        sender_phone=binding.phone_number if binding is not None else None,
+        subject=rendered.subject,
+        message_body=rendered.body_text,
+        overrides=fields_json or {},
+    )
+
+    attempt = WebformAttempt(
+        conversation_id=conversation.id,
+        dealer_id=dealer.id,
+        dealer_contact_point_id=contact_point.id,
+        webform_recipe_id=recipe.id if recipe is not None else None,
+        provider="playwright",
+        status="prepared",
+        request_payload_json={
+            "target_url": target_url,
+            "fields": fields,
+            "contact_point_id": contact_point.id,
+            "recipe_id": recipe.id if recipe is not None else None,
+        },
+        result_json={},
+    )
+    db.add(attempt)
+    await db.flush()
+    db.add(
+        ContactEvidence(
+            conversation_id=conversation.id,
+            dealer_contact_point_id=contact_point.id,
+            webform_attempt_id=attempt.id,
+            evidence_type="webform_prepared",
+            payload_json={
+                "target_url": target_url,
+                "recipe_id": recipe.id if recipe is not None else None,
+            },
+        )
+    )
+    await db.flush()
+    return attempt, contact_point, recipe
+
+
 @app.post("/api/webhooks/sendgrid/events")
 async def process_sendgrid_events_webhook(
     request: Request,
@@ -3177,6 +3875,217 @@ async def process_inbound_email(
         body_html=payload.get("html") or None,
         attachments=[],
     )
+
+
+@app.post("/api/webhooks/twilio/sms/inbound")
+async def process_twilio_sms_inbound(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if not masked_sms_secret_valid(request):
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    raw_body = await request.body()
+    payload = await request_payload_from_form_or_json(request)
+    await record_request_audit_event(
+        db,
+        None,
+        event_type="webhook.received",
+        entity_type="twilio_sms_inbound_webhook",
+        entity_id="twilio_sms",
+        payload={"payload_bytes": len(raw_body)},
+    )
+
+    binding = await active_masked_binding_for_number(db, payload.get("To") or payload.get("to"))
+    if binding is None:
+        await db.commit()
+        return {"status": "unmatched"}
+
+    conversation = await db.get(Conversation, binding.conversation_id)
+    if conversation is None:
+        await db.commit()
+        return {"status": "unmatched"}
+
+    message_sid = str(payload.get("MessageSid") or payload.get("SmsSid") or payload.get("message_sid") or "").strip()
+    if message_sid:
+        duplicate_result = await db.execute(
+            select(Message)
+            .where(
+                (Message.provider_message_id == message_sid) | (Message.external_message_id == message_sid)
+            )
+            .limit(1)
+        )
+        duplicate = duplicate_result.scalar_one_or_none()
+        if duplicate is not None:
+            await db.commit()
+            return {"status": "duplicate", "message_id": duplicate.id}
+
+    state = await get_or_create_sms_bridge_state(
+        db,
+        conversation_id=conversation.id,
+        masked_number_binding_id=binding.id,
+    )
+    body_text = str(payload.get("Body") or payload.get("body") or "").strip()
+    from_number = normalize_sms_phone(payload.get("From") or payload.get("from"))
+    to_number = normalize_sms_phone(payload.get("To") or payload.get("to"))
+    entities = parse_sms_bridge_entities(body_text)
+    now = datetime.utcnow()
+
+    binding.external_number = from_number or binding.external_number
+    state.dealer_phone = from_number or state.dealer_phone
+    state.last_inbound_at = now
+    if entities.get("salesperson_email"):
+        state.salesperson_email = entities["salesperson_email"]
+    if entities.get("vin"):
+        state.captured_vin = entities["vin"]
+    if entities.get("stock_number"):
+        state.captured_stock_number = entities["stock_number"]
+
+    if entities.get("contains_stop"):
+        state.opt_out_at = now
+        state.state = "opted_out"
+    elif entities.get("contains_help"):
+        state.state = "help_requested"
+    elif state.handoff_completed_at:
+        state.state = "handoff_complete"
+    elif state.salesperson_email:
+        state.state = "email_captured"
+    elif state.captured_vin or state.captured_stock_number:
+        state.state = "identifiers_captured"
+    else:
+        state.state = "awaiting_email"
+
+    raw_artifact = await persist_blob_artifact(
+        db,
+        filename=f"twilio-sms-inbound-{message_sid or now.strftime('%Y%m%d%H%M%S')}.json",
+        content_type="application/json",
+        blob_bytes=json.dumps(payload).encode("utf-8"),
+        vehicle_request_id=conversation.vehicle_request_id,
+        conversation_id=conversation.id,
+        uploaded_by_email=None,
+    )
+    message = Message(
+        conversation_id=conversation.id,
+        provider="twilio_sms",
+        provider_message_id=message_sid or None,
+        external_message_id=message_sid or None,
+        direction=MessageDirection.INBOUND,
+        channel=ConversationChannel.SMS,
+        subject="SMS bridge",
+        body_text=body_text,
+        from_address=from_number,
+        to_address=to_number,
+        external_from=from_number,
+        external_to=to_number,
+        raw_payload_path=raw_artifact.id,
+        raw_payload=payload,
+        delivery_status="received",
+        parse_status="not_applicable",
+        received_at=now,
+        policy_status="ingested",
+        intent=entities.get("intent"),
+        parsed_entities_json=entities,
+    )
+    db.add(message)
+    await db.flush()
+
+    drafted_email = None
+    bootstrapped_email = False
+    if state.salesperson_email and state.handoff_completed_at is None and state.opt_out_at is None:
+        dealer = await db.get(Dealer, conversation.dealer_id)
+        vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
+        if dealer is not None and vehicle_request is not None:
+            state, drafted_email = await bootstrap_email_handoff_from_bridge(
+                db,
+                conversation=conversation,
+                dealer=dealer,
+                vehicle_request=vehicle_request,
+            )
+            bootstrapped_email = True
+
+    await record_request_audit_event(
+        db,
+        None,
+        event_type="sms_bridge.message_ingested",
+        entity_type="message",
+        entity_id=str(message.id),
+        payload={
+            "conversation_id": conversation.id,
+            "binding_id": binding.id,
+            "intent": message.intent,
+            "bootstrapped_email": bootstrapped_email,
+            "dealer_phone": from_number,
+        },
+    )
+    await db.commit()
+    return {
+        "status": "opted_out" if state.opt_out_at is not None else "processed",
+        "conversation_id": conversation.id,
+        "message_id": message.id,
+        "bootstrapped_email": bootstrapped_email,
+        "draft_message_id": drafted_email.id if drafted_email is not None else None,
+    }
+
+
+@app.post("/api/webhooks/twilio/sms/status")
+async def process_twilio_sms_status(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if not masked_sms_secret_valid(request):
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    raw_body = await request.body()
+    payload = await request_payload_from_form_or_json(request)
+    await record_request_audit_event(
+        db,
+        None,
+        event_type="webhook.received",
+        entity_type="twilio_sms_status_webhook",
+        entity_id="twilio_sms",
+        payload={"payload_bytes": len(raw_body)},
+    )
+
+    message_sid = str(payload.get("MessageSid") or payload.get("SmsSid") or payload.get("message_sid") or "").strip()
+    delivery_status = str(payload.get("SmsStatus") or payload.get("MessageStatus") or payload.get("sms_status") or "").strip().lower()
+    if not message_sid or not delivery_status:
+        await db.commit()
+        return {"status": "ignored"}
+
+    message_result = await db.execute(
+        select(Message)
+        .where(
+            (Message.provider_message_id == message_sid) | (Message.external_message_id == message_sid)
+        )
+        .order_by(Message.id.desc())
+        .limit(1)
+    )
+    message = message_result.scalar_one_or_none()
+    if message is None:
+        await db.commit()
+        return {"status": "unmatched"}
+
+    message.delivery_status = delivery_status
+    db.add(
+        EmailDeliveryEvent(
+            message_id=message.id,
+            provider="twilio_sms",
+            event_type=delivery_status,
+            provider_event_id=message_sid,
+            occurred_at=datetime.utcnow(),
+            payload_json=payload,
+        )
+    )
+    await record_request_audit_event(
+        db,
+        None,
+        event_type="message.delivery_event",
+        entity_type="message",
+        entity_id=str(message.id),
+        payload={"provider": "twilio_sms", "delivery_status": delivery_status, "provider_event_id": message_sid},
+    )
+    await db.commit()
+    return {"status": "processed", "message_id": message.id, "delivery_status": delivery_status}
 
 
 @app.get("/api/admin/messaging/health")
@@ -3366,7 +4275,7 @@ async def send_draft_message(
 
     vehicle_request = await ensure_request_access(db, request, conversation.vehicle_request_id)
     dealer = await db.get(Dealer, conversation.dealer_id)
-    if dealer is None or not dealer.contact_email:
+    if dealer is None or not resolve_conversation_email_target(conversation, dealer):
         raise HTTPException(status_code=400, detail="Dealer contact email is not configured")
     if message.direction != MessageDirection.OUTBOUND:
         raise HTTPException(status_code=400, detail="Only outbound drafts can be sent")

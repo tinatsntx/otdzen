@@ -88,6 +88,113 @@ class Dealer(Base):
     active = Column(Boolean, default=True)
 
 
+class DealerContactPoint(Base):
+    __tablename__ = "dealer_contact_points"
+    id = Column(Integer, primary_key=True, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=False, index=True)
+    channel = Column(String, nullable=False)
+    label = Column(String, nullable=True)
+    contact_value = Column(String, nullable=True)
+    endpoint_url = Column(String, nullable=True)
+    contact_role = Column(String, nullable=True)
+    route_priority = Column(Integer, default=100)
+    score = Column(Float, default=0.0)
+    discovery_source = Column(String, nullable=True)
+    metadata_json = Column(JSON, default=dict)
+    is_active = Column(Boolean, default=True)
+    last_verified_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class RouteStrategy(Base):
+    __tablename__ = "route_strategies"
+    id = Column(Integer, primary_key=True, index=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
+    selected_contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True)
+    channel = Column(String, nullable=False)
+    strategy_type = Column(String, nullable=False, default="best_available")
+    score = Column(Float, default=0.0)
+    rationale_json = Column(JSON, default=list)
+    policy_status = Column(String, nullable=True, default="pending")
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class WebformRecipe(Base):
+    __tablename__ = "webform_recipes"
+    id = Column(Integer, primary_key=True, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
+    dealer_domain = Column(String, nullable=True, index=True)
+    form_url = Column(String, nullable=False)
+    version_label = Column(String, nullable=False)
+    recipe_json = Column(JSON, default=dict)
+    active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class WebformAttempt(Base):
+    __tablename__ = "webform_attempts"
+    id = Column(Integer, primary_key=True, index=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=False, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=False, index=True)
+    dealer_contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True)
+    webform_recipe_id = Column(Integer, ForeignKey("webform_recipes.id"), nullable=True)
+    provider = Column(String, nullable=False, default="playwright")
+    status = Column(String, nullable=False, default="prepared")
+    request_payload_json = Column(JSON, default=dict)
+    result_json = Column(JSON, default=dict)
+    screenshot_artifact_id = Column(String, ForeignKey("artifacts.id"), nullable=True)
+    dom_artifact_id = Column(String, ForeignKey("artifacts.id"), nullable=True)
+    submitted_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MaskedNumberBinding(Base):
+    __tablename__ = "masked_number_bindings"
+    id = Column(Integer, primary_key=True, index=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=False, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
+    provider = Column(String, nullable=False, default="self_managed_twilio")
+    phone_number = Column(String, nullable=False, index=True)
+    external_number = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="active")
+    metadata_json = Column(JSON, default=dict)
+    allocated_at = Column(DateTime, default=datetime.utcnow)
+    released_at = Column(DateTime, nullable=True)
+
+
+class SmsBridgeState(Base):
+    __tablename__ = "sms_bridge_states"
+    id = Column(Integer, primary_key=True, index=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=False, index=True)
+    masked_number_binding_id = Column(Integer, ForeignKey("masked_number_bindings.id"), nullable=True)
+    state = Column(String, nullable=False, default="awaiting_dealer_sms")
+    dealer_phone = Column(String, nullable=True)
+    salesperson_email = Column(String, nullable=True)
+    captured_vin = Column(String, nullable=True)
+    captured_stock_number = Column(String, nullable=True)
+    opt_out_at = Column(DateTime, nullable=True)
+    handoff_completed_at = Column(DateTime, nullable=True)
+    last_inbound_at = Column(DateTime, nullable=True)
+    last_outbound_at = Column(DateTime, nullable=True)
+    metadata_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ContactEvidence(Base):
+    __tablename__ = "contact_evidence"
+    id = Column(Integer, primary_key=True, index=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
+    dealer_contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True)
+    webform_attempt_id = Column(Integer, ForeignKey("webform_attempts.id"), nullable=True)
+    artifact_id = Column(String, ForeignKey("artifacts.id"), nullable=True)
+    evidence_type = Column(String, nullable=False)
+    payload_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 class Artifact(Base):
     __tablename__ = "artifacts"
     id = Column(String, primary_key=True, index=True)
@@ -145,6 +252,10 @@ class Conversation(Base):
     thread_token = Column(String, nullable=True)
     external_thread_key = Column(String, nullable=True)
     dealer_email = Column(String, nullable=True)
+    channel_strategy = Column(String, nullable=True)
+    preferred_record_channel = Column(String, nullable=True)
+    masked_number_binding_id = Column(Integer, nullable=True)
+    route_strategy_id = Column(Integer, nullable=True)
     last_message_at = Column(DateTime, nullable=True)
     disclosure_version = Column(String)
     policy_snapshot_id = Column(String)
@@ -163,6 +274,8 @@ class Message(Base):
     body_html = Column(Text, nullable=True)
     from_address = Column(String, nullable=True)
     to_address = Column(String, nullable=True)
+    external_from = Column(String, nullable=True)
+    external_to = Column(String, nullable=True)
     external_message_id = Column(String, nullable=True)
     in_reply_to = Column(String, nullable=True)
     references_raw = Column(Text, nullable=True)
@@ -177,6 +290,8 @@ class Message(Base):
     model_trace_id = Column(String, nullable=True)
     policy_decision_id = Column(String, nullable=True)
     policy_status = Column(String, nullable=True)
+    intent = Column(String, nullable=True)
+    parsed_entities_json = Column(JSON, default=dict)
 
 class Quote(Base):
     __tablename__ = "quotes"

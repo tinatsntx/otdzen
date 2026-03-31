@@ -12,6 +12,9 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 - deterministic dealer-behavior tag detection with message-level persistence and tag-driven follow-up drafts
 - request-detail UI updates for message delivery status, attachment timelines, and inbound reprocessing
 - AI fallback dealer discovery when the managed roster is empty
+- route-scored dealer contact points with versioned webform recipes
+- prepared and executable webform attempts with persisted evidence artifacts
+- self-managed masked-number bindings plus Twilio-style SMS bridge ingestion and email bootstrap
 
 ## Local setup
 
@@ -25,6 +28,7 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 3. Copy `.env.example` to `.env` and fill in the required values.
    - For the current production-oriented path, leave `OTDZEN_COMMS_PROVIDER=private_email` and configure the SMTP/IMAP credentials for `quotes@otdzen.com`.
    - `SendGrid` remains available as an alternate provider for outbound plus webhook-based event tracking.
+   - If you want the masked SMS bridge, configure `TWILIO_MASKED_NUMBER_POOL` with one or more OTDZEN-owned numbers and optionally `TWILIO_WEBHOOK_SECRET`.
 4. Run database migrations:
 
 ```bash
@@ -47,6 +51,12 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 
 ```bash
 pnpm --dir apps/web dev
+```
+
+8. Optional: install a Chromium runtime for live Playwright webform submission.
+
+```bash
+.\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
 ## Mail providers
@@ -113,15 +123,36 @@ Enable IMAP fallback when the reply subdomain is not live yet:
 
 When IMAP fallback is enabled, the API starts a background polling loop on startup unless `OTDZEN_DISABLE_BACKGROUND_WORKERS=true`.
 
+## Webform and SMS bridge
+
+- Dealer contact-point discovery seeds canonical email and website-root contact points.
+- Route selection records the chosen contact point and channel per conversation.
+- Webform recipes are stored in `webform_recipes` and can be executed in `playwright` mode or `record_only` mode.
+- Masked SMS uses self-managed number bindings from `TWILIO_MASKED_NUMBER_POOL`; no Twilio Proxy dependency is required.
+- Inbound SMS can capture salesperson email, VIN, and stock number, then automatically bootstrap the email thread back onto the existing conversation.
+- STOP / opt-out state is stored locally in `sms_bridge_states` and enforced by policy middleware.
+
 ## API endpoints
 
 - `POST /api/conversations/bootstrap`
 - `GET /api/conversations/:id`
 - `POST /api/conversations/:id/send-next`
 - `POST /api/messages/:id/send`
+- `GET /api/dealers/:dealerId/contact-points`
+- `POST /api/dealers/:dealerId/contact-points/discover`
+- `POST /api/conversations/:id/route-strategy/select`
+- `POST /api/conversations/:id/webform/prepare`
+- `POST /api/conversations/:id/webform/submit`
+- `GET /api/webform-attempts/:id`
+- `POST /api/conversations/:id/masked-number/allocate`
+- `POST /api/conversations/:id/masked-number/release`
+- `GET /api/conversations/:id/sms-bridge`
+- `POST /api/conversations/:id/handoff/bootstrap-email`
 - `POST /api/webhooks/sendgrid/events`
 - `POST /api/webhooks/sendgrid/inbound`
 - `POST /api/webhooks/inbound-email`
+- `POST /api/webhooks/twilio/sms/inbound`
+- `POST /api/webhooks/twilio/sms/status`
 - `GET /api/admin/messaging/health`
 - `POST /api/admin/messaging/reprocess-inbound/:messageId`
 
@@ -130,7 +161,7 @@ When IMAP fallback is enabled, the API starts a background polling loop on start
 Focused messaging coverage:
 
 ```bash
-.\.venv\Scripts\python.exe -m pytest -q test_messaging_stack.py test_buyer_strategy_and_policy.py test_api_security.py
+.\.venv\Scripts\python.exe -m pytest -q test_messaging_stack.py test_buyer_strategy_and_policy.py test_api_security.py test_webform_and_sms_bridge.py
 ```
 
 ## Manual setup still required
@@ -138,4 +169,6 @@ Focused messaging coverage:
 - Twilio SendGrid dashboard configuration and public-key copy/paste
 - DNS / MX / Inbound Parse routing for `reply.otdzen.com`
 - real mailbox credentials for `quotes@otdzen.com` if IMAP fallback is used
+- OTDZEN-owned SMS numbers forwarded into the `TWILIO_MASKED_NUMBER_POOL`
+- deployed Playwright browser runtime if live webform submission is enabled
 - production secrets for `OTDZEN_API_INTERNAL_KEY`, `SENDGRID_API_KEY`, and mailbox credentials

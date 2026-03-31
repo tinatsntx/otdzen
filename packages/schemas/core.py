@@ -509,6 +509,8 @@ class MessageOut(BaseModel):
   body_html: str | None = None
   from_address: str | None = None
   to_address: str | None = None
+  external_from: str | None = None
+  external_to: str | None = None
   delivery_status: str | None = None
   parse_status: str | None = None
   raw_payload_path: str | None = None
@@ -516,6 +518,8 @@ class MessageOut(BaseModel):
   sent_at: datetime | None = None
   received_at: datetime | None = None
   policy_status: str | None = None
+  intent: str | None = None
+  parsed_entities_json: Dict[str, Any] = Field(default_factory=dict)
   attachments: list[MessageAttachmentOut] = Field(default_factory=list)
   delivery_events: list[EmailDeliveryEventOut] = Field(default_factory=list)
   dealer_tags: list[DealerEventTagOut] = Field(default_factory=list)
@@ -527,10 +531,139 @@ class ConversationOut(BaseModel):
   channel: str
   subject_line: str | None = None
   last_message_at: datetime | None = None
+  dealer_email: str | None = None
+  channel_strategy: str | None = None
+  preferred_record_channel: str | None = None
+  masked_number_binding_id: int | None = None
+  route_strategy_id: int | None = None
   dealer: Dict[str, Any] | None = None
   messages: list[MessageOut] = Field(default_factory=list)
   quotes: list[QuoteOut] = Field(default_factory=list)
   dealer_tags: list[DealerEventTagOut] = Field(default_factory=list)
+
+
+class DealerContactPointOut(BaseModel):
+    id: int
+    dealer_id: int
+    channel: str
+    label: str | None = None
+    contact_value: str | None = None
+    endpoint_url: str | None = None
+    contact_role: str | None = None
+    route_priority: int | None = None
+    score: float | None = None
+    discovery_source: str | None = None
+    metadata_json: Dict[str, Any] = Field(default_factory=dict)
+    is_active: bool = True
+    last_verified_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class RouteStrategyOut(BaseModel):
+    id: int
+    conversation_id: int | None = None
+    dealer_id: int | None = None
+    selected_contact_point_id: int | None = None
+    channel: str
+    strategy_type: str
+    score: float | None = None
+    rationale_json: List[str] = Field(default_factory=list)
+    policy_status: str | None = None
+    created_at: datetime | None = None
+
+
+class WebformRecipeCreate(BaseModel):
+    dealer_id: int | None = None
+    dealer_domain: str | None = None
+    form_url: str
+    version_label: str
+    recipe_json: Dict[str, Any] = Field(default_factory=dict)
+    active: bool = True
+
+
+class WebformRecipeOut(WebformRecipeCreate):
+    id: int
+    created_at: datetime | None = None
+
+
+class WebformAttemptOut(BaseModel):
+    id: int
+    conversation_id: int
+    dealer_id: int
+    dealer_contact_point_id: int | None = None
+    webform_recipe_id: int | None = None
+    provider: str
+    status: str
+    request_payload_json: Dict[str, Any] = Field(default_factory=dict)
+    result_json: Dict[str, Any] = Field(default_factory=dict)
+    screenshot_artifact_id: str | None = None
+    dom_artifact_id: str | None = None
+    submitted_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class MaskedNumberBindingOut(BaseModel):
+    id: int
+    conversation_id: int
+    dealer_id: int | None = None
+    buyer_id: int | None = None
+    provider: str
+    phone_number: str
+    external_number: str | None = None
+    status: str
+    metadata_json: Dict[str, Any] = Field(default_factory=dict)
+    allocated_at: datetime | None = None
+    released_at: datetime | None = None
+
+
+class SmsBridgeStateOut(BaseModel):
+    id: int
+    conversation_id: int
+    masked_number_binding_id: int | None = None
+    state: str
+    dealer_phone: str | None = None
+    salesperson_email: str | None = None
+    captured_vin: str | None = None
+    captured_stock_number: str | None = None
+    opt_out_at: datetime | None = None
+    handoff_completed_at: datetime | None = None
+    last_inbound_at: datetime | None = None
+    last_outbound_at: datetime | None = None
+    metadata_json: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class ContactEvidenceOut(BaseModel):
+    id: int
+    conversation_id: int | None = None
+    dealer_contact_point_id: int | None = None
+    webform_attempt_id: int | None = None
+    artifact_id: str | None = None
+    evidence_type: str
+    payload_json: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime | None = None
+
+
+class RouteStrategySelectRequest(BaseModel):
+    preferred_channel: str | None = None
+    force_contact_point_id: int | None = None
+
+
+class MaskedNumberAllocateRequest(BaseModel):
+    dealer_phone: str | None = None
+
+
+class WebformPrepareRequest(BaseModel):
+    contact_point_id: int | None = None
+    recipe_id: int | None = None
+    fields_json: Dict[str, Any] = Field(default_factory=dict)
+
+
+class WebformSubmitRequest(BaseModel):
+    contact_point_id: int | None = None
+    recipe_id: int | None = None
+    fields_json: Dict[str, Any] = Field(default_factory=dict)
 
 
 class ArtifactOut(BaseModel):

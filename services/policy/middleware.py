@@ -81,10 +81,48 @@ class PolicyService:
         *,
         subject: str | None,
         body: str | None,
+        channel: str | None = None,
+        has_prior_inbound: bool = True,
+        sms_opted_out: bool = False,
+        sms_handoff_complete: bool = False,
     ) -> PolicyEvalResponse:
+        normalized_channel = (channel or "email").strip().lower()
         normalized_subject = (subject or "").strip()
         normalized_body = (body or "").strip()
-        if not normalized_subject or not normalized_body:
+        if normalized_channel == "sms":
+            if not normalized_body:
+                return PolicyEvalResponse(
+                    allowed=False,
+                    reason="Outbound SMS is missing body text",
+                    severity="block",
+                    matched_terms=["body_text"],
+                    reasons=["missing_body_text"],
+                )
+            if sms_opted_out:
+                return PolicyEvalResponse(
+                    allowed=False,
+                    reason="Dealer opted out of SMS for this bridge",
+                    severity="block",
+                    matched_terms=["stop"],
+                    reasons=["sms_opt_out"],
+                )
+            if not has_prior_inbound:
+                return PolicyEvalResponse(
+                    allowed=False,
+                    reason="Cold outbound SMS is not allowed",
+                    severity="block",
+                    matched_terms=["cold_outbound_sms"],
+                    reasons=["sms_prior_inbound_required"],
+                )
+            if sms_handoff_complete and len(normalized_body) > 180:
+                return PolicyEvalResponse(
+                    allowed=False,
+                    reason="Long-form SMS negotiation is blocked after email handoff",
+                    severity="block",
+                    matched_terms=["handoff_complete"],
+                    reasons=["sms_bridge_handoff_complete"],
+                )
+        elif not normalized_subject or not normalized_body:
             missing_fields = []
             if not normalized_subject:
                 missing_fields.append("subject")
@@ -117,7 +155,7 @@ class PolicyService:
                     reasons=[f"buyer_approval_required:{gate_type.value}"],
                 )
 
-        if not disclosure_present(normalized_body):
+        if normalized_channel != "sms" and not disclosure_present(normalized_body):
             return PolicyEvalResponse(
                 allowed=True,
                 severity="inject",
