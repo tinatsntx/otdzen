@@ -3097,6 +3097,7 @@ async def get_messaging_health(
         )
     )
     return {
+        "provider": email_adapter.provider,
         "outbound_configured": email_adapter.is_configured(),
         "sendgrid_parse_enabled": email_adapter.parse_enabled,
         "imap_ingest_enabled": email_adapter.imap_enabled,

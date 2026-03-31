@@ -446,6 +446,7 @@ export default async function RequestDetailPage({
               </div>
 
               <div className="grid grid-cols-2 gap-3">
+                <Metric label="Provider" value={messagingHealth.provider.replace(/_/g, " ")} />
                 <Metric label="Outbound" value={messagingHealth.outbound_configured ? "Configured" : "Missing"} />
                 <Metric label="Reply mode" value={messagingHealth.reply_mode.replace(/_/g, " ")} />
                 <Metric label="Pending inbound" value={messagingHealth.pending_inbound_count.toString()} />

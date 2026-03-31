@@ -251,6 +251,7 @@ export interface AuditEventRecord {
 }
 
 export interface MessagingHealthRecord {
+  provider: string;
   outbound_configured: boolean;
   sendgrid_parse_enabled: boolean;
   imap_ingest_enabled: boolean;

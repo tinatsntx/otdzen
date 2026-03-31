@@ -2,7 +2,9 @@
 
 This repo now includes a production-oriented first pass of OTDZEN's dealer email stack:
 
-- SendGrid outbound send with non-PII `custom_args`
+- provider-agnostic mail facade with `SendGrid` and `PrivateEmail` implementations
+- Private Email SMTP/IMAP support for `quotes@otdzen.com`
+- SendGrid outbound support with non-PII `custom_args`
 - SendGrid Event Webhook delivery ingestion
 - SendGrid Inbound Parse ingestion
 - IMAP fallback ingestion for `quotes@otdzen.com`
@@ -21,6 +23,8 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 ```
 
 3. Copy `.env.example` to `.env` and fill in the required values.
+   - For the current production-oriented path, leave `OTDZEN_COMMS_PROVIDER=private_email` and configure the SMTP/IMAP credentials for `quotes@otdzen.com`.
+   - `SendGrid` remains available as an alternate provider for outbound plus webhook-based event tracking.
 4. Run database migrations:
 
 ```bash
@@ -44,6 +48,23 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 ```bash
 pnpm --dir apps/web dev
 ```
+
+## Mail providers
+
+OTDZEN now routes outbound and inbound mail through a provider facade:
+
+- `private_email`
+  - canonical v1 mailbox provider for `quotes@otdzen.com`
+  - outbound via SMTP on `mail.privateemail.com`
+  - inbound via IMAP on `mail.privateemail.com`
+- `sendgrid`
+  - alternate outbound provider with webhook verification and Parse support
+
+Provider selection rules:
+
+- if `OTDZEN_COMMS_PROVIDER` is set, that provider is used
+- otherwise OTDZEN prefers `private_email` when SMTP credentials are present
+- otherwise it falls back to `sendgrid`
 
 ## Dealer discovery fallback
 

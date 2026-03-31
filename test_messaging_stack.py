@@ -27,7 +27,7 @@ from packages.db.models import (
 )
 from packages.schemas.core import QuoteParseResult
 from services.api.main import app, email_adapter, poll_imap_inbox
-from services.messaging.adapter import ImapEnvelope, OutboundSendResult
+from services.messaging.adapter import ImapEnvelope, MessagingAdapter, OutboundSendResult, PrivateEmailProvider
 
 
 def _client() -> TestClient:
@@ -164,6 +164,87 @@ def test_send_message_allowed_and_persisted(monkeypatch):
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_private_email_provider_sends_via_smtp_with_trace_headers(monkeypatch):
+    captured: dict[str, object] = {}
+
+    class FakeSMTP:
+        def __init__(self, host: str, port: int, timeout: int):
+            captured["host"] = host
+            captured["port"] = port
+            captured["timeout"] = timeout
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def ehlo(self):
+            captured["ehlo"] = int(captured.get("ehlo", 0)) + 1
+
+        def starttls(self, context=None):
+            captured["starttls"] = context is not None
+
+        def login(self, username: str, password: str):
+            captured["login"] = (username, password)
+
+        def send_message(self, message):
+            captured["message"] = message
+            return {}
+
+    monkeypatch.setenv("EMAIL_FROM", "quotes@otdzen.com")
+    monkeypatch.setenv("EMAIL_FROM_NAME", "OTDZEN Buying Desk")
+    monkeypatch.setenv("EMAIL_REPLY_TO", "quotes@otdzen.com")
+    monkeypatch.setenv("SMTP_HOST", "mail.privateemail.com")
+    monkeypatch.setenv("SMTP_PORT", "587")
+    monkeypatch.setenv("SMTP_USERNAME", "quotes@otdzen.com")
+    monkeypatch.setenv("SMTP_PASSWORD", "super-secret")
+    monkeypatch.setenv("SMTP_USE_STARTTLS", "true")
+    monkeypatch.setenv("SMTP_USE_SSL", "false")
+    monkeypatch.setattr("services.messaging.adapter.smtplib.SMTP", FakeSMTP)
+
+    provider = PrivateEmailProvider()
+    monkeypatch.setattr(provider, "_append_to_sent_mailbox", lambda _raw_message: True)
+    result = asyncio.run(
+        provider.send_outbound(
+            to_address="sales@citytoyota.com",
+            subject="Dealer quote request",
+            body_text="Please send your best itemized out-the-door quote.",
+            conversation_id=7,
+            message_id=11,
+            dealer_id=3,
+            vehicle_request_id=19,
+        )
+    )
+
+    assert result.provider == "private_email"
+    assert result.response_payload["sent_mailbox_mirrored"] is True
+    assert captured["host"] == "mail.privateemail.com"
+    assert captured["port"] == 587
+    assert captured["login"] == ("quotes@otdzen.com", "super-secret")
+    assert captured["starttls"] is True
+
+    message = captured["message"]
+    assert message["X-OTDZEN-Conversation-ID"] == "7"
+    assert message["X-OTDZEN-Message-ID"] == "11"
+    assert message["X-OTDZEN-Dealer-ID"] == "3"
+    assert message["X-OTDZEN-Vehicle-Request-ID"] == "19"
+    assert result.request_payload["headers"]["X-OTDZEN-Comms-Provider"] == "private_email"
+
+
+def test_email_adapter_prefers_private_email_when_configured(monkeypatch):
+    monkeypatch.delenv("OTDZEN_COMMS_PROVIDER", raising=False)
+    monkeypatch.setenv("EMAIL_FROM", "quotes@otdzen.com")
+    monkeypatch.setenv("SMTP_HOST", "mail.privateemail.com")
+    monkeypatch.setenv("SMTP_USERNAME", "quotes@otdzen.com")
+    monkeypatch.setenv("SMTP_PASSWORD", "super-secret")
+
+    adapter = MessagingAdapter()
+
+    assert adapter.provider == "private_email"
+    assert adapter.reply_to_address(5) == "quotes@otdzen.com"
 
 
 def test_event_webhook_updates_message_status(monkeypatch):
