@@ -9,7 +9,10 @@ import {
   Upload,
   Waypoints,
 } from "lucide-react";
-import BrandMark from "@/components/BrandMark";
+import { ArticleCard } from "@/components/ArticleCard";
+import { MarketingFooter } from "@/components/MarketingFooter";
+import { MarketingHeader } from "@/components/MarketingHeader";
+import { getFeaturedArticles } from "@/lib/articles";
 import {
   ButtonLink,
   FeatureCard,
@@ -89,57 +92,12 @@ const pricingTiers = [
   },
 ];
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const featuredArticles = await getFeaturedArticles();
+
   return (
     <div className="pb-16">
-      <header className="sticky top-0 z-40 border-b border-[var(--border-soft)] bg-[rgba(249,252,252,0.88)] backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[80rem] items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-3">
-            <BrandMark className="h-11 w-11" />
-            <div>
-              <p className="text-lg font-semibold tracking-tight text-[var(--brand-navy)]">
-                OTD<span className="text-[var(--brand-teal)]">ZEN</span>
-              </p>
-              <p className="text-xs uppercase tracking-[0.18em] text-[var(--brand-slate)]">
-                Buyer-side AI negotiation
-              </p>
-            </div>
-          </Link>
-
-          <div className="flex items-center gap-3 lg:hidden">
-            <Link
-              href="/auth?next=/app"
-              className="text-sm font-medium text-[var(--brand-slate)] transition hover:text-[var(--brand-navy)]"
-            >
-              Sign in
-            </Link>
-            <ButtonLink href="/auth?next=/app/requests/new" size="sm">
-              Upload
-            </ButtonLink>
-          </div>
-
-          <nav className="hidden items-center gap-6 lg:flex">
-            <Link href="#product" className="text-sm font-medium text-[var(--brand-slate)] transition hover:text-[var(--brand-navy)]">
-              Product
-            </Link>
-            <Link href="#how-it-works" className="text-sm font-medium text-[var(--brand-slate)] transition hover:text-[var(--brand-navy)]">
-              How it works
-            </Link>
-            <Link href="#pricing" className="text-sm font-medium text-[var(--brand-slate)] transition hover:text-[var(--brand-navy)]">
-              Pricing
-            </Link>
-            <Link href="#trust" className="text-sm font-medium text-[var(--brand-slate)] transition hover:text-[var(--brand-navy)]">
-              Trust
-            </Link>
-            <Link href="/auth?next=/app" className="text-sm font-medium text-[var(--brand-slate)] transition hover:text-[var(--brand-navy)]">
-              Sign in
-            </Link>
-            <ButtonLink href="/auth?next=/app/requests/new" size="sm">
-              Upload my quote
-            </ButtonLink>
-          </nav>
-        </div>
-      </header>
+      <MarketingHeader activeSection="home" />
 
       <main>
         <section className="mx-auto grid max-w-[80rem] gap-12 px-4 pb-16 pt-12 sm:px-6 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:px-8 lg:pb-24 lg:pt-20">
@@ -163,10 +121,10 @@ export default function LandingPage() {
                 Start Autopilot Buy
               </ButtonLink>
               <Link
-                href="#how-it-works"
+                href="/articles"
                 className="inline-flex items-center gap-2 text-sm font-medium text-[var(--brand-navy)] transition hover:text-[var(--brand-teal)]"
               >
-                See how it works
+                Browse buyer guides
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
@@ -387,6 +345,28 @@ export default function LandingPage() {
           </div>
         </section>
 
+        <section id="articles" className="mx-auto max-w-[80rem] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+          <SectionHeader
+            eyebrow="Buyer guides"
+            title="Practical articles for cleaner pricing, calmer negotiation, and smarter decisions."
+            description="The OTDZEN article library turns the same buyer-side principles in the product into concrete how-tos you can use before you contact a dealer or sign paperwork."
+            actions={
+              <ButtonLink href="/articles" tone="secondary">
+                See all articles
+              </ButtonLink>
+            }
+          />
+          <div className="mt-10 grid gap-5 lg:grid-cols-3">
+            {featuredArticles.map((article, index) => (
+              <ArticleCard
+                key={article.slug}
+                article={article}
+                featured={index === 0}
+              />
+            ))}
+          </div>
+        </section>
+
         <section id="pricing" className="mx-auto max-w-[80rem] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
           <SectionHeader
             eyebrow="Pricing"
@@ -407,31 +387,7 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="border-t border-[var(--border-soft)] bg-white/70">
-        <div className="mx-auto flex max-w-[80rem] flex-col gap-6 px-4 py-8 text-sm text-[var(--brand-slate)] sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
-          <div className="flex items-center gap-3">
-            <BrandMark className="h-10 w-10" />
-            <p>Calm, buyer-side AI negotiation for clean out-the-door offers.</p>
-          </div>
-          <div className="flex flex-wrap gap-4">
-            <Link href="#product" className="transition hover:text-[var(--brand-navy)]">
-              Product
-            </Link>
-            <Link href="#pricing" className="transition hover:text-[var(--brand-navy)]">
-              Pricing
-            </Link>
-            <Link href="#trust" className="transition hover:text-[var(--brand-navy)]">
-              Trust
-            </Link>
-            <Link href="/auth?next=/app" className="transition hover:text-[var(--brand-navy)]">
-              Buyer Access
-            </Link>
-            <a href="mailto:quotes@otdzen.com" className="transition hover:text-[var(--brand-navy)]">
-              Contact
-            </a>
-          </div>
-        </div>
-      </footer>
+      <MarketingFooter />
     </div>
   );
 }

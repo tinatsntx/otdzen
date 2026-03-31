@@ -1,0 +1,35 @@
+import Link from "next/link";
+import BrandMark from "@/components/BrandMark";
+
+export function MarketingFooter() {
+  return (
+    <footer className="border-t border-[var(--border-soft)] bg-white/70">
+      <div className="mx-auto flex max-w-[80rem] flex-col gap-6 px-4 py-8 text-sm text-[var(--brand-slate)] sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+        <div className="flex items-center gap-3">
+          <BrandMark className="h-10 w-10" />
+          <p>Calm, buyer-side AI negotiation for clean out-the-door offers.</p>
+        </div>
+        <div className="flex flex-wrap gap-4">
+          <Link href="/#product" className="transition hover:text-[var(--brand-navy)]">
+            Product
+          </Link>
+          <Link href="/#pricing" className="transition hover:text-[var(--brand-navy)]">
+            Pricing
+          </Link>
+          <Link href="/#trust" className="transition hover:text-[var(--brand-navy)]">
+            Trust
+          </Link>
+          <Link href="/articles" className="transition hover:text-[var(--brand-navy)]">
+            Articles
+          </Link>
+          <Link href="/auth?next=/app" className="transition hover:text-[var(--brand-navy)]">
+            Buyer Access
+          </Link>
+          <a href="mailto:quotes@otdzen.com" className="transition hover:text-[var(--brand-navy)]">
+            Contact
+          </a>
+        </div>
+      </div>
+    </footer>
+  );
+}
