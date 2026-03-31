@@ -460,11 +460,11 @@ export default function NewRequestPage() {
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (buyerSessionStatus !== "present") {
-      alert("Buyer sign-in is required before starting a deal rescue request.");
+      alert("Buyer sign-in is required before starting a request.");
       return;
     }
     if (!canSubmitRequest) {
-      alert("Complete the make, model, trim, and pricing fields before starting a deal rescue request.");
+      alert("Complete the make, model, trim, and pricing fields before starting a request.");
       return;
     }
     setLoading(true);
@@ -517,40 +517,40 @@ export default function NewRequestPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl py-8 animate-in fade-in slide-in-from-bottom-4 duration-1000">
-      <Link href="/app" className="mb-8 inline-flex items-center text-sm font-medium text-slate-400 transition hover:text-white">
+    <div className="mx-auto max-w-4xl py-8">
+      <Link href="/app" className="mb-8 inline-flex items-center text-sm font-medium text-[var(--brand-slate)] transition hover:text-[var(--brand-navy)]">
         <ArrowLeft className="mr-2 h-4 w-4" />
-        Back to Dashboard
+        Back to overview
       </Link>
 
       <div className="mb-8">
         <p className="mb-2 text-xs font-semibold uppercase tracking-[0.26em] text-[var(--brand-teal)]">
-          New-car Deal Rescue intake
+          New request
         </p>
-        <h1 className="mb-2 flex items-center gap-3 text-3xl font-bold tracking-tight text-white">
+        <h1 className="mb-2 flex items-center gap-3 text-3xl font-semibold tracking-tight text-[var(--brand-navy)]">
           <CarFront className="h-8 w-8 text-[var(--brand-teal)]" />
           Create Vehicle Request
         </h1>
-        <p className="text-lg text-slate-300">
+        <p className="max-w-3xl text-lg leading-8 text-[var(--brand-slate)]">
           Define the exact new vehicle, your clean target OTD, and the search radius. OTDZEN will
           bootstrap dealer threads, rescue incoming quotes, and compute a deterministic strategy.
         </p>
       </div>
 
-      <div className="rounded-[2rem] border border-white/10 bg-[rgba(15,23,42,0.78)] p-8 backdrop-blur-md">
-        <div className="mb-6 rounded-[1.5rem] border border-white/10 bg-white/5 p-4 text-sm text-slate-300">
-          <p className="font-semibold text-white">Catalog-assisted intake</p>
-          <p className="mt-2 text-slate-400">
+      <div className="rounded-[2rem] border border-[var(--border-soft)] bg-white p-8 shadow-[0_24px_60px_rgba(15,23,42,0.08)]">
+        <div className="mb-6 rounded-[1.5rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-4 text-sm text-[var(--brand-slate)]">
+          <p className="font-semibold text-[var(--brand-navy)]">Catalog-assisted intake</p>
+          <p className="mt-2 leading-7 text-[var(--brand-slate)]">
             OTDZEN keeps the make list to major U.S. consumer brands, then refreshes models from the live NHTSA catalog. Your purchase state is required so dealer sourcing starts in the right market.
           </p>
         </div>
 
         {buyerSessionStatus === "missing" ? (
-          <div className="mb-6 rounded-[1.5rem] border border-amber-300/20 bg-amber-300/10 p-4 text-sm text-amber-100">
+          <div className="mb-6 rounded-[1.5rem] border border-[rgba(217,119,6,0.18)] bg-[rgba(245,158,11,0.12)] p-4 text-sm text-[#92400e]">
             <p>Buyer sign-in is required for live catalog suggestions, pricing research, and request creation.</p>
             <Link
               href="/auth?next=/app/requests/new"
-              className="mt-3 inline-flex items-center rounded-full border border-amber-200/30 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-amber-50 transition hover:border-amber-100/50 hover:text-white"
+              className="mt-3 inline-flex items-center rounded-full border border-[rgba(217,119,6,0.22)] px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#92400e] transition hover:border-[rgba(217,119,6,0.35)] hover:text-[#78350f]"
             >
               Open Buyer Access
             </Link>
@@ -558,7 +558,7 @@ export default function NewRequestPage() {
         ) : null}
 
         {catalogError ? (
-          <div className="mb-6 rounded-[1.5rem] border border-amber-300/20 bg-amber-300/10 p-4 text-sm text-amber-100">
+          <div className="mb-6 rounded-[1.5rem] border border-[rgba(217,119,6,0.18)] bg-[rgba(245,158,11,0.12)] p-4 text-sm text-[#92400e]">
             {catalogError}
           </div>
         ) : null}
@@ -859,11 +859,11 @@ export default function NewRequestPage() {
           </div>
 
           {buyerSessionStatus === "present" && (shouldShowPricingGuide(formData) || pricingLoading || pricingGuidance || pricingError) ? (
-            <div className="min-h-[18rem] rounded-[1.5rem] border border-[var(--brand-teal)]/20 bg-[rgba(18,181,203,0.08)] p-5 text-sm text-slate-200">
+            <div className="min-h-[18rem] rounded-[1.5rem] border border-[rgba(18,181,203,0.18)] bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(234,246,248,0.98))] p-5 text-sm text-[var(--brand-slate)]">
               <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
                 <div>
-                  <p className="font-semibold text-white">AI pricing guide</p>
-                  <p className="text-slate-400">
+                  <p className="font-semibold text-[var(--brand-navy)]">AI pricing guide</p>
+                  <p className="text-[var(--brand-slate)]">
                     Editable intake suggestions based on current U.S. web research, prioritizing dealers in your selected state and radius.
                   </p>
                 </div>
@@ -881,27 +881,27 @@ export default function NewRequestPage() {
               </div>
 
               {pricingRefreshing ? (
-                <div className="mt-4 rounded-2xl border border-[var(--brand-teal)]/20 bg-black/20 px-4 py-3 text-sm text-slate-300">
+                <div className="mt-4 rounded-2xl border border-[rgba(18,181,203,0.18)] bg-white px-4 py-3 text-sm text-[var(--brand-slate)]">
                   Refreshing pricing guidance for {formData.year_range} {formData.make} {formData.model} {formData.trim}.
                   The current numbers stay visible until the latest research finishes.
                 </div>
               ) : null}
 
               {!formData.trim ? (
-                <p className="mt-3 text-sm text-slate-300">
+                <p className="mt-3 text-sm text-[var(--brand-slate)]">
                   Select one of the trim suggestions above to generate pricing guidance for the client.
                 </p>
               ) : null}
 
               {pricingCardLoading ? (
-                <div className="mt-4 rounded-2xl border border-[var(--brand-teal)]/20 bg-black/20 p-4">
+                <div className="mt-4 rounded-2xl border border-[rgba(18,181,203,0.18)] bg-white p-4">
                   <div className="flex items-start gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--brand-teal)]/12 text-[var(--brand-teal)]">
                       <LoaderCircle className="h-5 w-5 animate-spin" />
                     </div>
                     <div>
-                      <p className="font-medium text-white">Researching live pricing guidance</p>
-                      <p className="text-sm text-slate-400">
+                      <p className="font-medium text-[var(--brand-navy)]">Researching live pricing guidance</p>
+                      <p className="text-sm text-[var(--brand-slate)]">
                         Checking current sources for {formData.year_range} {formData.make} {formData.model} {formData.trim}.
                       </p>
                     </div>
@@ -920,22 +920,22 @@ export default function NewRequestPage() {
               ) : null}
 
               {pricingGuidance?.resolved_trim ? (
-                <p className="mt-3 text-sm text-slate-300">
-                  Pricing basis trim: <span className="text-white">{pricingGuidance.resolved_trim}</span>
+                <p className="mt-3 text-sm text-[var(--brand-slate)]">
+                  Pricing basis trim: <span className="text-[var(--brand-navy)]">{pricingGuidance.resolved_trim}</span>
                 </p>
               ) : null}
 
               {pricingGuidance?.suggested_msrp_cap !== null || pricingGuidance?.suggested_target_otd !== null ? (
                 <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                  <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-                    <p className="text-xs uppercase tracking-[0.22em] text-slate-400">Suggested MSRP Cap</p>
-                    <p className="mt-2 text-2xl font-semibold text-white">
+                  <div className="rounded-2xl border border-[var(--border-soft)] bg-white p-4">
+                    <p className="text-xs uppercase tracking-[0.22em] text-[var(--brand-slate)]">Suggested MSRP Cap</p>
+                    <p className="mt-2 text-2xl font-semibold text-[var(--brand-navy)]">
                       {formatSuggestedMoney(pricingGuidance?.suggested_msrp_cap)}
                     </p>
                   </div>
-                  <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-                    <p className="text-xs uppercase tracking-[0.22em] text-slate-400">Suggested Target Clean OTD</p>
-                    <p className="mt-2 text-2xl font-semibold text-white">
+                  <div className="rounded-2xl border border-[var(--border-soft)] bg-white p-4">
+                    <p className="text-xs uppercase tracking-[0.22em] text-[var(--brand-slate)]">Suggested Target Clean OTD</p>
+                    <p className="mt-2 text-2xl font-semibold text-[var(--brand-navy)]">
                       {formatSuggestedMoney(pricingGuidance?.suggested_target_otd)}
                     </p>
                   </div>
@@ -958,7 +958,7 @@ export default function NewRequestPage() {
                       href={source.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="rounded-full border border-white/10 bg-black/20 px-3 py-1.5 text-xs text-slate-200 transition hover:border-[var(--brand-teal)]/40 hover:text-white"
+                      className="rounded-full border border-[var(--border-soft)] bg-white px-3 py-1.5 text-xs text-[var(--brand-slate)] transition hover:border-[var(--brand-teal)]/40 hover:text-[var(--brand-navy)]"
                     >
                       {source.title}
                     </a>
@@ -976,7 +976,7 @@ export default function NewRequestPage() {
             </div>
           ) : null}
 
-          <div className="my-8 h-px bg-white/5" />
+          <div className="my-8 h-px bg-[var(--border-soft)]" />
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <Field label="Drivetrain" help="Optional, but useful for filtering inventory and quotes.">
@@ -1068,9 +1068,9 @@ export default function NewRequestPage() {
             </Field>
           </div>
 
-          <div className="rounded-[1.5rem] border border-white/10 bg-white/5 p-4 text-sm text-slate-300">
-            <p className="font-semibold text-white">What happens next</p>
-            <ul className="mt-3 space-y-2 text-slate-400">
+          <div className="rounded-[1.5rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-4 text-sm text-[var(--brand-slate)]">
+            <p className="font-semibold text-[var(--brand-navy)]">What happens next</p>
+            <ul className="mt-3 space-y-2 text-[var(--brand-slate)]">
               <li>OTDZEN creates dealer conversations and policy-safe opening outreach.</li>
               <li>Uploads and inbound replies get parsed into a clean OTD compare table.</li>
               <li>The strategy engine computes a target range, strong-deal threshold, walk-away line, and next counter.</li>
@@ -1080,13 +1080,13 @@ export default function NewRequestPage() {
           <button
             type="submit"
             disabled={loading || !canSubmitRequest}
-            className="w-full rounded-[1.4rem] border border-[var(--brand-teal)]/30 bg-[linear-gradient(135deg,rgba(18,181,203,0.3),rgba(18,181,203,0.16))] py-4 text-lg font-semibold text-white transition hover:bg-[linear-gradient(135deg,rgba(18,181,203,0.38),rgba(18,181,203,0.2))] disabled:cursor-not-allowed disabled:opacity-50"
+            className="w-full rounded-[1.4rem] border border-transparent bg-[var(--brand-teal)] py-4 text-lg font-semibold text-white transition hover:bg-[#0fa6bb] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading
-              ? "Starting Deal Rescue..."
+              ? "Starting request..."
               : buyerSessionStatus !== "present"
                 ? "Buyer Sign-In Required"
-                : "Start Deal Rescue"}
+                : "Start request"}
           </button>
         </form>
       </div>
@@ -1105,19 +1105,19 @@ function Field({
 }) {
   return (
     <div className="space-y-2">
-      <label className="text-sm font-medium text-slate-300">{label}</label>
+      <label className="text-sm font-medium text-[var(--brand-navy)]">{label}</label>
       {children}
-      {help ? <p className="text-xs text-slate-500">{help}</p> : null}
+      {help ? <p className="text-xs leading-6 text-[var(--brand-slate)]">{help}</p> : null}
     </div>
   );
 }
 
 function LoadingSuggestionCard({ label }: { label: string }) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-      <p className="text-xs uppercase tracking-[0.22em] text-slate-400">{label}</p>
-      <div className="mt-3 h-8 w-36 animate-pulse rounded-full bg-white/10" />
-      <div className="mt-2 h-3 w-24 animate-pulse rounded-full bg-white/5" />
+    <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-muted)] p-4">
+      <p className="text-xs uppercase tracking-[0.22em] text-[var(--brand-slate)]">{label}</p>
+      <div className="mt-3 h-8 w-36 animate-pulse rounded-full bg-white" />
+      <div className="mt-2 h-3 w-24 animate-pulse rounded-full bg-[rgba(15,23,42,0.08)]" />
     </div>
   );
 }
@@ -1180,4 +1180,4 @@ function parseConstraintInput(value: string) {
 }
 
 const inputClassName =
-  "w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-2.5 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]";
+  "w-full rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-ice)] px-4 py-2.5 text-[var(--brand-navy)] transition focus:border-[rgba(18,181,203,0.35)] focus:outline-none focus:ring-2 focus:ring-[rgba(18,181,203,0.14)]";

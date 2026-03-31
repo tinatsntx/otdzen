@@ -1,5 +1,6 @@
 .env
 .venv/
+node_modules/
 __pycache__/
 *.pyc
 *.err.log
@@ -7,7 +8,6 @@ __pycache__/
 otdzen.db
 .playwright-cli/
 
-apps/web/node_modules/
 apps/web/.next/
 
 brand-kit-page*.png

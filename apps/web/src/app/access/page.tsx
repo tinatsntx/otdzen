@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
 import BrandMark from "@/components/BrandMark";
-import {
-  sanitizeNextPath,
-  usesPasswordOperatorLogin,
-} from "@/lib/operator-auth";
+import { sanitizeNextPath, usesPasswordOperatorLogin } from "@/lib/operator-auth";
+import { PrimaryButton, Surface } from "@otdzen/ui";
 
 export const metadata: Metadata = {
   title: "Staff/Admin Access | OTDZEN",
-  description: "Private staff and admin access gate for the OTDZEN control surface.",
+  description: "Private staff and admin access gate for the OTDZEN operations workspace.",
 };
 
 export const dynamic = "force-dynamic";
@@ -23,85 +21,95 @@ export default async function AccessPage({
   const usesNamedAccounts = usesPasswordOperatorLogin();
 
   return (
-    <div className="mx-auto flex min-h-[70vh] max-w-lg items-center justify-center">
-      <div className="w-full rounded-[2rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-8 shadow-[0_24px_80px_rgba(7,20,42,0.32)] backdrop-blur-xl">
-        <div className="mb-8 flex items-center gap-4">
-          <BrandMark />
+    <div className="flex min-h-screen items-center justify-center px-4 py-10">
+      <div className="w-full max-w-md space-y-5">
+        <div className="flex items-center gap-3">
+          <BrandMark className="h-11 w-11" />
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-teal)]">
-              Private staff/admin access
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
+              Internal route
             </p>
-            <h1 className="mt-1 text-2xl font-semibold text-white">Unlock the staff control surface</h1>
+            <h1 className="text-2xl font-semibold tracking-tight text-[var(--brand-navy)]">
+              Staff and admin access
+            </h1>
           </div>
         </div>
 
-        <p className="mb-6 text-sm leading-7 text-slate-300">
-          This is the internal staff/admin login, not the buyer workspace. Sign in here to reach the
-          private app for request intake, quote review, conversations, and approvals.
-        </p>
+        <Surface tone="default" padding="lg">
+          <p className="text-sm leading-7 text-[var(--brand-slate)]">
+            This route is for internal request operations and diagnostics. It is intentionally kept
+            separate from the buyer-facing sign-in flow.
+          </p>
 
-        <form action="/api/operator-session" method="post" className="space-y-5">
-          <input type="hidden" name="next" value={nextPath} />
-          {usesNamedAccounts ? (
-            <>
-              <div className="space-y-2">
-                <label htmlFor="email" className="text-sm font-medium text-slate-300">
-                  Staff email
-                </label>
+          <form action="/api/operator-session" method="post" className="mt-6 space-y-4">
+            <input type="hidden" name="next" value={nextPath} />
+            {usesNamedAccounts ? (
+              <>
+                <Field label="Staff email">
+                  <input
+                    id="email"
+                    name="email"
+                    type="email"
+                    required
+                    autoFocus
+                    autoComplete="username"
+                    className={inputClassName}
+                  />
+                </Field>
+                <Field label="Password">
+                  <input
+                    id="password"
+                    name="password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    className={inputClassName}
+                  />
+                </Field>
+              </>
+            ) : (
+              <Field label="Staff passcode">
                 <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  required
-                  autoFocus
-                  autoComplete="username"
-                  className="w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]"
-                />
-              </div>
-              <div className="space-y-2">
-                <label htmlFor="password" className="text-sm font-medium text-slate-300">
-                  Password
-                </label>
-                <input
-                  id="password"
-                  name="password"
+                  id="passcode"
+                  name="passcode"
                   type="password"
                   required
-                  autoComplete="current-password"
-                  className="w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]"
+                  autoFocus
+                  className={inputClassName}
                 />
+              </Field>
+            )}
+
+            {hasError ? (
+              <div className="rounded-[1.25rem] border border-[rgba(220,38,38,0.16)] bg-[rgba(239,68,68,0.08)] px-4 py-3 text-sm text-[#991b1b]">
+                {usesNamedAccounts ? "The staff credentials were not accepted." : "The staff passcode was not accepted."}
               </div>
-            </>
-          ) : (
-            <div className="space-y-2">
-              <label htmlFor="passcode" className="text-sm font-medium text-slate-300">
-                Staff passcode
-              </label>
-              <input
-                id="passcode"
-                name="passcode"
-                type="password"
-                required
-                autoFocus
-                className="w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]"
-              />
-            </div>
-          )}
+            ) : null}
 
-          {hasError ? (
-            <p className="rounded-2xl border border-rose-400/25 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">
-              {usesNamedAccounts ? "The staff credentials were not accepted." : "The staff passcode was not accepted."}
-            </p>
-          ) : null}
-
-          <button
-            type="submit"
-            className="w-full rounded-[1.4rem] border border-[var(--brand-teal)]/30 bg-[linear-gradient(135deg,rgba(18,181,203,0.3),rgba(18,181,203,0.16))] py-3 text-sm font-semibold text-white transition hover:bg-[linear-gradient(135deg,rgba(18,181,203,0.38),rgba(18,181,203,0.2))]"
-          >
-            Continue
-          </button>
-        </form>
+            <PrimaryButton type="submit" fullWidth>
+              Continue
+            </PrimaryButton>
+          </form>
+        </Surface>
       </div>
     </div>
   );
 }
+
+function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="block space-y-2">
+      <span className="text-sm font-medium text-[var(--brand-navy)]">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+const inputClassName =
+  "w-full rounded-[1.15rem] border border-[var(--border-soft)] bg-[var(--surface-ice)] px-4 py-3 text-[var(--brand-navy)] transition focus:border-[rgba(18,181,203,0.4)] focus:outline-none focus:ring-2 focus:ring-[rgba(18,181,203,0.14)]";
