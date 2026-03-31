@@ -32,6 +32,9 @@ It does **not** yet satisfy the v1 acceptance criteria from the action plan.
   - only falls back to an LLM parser if explicitly enabled with `OTDZEN_ENABLE_LLM_PARSER`
 - improved inbound email persistence:
   - quote records now store normalized fee buckets instead of only total OTD
+- wired in the March 31 email dealer-tag taxonomy handoff:
+  - inbound messages now persist dealer tactic tags at the message level and roll them up to the conversation
+  - primary tactic tags can auto-draft the next deterministic email instead of always defaulting to the generic counter path
 - converted the old manual-script tests into real unit tests for the parser path
 
 ## Current Product Milestone

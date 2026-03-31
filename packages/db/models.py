@@ -197,6 +197,7 @@ class DealerEventTag(Base):
     __tablename__ = "dealer_event_tags"
     id = Column(Integer, primary_key=True, index=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"))
+    message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
     quote_id = Column(Integer, ForeignKey("quotes.id"), nullable=True)
     tag = Column(String)
     confidence = Column(Float)

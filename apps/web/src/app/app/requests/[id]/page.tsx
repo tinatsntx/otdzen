@@ -314,6 +314,19 @@ export default async function RequestDetailPage({
                     </div>
 
                     <div className="space-y-6 p-4 sm:p-6">
+                      {conversation.dealer_tags.length > 0 ? (
+                        <div className="rounded-[1.2rem] border border-white/10 bg-black/20 p-4">
+                          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Conversation tags</p>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {conversation.dealer_tags.map((tag) => (
+                              <span key={tag.id} className={dealerTagBadgeClassName(tag.category, tag.auto_applied)}>
+                                {formatDealerTagLabel(tag.board_square, tag.tag)} ({Math.round(tag.confidence * 100)}%)
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
                       {latestQuote ? (
                         <div className="grid gap-3 rounded-[1.2rem] border border-white/10 bg-white/[0.03] p-4 md:grid-cols-4">
                           <Metric label="Vehicle" value={formatMoney(latestQuote.vehicle_price)} />
@@ -359,6 +372,16 @@ export default async function RequestDetailPage({
                                 </span>
                               ) : null}
                             </div>
+
+                            {message.dealer_tags.length > 0 ? (
+                              <div className="mt-3 flex flex-wrap gap-2">
+                                {message.dealer_tags.map((tag) => (
+                                  <span key={tag.id} className={dealerTagBadgeClassName(tag.category, tag.auto_applied)}>
+                                    {formatDealerTagLabel(tag.board_square, tag.tag)}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : null}
 
                             {message.attachments.length > 0 ? (
                               <div className="mt-3 space-y-2">
@@ -750,6 +773,26 @@ function formatDeliveryStatusLabel(value: string) {
 
 function formatParseStatusLabel(value: string) {
   return value.replace(/_/g, " ");
+}
+
+function formatDealerTagLabel(boardSquare: string | null, tag: string) {
+  return boardSquare ?? tag.replace(/_/g, " ");
+}
+
+function dealerTagBadgeClassName(category: string | null, autoApplied: boolean) {
+  const base = "inline-flex rounded-full border px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em]";
+  const palette: Record<string, string> = {
+    add_on_pressure: "border-rose-300/20 bg-rose-300/10 text-rose-100",
+    quote_quality: "border-amber-300/20 bg-amber-300/10 text-amber-100",
+    channel_push: "border-sky-300/20 bg-sky-300/10 text-sky-100",
+    anchoring: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
+    identity: "border-fuchsia-300/20 bg-fuchsia-300/10 text-fuchsia-100",
+    routing: "border-indigo-300/20 bg-indigo-300/10 text-indigo-100",
+    qualification: "border-emerald-300/20 bg-emerald-300/10 text-emerald-100",
+    friction: "border-white/10 bg-white/5 text-slate-300",
+  };
+  const emphasis = autoApplied ? "" : " opacity-70";
+  return `${base} ${palette[category ?? ""] ?? palette.friction}${emphasis}`;
 }
 
 function statusBadgeClassName(value: string, kind: "delivery" | "parse") {

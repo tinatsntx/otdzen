@@ -14,7 +14,17 @@ from packages.core.enums import (
     RequestStatus,
 )
 from packages.db.database import Base, get_db
-from packages.db.models import Artifact, Buyer, Conversation, Dealer, EmailDeliveryEvent, Message, MessageAttachment, VehicleRequest
+from packages.db.models import (
+    Artifact,
+    Buyer,
+    Conversation,
+    Dealer,
+    DealerEventTag,
+    EmailDeliveryEvent,
+    Message,
+    MessageAttachment,
+    VehicleRequest,
+)
 from packages.schemas.core import QuoteParseResult
 from services.api.main import app, email_adapter, poll_imap_inbox
 from services.messaging.adapter import ImapEnvelope, OutboundSendResult
@@ -421,6 +431,129 @@ def test_low_confidence_parse_sets_needs_clarification(monkeypatch):
                 messages = result.scalars().all()
                 assert len(messages) == 1
                 assert messages[0].parse_status == "needs_clarification"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_inbound_match_offer_claim_persists_tags_and_drafts_follow_up():
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+            response = client.post(
+                "/api/webhooks/inbound-email",
+                json={
+                    "to": "dealer+1@reply.otdzen.com",
+                    "from": "sales@citytoyota.com",
+                    "subject": "Re: OTD request",
+                    "text": (
+                        "We will match any offer you have. Send us the competitor quote. "
+                        "Our current stock 4512 OTD is $41,250."
+                    ),
+                },
+            )
+            assert response.status_code == 200
+            assert response.json()["status"] == "needs_clarification"
+
+            conversation_response = client.get("/api/conversations/1", headers=_buyer_headers())
+            assert conversation_response.status_code == 200
+            payload = conversation_response.json()
+            assert any(tag["tag"] == "match_any_offer_claim" for tag in payload["dealer_tags"])
+
+            inbound_message = next(message for message in payload["messages"] if message["direction"] == "inbound")
+            assert inbound_message["parse_status"] == "needs_clarification"
+            assert any(tag["tag"] == "match_any_offer_claim" for tag in inbound_message["dealer_tags"])
+
+            outbound_draft = next(message for message in payload["messages"] if message["direction"] == "outbound")
+            assert "Happy to compare written offers." in (outbound_draft["body_text"] or "")
+            assert outbound_draft["sent_at"] is None
+
+            async with session_factory() as session:
+                tag_result = await session.execute(select(DealerEventTag).order_by(DealerEventTag.id.asc()))
+                tags = tag_result.scalars().all()
+                assert len(tags) >= 1
+                assert tags[0].message_id is not None
+                assert any(tag.tag == "match_any_offer_claim" for tag in tags)
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_inbound_primary_tag_overrides_counter_with_tag_follow_up():
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+            response = client.post(
+                "/api/webhooks/inbound-email",
+                json={
+                    "to": "dealer+1@reply.otdzen.com",
+                    "from": "sales@citytoyota.com",
+                    "subject": "Re: OTD request",
+                    "text": (
+                        "Vehicle price $38,000. Mandatory protection package $3,200. Doc fee $150. Tax $2,000. "
+                        "OTD $43,350. These add-ons are mandatory and already installed."
+                    ),
+                },
+            )
+            assert response.status_code == 200
+            assert response.json()["status"] == "processed"
+
+            async with session_factory() as session:
+                tag_result = await session.execute(
+                    select(DealerEventTag).where(DealerEventTag.tag == "mandatory_add_on_package")
+                )
+                tags = tag_result.scalars().all()
+                assert len(tags) == 1
+
+                message_result = await session.execute(
+                    select(Message).where(Message.direction == MessageDirection.OUTBOUND).order_by(Message.id.asc())
+                )
+                outbound_messages = message_result.scalars().all()
+                assert len(outbound_messages) == 1
+                assert "Please itemize each mandatory dealer-installed product" in (outbound_messages[0].body_text or "")
+                assert "The buyer is prepared to move at" not in (outbound_messages[0].body_text or "")
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

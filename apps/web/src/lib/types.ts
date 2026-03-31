@@ -124,6 +124,7 @@ export interface MessageRecord {
   policy_status: string | null;
   attachments: MessageAttachmentRecord[];
   delivery_events: DeliveryEventRecord[];
+  dealer_tags: DealerTagRecord[];
 }
 
 export interface QuoteRecord {
@@ -156,6 +157,23 @@ export interface ConversationRecord {
   dealer: DealerRecord | null;
   messages: MessageRecord[];
   quotes: QuoteRecord[];
+  dealer_tags: DealerTagRecord[];
+}
+
+export interface DealerTagRecord {
+  id: number;
+  tag: string;
+  board_square: string | null;
+  email_applicability: string | null;
+  category: string | null;
+  confidence: number;
+  auto_applied: boolean;
+  evidence_ref: string | null;
+  recommended_next_reply: string | null;
+  internal_action: string | null;
+  message_id: number | null;
+  quote_id: number | null;
+  created_at: string | null;
 }
 
 export interface DeliveryEventRecord {

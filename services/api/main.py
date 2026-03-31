@@ -38,6 +38,7 @@ from packages.db.models import (
     BenchmarkSnapshot,
     Buyer,
     Conversation,
+    DealerEventTag,
     Dealer,
     EmailDeliveryEvent,
     FeeLine,
@@ -91,8 +92,18 @@ from services.ingest.artifacts import artifact_size_limit_bytes, prepare_artifac
 from services.ingest.parser import parse_quote_text
 from services.ingest.persistence import persist_quote_parse
 from services.messaging.adapter import email_adapter
+from services.messaging.dealer_tags import (
+    dealer_tag_definition,
+    detect_dealer_tags,
+    pick_reply_driving_tag,
+    render_dealer_tag_follow_up,
+)
 from services.messaging.threading import extract_thread_headers, match_conversation_for_inbound
-from services.messaging.templates import OUTBOUND_TEMPLATE_VERSION, ensure_disclosure
+from services.messaging.templates import (
+    OUTBOUND_TEMPLATE_VERSION,
+    ensure_disclosure,
+    render_clarification_request,
+)
 from services.orchestrator.counter import evaluate_quote_and_draft_counter
 from services.orchestrator.sourcing import (
     bootstrap_pending_requests_for_dealer,
@@ -318,6 +329,41 @@ def serialize_message_attachment(attachment: MessageAttachment) -> dict[str, Any
     return serialize_model(attachment)
 
 
+def serialize_dealer_event_tag(tag: DealerEventTag) -> dict[str, Any]:
+    payload = serialize_model(tag)
+    definition = dealer_tag_definition(tag.tag)
+    payload["auto_applied"] = bool(definition and tag.confidence >= definition.auto_apply_threshold)
+    payload["board_square"] = definition.board_square if definition else None
+    payload["email_applicability"] = definition.email_applicability if definition else None
+    payload["category"] = definition.category if definition else None
+    payload["recommended_next_reply"] = definition.recommended_next_reply if definition else None
+    payload["internal_action"] = definition.internal_action if definition else None
+    return payload
+
+
+async def load_message_dealer_tags(db: AsyncSession, message_id: int) -> list[dict[str, Any]]:
+    tag_result = await db.execute(
+        select(DealerEventTag)
+        .where(DealerEventTag.message_id == message_id)
+        .order_by(DealerEventTag.confidence.desc(), DealerEventTag.id.asc())
+    )
+    return [serialize_dealer_event_tag(tag) for tag in tag_result.scalars().all()]
+
+
+async def load_conversation_dealer_tags(db: AsyncSession, conversation_id: int) -> list[dict[str, Any]]:
+    tag_result = await db.execute(
+        select(DealerEventTag)
+        .where(DealerEventTag.conversation_id == conversation_id)
+        .order_by(DealerEventTag.confidence.desc(), DealerEventTag.id.desc())
+    )
+    rolled_up: dict[str, DealerEventTag] = {}
+    for tag in tag_result.scalars().all():
+        current = rolled_up.get(tag.tag)
+        if current is None or tag.confidence > current.confidence:
+            rolled_up[tag.tag] = tag
+    return [serialize_dealer_event_tag(tag) for tag in rolled_up.values()]
+
+
 async def serialize_message(db: AsyncSession, message: Message) -> dict[str, Any]:
     payload = serialize_model(message, exclude={"raw_payload"})
     payload["direction"] = message.direction.value if hasattr(message.direction, "value") else message.direction
@@ -336,6 +382,7 @@ async def serialize_message(db: AsyncSession, message: Message) -> dict[str, Any
     payload["delivery_events"] = [
         serialize_delivery_event(event) for event in delivery_result.scalars().all()
     ]
+    payload["dealer_tags"] = await load_message_dealer_tags(db, message.id)
     return payload
 
 
@@ -432,6 +479,7 @@ async def serialize_conversation(db: AsyncSession, conversation: Conversation) -
         "dealer": serialize_dealer(dealer) if dealer else None,
         "messages": [await serialize_message(db, message) for message in message_result.scalars().all()],
         "quotes": [await serialize_quote(db, quote) for quote in quote_result.scalars().all()],
+        "dealer_tags": await load_conversation_dealer_tags(db, conversation.id),
     }
 
 
@@ -1034,6 +1082,165 @@ def message_needs_clarification(parsed: QuoteParseResult | None) -> bool:
     return parsed.is_ambiguous or parsed.parse_confidence < 0.75
 
 
+def request_vehicle_label(vehicle_request: VehicleRequest | None) -> str:
+    if vehicle_request is None:
+        return "dealer quote"
+    return " ".join(
+        part for part in [vehicle_request.year_range, vehicle_request.make, vehicle_request.model, vehicle_request.trim] if part
+    )
+
+
+def determine_missing_quote_items(parsed: QuoteParseResult | None, raw_text: str) -> list[str]:
+    missing: list[str] = []
+    lowered = raw_text.lower()
+    if parsed is None or parsed.vehicle_price is None:
+        missing.append("selling price")
+    if parsed is None or parsed.out_the_door_total <= 0:
+        missing.append("total out-the-door")
+
+    fee_types = {fee.type.value if hasattr(fee.type, "value") else str(fee.type) for fee in parsed.fees} if parsed else set()
+    if "doc" not in fee_types:
+        missing.append("doc fee")
+    if "tax" not in fee_types or "registration" not in fee_types:
+        missing.append("tax and registration")
+    if "vin" not in lowered and "stock" not in lowered:
+        missing.append("VIN or stock number")
+    return missing[:4] or ["fees and conditions"]
+
+
+async def conversation_has_pending_outbound_message(db: AsyncSession, conversation_id: int) -> bool:
+    result = await db.execute(
+        select(Message.id)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.direction == MessageDirection.OUTBOUND,
+            Message.sent_at.is_(None),
+        )
+        .limit(1)
+    )
+    return result.scalar_one_or_none() is not None
+
+
+async def persist_detected_dealer_tags(
+    db: AsyncSession,
+    *,
+    conversation: Conversation,
+    message: Message,
+    created_quote: Quote | None,
+    parsed: QuoteParseResult | None,
+    raw_text: str,
+    buyer: Buyer | None,
+) -> list[Any]:
+    existing_tag_result = await db.execute(select(DealerEventTag).where(DealerEventTag.message_id == message.id))
+    for existing_tag in existing_tag_result.scalars().all():
+        await db.delete(existing_tag)
+
+    prior_quote_result = await db.execute(
+        select(Quote.out_the_door_total)
+        .where(
+            Quote.conversation_id == conversation.id,
+            Quote.id != created_quote.id if created_quote is not None else True,
+        )
+        .order_by(Quote.id.asc())
+    )
+    prior_conversation_tag_result = await db.execute(
+        select(DealerEventTag.tag).where(
+            DealerEventTag.conversation_id == conversation.id,
+            or_(DealerEventTag.message_id.is_(None), DealerEventTag.message_id != message.id)
+            if message.id is not None
+            else True,
+        )
+    )
+
+    detected_tags = detect_dealer_tags(
+        raw_text,
+        subject=message.subject,
+        from_address=message.from_address,
+        parsed_quote=parsed,
+        prior_quote_totals=[value for value in prior_quote_result.scalars().all() if value is not None],
+        prior_conversation_tags=prior_conversation_tag_result.scalars().all(),
+        buyer_names=[buyer.legal_name] if buyer and buyer.legal_name else [],
+    )
+    for detected_tag in detected_tags:
+        db.add(
+            DealerEventTag(
+                conversation_id=conversation.id,
+                message_id=message.id,
+                quote_id=created_quote.id if created_quote is not None else None,
+                tag=detected_tag.tag_id,
+                confidence=detected_tag.confidence,
+                evidence_ref=detected_tag.evidence_ref,
+            )
+        )
+    await db.flush()
+    return detected_tags
+
+
+async def draft_inbound_follow_up(
+    db: AsyncSession,
+    *,
+    request: Request | None,
+    conversation: Conversation,
+    vehicle_request: VehicleRequest,
+    inbound_message: Message,
+    parsed: QuoteParseResult | None,
+    raw_text: str,
+    detected_tags: list[Any],
+) -> Message | None:
+    if await conversation_has_pending_outbound_message(db, conversation.id):
+        return None
+
+    rendered_template = None
+    reason = ""
+    reply_driver_tag = pick_reply_driving_tag(detected_tags)
+    if reply_driver_tag is not None:
+        rendered_template = render_dealer_tag_follow_up(
+            reply_driver_tag.tag_id,
+            request_label=request_vehicle_label(vehicle_request),
+            buyer_state=vehicle_request.purchase_state,
+            raw_text=raw_text,
+        )
+        reason = "dealer_tag"
+    elif message_needs_clarification(parsed):
+        rendered_template = render_clarification_request(
+            vehicle_request,
+            missing_items=determine_missing_quote_items(parsed, raw_text),
+        )
+        reason = "clarification"
+
+    if rendered_template is None:
+        return None
+
+    draft = Message(
+        conversation_id=conversation.id,
+        direction=MessageDirection.OUTBOUND,
+        channel=ConversationChannel.EMAIL,
+        provider="sendgrid",
+        subject=rendered_template.subject,
+        body_text=rendered_template.body_text,
+        delivery_status="draft",
+        parse_status="not_applicable",
+    )
+    db.add(draft)
+    await db.flush()
+    conversation.state = ConversationState.DRAFTING
+    conversation.disclosure_version = rendered_template.template_version
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="message.auto_drafted",
+        entity_type="message",
+        entity_id=str(draft.id),
+        payload={
+            "conversation_id": conversation.id,
+            "source_message_id": inbound_message.id,
+            "reason": reason,
+            "reply_driver_tag": reply_driver_tag.tag_id if reply_driver_tag is not None else None,
+        },
+    )
+    return draft
+
+
 async def build_message_attachment_artifacts(
     db: AsyncSession,
     *,
@@ -1434,8 +1641,9 @@ async def parse_inbound_message(
     conversation: Conversation,
     message: Message,
     attachment_artifacts: list[Artifact],
+    parse_source_text: str | None = None,
 ) -> tuple[Quote | None, QuoteParseResult | None]:
-    parse_source_text = build_parse_source_text(message, attachment_artifacts=attachment_artifacts)
+    parse_source_text = parse_source_text or build_parse_source_text(message, attachment_artifacts=attachment_artifacts)
     created_quote, parsed = await parse_and_persist_quote_result(
         db,
         conversation=conversation,
@@ -1573,25 +1781,67 @@ async def ingest_inbound_message(
         },
     )
 
+    parse_source_text = build_parse_source_text(message, attachment_artifacts=attachment_artifacts)
     created_quote, parsed = await parse_inbound_message(
         db,
         request=request,
         conversation=conversation,
         message=message,
         attachment_artifacts=attachment_artifacts,
+        parse_source_text=parse_source_text,
     )
+    buyer = await db.get(Buyer, conversation.buyer_id) if conversation.buyer_id else None
+    detected_tags = await persist_detected_dealer_tags(
+        db,
+        conversation=conversation,
+        message=message,
+        created_quote=created_quote,
+        parsed=parsed,
+        raw_text=parse_source_text,
+        buyer=buyer,
+    )
+    if detected_tags:
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="dealer_tags.detected",
+            entity_type="message",
+            entity_id=str(message.id),
+            payload={
+                "conversation_id": conversation.id,
+                "quote_id": created_quote.id if created_quote is not None else None,
+                "tags": [tag.tag_id for tag in detected_tags],
+            },
+        )
     dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
     boost_dealer_response_score(
         dealer,
         created_quote=created_quote,
         parsed=parsed,
     )
+    vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
+    drafted_follow_up = None
+    if vehicle_request is not None:
+        drafted_follow_up = await draft_inbound_follow_up(
+            db,
+            request=request,
+            conversation=conversation,
+            vehicle_request=vehicle_request,
+            inbound_message=message,
+            parsed=parsed,
+            raw_text=parse_source_text,
+            detected_tags=detected_tags,
+        )
     await db.commit()
 
-    if created_quote is not None and parsed is not None and not message_needs_clarification(parsed):
-        vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
-        if vehicle_request is not None:
-            await evaluate_quote_and_draft_counter(created_quote, vehicle_request, conversation, db)
+    if (
+        drafted_follow_up is None
+        and created_quote is not None
+        and parsed is not None
+        and not message_needs_clarification(parsed)
+        and vehicle_request is not None
+    ):
+        await evaluate_quote_and_draft_counter(created_quote, vehicle_request, conversation, db)
 
     return {
         "status": "needs_clarification" if message.parse_status == "needs_clarification" else "processed",
@@ -2887,12 +3137,24 @@ async def reprocess_inbound_message(
             if artifact is not None:
                 attachment_artifacts.append(artifact)
 
+    parse_source_text = build_parse_source_text(message, attachment_artifacts=attachment_artifacts)
     created_quote, parsed = await parse_inbound_message(
         db,
         request=request,
         conversation=conversation,
         message=message,
         attachment_artifacts=attachment_artifacts,
+        parse_source_text=parse_source_text,
+    )
+    buyer = await db.get(Buyer, conversation.buyer_id) if conversation.buyer_id else None
+    await persist_detected_dealer_tags(
+        db,
+        conversation=conversation,
+        message=message,
+        created_quote=created_quote,
+        parsed=parsed,
+        raw_text=parse_source_text,
+        buyer=buyer,
     )
     await record_request_audit_event(
         db,

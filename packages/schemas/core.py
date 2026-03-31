@@ -178,6 +178,22 @@ class QuoteOut(BaseModel):
     fees: list[FeeLineOut] = Field(default_factory=list)
 
 
+class DealerEventTagOut(BaseModel):
+    id: int
+    tag: str
+    board_square: str | None = None
+    email_applicability: str | None = None
+    category: str | None = None
+    confidence: float
+    auto_applied: bool = False
+    evidence_ref: str | None = None
+    recommended_next_reply: str | None = None
+    internal_action: str | None = None
+    message_id: int | None = None
+    quote_id: int | None = None
+    created_at: datetime | None = None
+
+
 class CompareTableRow(BaseModel):
     conversation_id: int
     quote_id: int
@@ -282,6 +298,7 @@ class MessageOut(BaseModel):
   policy_status: str | None = None
   attachments: list[MessageAttachmentOut] = Field(default_factory=list)
   delivery_events: list[EmailDeliveryEventOut] = Field(default_factory=list)
+  dealer_tags: list[DealerEventTagOut] = Field(default_factory=list)
 
 
 class ConversationOut(BaseModel):
@@ -293,6 +310,7 @@ class ConversationOut(BaseModel):
   dealer: Dict[str, Any] | None = None
   messages: list[MessageOut] = Field(default_factory=list)
   quotes: list[QuoteOut] = Field(default_factory=list)
+  dealer_tags: list[DealerEventTagOut] = Field(default_factory=list)
 
 
 class ArtifactOut(BaseModel):

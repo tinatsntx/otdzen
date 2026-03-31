@@ -7,6 +7,7 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 - SendGrid Inbound Parse ingestion
 - IMAP fallback ingestion for `quotes@otdzen.com`
 - conversation/message persistence, attachment artifacts, audit events, and policy-gated sends
+- deterministic dealer-behavior tag detection with message-level persistence and tag-driven follow-up drafts
 - request-detail UI updates for message delivery status, attachment timelines, and inbound reprocessing
 - AI fallback dealer discovery when the managed roster is empty
 
