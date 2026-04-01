@@ -157,6 +157,14 @@ Manual validation steps:
 5. Run the allowlisted staging canary: `.\.venv\Scripts\python.exe tools/contact_discovery_canary.py --allowlist path\\to\\dealer_allowlist.txt`
 6. Review `output/contact-discovery-canary/<timestamp>/summary.md` for grouped outcome and failure-class counts before widening the allowlist
 
+Production worker rollout:
+
+1. Build the Python runtime with Chromium available: `python -m playwright install chromium`
+2. Run the dedicated background worker with `python -m apps.worker.main`
+3. Set `OTDZEN_DISABLE_BACKGROUND_WORKERS=true` on the API service once the worker is live
+4. Keep `OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK=true` only after the worker and browser runtime are deployed
+5. Keep dealer SMS discovery disabled; live chat remains discovery-only and email remains the negotiation channel
+
 ## API endpoints
 
 - `POST /api/conversations/bootstrap`

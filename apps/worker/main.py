@@ -1,0 +1,220 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import os
+import signal
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from packages.db.database import AsyncSessionLocal
+from services.api.audit import record_request_audit_event
+from services.api.main import auto_send_bootstrapped_messages, outbound_retry_seconds, poll_imap_inbox
+from services.messaging.adapter import email_adapter
+
+
+logger = logging.getLogger("otdzen.worker")
+
+
+IterationCallback = Callable[[], Awaitable[dict[str, Any]]]
+
+
+def _env_flag(name: str, *, default: bool) -> bool:
+    raw_value = os.getenv(name, "").strip().lower()
+    if not raw_value:
+        return default
+    return raw_value in {"1", "true", "yes", "on"}
+
+
+def worker_imap_enabled() -> bool:
+    return _env_flag("OTDZEN_WORKER_ENABLE_IMAP", default=True)
+
+
+def worker_outbound_retry_enabled() -> bool:
+    return _env_flag("OTDZEN_WORKER_ENABLE_OUTBOUND_RETRY", default=True)
+
+
+def configure_logging() -> None:
+    level_name = os.getenv("OTDZEN_LOG_LEVEL", "INFO").strip().upper() or "INFO"
+    level = getattr(logging, level_name, logging.INFO)
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+
+
+async def run_imap_poll_iteration(*, max_messages: int = 20) -> dict[str, Any]:
+    async with AsyncSessionLocal() as db:
+        result = await poll_imap_inbox(db, request=None, max_messages=max_messages)
+        await record_request_audit_event(
+            db,
+            None,
+            event_type="messaging.imap_poll",
+            entity_type="messaging",
+            entity_id="imap",
+            payload=result,
+        )
+        await db.commit()
+        return result
+
+
+async def run_outbound_retry_iteration() -> dict[str, Any]:
+    async with AsyncSessionLocal() as db:
+        sent_count = await auto_send_bootstrapped_messages(db, request=None, request_id=None)
+        if sent_count > 0:
+            await record_request_audit_event(
+                db,
+                None,
+                event_type="messaging.outbound_retry",
+                entity_type="messaging",
+                entity_id="outbound",
+                payload={"sent_count": sent_count},
+            )
+        await db.commit()
+        return {"sent_count": sent_count}
+
+
+async def _run_loop(
+    *,
+    loop_name: str,
+    stop_event: asyncio.Event,
+    interval_seconds: Callable[[], float],
+    iteration: IterationCallback,
+) -> None:
+    logger.info("worker.loop_started %s", json.dumps({"loop": loop_name}, sort_keys=True))
+    while not stop_event.is_set():
+        try:
+            result = await iteration()
+            logger.info(
+                "worker.loop_iteration %s",
+                json.dumps({"loop": loop_name, "result": result}, sort_keys=True, default=str),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Worker loop failed: %s", loop_name)
+
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=max(float(interval_seconds()), 1.0))
+        except asyncio.TimeoutError:
+            continue
+
+
+def _install_signal_handlers(stop_event: asyncio.Event) -> None:
+    loop = asyncio.get_running_loop()
+
+    def _request_stop() -> None:
+        if not stop_event.is_set():
+            stop_event.set()
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(signum, _request_stop)
+        except NotImplementedError:
+            signal.signal(signum, lambda *_args: _request_stop())
+
+
+async def run_worker(*, once: bool = False, max_messages: int = 20) -> None:
+    stop_event = asyncio.Event()
+    _install_signal_handlers(stop_event)
+
+    enabled_loops: list[str] = []
+    tasks: list[asyncio.Task[None]] = []
+
+    if worker_imap_enabled():
+        if email_adapter.imap_enabled:
+            enabled_loops.append("imap")
+            if once:
+                imap_result = await run_imap_poll_iteration(max_messages=max_messages)
+                logger.info(
+                    "worker.run_once_result %s",
+                    json.dumps({"loop": "imap", "result": imap_result}, sort_keys=True, default=str),
+                )
+            else:
+                tasks.append(
+                    asyncio.create_task(
+                        _run_loop(
+                            loop_name="imap",
+                            stop_event=stop_event,
+                            interval_seconds=lambda: float(email_adapter.imap_poll_seconds),
+                            iteration=lambda: run_imap_poll_iteration(max_messages=max_messages),
+                        )
+                    )
+                )
+        else:
+            logger.warning("worker.loop_skipped %s", json.dumps({"loop": "imap", "reason": "not_configured"}))
+
+    if worker_outbound_retry_enabled():
+        if email_adapter.is_configured():
+            enabled_loops.append("outbound_retry")
+            if once:
+                outbound_result = await run_outbound_retry_iteration()
+                logger.info(
+                    "worker.run_once_result %s",
+                    json.dumps({"loop": "outbound_retry", "result": outbound_result}, sort_keys=True, default=str),
+                )
+            else:
+                tasks.append(
+                    asyncio.create_task(
+                        _run_loop(
+                            loop_name="outbound_retry",
+                            stop_event=stop_event,
+                            interval_seconds=lambda: float(outbound_retry_seconds()),
+                            iteration=run_outbound_retry_iteration,
+                        )
+                    )
+                )
+        else:
+            logger.warning(
+                "worker.loop_skipped %s",
+                json.dumps({"loop": "outbound_retry", "reason": "email_not_configured"}),
+            )
+
+    if not enabled_loops:
+        raise RuntimeError("No worker loops are enabled and configured")
+
+    logger.info(
+        "worker.started %s",
+        json.dumps({"loops": enabled_loops, "once": once, "max_messages": max_messages}, sort_keys=True),
+    )
+
+    if once:
+        return
+
+    try:
+        await stop_event.wait()
+    finally:
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        logger.info("worker.stopped %s", json.dumps({"loops": enabled_loops}, sort_keys=True))
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Run OTDZEN background worker loops")
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Run each enabled worker loop once and then exit",
+    )
+    parser.add_argument(
+        "--max-messages",
+        type=int,
+        default=20,
+        help="Maximum inbound IMAP messages to process per poll iteration",
+    )
+    return parser
+
+
+def main() -> None:
+    configure_logging()
+    parser = build_arg_parser()
+    args = parser.parse_args()
+    asyncio.run(run_worker(once=bool(args.once), max_messages=max(int(args.max_messages), 1)))
+
+
+if __name__ == "__main__":
+    main()

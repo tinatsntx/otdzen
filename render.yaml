@@ -6,7 +6,7 @@ services:
     region: oregon
     branch: main
     autoDeploy: true
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt && python -m playwright install chromium
     startCommand: alembic upgrade head && uvicorn services.api.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
@@ -40,6 +40,8 @@ services:
         sync: false
       - key: OTDZEN_MAX_ARTIFACT_SIZE_BYTES
         value: "10485760"
+      - key: OTDZEN_DISABLE_BACKGROUND_WORKERS
+        value: "true"
       - key: OTDZEN_SMTP_HOST
         sync: false
       - key: OTDZEN_SMTP_PORT
@@ -59,6 +61,105 @@ services:
       - key: OTDZEN_REPLY_TO_DOMAIN
         sync: false
       - key: OPENAI_API_KEY
+        sync: false
+
+  - type: worker
+    name: otdzen-worker
+    runtime: python
+    plan: starter
+    region: oregon
+    branch: main
+    autoDeploy: true
+    buildCommand: pip install -r requirements.txt && python -m playwright install chromium
+    startCommand: python -m apps.worker.main
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0
+      - key: DATABASE_URL
+        fromDatabase:
+          name: otdzen-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromDatabase:
+          name: otdzen-redis
+          property: connectionString
+      - key: OTDZEN_BOOTSTRAP_DB
+        value: managed-postgres-verified
+      - key: OTDZEN_WORKER_ENABLE_IMAP
+        value: "true"
+      - key: OTDZEN_WORKER_ENABLE_OUTBOUND_RETRY
+        value: "true"
+      - key: OTDZEN_PLAYWRIGHT_AUTO_INSTALL
+        value: "true"
+      - key: OTDZEN_CONTACT_DISCOVERY_KILL_SWITCH
+        value: "false"
+      - key: OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK
+        value: "true"
+      - key: OTDZEN_ENABLE_CONTACT_DISCOVERY_CANARY
+        value: "false"
+      - key: OTDZEN_CONTACT_DISCOVERY_TRUST_THRESHOLD
+        value: "0.75"
+      - key: OTDZEN_CONTACT_DISCOVERY_WIDGET_WAIT_SECONDS
+        value: "4"
+      - key: OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS
+        value: "8"
+      - key: OTDZEN_API_INTERNAL_KEY
+        sync: false
+      - key: OTDZEN_OPERATOR_USERS_JSON
+        sync: false
+      - key: OTDZEN_INBOUND_WEBHOOK_SECRET
+        sync: false
+      - key: OTDZEN_MAX_ARTIFACT_SIZE_BYTES
+        value: "10485760"
+      - key: OTDZEN_SMTP_HOST
+        sync: false
+      - key: OTDZEN_SMTP_PORT
+        sync: false
+      - key: OTDZEN_SMTP_USERNAME
+        sync: false
+      - key: OTDZEN_SMTP_PASSWORD
+        sync: false
+      - key: OTDZEN_SMTP_USE_SSL
+        sync: false
+      - key: OTDZEN_SMTP_USE_STARTTLS
+        sync: false
+      - key: OTDZEN_SMTP_FROM_EMAIL
+        sync: false
+      - key: OTDZEN_SMTP_FROM_NAME
+        sync: false
+      - key: OTDZEN_REPLY_TO_DOMAIN
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: IMAP_INGEST_ENABLED
+        sync: false
+      - key: IMAP_HOST
+        sync: false
+      - key: IMAP_PORT
+        sync: false
+      - key: IMAP_USERNAME
+        sync: false
+      - key: IMAP_PASSWORD
+        sync: false
+      - key: IMAP_MAILBOX
+        sync: false
+      - key: IMAP_USE_TLS
+        sync: false
+      - key: IMAP_POLL_SECONDS
+        sync: false
+      - key: SENDGRID_API_KEY
+        sync: false
+      - key: SENDGRID_PARSE_ENABLED
+        sync: false
+      - key: SENDGRID_PARSE_HOSTNAME
+        sync: false
+      - key: SENDGRID_PARSE_ALLOW_UNSIGNED
+        sync: false
+      - key: SENDGRID_PARSE_WEBHOOK_PUBLIC_KEY
+        sync: false
+      - key: SENDGRID_EVENT_WEBHOOK_ALLOW_UNSIGNED
+        sync: false
+      - key: SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY
         sync: false
 
   - type: web
