@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Shadow Launcher Fixture</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        margin: 2rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Shadow Launcher Fixture</h1>
+    <div id="shadow-host"></div>
+    <script>
+      const host = document.getElementById("shadow-host");
+      const root = host.attachShadow({ mode: "open" });
+      root.innerHTML = `
+        <style>
+          #panel {
+            display: none;
+            margin-top: 1rem;
+          }
+
+          #log {
+            border: 1px solid #ccc;
+            margin-top: 1rem;
+            min-height: 140px;
+            padding: 0.75rem;
+          }
+        </style>
+        <button id="launcher" type="button">Chat</button>
+        <div id="panel">
+          <input name="name" placeholder="Your name" />
+          <input type="email" placeholder="Your email" />
+          <textarea></textarea>
+          <button id="send" type="button">Send</button>
+          <div id="log"></div>
+        </div>
+      `;
+
+      const launcher = root.getElementById("launcher");
+      const panel = root.getElementById("panel");
+      const send = root.getElementById("send");
+      const message = root.querySelector("textarea");
+      const log = root.getElementById("log");
+
+      function append(role, text) {
+        const node = document.createElement("p");
+        node.textContent = role + ": " + text;
+        log.appendChild(node);
+      }
+
+      launcher.addEventListener("click", () => {
+        panel.style.display = "block";
+      });
+
+      send.addEventListener("click", () => {
+        const text = message.value.trim();
+        if (!text) {
+          return;
+        }
+        message.value = "";
+        window.setTimeout(() => {
+          append("dealer", "Our internet desk email is internet@citytoyota.com.");
+        }, 250);
+      });
+    </script>
+  </body>
+</html>

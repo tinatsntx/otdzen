@@ -188,10 +188,49 @@ class ContactEvidence(Base):
     id = Column(Integer, primary_key=True, index=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
     dealer_contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True)
+    contact_discovery_attempt_id = Column(Integer, ForeignKey("contact_discovery_attempts.id"), nullable=True)
     webform_attempt_id = Column(Integer, ForeignKey("webform_attempts.id"), nullable=True)
     artifact_id = Column(String, ForeignKey("artifacts.id"), nullable=True)
     evidence_type = Column(String, nullable=False)
     payload_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class ContactDiscoveryAttempt(Base):
+    __tablename__ = "contact_discovery_attempts"
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=False, index=True)
+    discovery_channel = Column(String, nullable=False, default="page_scan")
+    status = Column(String, nullable=False, default="running")
+    entry_url = Column(String, nullable=True)
+    final_url = Column(String, nullable=True)
+    chat_widget_origin = Column(String, nullable=True)
+    contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True)
+    failure_reason = Column(String, nullable=True)
+    started_at = Column(DateTime, default=datetime.utcnow)
+    finished_at = Column(DateTime, nullable=True)
+    artifact_bundle_id = Column(String, nullable=True)
+    policy_decision_id = Column(String, nullable=True)
+    bootstrap_status = Column(String, nullable=True)
+    bootstrap_decision_reason = Column(String, nullable=True)
+    trust_score = Column(Float, nullable=True)
+    trust_reasons_json = Column(JSON, default=list)
+    metrics_json = Column(JSON, default=dict)
+
+
+class WebchatTranscript(Base):
+    __tablename__ = "webchat_transcripts"
+    id = Column(Integer, primary_key=True, index=True)
+    contact_discovery_attempt_id = Column(Integer, ForeignKey("contact_discovery_attempts.id"), nullable=False, index=True)
+    conversation_role = Column(String, nullable=False)
+    sequence_no = Column(Integer, nullable=False)
+    message_text = Column(Text, nullable=False)
+    message_timestamp = Column(DateTime, nullable=True)
+    extracted_emails_json = Column(JSON, default=list)
+    raw_html_excerpt = Column(Text, nullable=True)
+    metadata_json = Column(JSON, default=dict)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

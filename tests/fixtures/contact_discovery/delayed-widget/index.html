@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Delayed Widget Fixture</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        margin: 2rem;
+      }
+
+      iframe {
+        border: 1px solid #999;
+        display: block;
+        height: 360px;
+        margin-top: 1rem;
+        width: 340px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Delayed Widget Fixture</h1>
+    <p>Loading chat...</p>
+    <div id="mount"></div>
+    <script>
+      window.setTimeout(() => {
+        const mount = document.getElementById("mount");
+        const launcher = document.createElement("button");
+        launcher.type = "button";
+        launcher.textContent = "Chat";
+        const frame = document.createElement("iframe");
+        frame.title = "Live Chat";
+        frame.src = "widget.html";
+        frame.style.display = "none";
+        launcher.addEventListener("click", () => {
+          frame.style.display = "block";
+        });
+        mount.appendChild(launcher);
+        mount.appendChild(frame);
+      }, 2500);
+    </script>
+  </body>
+</html>

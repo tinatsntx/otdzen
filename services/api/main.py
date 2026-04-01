@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.policy import default as email_default_policy
 from email.parser import BytesParser
 import json
@@ -37,6 +37,7 @@ from packages.db.models import (
     AuditEvent,
     BenchmarkSnapshot,
     Buyer,
+    ContactDiscoveryAttempt,
     ContactEvidence,
     Conversation,
     DealerEventTag,
@@ -53,6 +54,7 @@ from packages.db.models import (
     RouteStrategy,
     SmsBridgeState,
     VehicleRequest,
+    WebchatTranscript,
     WebformAttempt,
     WebformRecipe,
 )
@@ -60,6 +62,7 @@ from packages.schemas.core import (
     BuyerLoginRequest,
     BuyerPasswordResetRequest,
     BuyerRegisterRequest,
+    ContactDiscoveryRunRequest,
     MaskedNumberAllocateRequest,
     RouteStrategySelectRequest,
     ComputeTargetPriceRequest,
@@ -121,6 +124,7 @@ from services.messaging.routing import find_recipe_for_contact_point, seed_conta
 from services.messaging.sms_bridge import (
     allocate_masked_number_binding,
     bootstrap_email_handoff_from_bridge,
+    ensure_email_contact_point,
     get_or_create_sms_bridge_state,
     normalize_sms_phone,
     parse_sms_bridge_entities,
@@ -130,13 +134,42 @@ from services.messaging.threading import extract_thread_headers, match_conversat
 from services.messaging.templates import (
     OUTBOUND_TEMPLATE_VERSION,
     ensure_disclosure,
+    render_contact_discovery_request,
     render_clarification_request,
     render_initial_quote_request,
+)
+from services.messaging.webchat_discovery import (
+    evaluate_email_trust,
+    increment_metric,
+    metric_snapshot,
+    run_contact_discovery_browser,
+)
+from services.messaging.webchat_discovery.controls import (
+    contact_discovery_canary_enabled,
+    contact_discovery_chat_fallback_enabled,
+    contact_discovery_kill_switch_enabled,
+    contact_discovery_reply_timeout_seconds,
+    contact_discovery_trust_threshold,
+    contact_discovery_widget_wait_seconds,
+)
+from services.messaging.webchat_discovery.models import (
+    CONTACT_DISCOVERY_ANTI_BOT_SUSPECTED,
+    CONTACT_DISCOVERY_CAPTCHA_BLOCKED,
+    CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED,
+    CONTACT_DISCOVERY_FOUND_EMAIL,
+    CONTACT_DISCOVERY_NO_AGENT_AVAILABLE,
+    CONTACT_DISCOVERY_NO_WIDGET,
+    CONTACT_DISCOVERY_PHONE_REQUIRED,
+    CONTACT_DISCOVERY_POLICY_BLOCKED,
+    CONTACT_DISCOVERY_REDIRECTED_TO_FORM,
+    CONTACT_DISCOVERY_REQUIRES_LOGIN,
+    CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT,
 )
 from services.messaging.webforms import build_webform_submission_payload, execute_webform_recipe
 from services.orchestrator.counter import evaluate_quote_and_draft_counter
 from services.orchestrator.sourcing import (
     bootstrap_pending_requests_for_dealer,
+    bootstrap_email_conversation_for_request_dealer,
     build_request_dealer_coverage,
     DealerCoverageSummary,
     resolve_request_purchase_state,
@@ -417,6 +450,37 @@ def serialize_contact_evidence(evidence: ContactEvidence) -> dict[str, Any]:
     payload = serialize_model(evidence)
     if payload.get("payload_json") is None:
         payload["payload_json"] = {}
+    return payload
+
+
+def serialize_webchat_transcript(entry: WebchatTranscript) -> dict[str, Any]:
+    payload = serialize_model(entry)
+    if payload.get("extracted_emails_json") is None:
+        payload["extracted_emails_json"] = []
+    if payload.get("metadata_json") is None:
+        payload["metadata_json"] = {}
+    return payload
+
+
+async def serialize_contact_discovery_attempt(
+    db: AsyncSession,
+    attempt: ContactDiscoveryAttempt,
+) -> dict[str, Any]:
+    payload = serialize_model(attempt)
+    if payload.get("metrics_json") is None:
+        payload["metrics_json"] = {}
+    if payload.get("trust_reasons_json") is None:
+        payload["trust_reasons_json"] = []
+    transcript_count_result = await db.execute(
+        select(func.count(WebchatTranscript.id)).where(WebchatTranscript.contact_discovery_attempt_id == attempt.id)
+    )
+    evidence_result = await db.execute(
+        select(ContactEvidence)
+        .where(ContactEvidence.contact_discovery_attempt_id == attempt.id)
+        .order_by(ContactEvidence.id.asc())
+    )
+    payload["transcript_count"] = int(transcript_count_result.scalar_one() or 0)
+    payload["evidence"] = [serialize_contact_evidence(item) for item in evidence_result.scalars().all()]
     return payload
 
 
@@ -1651,6 +1715,215 @@ def request_actor_email(request: Request | None) -> str | None:
     return buyer_email or None
 
 
+CONTACT_DISCOVERY_COOLDOWNS_DAYS: dict[str, int] = {
+    CONTACT_DISCOVERY_CAPTCHA_BLOCKED: 30,
+    CONTACT_DISCOVERY_REQUIRES_LOGIN: 14,
+    CONTACT_DISCOVERY_PHONE_REQUIRED: 14,
+    CONTACT_DISCOVERY_NO_WIDGET: 14,
+    CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT: 3,
+    CONTACT_DISCOVERY_NO_AGENT_AVAILABLE: 3,
+    CONTACT_DISCOVERY_REDIRECTED_TO_FORM: 7,
+    CONTACT_DISCOVERY_ANTI_BOT_SUSPECTED: 30,
+    CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED: 3,
+}
+
+
+def default_contact_discovery_entry_url(dealer: Dealer) -> str | None:
+    domain = (dealer.primary_domain or "").strip().lower().replace("www.", "")
+    if not domain:
+        return None
+    if domain.startswith("http://") or domain.startswith("https://"):
+        return domain
+    return f"https://{domain}"
+
+
+def contact_discovery_cooldown_until(attempt: ContactDiscoveryAttempt | None) -> datetime | None:
+    if attempt is None or not attempt.finished_at:
+        return None
+    cooldown_days = CONTACT_DISCOVERY_COOLDOWNS_DAYS.get((attempt.status or "").strip().lower())
+    if not cooldown_days:
+        return None
+    return attempt.finished_at + timedelta(days=cooldown_days)
+
+
+async def best_active_email_contact_point(
+    db: AsyncSession,
+    *,
+    dealer_id: int,
+) -> DealerContactPoint | None:
+    result = await db.execute(
+        select(DealerContactPoint)
+        .where(
+            DealerContactPoint.dealer_id == dealer_id,
+            DealerContactPoint.channel == "email",
+            DealerContactPoint.is_active.is_(True),
+            DealerContactPoint.contact_value.is_not(None),
+        )
+        .order_by(
+            DealerContactPoint.last_verified_at.desc(),
+            DealerContactPoint.score.desc(),
+            DealerContactPoint.route_priority.asc(),
+            DealerContactPoint.id.asc(),
+        )
+    )
+    for point in result.scalars().all():
+        if (point.metadata_json or {}).get("bootstrap_eligible", True):
+            return point
+    return None
+
+
+async def latest_contact_discovery_attempt_for_scope(
+    db: AsyncSession,
+    *,
+    buyer_id: int,
+    vehicle_request_id: int,
+    dealer_id: int,
+) -> ContactDiscoveryAttempt | None:
+    result = await db.execute(
+        select(ContactDiscoveryAttempt)
+        .where(
+            ContactDiscoveryAttempt.buyer_id == buyer_id,
+            ContactDiscoveryAttempt.vehicle_request_id == vehicle_request_id,
+            ContactDiscoveryAttempt.dealer_id == dealer_id,
+        )
+        .order_by(ContactDiscoveryAttempt.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def persist_contact_discovery_artifacts(
+    db: AsyncSession,
+    *,
+    attempt: ContactDiscoveryAttempt,
+    artifacts: list[Any],
+    uploaded_by_email: str | None,
+) -> list[Artifact]:
+    persisted: list[Artifact] = []
+    for artifact in artifacts:
+        persisted_artifact = await persist_blob_artifact(
+            db,
+            filename=artifact.filename,
+            content_type=artifact.content_type,
+            blob_bytes=artifact.blob_bytes,
+            vehicle_request_id=attempt.vehicle_request_id,
+            conversation_id=None,
+            uploaded_by_email=uploaded_by_email,
+        )
+        db.add(
+            ContactEvidence(
+                dealer_contact_point_id=attempt.contact_point_id,
+                contact_discovery_attempt_id=attempt.id,
+                artifact_id=persisted_artifact.id,
+                evidence_type=artifact.evidence_type,
+                payload_json={
+                    "artifact_id": persisted_artifact.id,
+                    **(artifact.metadata or {}),
+                },
+            )
+        )
+        persisted.append(persisted_artifact)
+    return persisted
+
+
+async def persist_contact_discovery_transcripts(
+    db: AsyncSession,
+    *,
+    attempt: ContactDiscoveryAttempt,
+    transcript_entries: list[Any],
+    uploaded_by_email: str | None,
+) -> list[WebchatTranscript]:
+    persisted: list[WebchatTranscript] = []
+    transcript_payload: list[dict[str, Any]] = []
+    for index, entry in enumerate(transcript_entries, start=1):
+        record = WebchatTranscript(
+            contact_discovery_attempt_id=attempt.id,
+            conversation_role=entry.role,
+            sequence_no=index,
+            message_text=entry.text,
+            message_timestamp=entry.timestamp,
+            extracted_emails_json=entry.extracted_emails,
+            raw_html_excerpt=entry.raw_html_excerpt,
+            metadata_json=entry.metadata,
+        )
+        db.add(record)
+        persisted.append(record)
+        transcript_payload.append(
+            {
+                "role": entry.role,
+                "text": entry.text,
+                "timestamp": entry.timestamp.isoformat() if entry.timestamp else None,
+                "extracted_emails": entry.extracted_emails,
+                "metadata": entry.metadata,
+            }
+        )
+    await db.flush()
+    if transcript_payload:
+        transcript_artifact = await persist_blob_artifact(
+            db,
+            filename=f"contact-discovery-{attempt.id}-transcript.json",
+            content_type="application/json",
+            blob_bytes=json.dumps(transcript_payload, indent=2).encode("utf-8"),
+            vehicle_request_id=attempt.vehicle_request_id,
+            conversation_id=None,
+            uploaded_by_email=uploaded_by_email,
+        )
+        db.add(
+            ContactEvidence(
+                dealer_contact_point_id=attempt.contact_point_id,
+                contact_discovery_attempt_id=attempt.id,
+                artifact_id=transcript_artifact.id,
+                evidence_type="contact_discovery_transcript_json",
+                payload_json={"artifact_id": transcript_artifact.id},
+            )
+        )
+    return persisted
+
+
+async def bootstrap_email_from_contact_discovery(
+    db: AsyncSession,
+    *,
+    request: Request | None,
+    vehicle_request: VehicleRequest,
+    dealer: Dealer,
+    contact_point: DealerContactPoint,
+    auto_send_email: bool,
+) -> tuple[Conversation, Message, bool, str | None, bool]:
+    normalized_email = (contact_point.contact_value or "").strip().lower()
+    if "@" not in normalized_email:
+        raise ValueError("Discovered contact point does not contain a valid email address")
+
+    dealer.contact_email = normalized_email
+    conversation, draft, created_draft = await bootstrap_email_conversation_for_request_dealer(
+        vehicle_request,
+        dealer,
+        db,
+        contact_point=contact_point,
+        dealer_email=normalized_email,
+    )
+    auto_sent = False
+    send_error: str | None = None
+    if auto_send_email and created_draft and email_adapter.is_configured():
+        try:
+            await send_message_via_policy(
+                db,
+                request,
+                message=draft,
+                conversation=conversation,
+                dealer=dealer,
+            )
+            auto_sent = True
+        except HTTPException as exc:
+            send_error = json.dumps(exc.detail) if isinstance(exc.detail, dict) else str(exc.detail)
+        except RuntimeError as exc:
+            send_error = str(exc)
+    return conversation, draft, auto_sent, send_error, created_draft
+
+
+def log_contact_discovery_event(event_name: str, **payload: Any) -> None:
+    logger.info("%s %s", event_name, json.dumps(payload, sort_keys=True, default=str))
+
+
 def describe_request_market(purchase_state: str | None, search_city: str | None) -> str:
     if purchase_state and search_city:
         return f"{search_city} area in {purchase_state}"
@@ -2864,6 +3137,390 @@ async def update_dealer_status(
     return serialized
 
 
+async def execute_contact_discovery_run(
+    db: AsyncSession,
+    *,
+    request: Request | None,
+    buyer: Buyer,
+    vehicle_request: VehicleRequest,
+    dealer: Dealer,
+    run_request: ContactDiscoveryRunRequest,
+) -> dict[str, Any]:
+    if contact_discovery_kill_switch_enabled():
+        increment_metric("contact_discovery.kill_switch_blocked")
+        log_contact_discovery_event(
+            "contact_discovery.run_blocked",
+            dealer_id=dealer.id,
+            vehicle_request_id=vehicle_request.id,
+            reason="kill_switch_enabled",
+        )
+        raise HTTPException(status_code=503, detail="Contact discovery is disabled by kill switch")
+
+    entry_url = (run_request.entry_url or "").strip() or default_contact_discovery_entry_url(dealer)
+    if not entry_url:
+        raise HTTPException(status_code=400, detail="Dealer contact discovery requires an entry URL or dealer domain")
+
+    log_contact_discovery_event(
+        "contact_discovery.run_started",
+        dealer_id=dealer.id,
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+        entry_url=entry_url,
+        force_refresh=run_request.force_refresh,
+    )
+
+    latest_attempt = await latest_contact_discovery_attempt_for_scope(
+        db,
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+        dealer_id=dealer.id,
+    )
+    cooldown_until = contact_discovery_cooldown_until(latest_attempt)
+    if (
+        latest_attempt is not None
+        and not run_request.force_refresh
+        and cooldown_until is not None
+        and cooldown_until > datetime.utcnow()
+    ):
+        serialized_attempt = await serialize_contact_discovery_attempt(db, latest_attempt)
+        serialized_attempt["cooldown_until"] = cooldown_until.isoformat()
+        contact_point = await db.get(DealerContactPoint, latest_attempt.contact_point_id) if latest_attempt.contact_point_id else None
+        increment_metric("contact_discovery.cooldown_reused")
+        log_contact_discovery_event(
+            "contact_discovery.run_summary",
+            dealer_id=dealer.id,
+            vehicle_request_id=vehicle_request.id,
+            status=latest_attempt.status,
+            bootstrap_status=latest_attempt.bootstrap_status,
+            reused_cooldown=True,
+            cooldown_until=cooldown_until.isoformat(),
+        )
+        return {
+            "attempt": serialized_attempt,
+            "contact_point": serialize_dealer_contact_point(contact_point) if contact_point is not None else None,
+            "conversation": None,
+            "draft_message": None,
+            "auto_sent": False,
+            "send_error": None,
+            "reused_cooldown": True,
+        }
+
+    existing_contact = None if run_request.force_refresh else await best_active_email_contact_point(db, dealer_id=dealer.id)
+    if existing_contact is not None:
+        existing_trust = evaluate_email_trust(
+            email_address=existing_contact.contact_value,
+            dealer_domain=dealer.primary_domain,
+            rooftop_name=dealer.rooftop_name,
+            source_type=existing_contact.discovery_source,
+        )
+        attempt = ContactDiscoveryAttempt(
+            buyer_id=buyer.id,
+            vehicle_request_id=vehicle_request.id,
+            dealer_id=dealer.id,
+            discovery_channel="page_scan",
+            status=CONTACT_DISCOVERY_FOUND_EMAIL,
+            entry_url=entry_url,
+            final_url=entry_url,
+            contact_point_id=existing_contact.id,
+            started_at=datetime.utcnow(),
+            finished_at=datetime.utcnow(),
+            artifact_bundle_id=f"contact-discovery-{secrets.token_hex(6)}",
+            bootstrap_status="reused_existing_contact",
+            bootstrap_decision_reason="trusted_existing_contact_reused",
+            trust_score=existing_trust.trust_score,
+            trust_reasons_json=existing_trust.reasons,
+            metrics_json={"reused_existing_contact": True},
+        )
+        db.add(attempt)
+        await db.flush()
+        conversation = None
+        draft = None
+        auto_sent = False
+        send_error = None
+        if existing_trust.should_bootstrap:
+            conversation, draft, auto_sent, send_error, created_draft = await bootstrap_email_from_contact_discovery(
+                db,
+                request=request,
+                vehicle_request=vehicle_request,
+                dealer=dealer,
+                contact_point=existing_contact,
+                auto_send_email=run_request.auto_send_email,
+            )
+            attempt.bootstrap_status = "bootstrapped_existing_contact" if created_draft else "existing_conversation_reused"
+            increment_metric("contact_discovery.bootstrap_success")
+        else:
+            attempt.bootstrap_status = "discovered_only"
+            attempt.bootstrap_decision_reason = (
+                f"trust_score_below_threshold:{existing_trust.trust_score:.2f}<{contact_discovery_trust_threshold():.2f}"
+            )
+            existing_contact.metadata_json = {
+                **(existing_contact.metadata_json or {}),
+                "bootstrap_eligible": False,
+                "trust_score": existing_trust.trust_score,
+                "trust_reasons": existing_trust.reasons,
+            }
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="contact_discovery.reused_existing_contact",
+            entity_type="contact_discovery_attempt",
+            entity_id=str(attempt.id),
+            payload={
+                "dealer_id": dealer.id,
+                "vehicle_request_id": vehicle_request.id,
+                "contact_point_id": existing_contact.id,
+                "conversation_id": conversation.id if conversation is not None else None,
+                "auto_sent": auto_sent,
+                "bootstrap_status": attempt.bootstrap_status,
+            },
+        )
+        await db.commit()
+        log_contact_discovery_event(
+            "contact_discovery.run_summary",
+            dealer_id=dealer.id,
+            vehicle_request_id=vehicle_request.id,
+            status=attempt.status,
+            bootstrap_status=attempt.bootstrap_status,
+            trust_score=attempt.trust_score,
+            reused_existing_contact=True,
+            auto_sent=auto_sent,
+        )
+        return {
+            "attempt": await serialize_contact_discovery_attempt(db, attempt),
+            "contact_point": serialize_dealer_contact_point(existing_contact),
+            "conversation": await serialize_conversation(db, conversation) if conversation is not None else None,
+            "draft_message": await serialize_message(db, draft) if draft is not None else None,
+            "auto_sent": auto_sent,
+            "send_error": send_error,
+            "reused_cooldown": False,
+        }
+
+    discovery_template = render_contact_discovery_request(vehicle_request)
+    alias_email = email_adapter.from_email or os.getenv("EMAIL_FROM", "quotes@otdzen.com")
+    policy_decision = await policy_service.evaluate_contact_discovery(
+        message_body=discovery_template.body_text,
+        dealer_domain=dealer.primary_domain,
+        has_active_buyer_request=True,
+        alias_email=alias_email,
+        buyer_email=buyer.email,
+        buyer_phone=buyer.phone,
+    )
+
+    attempt = ContactDiscoveryAttempt(
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+        dealer_id=dealer.id,
+        discovery_channel="page_scan",
+        status="running",
+        entry_url=entry_url,
+        started_at=datetime.utcnow(),
+        artifact_bundle_id=f"contact-discovery-{secrets.token_hex(6)}",
+        trust_reasons_json=[],
+        metrics_json={},
+    )
+    db.add(attempt)
+    await db.flush()
+
+    policy_event = await record_request_audit_event(
+        db,
+        request,
+        event_type="contact_discovery.policy_checked",
+        entity_type="contact_discovery_attempt",
+        entity_id=str(attempt.id),
+        payload={
+            "dealer_id": dealer.id,
+            "vehicle_request_id": vehicle_request.id,
+            "allowed": policy_decision.allowed,
+            "severity": policy_decision.severity,
+            "reasons": policy_decision.reasons,
+            "matched_terms": policy_decision.matched_terms,
+        },
+    )
+    attempt.policy_decision_id = str(policy_event.id)
+    if not policy_decision.allowed:
+        attempt.status = CONTACT_DISCOVERY_POLICY_BLOCKED
+        attempt.failure_reason = policy_decision.reason
+        attempt.finished_at = datetime.utcnow()
+        attempt.bootstrap_status = "blocked"
+        attempt.bootstrap_decision_reason = policy_decision.reason
+        attempt.metrics_json = {"policy_reasons": policy_decision.reasons}
+        increment_metric("contact_discovery.policy_blocked")
+        await db.commit()
+        log_contact_discovery_event(
+            "contact_discovery.run_summary",
+            dealer_id=dealer.id,
+            vehicle_request_id=vehicle_request.id,
+            status=attempt.status,
+            bootstrap_status=attempt.bootstrap_status,
+            failure_reason=attempt.failure_reason,
+        )
+        return {
+            "attempt": await serialize_contact_discovery_attempt(db, attempt),
+            "contact_point": None,
+            "conversation": None,
+            "draft_message": None,
+            "auto_sent": False,
+            "send_error": policy_decision.reason,
+            "reused_cooldown": False,
+        }
+
+    result = await run_contact_discovery_browser(
+        entry_url=entry_url,
+        dealer_domain=dealer.primary_domain,
+        prompt_text=discovery_template.body_text,
+        alias_name="OTDZEN Buyer Desk",
+        alias_email=alias_email,
+        alias_phone=None,
+        timeout_seconds=contact_discovery_reply_timeout_seconds(),
+        widget_wait_seconds=contact_discovery_widget_wait_seconds(),
+        enable_chat_fallback=contact_discovery_chat_fallback_enabled(),
+    )
+    attempt.discovery_channel = result.discovery_channel
+    attempt.final_url = result.final_url
+    attempt.chat_widget_origin = result.chat_widget_origin
+    attempt.failure_reason = result.failure_reason
+    attempt.metrics_json = result.metrics_json or {}
+
+    await persist_contact_discovery_artifacts(
+        db,
+        attempt=attempt,
+        artifacts=result.artifacts,
+        uploaded_by_email=request_actor_email(request),
+    )
+    await persist_contact_discovery_transcripts(
+        db,
+        attempt=attempt,
+        transcript_entries=result.transcript_entries,
+        uploaded_by_email=request_actor_email(request),
+    )
+
+    contact_point = None
+    conversation = None
+    draft = None
+    auto_sent = False
+    send_error = None
+    if result.contact_email is not None:
+        trust_decision = evaluate_email_trust(
+            email_address=result.contact_email.value,
+            dealer_domain=dealer.primary_domain,
+            rooftop_name=dealer.rooftop_name,
+            source_type=result.contact_email.source_type,
+        )
+        attempt.trust_score = trust_decision.trust_score
+        attempt.trust_reasons_json = trust_decision.reasons
+        contact_point = await ensure_email_contact_point(
+            db,
+            dealer=dealer,
+            email_address=result.contact_email.value,
+            label=result.contact_email.label or "sales",
+            contact_role=result.contact_email.label or "sales",
+            route_priority=5 if result.contact_email.source_type == "chat_response" else 8,
+            score=result.contact_email.confidence,
+            discovery_source=result.contact_email.source_type,
+            metadata_json={
+                "source_url": result.contact_email.source_url,
+                "bootstrap_eligible": trust_decision.should_bootstrap,
+                "trust_score": trust_decision.trust_score,
+                "trust_reasons": trust_decision.reasons,
+                **(result.contact_email.metadata or {}),
+            },
+        )
+        attempt.contact_point_id = contact_point.id
+        attempt.status = CONTACT_DISCOVERY_FOUND_EMAIL
+        dealer.contact_email = (contact_point.contact_value or "").strip().lower()
+        evidence_result = await db.execute(
+            select(ContactEvidence).where(ContactEvidence.contact_discovery_attempt_id == attempt.id)
+        )
+        for evidence in evidence_result.scalars().all():
+            if evidence.dealer_contact_point_id is None:
+                evidence.dealer_contact_point_id = contact_point.id
+        if trust_decision.should_bootstrap:
+            conversation, draft, auto_sent, send_error, created_draft = await bootstrap_email_from_contact_discovery(
+                db,
+                request=request,
+                vehicle_request=vehicle_request,
+                dealer=dealer,
+                contact_point=contact_point,
+                auto_send_email=run_request.auto_send_email,
+            )
+            attempt.bootstrap_status = "bootstrapped" if created_draft else "existing_conversation_reused"
+            attempt.bootstrap_decision_reason = "trusted_domain_match"
+            increment_metric("contact_discovery.bootstrap_success")
+        else:
+            attempt.bootstrap_status = "discovered_only"
+            attempt.bootstrap_decision_reason = (
+                f"trust_score_below_threshold:{trust_decision.trust_score:.2f}<{contact_discovery_trust_threshold():.2f}"
+            )
+            increment_metric("contact_discovery.discovered_only")
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="contact_discovery.succeeded",
+            entity_type="contact_discovery_attempt",
+            entity_id=str(attempt.id),
+            payload={
+                "dealer_id": dealer.id,
+                "vehicle_request_id": vehicle_request.id,
+                "contact_point_id": contact_point.id,
+                "conversation_id": conversation.id if conversation is not None else None,
+                "auto_sent": auto_sent,
+                "bootstrap_status": attempt.bootstrap_status,
+                "trust_score": attempt.trust_score,
+            },
+        )
+        if result.discovery_channel == "page_scan":
+            increment_metric("contact_discovery.page_scan_success")
+        else:
+            increment_metric("contact_discovery.chat_success")
+    else:
+        attempt.status = result.status
+        attempt.bootstrap_status = "not_bootstrapped"
+        attempt.bootstrap_decision_reason = result.failure_reason
+        increment_metric(f"contact_discovery.{result.status}")
+        if result.status == CONTACT_DISCOVERY_CAPTCHA_BLOCKED:
+            increment_metric("contact_discovery.captcha_blocks")
+        elif result.status == CONTACT_DISCOVERY_REQUIRES_LOGIN:
+            increment_metric("contact_discovery.login_required")
+        elif result.status == CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT:
+            increment_metric("contact_discovery.timeouts")
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="contact_discovery.failed",
+            entity_type="contact_discovery_attempt",
+            entity_id=str(attempt.id),
+            payload={
+                "dealer_id": dealer.id,
+                "vehicle_request_id": vehicle_request.id,
+                "status": result.status,
+                "failure_reason": result.failure_reason,
+            },
+        )
+    attempt.finished_at = datetime.utcnow()
+    await db.commit()
+    log_contact_discovery_event(
+        "contact_discovery.run_summary",
+        dealer_id=dealer.id,
+        vehicle_request_id=vehicle_request.id,
+        status=attempt.status,
+        discovery_channel=attempt.discovery_channel,
+        bootstrap_status=attempt.bootstrap_status,
+        trust_score=attempt.trust_score,
+        auto_sent=auto_sent,
+        metrics=attempt.metrics_json,
+        failure_reason=attempt.failure_reason,
+    )
+    return {
+        "attempt": await serialize_contact_discovery_attempt(db, attempt),
+        "contact_point": serialize_dealer_contact_point(contact_point) if contact_point is not None else None,
+        "conversation": await serialize_conversation(db, conversation) if conversation is not None else None,
+        "draft_message": await serialize_message(db, draft) if draft is not None else None,
+        "auto_sent": auto_sent,
+        "send_error": send_error,
+        "reused_cooldown": False,
+    }
+
+
 @app.get("/api/dealers/{dealer_id}/contact-points")
 async def get_dealer_contact_points(
     dealer_id: int,
@@ -2908,6 +3565,216 @@ async def discover_dealer_contact_points(
         "contact_point_count": after_count,
         "new_points": max(after_count - before_count, 0),
         "contact_points": [serialize_dealer_contact_point(point) for point in contact_points],
+    }
+
+
+@app.post("/api/contact-discovery/dealers/{dealer_id}/run")
+async def run_dealer_contact_discovery(
+    dealer_id: int,
+    run_request: ContactDiscoveryRunRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    vehicle_request = await ensure_request_access(db, request, run_request.vehicle_request_id)
+    buyer = await db.get(Buyer, vehicle_request.buyer_id)
+    if buyer is None:
+        raise HTTPException(status_code=404, detail="Buyer not found for vehicle request")
+    if run_request.buyer_id is not None and run_request.buyer_id != buyer.id:
+        raise HTTPException(status_code=403, detail="Contact discovery buyer does not match the vehicle request owner")
+    dealer = await db.get(Dealer, dealer_id)
+    if dealer is None:
+        raise HTTPException(status_code=404, detail="Dealer not found")
+    return await execute_contact_discovery_run(
+        db,
+        request=request,
+        buyer=buyer,
+        vehicle_request=vehicle_request,
+        dealer=dealer,
+        run_request=run_request,
+    )
+
+
+@app.get("/api/contact-discovery/{attempt_id}")
+async def get_contact_discovery_attempt(
+    attempt_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    attempt = await db.get(ContactDiscoveryAttempt, attempt_id)
+    if attempt is None:
+        raise HTTPException(status_code=404, detail="Contact discovery attempt not found")
+    await ensure_request_access(db, request, attempt.vehicle_request_id)
+    contact_point = await db.get(DealerContactPoint, attempt.contact_point_id) if attempt.contact_point_id else None
+    return {
+        "attempt": await serialize_contact_discovery_attempt(db, attempt),
+        "contact_point": serialize_dealer_contact_point(contact_point) if contact_point is not None else None,
+    }
+
+
+@app.get("/api/contact-discovery/{attempt_id}/transcript")
+async def get_contact_discovery_transcript(
+    attempt_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    attempt = await db.get(ContactDiscoveryAttempt, attempt_id)
+    if attempt is None:
+        raise HTTPException(status_code=404, detail="Contact discovery attempt not found")
+    await ensure_request_access(db, request, attempt.vehicle_request_id)
+    transcript_result = await db.execute(
+        select(WebchatTranscript)
+        .where(WebchatTranscript.contact_discovery_attempt_id == attempt.id)
+        .order_by(WebchatTranscript.sequence_no.asc(), WebchatTranscript.id.asc())
+    )
+    return [serialize_webchat_transcript(item) for item in transcript_result.scalars().all()]
+
+
+@app.get("/api/contact-discovery/{attempt_id}/artifacts")
+async def get_contact_discovery_artifacts(
+    attempt_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    attempt = await db.get(ContactDiscoveryAttempt, attempt_id)
+    if attempt is None:
+        raise HTTPException(status_code=404, detail="Contact discovery attempt not found")
+    await ensure_request_access(db, request, attempt.vehicle_request_id)
+    evidence_result = await db.execute(
+        select(ContactEvidence)
+        .where(
+            ContactEvidence.contact_discovery_attempt_id == attempt.id,
+            ContactEvidence.artifact_id.is_not(None),
+        )
+        .order_by(ContactEvidence.id.asc())
+    )
+    payload: list[dict[str, Any]] = []
+    for evidence in evidence_result.scalars().all():
+        artifact = await db.get(Artifact, evidence.artifact_id)
+        if artifact is None:
+            continue
+        payload.append(
+            {
+                "evidence": serialize_contact_evidence(evidence),
+                "artifact": await serialize_artifact(db, artifact),
+            }
+        )
+    return payload
+
+
+@app.post("/api/contact-discovery/{attempt_id}/retry")
+async def retry_contact_discovery_attempt(
+    attempt_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    attempt = await db.get(ContactDiscoveryAttempt, attempt_id)
+    if attempt is None:
+        raise HTTPException(status_code=404, detail="Contact discovery attempt not found")
+    vehicle_request = await ensure_request_access(db, request, attempt.vehicle_request_id)
+    buyer = await db.get(Buyer, attempt.buyer_id)
+    dealer = await db.get(Dealer, attempt.dealer_id)
+    if buyer is None or dealer is None:
+        raise HTTPException(status_code=404, detail="Contact discovery context is incomplete")
+    rerun = ContactDiscoveryRunRequest(
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+        entry_url=attempt.entry_url,
+        force_refresh=True,
+        auto_send_email=True,
+    )
+    return await execute_contact_discovery_run(
+        db,
+        request=request,
+        buyer=buyer,
+        vehicle_request=vehicle_request,
+        dealer=dealer,
+        run_request=rerun,
+    )
+
+
+@app.post("/api/contact-discovery/{attempt_id}/bootstrap-email")
+async def bootstrap_contact_discovery_email(
+    attempt_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    attempt = await db.get(ContactDiscoveryAttempt, attempt_id)
+    if attempt is None:
+        raise HTTPException(status_code=404, detail="Contact discovery attempt not found")
+    vehicle_request = await ensure_request_access(db, request, attempt.vehicle_request_id)
+    dealer = await db.get(Dealer, attempt.dealer_id)
+    contact_point = await db.get(DealerContactPoint, attempt.contact_point_id) if attempt.contact_point_id else None
+    if dealer is None or contact_point is None:
+        raise HTTPException(status_code=400, detail="Contact discovery attempt does not have a usable contact point")
+    trust_decision = evaluate_email_trust(
+        email_address=contact_point.contact_value,
+        dealer_domain=dealer.primary_domain,
+        rooftop_name=dealer.rooftop_name,
+        source_type=contact_point.discovery_source,
+    )
+    attempt.trust_score = trust_decision.trust_score
+    attempt.trust_reasons_json = trust_decision.reasons
+    contact_point.metadata_json = {
+        **(contact_point.metadata_json or {}),
+        "bootstrap_eligible": trust_decision.should_bootstrap,
+        "trust_score": trust_decision.trust_score,
+        "trust_reasons": trust_decision.reasons,
+    }
+    if not trust_decision.should_bootstrap:
+        attempt.bootstrap_status = "discovered_only"
+        attempt.bootstrap_decision_reason = (
+            f"manual_bootstrap_blocked:trust_score_below_threshold:{trust_decision.trust_score:.2f}<{contact_discovery_trust_threshold():.2f}"
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail="Discovered contact point did not meet trust requirements for email bootstrap",
+        )
+    conversation, draft, auto_sent, send_error, created_draft = await bootstrap_email_from_contact_discovery(
+        db,
+        request=request,
+        vehicle_request=vehicle_request,
+        dealer=dealer,
+        contact_point=contact_point,
+        auto_send_email=True,
+    )
+    attempt.bootstrap_status = "bootstrapped_manual" if created_draft else "existing_conversation_reused"
+    attempt.bootstrap_decision_reason = "manual_bootstrap_approved"
+    increment_metric("contact_discovery.bootstrap_success")
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="contact_discovery.email_bootstrapped",
+        entity_type="contact_discovery_attempt",
+        entity_id=str(attempt.id),
+        payload={
+            "dealer_id": dealer.id,
+            "contact_point_id": contact_point.id,
+            "conversation_id": conversation.id,
+            "auto_sent": auto_sent,
+            "bootstrap_status": attempt.bootstrap_status,
+            "trust_score": attempt.trust_score,
+        },
+    )
+    await db.commit()
+    return {
+        "attempt": await serialize_contact_discovery_attempt(db, attempt),
+        "contact_point": serialize_dealer_contact_point(contact_point),
+        "conversation": await serialize_conversation(db, conversation),
+        "draft_message": await serialize_message(db, draft),
+        "auto_sent": auto_sent,
+        "send_error": send_error,
+    }
+
+
+@app.get("/api/admin/contact-discovery/metrics")
+async def get_contact_discovery_metrics(request: Request) -> dict[str, Any]:
+    require_admin_operator(request)
+    return {
+        "metrics": metric_snapshot(),
+        "kill_switch_enabled": contact_discovery_kill_switch_enabled(),
+        "chat_fallback_enabled": contact_discovery_chat_fallback_enabled(),
+        "canary_enabled": contact_discovery_canary_enabled(),
     }
 
 

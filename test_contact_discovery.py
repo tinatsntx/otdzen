@@ -1,0 +1,437 @@
+import asyncio
+from datetime import datetime, timedelta
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
+
+from packages.core.enums import FinanceMode, RequestStatus
+from packages.db.database import Base, get_db
+from packages.db.models import (
+    Buyer,
+    ContactDiscoveryAttempt,
+    ContactEvidence,
+    Conversation,
+    Dealer,
+    DealerContactPoint,
+    Message,
+    VehicleRequest,
+    WebchatTranscript,
+)
+from services.api.main import app
+from services.messaging.webchat_discovery.extraction import choose_best_email, extract_emails_from_text
+from services.messaging.webchat_discovery.models import (
+    BrowserArtifact,
+    BrowserDiscoveryResult,
+    DiscoveredEmail,
+    TranscriptEntry,
+)
+from services.policy.middleware import policy_service
+
+
+def _client() -> TestClient:
+    return TestClient(app, base_url="https://api.otdzen.app")
+
+
+def _buyer_headers() -> dict[str, str]:
+    return {
+        "x-otdzen-internal-key": "topsecret",
+        "x-otdzen-buyer-id": "1",
+        "x-otdzen-buyer-email": "buyer@example.com",
+        "x-otdzen-buyer-name": "Buyer Example",
+    }
+
+
+async def _seed_contact_discovery_request(session, *, existing_dealer_email: str | None = None) -> None:
+    buyer = Buyer(
+        id=1,
+        email="buyer@example.com",
+        legal_name="Buyer Example",
+        home_state="TX",
+        active=True,
+    )
+    dealer = Dealer(
+        id=1,
+        rooftop_name="City Toyota",
+        group_name="City Auto",
+        state="TX",
+        city="Austin",
+        franchise_brand="Toyota",
+        primary_domain="citytoyota.com",
+        contact_email=existing_dealer_email,
+        response_score=0.9,
+        active=True,
+    )
+    vehicle_request = VehicleRequest(
+        id=1,
+        buyer_id=1,
+        purchase_state="TX",
+        make="Toyota",
+        model="4Runner",
+        trim="TRD Pro",
+        year_range="2026",
+        drivetrain="4WD",
+        msrp_cap=62000,
+        target_otd=39800,
+        finance_mode=FinanceMode.CASH,
+        radius_miles=250,
+        status=RequestStatus.AWAITING_QUOTES,
+    )
+    session.add_all([buyer, dealer, vehicle_request])
+    await session.flush()
+
+
+def test_extract_contact_discovery_email_candidates():
+    text = "Email our internet manager at john.smith at citytoyota dot com or sales@citytoyota.com."
+    emails = extract_emails_from_text(text)
+    assert "john.smith@citytoyota.com" in emails
+    assert "sales@citytoyota.com" in emails
+    assert choose_best_email(emails, dealer_domain="citytoyota.com").endswith("@citytoyota.com")
+
+
+def test_contact_discovery_policy_blocks_direct_buyer_email_alias():
+    decision = asyncio.run(
+        policy_service.evaluate_contact_discovery(
+            message_body="Hi, I am OTDZEN, an automated purchase assistant authorized by a buyer.",
+            dealer_domain="citytoyota.com",
+            has_active_buyer_request=True,
+            alias_email="buyer@example.com",
+            buyer_email="buyer@example.com",
+        )
+    )
+    assert decision.allowed is False
+    assert "buyer_direct_email_disallowed" in decision.reasons
+
+
+def test_contact_discovery_webchat_result_bootstraps_email(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def fake_run_contact_discovery_browser(**kwargs):
+            return BrowserDiscoveryResult(
+                status="found_email",
+                discovery_channel="webchat",
+                final_url="https://citytoyota.com/chat",
+                chat_widget_origin="https://chat.citytoyota.com/widget",
+                contact_email=DiscoveredEmail(
+                    value="internet@citytoyota.com",
+                    label="internet_sales",
+                    confidence=0.94,
+                    source_type="chat_response",
+                    source_url="https://citytoyota.com/chat",
+                ),
+                transcript_entries=[
+                    TranscriptEntry(role="otdzen", text="Hello from OTDZEN"),
+                    TranscriptEntry(
+                        role="dealer",
+                        text="Please email internet@citytoyota.com for a written quote.",
+                        extracted_emails=["internet@citytoyota.com"],
+                    ),
+                ],
+                artifacts=[
+                    BrowserArtifact(
+                        filename="contact-discovery-final.png",
+                        content_type="image/png",
+                        blob_bytes=b"png-bytes",
+                        evidence_type="contact_discovery_final_screenshot",
+                    )
+                ],
+                metrics_json={"frame_count": 1},
+            )
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_contact_discovery_request(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("EMAIL_FROM", "quotes@otdzen.com")
+            monkeypatch.setattr("services.api.main.run_contact_discovery_browser", fake_run_contact_discovery_browser)
+            client = _client()
+            response = client.post(
+                "/api/contact-discovery/dealers/1/run",
+                headers=_buyer_headers(),
+                json={"vehicle_request_id": 1, "auto_send_email": False},
+            )
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["attempt"]["status"] == "found_email"
+            assert payload["contact_point"]["contact_value"] == "internet@citytoyota.com"
+            assert payload["conversation"]["dealer_email"] == "internet@citytoyota.com"
+            assert payload["draft_message"]["to_address"] == "internet@citytoyota.com"
+            assert payload["auto_sent"] is False
+
+            async with session_factory() as session:
+                attempt = (await session.execute(select(ContactDiscoveryAttempt))).scalar_one()
+                assert attempt.status == "found_email"
+                transcripts = (await session.execute(select(WebchatTranscript).order_by(WebchatTranscript.id.asc()))).scalars().all()
+                assert len(transcripts) == 2
+                assert transcripts[1].extracted_emails_json == ["internet@citytoyota.com"]
+
+                conversations = (await session.execute(select(Conversation))).scalars().all()
+                assert len(conversations) == 1
+                messages = (await session.execute(select(Message))).scalars().all()
+                assert len(messages) == 1
+                evidence = (await session.execute(select(ContactEvidence))).scalars().all()
+                assert len(evidence) >= 2
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_contact_discovery_low_trust_email_stays_discovered_only(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def fake_run_contact_discovery_browser(**kwargs):
+            return BrowserDiscoveryResult(
+                status="found_email",
+                discovery_channel="webchat",
+                final_url="https://citytoyota.com/chat",
+                chat_widget_origin="https://chat.citytoyota.com/widget",
+                contact_email=DiscoveredEmail(
+                    value="citytoyota.sales@gmail.com",
+                    label="sales",
+                    confidence=0.82,
+                    source_type="chat_response",
+                    source_url="https://citytoyota.com/chat",
+                ),
+                transcript_entries=[
+                    TranscriptEntry(role="otdzen", text="Hello from OTDZEN"),
+                    TranscriptEntry(
+                        role="dealer",
+                        text="Use citytoyota.sales@gmail.com for questions.",
+                        extracted_emails=["citytoyota.sales@gmail.com"],
+                    ),
+                ],
+                artifacts=[
+                    BrowserArtifact(
+                        filename="contact-discovery-final.png",
+                        content_type="image/png",
+                        blob_bytes=b"png-bytes",
+                        evidence_type="contact_discovery_final_screenshot",
+                    )
+                ],
+                metrics_json={"frame_count": 1},
+            )
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_contact_discovery_request(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("EMAIL_FROM", "quotes@otdzen.com")
+            monkeypatch.setattr("services.api.main.run_contact_discovery_browser", fake_run_contact_discovery_browser)
+            client = _client()
+            response = client.post(
+                "/api/contact-discovery/dealers/1/run",
+                headers=_buyer_headers(),
+                json={"vehicle_request_id": 1, "auto_send_email": False},
+            )
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["attempt"]["status"] == "found_email"
+            assert payload["attempt"]["bootstrap_status"] == "discovered_only"
+            assert payload["conversation"] is None
+            assert payload["draft_message"] is None
+
+            blocked = client.post(
+                f"/api/contact-discovery/{payload['attempt']['id']}/bootstrap-email",
+                headers=_buyer_headers(),
+            )
+            assert blocked.status_code == 409
+
+            async with session_factory() as session:
+                attempt = (await session.execute(select(ContactDiscoveryAttempt))).scalar_one()
+                assert attempt.bootstrap_status == "discovered_only"
+                assert attempt.trust_score is not None
+                conversations = (await session.execute(select(Conversation))).scalars().all()
+                assert conversations == []
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_contact_discovery_duplicate_discovery_reuses_existing_conversation(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+        runner_calls = {"count": 0}
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def fake_run_contact_discovery_browser(**kwargs):
+            runner_calls["count"] += 1
+            return BrowserDiscoveryResult(
+                status="found_email",
+                discovery_channel="webchat",
+                final_url="https://citytoyota.com/chat",
+                chat_widget_origin="https://chat.citytoyota.com/widget",
+                contact_email=DiscoveredEmail(
+                    value="internet@citytoyota.com",
+                    label="internet_sales",
+                    confidence=0.94,
+                    source_type="chat_response",
+                    source_url="https://citytoyota.com/chat",
+                ),
+                transcript_entries=[
+                    TranscriptEntry(role="otdzen", text="Hello from OTDZEN"),
+                    TranscriptEntry(
+                        role="dealer",
+                        text="Please email internet@citytoyota.com for a written quote.",
+                        extracted_emails=["internet@citytoyota.com"],
+                    ),
+                ],
+                artifacts=[
+                    BrowserArtifact(
+                        filename="contact-discovery-final.png",
+                        content_type="image/png",
+                        blob_bytes=b"png-bytes",
+                        evidence_type="contact_discovery_final_screenshot",
+                    )
+                ],
+                metrics_json={"frame_count": 1},
+            )
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_contact_discovery_request(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("EMAIL_FROM", "quotes@otdzen.com")
+            monkeypatch.setattr("services.api.main.run_contact_discovery_browser", fake_run_contact_discovery_browser)
+            client = _client()
+
+            first = client.post(
+                "/api/contact-discovery/dealers/1/run",
+                headers=_buyer_headers(),
+                json={"vehicle_request_id": 1, "auto_send_email": False},
+            )
+            second = client.post(
+                "/api/contact-discovery/dealers/1/run",
+                headers=_buyer_headers(),
+                json={"vehicle_request_id": 1, "auto_send_email": False},
+            )
+            assert first.status_code == 200
+            assert second.status_code == 200
+            assert runner_calls["count"] == 1
+
+            async with session_factory() as session:
+                conversations = (await session.execute(select(Conversation))).scalars().all()
+                messages = (await session.execute(select(Message))).scalars().all()
+                attempts = (
+                    await session.execute(select(ContactDiscoveryAttempt).order_by(ContactDiscoveryAttempt.id.asc()))
+                ).scalars().all()
+                assert len(conversations) == 1
+                assert len(messages) == 1
+                assert len(attempts) == 2
+                assert attempts[-1].bootstrap_status in {"bootstrapped_existing_contact", "existing_conversation_reused"}
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_contact_discovery_respects_recent_captcha_cooldown(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def should_not_run_browser(**kwargs):
+            raise AssertionError("Browser runner should not execute during cooldown reuse")
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_contact_discovery_request(session)
+                session.add(
+                    ContactDiscoveryAttempt(
+                        id=1,
+                        buyer_id=1,
+                        vehicle_request_id=1,
+                        dealer_id=1,
+                        discovery_channel="webchat",
+                        status="captcha_blocked",
+                        entry_url="https://citytoyota.com",
+                        final_url="https://citytoyota.com/contact",
+                        failure_reason="captcha encountered",
+                        started_at=datetime.utcnow() - timedelta(minutes=10),
+                        finished_at=datetime.utcnow() - timedelta(minutes=5),
+                        metrics_json={"frame_count": 1},
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setattr("services.api.main.run_contact_discovery_browser", should_not_run_browser)
+            client = _client()
+            response = client.post(
+                "/api/contact-discovery/dealers/1/run",
+                headers=_buyer_headers(),
+                json={"vehicle_request_id": 1},
+            )
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["attempt"]["id"] == 1
+            assert payload["reused_cooldown"] is True
+            assert payload["attempt"]["cooldown_until"] is not None
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())

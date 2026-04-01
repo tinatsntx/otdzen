@@ -204,6 +204,12 @@ async def ensure_email_contact_point(
     *,
     dealer: Dealer,
     email_address: str,
+    label: str = "salesperson_email",
+    contact_role: str = "salesperson",
+    route_priority: int = 5,
+    score: float = 0.95,
+    discovery_source: str = "sms_bridge",
+    metadata_json: dict[str, Any] | None = None,
 ) -> DealerContactPoint:
     normalized_email = email_address.strip().lower()
     existing_result = await db.execute(
@@ -217,19 +223,33 @@ async def ensure_email_contact_point(
     )
     existing = existing_result.scalar_one_or_none()
     if existing is not None:
+        existing.is_active = True
+        existing.last_verified_at = datetime.utcnow()
+        if existing.label is None:
+            existing.label = label
+        if existing.contact_role is None:
+            existing.contact_role = contact_role
+        if existing.discovery_source is None:
+            existing.discovery_source = discovery_source
+        if metadata_json:
+            existing.metadata_json = {
+                **(existing.metadata_json or {}),
+                **metadata_json,
+            }
         return existing
 
     point = DealerContactPoint(
         dealer_id=dealer.id,
         channel="email",
-        label="salesperson_email",
+        label=label,
         contact_value=normalized_email,
-        contact_role="salesperson",
-        route_priority=5,
-        score=0.95,
-        discovery_source="sms_bridge",
-        metadata_json={"source": "sms_bridge"},
+        contact_role=contact_role,
+        route_priority=route_priority,
+        score=score,
+        discovery_source=discovery_source,
+        metadata_json=metadata_json or {"source": discovery_source},
         is_active=True,
+        last_verified_at=datetime.utcnow(),
     )
     db.add(point)
     await db.flush()

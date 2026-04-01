@@ -15,6 +15,7 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 - route-scored dealer contact points with versioned webform recipes
 - prepared and executable webform attempts with persisted evidence artifacts
 - self-managed masked-number bindings plus Twilio-style SMS bridge ingestion and email bootstrap
+- bounded live-chat dealer contact discovery with page-scan-first email extraction, transcript capture, screenshots, and email handoff
 
 ## Local setup
 
@@ -131,6 +132,30 @@ When IMAP fallback is enabled, the API starts a background polling loop on start
 - Masked SMS uses self-managed number bindings from `TWILIO_MASKED_NUMBER_POOL`; no Twilio Proxy dependency is required.
 - Inbound SMS can capture salesperson email, VIN, and stock number, then automatically bootstrap the email thread back onto the existing conversation.
 - STOP / opt-out state is stored locally in `sms_bridge_states` and enforced by policy middleware.
+- Dealer live-chat discovery is email bootstrap only. Dealer SMS discovery remains disabled and is not part of the default routing path.
+
+## Contact Discovery Rollout
+
+Feature controls:
+
+- `OTDZEN_CONTACT_DISCOVERY_KILL_SWITCH=true` disables all contact discovery runs and staging canaries.
+- `OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK=false` keeps chat fallback off by default. Page-scan discovery still runs.
+- `OTDZEN_ENABLE_CONTACT_DISCOVERY_CANARY=true` enables the staging-only canary command.
+- `OTDZEN_CONTACT_DISCOVERY_TRUST_THRESHOLD=0.75` controls automatic email bootstrap eligibility.
+- `OTDZEN_CONTACT_DISCOVERY_WIDGET_WAIT_SECONDS=4`
+- `OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS=8`
+- `OTDZEN_CONTACT_DISCOVERY_APPROVED_ALIAS_MAP=citytoyota.com=cityautogroup.com,citytoyota.net`
+- `OTDZEN_CONTACT_DISCOVERY_CANARY_MIN_INTERVAL_SECONDS=5`
+- `OTDZEN_CONTACT_DISCOVERY_CANARY_DOMAIN_COOLDOWN_SECONDS=3600`
+
+Manual validation steps:
+
+1. Install Chromium if it is not already present: `.\.venv\Scripts\python.exe -m playwright install chromium`
+2. Run the deterministic fixture suite: `.\.venv\Scripts\python.exe -m pytest -q test_contact_discovery.py test_contact_discovery_playwright_fixtures.py`
+3. Verify the admin metrics snapshot at `GET /api/admin/contact-discovery/metrics`
+4. Enable `OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK=true` only in staging when page-scan-only validation is complete
+5. Run the allowlisted staging canary: `.\.venv\Scripts\python.exe tools/contact_discovery_canary.py --allowlist path\\to\\dealer_allowlist.txt`
+6. Review `output/contact-discovery-canary/<timestamp>/summary.md` for grouped outcome and failure-class counts before widening the allowlist
 
 ## API endpoints
 
@@ -140,6 +165,13 @@ When IMAP fallback is enabled, the API starts a background polling loop on start
 - `POST /api/messages/:id/send`
 - `GET /api/dealers/:dealerId/contact-points`
 - `POST /api/dealers/:dealerId/contact-points/discover`
+- `POST /api/contact-discovery/dealers/:dealerId/run`
+- `GET /api/contact-discovery/:id`
+- `GET /api/contact-discovery/:id/transcript`
+- `GET /api/contact-discovery/:id/artifacts`
+- `POST /api/contact-discovery/:id/retry`
+- `POST /api/contact-discovery/:id/bootstrap-email`
+- `GET /api/admin/contact-discovery/metrics`
 - `POST /api/conversations/:id/route-strategy/select`
 - `POST /api/conversations/:id/webform/prepare`
 - `POST /api/conversations/:id/webform/submit`
@@ -161,7 +193,7 @@ When IMAP fallback is enabled, the API starts a background polling loop on start
 Focused messaging coverage:
 
 ```bash
-.\.venv\Scripts\python.exe -m pytest -q test_messaging_stack.py test_buyer_strategy_and_policy.py test_api_security.py test_webform_and_sms_bridge.py
+.\.venv\Scripts\python.exe -m pytest -q test_messaging_stack.py test_buyer_strategy_and_policy.py test_api_security.py test_webform_and_sms_bridge.py test_contact_discovery.py test_contact_discovery_playwright_fixtures.py
 ```
 
 ## Manual setup still required

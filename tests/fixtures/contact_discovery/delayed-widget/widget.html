@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Delayed Widget Chat</title>
+  </head>
+  <body>
+    <input name="name" placeholder="Your name" />
+    <input type="email" placeholder="Your email" />
+    <textarea placeholder="Type your message"></textarea>
+    <button id="send" type="button">Send</button>
+    <div id="log"></div>
+    <script>
+      const send = document.getElementById("send");
+      const message = document.querySelector("textarea");
+      const log = document.getElementById("log");
+
+      function append(role, text) {
+        const node = document.createElement("p");
+        node.textContent = role + ": " + text;
+        log.appendChild(node);
+      }
+
+      send.addEventListener("click", () => {
+        const text = message.value.trim();
+        if (!text) {
+          return;
+        }
+        message.value = "";
+        window.setTimeout(() => {
+          append("dealer", "Use sales@citytoyota.com for quote follow-up.");
+        }, 250);
+      });
+    </script>
+  </body>
+</html>

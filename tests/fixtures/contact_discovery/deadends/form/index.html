@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Form Redirect Fixture</title>
+    <style>
+      #panel {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="launcher" type="button">Chat</button>
+    <section id="panel">
+      <p>Please fill out our form instead.</p>
+    </section>
+    <script>
+      const launcher = document.getElementById("launcher");
+      const panel = document.getElementById("panel");
+      launcher.addEventListener("click", () => {
+        panel.style.display = "block";
+      });
+    </script>
+  </body>
+</html>

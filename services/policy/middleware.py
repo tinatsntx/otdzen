@@ -1,5 +1,6 @@
 import logging
 import re
+import os
 
 from packages.schemas.core import PolicyEvalRequest, PolicyEvalResponse
 from packages.db.models import GateType
@@ -75,6 +76,87 @@ class PolicyService:
             matched_terms=[request.action_type],
             severity="block",
         )
+
+    async def evaluate_contact_discovery(
+        self,
+        *,
+        message_body: str,
+        dealer_domain: str | None,
+        has_active_buyer_request: bool,
+        alias_email: str | None,
+        alias_phone: str | None = None,
+        buyer_email: str | None = None,
+        buyer_phone: str | None = None,
+    ) -> PolicyEvalResponse:
+        if not has_active_buyer_request:
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Contact discovery requires an active buyer request",
+                severity="block",
+                reasons=["active_buyer_request_required"],
+            )
+
+        blocklist = {
+            item.strip().lower()
+            for item in os.getenv("OTDZEN_CONTACT_DISCOVERY_DOMAIN_BLOCKLIST", "").split(",")
+            if item.strip()
+        }
+        normalized_domain = (dealer_domain or "").strip().lower()
+        if normalized_domain and normalized_domain in blocklist:
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Dealer domain is blocked for automated contact discovery",
+                severity="block",
+                reasons=["domain_disallowed"],
+                matched_terms=[normalized_domain],
+            )
+
+        normalized_alias_email = (alias_email or "").strip().lower()
+        normalized_buyer_email = (buyer_email or "").strip().lower()
+        if normalized_alias_email and normalized_buyer_email and normalized_alias_email == normalized_buyer_email:
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Contact discovery cannot expose the buyer's direct email address",
+                severity="block",
+                reasons=["buyer_direct_email_disallowed"],
+                matched_terms=[normalized_alias_email],
+            )
+
+        normalized_alias_phone = re.sub(r"\D+", "", alias_phone or "")
+        normalized_buyer_phone = re.sub(r"\D+", "", buyer_phone or "")
+        if normalized_alias_phone and normalized_buyer_phone and normalized_alias_phone == normalized_buyer_phone:
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Contact discovery cannot expose the buyer's direct phone number",
+                severity="block",
+                reasons=["buyer_direct_phone_disallowed"],
+                matched_terms=[normalized_alias_phone],
+            )
+
+        normalized_body = (message_body or "").strip()
+        if not normalized_body:
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Contact discovery is missing the outbound chat prompt",
+                severity="block",
+                reasons=["missing_body_text"],
+            )
+        if "otdzen" not in normalized_body.lower() or "automated purchase assistant" not in normalized_body.lower():
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Contact discovery prompt must disclose the automated OTDZEN identity",
+                severity="block",
+                reasons=["automation_disclosure_required"],
+            )
+
+        message_decision = await self.evaluate_outbound_message(
+            subject="Contact discovery",
+            body=normalized_body,
+            channel="webchat",
+        )
+        if not message_decision.allowed:
+            return message_decision
+        return PolicyEvalResponse(allowed=True, severity="allow", reasons=["policy_passed"])
 
     async def evaluate_outbound_message(
         self,

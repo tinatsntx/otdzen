@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>No Email Fixture</title>
+    <style>
+      #panel {
+        display: none;
+      }
+
+      #log {
+        border: 1px solid #ccc;
+        margin-top: 1rem;
+        min-height: 160px;
+        padding: 0.75rem;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="launcher" type="button">Chat</button>
+    <section id="panel">
+      <input name="name" placeholder="Your name" />
+      <input type="email" placeholder="Your email" />
+      <textarea placeholder="Type your message"></textarea>
+      <button id="send" type="button">Send</button>
+      <div id="log"></div>
+    </section>
+    <script>
+      const launcher = document.getElementById("launcher");
+      const panel = document.getElementById("panel");
+      const send = document.getElementById("send");
+      const message = document.querySelector("textarea");
+      const log = document.getElementById("log");
+
+      function append(role, text) {
+        const node = document.createElement("p");
+        node.textContent = role + ": " + text;
+        log.appendChild(node);
+      }
+
+      launcher.addEventListener("click", () => {
+        panel.style.display = "block";
+      });
+
+      send.addEventListener("click", () => {
+        const text = message.value.trim();
+        if (!text) {
+          return;
+        }
+        message.value = "";
+        window.setTimeout(() => {
+          append("dealer", "We can continue in chat here.");
+        }, 250);
+      });
+    </script>
+  </body>
+</html>

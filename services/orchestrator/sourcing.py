@@ -17,7 +17,17 @@ from packages.core.enums import (
 )
 from packages.core.local_market import cities_share_local_market, normalize_market_city
 from packages.core.us_states import approximate_state_distance_miles, normalize_us_state_code
-from packages.db.models import AuditEvent, Buyer, Conversation, Dealer, InventoryUnit, Message, Quote, VehicleRequest
+from packages.db.models import (
+    AuditEvent,
+    Buyer,
+    Conversation,
+    Dealer,
+    DealerContactPoint,
+    InventoryUnit,
+    Message,
+    Quote,
+    VehicleRequest,
+)
 from services.billing.membership import get_buyer_membership_plan
 from services.messaging.templates import OUTBOUND_TEMPLATE_VERSION, render_initial_quote_request
 from services.orchestrator.dealer_discovery import dealer_discovery_service
@@ -503,6 +513,90 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
     await db.flush()
     logger.info("Successfully bootstrapped %s conversations for Request %s", bootstrapped, request.id)
     return bootstrapped
+
+
+async def bootstrap_email_conversation_for_request_dealer(
+    request: VehicleRequest,
+    dealer: Dealer,
+    db: AsyncSession,
+    *,
+    contact_point: DealerContactPoint | None = None,
+    dealer_email: str | None = None,
+) -> tuple[Conversation, Message, bool]:
+    normalized_email = _normalize_email(dealer_email or dealer.contact_email)
+    if not normalized_email:
+        raise ValueError("Dealer email is required to bootstrap the email conversation")
+
+    rendered_template = render_initial_quote_request(request)
+    existing_result = await db.execute(
+        select(Conversation)
+        .where(
+            Conversation.vehicle_request_id == request.id,
+            Conversation.dealer_id == dealer.id,
+        )
+        .order_by(Conversation.id.asc())
+    )
+    existing_conversations = existing_result.scalars().all()
+    existing_conversation = existing_conversations[-1] if existing_conversations else None
+
+    if existing_conversation is None:
+        existing_conversation = Conversation(
+            buyer_id=request.buyer_id,
+            dealer_id=dealer.id,
+            vehicle_request_id=request.id,
+            channel=ConversationChannel.EMAIL,
+            state=ConversationState.DRAFTING,
+            subject_line=rendered_template.subject,
+            thread_token=f"request-{request.id}-dealer-{dealer.id}",
+            external_thread_key=f"request-{request.id}-dealer-{dealer.id}",
+            dealer_email=normalized_email,
+            last_message_at=datetime.utcnow(),
+            disclosure_version=OUTBOUND_TEMPLATE_VERSION,
+        )
+        db.add(existing_conversation)
+        await db.flush()
+    else:
+        existing_conversation.dealer_email = normalized_email
+        existing_conversation.subject_line = rendered_template.subject
+        existing_conversation.state = ConversationState.DRAFTING
+        existing_conversation.last_message_at = datetime.utcnow()
+
+    pending_result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == existing_conversation.id,
+            Message.direction == MessageDirection.OUTBOUND,
+            Message.channel == ConversationChannel.EMAIL,
+            Message.sent_at.is_(None),
+            Message.delivery_status.in_(["draft", "send_failed"]),
+            func.lower(Message.to_address) == normalized_email,
+        )
+        .order_by(Message.id.asc())
+        .limit(1)
+    )
+    pending = pending_result.scalar_one_or_none()
+    if pending is not None:
+        return existing_conversation, pending, False
+
+    draft = Message(
+        conversation_id=existing_conversation.id,
+        direction=MessageDirection.OUTBOUND,
+        channel=ConversationChannel.EMAIL,
+        provider="sendgrid",
+        subject=rendered_template.subject,
+        body_text=rendered_template.body_text,
+        to_address=normalized_email,
+        delivery_status="draft",
+        parse_status="not_applicable",
+    )
+    if contact_point is not None:
+        draft.raw_payload = {
+            "contact_point_id": contact_point.id,
+            "contact_discovery_source": contact_point.discovery_source,
+        }
+    db.add(draft)
+    await db.flush()
+    return existing_conversation, draft, True
 
 
 async def bootstrap_pending_requests_for_dealer(dealer: Dealer, db: AsyncSession) -> DealerReplayResult:

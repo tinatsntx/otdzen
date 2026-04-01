@@ -559,6 +559,50 @@ class DealerContactPointOut(BaseModel):
     created_at: datetime | None = None
 
 
+class ContactDiscoveryRunRequest(BaseModel):
+    buyer_id: int | None = None
+    vehicle_request_id: int
+    entry_url: str | None = None
+    force_refresh: bool = False
+    auto_send_email: bool = True
+
+
+class WebchatTranscriptOut(BaseModel):
+    id: int
+    contact_discovery_attempt_id: int
+    conversation_role: str
+    sequence_no: int
+    message_text: str
+    message_timestamp: datetime | None = None
+    extracted_emails_json: List[str] = Field(default_factory=list)
+    raw_html_excerpt: str | None = None
+    metadata_json: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime | None = None
+
+
+class ContactDiscoveryAttemptOut(BaseModel):
+    id: int
+    buyer_id: int
+    vehicle_request_id: int
+    dealer_id: int
+    discovery_channel: str
+    status: str
+    entry_url: str | None = None
+    final_url: str | None = None
+    chat_widget_origin: str | None = None
+    contact_point_id: int | None = None
+    failure_reason: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    artifact_bundle_id: str | None = None
+    policy_decision_id: str | None = None
+    bootstrap_status: str | None = None
+    bootstrap_decision_reason: str | None = None
+    trust_score: float | None = None
+    trust_reasons_json: List[str] = Field(default_factory=list)
+    metrics_json: Dict[str, Any] = Field(default_factory=dict)
+
+
 class RouteStrategyOut(BaseModel):
     id: int
     conversation_id: int | None = None

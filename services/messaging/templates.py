@@ -26,7 +26,12 @@ def disclosure_footer() -> str:
 
 def disclosure_present(body_text: str | None) -> bool:
     normalized = (body_text or "").lower()
-    return "otdzen buying desk" in normalized or "otdzen ai buyer agent" in normalized
+    return (
+        "otdzen buying desk" in normalized
+        or "otdzen ai buyer agent" in normalized
+        or "otdzen, an automated purchase assistant" in normalized
+        or "otdzen is an automated purchase assistant" in normalized
+    )
 
 
 def ensure_disclosure(body_text: str | None) -> str:
@@ -80,6 +85,19 @@ def render_initial_quote_request(
         ]
     )
     return RenderedTemplate(subject=subject, body_text=ensure_disclosure(body))
+
+
+def render_contact_discovery_request(request: VehicleRequest) -> RenderedTemplate:
+    body = (
+        "Hi, I am OTDZEN, an automated purchase assistant authorized by a buyer interested in a "
+        f"{request.year_range} {request.make} {request.model} {request.trim}. "
+        "What is the best sales or internet department email for sending an itemized out-the-door quote request with stock or VIN details?"
+    )
+    return RenderedTemplate(
+        subject=f"Contact discovery: {request.year_range} {request.make} {request.model}",
+        body_text=body,
+        template_version="webchat-contact-discovery-v1",
+    )
 
 
 def render_clarification_request(

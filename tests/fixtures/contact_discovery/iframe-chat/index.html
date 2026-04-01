@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Iframe Chat Fixture</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        margin: 2rem;
+      }
+
+      #chat-shell {
+        display: none;
+        margin-top: 1rem;
+      }
+
+      iframe {
+        border: 1px solid #999;
+        height: 420px;
+        width: 360px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Iframe Chat Fixture</h1>
+    <button id="chat-launcher" type="button">Chat</button>
+    <div id="chat-shell">
+      <iframe title="Live Chat" src="widget.html"></iframe>
+    </div>
+    <script>
+      const launcher = document.getElementById("chat-launcher");
+      const shell = document.getElementById("chat-shell");
+      launcher.addEventListener("click", () => {
+        shell.style.display = "block";
+      });
+    </script>
+  </body>
+</html>

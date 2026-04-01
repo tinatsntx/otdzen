@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Iframe Chat Widget</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        margin: 1rem;
+      }
+
+      #composer {
+        display: none;
+      }
+
+      #log {
+        border: 1px solid #ccc;
+        margin-top: 1rem;
+        min-height: 140px;
+        padding: 0.75rem;
+      }
+
+      .dealer {
+        color: #0b5394;
+      }
+    </style>
+  </head>
+  <body>
+    <label>Name <input name="name" placeholder="Your name" /></label>
+    <label>Email <input type="email" placeholder="Your email" /></label>
+    <button id="start-chat" type="button">Start</button>
+    <div id="composer">
+      <textarea placeholder="Type your message"></textarea>
+      <button id="send-message" type="button">Send</button>
+    </div>
+    <div id="log"></div>
+    <script>
+      const startButton = document.getElementById("start-chat");
+      const composer = document.getElementById("composer");
+      const sendButton = document.getElementById("send-message");
+      const messageBox = document.querySelector("textarea");
+      const log = document.getElementById("log");
+
+      function append(role, text) {
+        const node = document.createElement("p");
+        node.className = role;
+        node.textContent = role + ": " + text;
+        log.appendChild(node);
+      }
+
+      startButton.addEventListener("click", () => {
+        composer.style.display = "block";
+      });
+
+      sendButton.addEventListener("click", () => {
+        const text = messageBox.value.trim();
+        if (!text) {
+          return;
+        }
+        messageBox.value = "";
+        window.setTimeout(() => {
+          append("dealer", "Please email internet@citytoyota.com for written quote requests.");
+        }, 250);
+      });
+    </script>
+  </body>
+</html>

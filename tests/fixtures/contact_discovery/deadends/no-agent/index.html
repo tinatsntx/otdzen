@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>No Agent Fixture</title>
+    <style>
+      #panel {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="launcher" type="button">Chat</button>
+    <section id="panel">
+      <p>No agents available right now.</p>
+    </section>
+    <script>
+      const launcher = document.getElementById("launcher");
+      const panel = document.getElementById("panel");
+      launcher.addEventListener("click", () => {
+        panel.style.display = "block";
+      });
+    </script>
+  </body>
+</html>
