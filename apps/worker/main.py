@@ -173,7 +173,11 @@ async def run_worker(*, once: bool = False, max_messages: int = 20) -> None:
             )
 
     if not enabled_loops:
-        raise RuntimeError("No worker loops are enabled and configured")
+        logger.warning("worker.idle %s", json.dumps({"reason": "no_configured_loops"}, sort_keys=True))
+        if once:
+            return
+        await stop_event.wait()
+        return
 
     logger.info(
         "worker.started %s",
