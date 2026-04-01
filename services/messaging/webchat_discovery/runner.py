@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import subprocess
+import sys
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Lock
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -31,6 +35,8 @@ from .models import (
 
 
 logger = logging.getLogger("otdzen.contact_discovery.runner")
+_browser_install_lock = Lock()
+_browser_install_attempted = False
 
 CONTACT_LINK_KEYWORDS = (
     "contact",
@@ -121,6 +127,44 @@ LOADING_MARKERS = (
 
 def _now_utc() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _playwright_auto_install_enabled() -> bool:
+    raw_value = os.getenv("OTDZEN_PLAYWRIGHT_AUTO_INSTALL")
+    if raw_value is None:
+        return True
+    return raw_value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _install_chromium_browser() -> None:
+    global _browser_install_attempted
+
+    if _browser_install_attempted or not _playwright_auto_install_enabled():
+        return
+
+    with _browser_install_lock:
+        if _browser_install_attempted:
+            return
+        _browser_install_attempted = True
+        logger.info("contact_discovery.chromium_install_started")
+        subprocess.run(
+            [sys.executable, "-m", "playwright", "install", "chromium"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        logger.info("contact_discovery.chromium_install_completed")
+
+
+async def _launch_chromium_browser(playwright: Any) -> Any:
+    try:
+        return await playwright.chromium.launch(headless=True)
+    except Exception:
+        if not _playwright_auto_install_enabled():
+            raise
+        logger.warning("contact_discovery.chromium_launch_failed", exc_info=True)
+        await asyncio.to_thread(_install_chromium_browser)
+        return await playwright.chromium.launch(headless=True)
 
 
 def _label_for_source(source_text: str) -> str:
@@ -674,7 +718,7 @@ async def run_contact_discovery_browser(
     }
 
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True)
+        browser = await _launch_chromium_browser(playwright)
         context = await browser.new_context()
         if capture_trace:
             await context.tracing.start(screenshots=True, snapshots=True)
