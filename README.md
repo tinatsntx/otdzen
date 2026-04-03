@@ -3,6 +3,10 @@
 This repo now includes a production-oriented first pass of OTDZEN's dealer email stack:
 
 - provider-agnostic mail facade with `SendGrid` and `PrivateEmail` implementations
+- branded multipart dealer email rendering with `text/plain` and transactional `text/html`
+- standardized sender identity for `OTDZEN Buying Desk <quotes@otdzen.com>`
+- subject normalization plus `Message-ID`, `In-Reply-To`, and `References` preservation
+- mailbox continuity via IMAP append-to-Sent or archive BCC
 - Private Email SMTP/IMAP support for `quotes@otdzen.com`
 - SendGrid outbound support with non-PII `custom_args`
 - SendGrid Event Webhook delivery ingestion
@@ -27,8 +31,9 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 ```
 
 3. Copy `.env.example` to `.env` and fill in the required values.
-   - For the current production-oriented path, leave `OTDZEN_COMMS_PROVIDER=private_email` and configure the SMTP/IMAP credentials for `quotes@otdzen.com`.
-   - `SendGrid` remains available as an alternate provider for outbound plus webhook-based event tracking.
+   - For the current production-oriented path, set `OTDZEN_COMMS_PROVIDER=sendgrid`.
+   - Keep `MAIL_FROM_EMAIL`, `MAIL_REPLY_TO_EMAIL`, and the legacy `EMAIL_*` aliases aligned on `quotes@otdzen.com`.
+   - Configure `SENDGRID_API_KEY` for outbound delivery and the PrivateEmail IMAP credentials for mailbox ingestion and Sent-folder append.
    - If you want the masked SMS bridge, configure `TWILIO_MASKED_NUMBER_POOL` with one or more OTDZEN-owned numbers and optionally `TWILIO_WEBHOOK_SECRET`.
 4. Run database migrations:
 
@@ -65,17 +70,43 @@ pnpm --dir apps/web dev
 OTDZEN now routes outbound and inbound mail through a provider facade:
 
 - `private_email`
-  - canonical v1 mailbox provider for `quotes@otdzen.com`
+  - mailbox provider for `quotes@otdzen.com`
   - outbound via SMTP on `mail.privateemail.com`
   - inbound via IMAP on `mail.privateemail.com`
 - `sendgrid`
-  - alternate outbound provider with webhook verification and Parse support
+  - primary outbound provider with webhook verification and Parse support
 
 Provider selection rules:
 
 - if `OTDZEN_COMMS_PROVIDER` is set, that provider is used
 - otherwise OTDZEN prefers `private_email` when SMTP credentials are present
 - otherwise it falls back to `sendgrid`
+
+## Email rendering and identity
+
+- Every outbound dealer email is rendered as multipart `text/plain` plus branded `text/html`.
+- Outbound identity should stay pinned to `OTDZEN Buying Desk <quotes@otdzen.com>`.
+- Reply identity should stay pinned to `OTDZEN Buying Desk <quotes@otdzen.com>`.
+- Automated drafts and in-thread replies share the same transactional shell, short signature, and policy-driven disclosure footer.
+
+Relevant env vars:
+
+- `MAIL_FROM_EMAIL`
+- `MAIL_FROM_NAME`
+- `MAIL_REPLY_TO_EMAIL`
+- `MAIL_REPLY_TO_NAME`
+- `EMAIL_LOGO_URL`
+- `EMAIL_ICON_URL`
+- `EMAIL_BRAND_PRIMARY_COLOR`
+- `EMAIL_BRAND_ACCENT_COLOR`
+- `EMAIL_TEMPLATE_VERSION`
+- `EMAIL_BASE_URL`
+
+Legacy compatibility:
+
+- `EMAIL_FROM`
+- `EMAIL_FROM_NAME`
+- `EMAIL_REPLY_TO`
 
 ## Dealer discovery fallback
 
@@ -107,11 +138,20 @@ Configure these in Twilio SendGrid before expecting the full flow to work:
 ### Reply routing
 
 - Preferred mode: `SENDGRID_PARSE_ENABLED=true`
-  - outbound `From`: `quotes@otdzen.com`
+  - outbound `From`: `OTDZEN Buying Desk <quotes@otdzen.com>`
   - outbound `Reply-To`: `dealer+<conversation_id>@reply.otdzen.com`
 - Fallback mode: `SENDGRID_PARSE_ENABLED=false`
-  - outbound `Reply-To`: `quotes@otdzen.com`
+  - outbound `Reply-To`: `OTDZEN Buying Desk <quotes@otdzen.com>`
   - inbound replies are collected over IMAP
+
+### Mailbox continuity
+
+- Preferred mode: `MAIL_ARCHIVE_MODE=imap_append`
+  - configure `IMAP_HOST`, `IMAP_PORT`, `IMAP_USERNAME`, `IMAP_PASSWORD`, and `IMAP_SENT_FOLDER`
+  - set `MAIL_APPEND_TO_SENT=true`
+- Alternate mode: `MAIL_ARCHIVE_MODE=bcc`
+  - configure `MAIL_ARCHIVE_BCC_EMAIL`
+- Disable archiving: `MAIL_ARCHIVE_MODE=none`
 
 ## IMAP fallback setup
 

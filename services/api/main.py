@@ -120,6 +120,8 @@ from services.messaging.dealer_tags import (
     pick_reply_driving_tag,
     render_dealer_tag_follow_up,
 )
+from services.messaging.email_renderer import render_freeform_html_fallback
+from services.messaging.email_threading import build_outbound_thread_headers
 from services.messaging.routing import find_recipe_for_contact_point, seed_contact_points_for_dealer, select_route_strategy
 from services.messaging.sms_bridge import (
     allocate_masked_number_binding,
@@ -1371,12 +1373,14 @@ async def draft_inbound_follow_up(
             request_label=request_vehicle_label(vehicle_request),
             buyer_state=vehicle_request.purchase_state,
             raw_text=raw_text,
+            thread_subject=conversation.subject_line or inbound_message.subject,
         )
         reason = "dealer_tag"
     elif message_needs_clarification(parsed):
         rendered_template = render_clarification_request(
             vehicle_request,
             missing_items=determine_missing_quote_items(parsed, raw_text),
+            thread_subject=conversation.subject_line or inbound_message.subject,
         )
         reason = "clarification"
 
@@ -1390,6 +1394,8 @@ async def draft_inbound_follow_up(
         provider="sendgrid",
         subject=rendered_template.subject,
         body_text=rendered_template.body_text,
+        body_html=rendered_template.body_html,
+        raw_payload=template_payload(rendered_template.template_name, rendered_template.render_metadata),
         delivery_status="draft",
         parse_status="not_applicable",
     )
@@ -1448,7 +1454,14 @@ async def build_message_attachment_artifacts(
     return artifacts
 
 
-async def latest_thread_reference(db: AsyncSession, conversation_id: int) -> str | None:
+def template_payload(template_name: str | None, render_metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+    metadata = dict(render_metadata or {})
+    if template_name:
+        metadata.setdefault("template_name", template_name)
+    return {"render": metadata}
+
+
+async def latest_thread_reference(db: AsyncSession, conversation_id: int) -> dict[str, str | None]:
     message_result = await db.execute(
         select(Message)
         .where(
@@ -1460,8 +1473,12 @@ async def latest_thread_reference(db: AsyncSession, conversation_id: int) -> str
     )
     latest_message = message_result.scalar_one_or_none()
     if latest_message is None:
-        return None
-    return latest_message.internet_message_id or latest_message.external_message_id
+        return {"subject": None, "message_id": None, "references": None}
+    return {
+        "subject": latest_message.subject,
+        "message_id": latest_message.internet_message_id or latest_message.external_message_id,
+        "references": latest_message.references_raw,
+    }
 
 
 async def find_gate_override(
@@ -1563,6 +1580,7 @@ async def send_message_via_policy(
 
     if policy_decision.injected_disclosure:
         message.body_text = ensure_disclosure(message.body_text)
+        message.body_html = None
         message.policy_status = "inject"
 
     if not policy_decision.allowed:
@@ -1620,17 +1638,29 @@ async def send_message_via_policy(
             )
 
     latest_reference = await latest_thread_reference(db, conversation.id)
+    thread_headers = build_outbound_thread_headers(
+        subject=message.subject or conversation.subject_line,
+        parent_subject=latest_reference["subject"] or conversation.subject_line,
+        parent_message_id=latest_reference["message_id"],
+        previous_references=latest_reference["references"],
+    )
+    if not message.body_html and message.body_text:
+        message.body_html = render_freeform_html_fallback(
+            subject=thread_headers.subject,
+            body_text=message.body_text,
+            chrome_variant="reply" if thread_headers.in_reply_to else "initial",
+        )
     send_result = await email_adapter.send_outbound(
         to_address=target_email,
-        subject=message.subject or conversation.subject_line or "OTDZEN request",
+        subject=thread_headers.subject or "OTDZEN request",
         body_text=message.body_text or "",
         body_html=message.body_html,
         conversation_id=conversation.id,
         message_id=message.id,
         dealer_id=dealer.id if dealer.id else None,
         vehicle_request_id=conversation.vehicle_request_id,
-        in_reply_to=latest_reference,
-        references=latest_reference,
+        in_reply_to=thread_headers.in_reply_to,
+        references=thread_headers.references,
     )
     outbound_artifact = await persist_blob_artifact(
         db,
@@ -1647,18 +1677,38 @@ async def send_message_via_policy(
     message.provider_message_id = send_result.provider_message_id
     message.internet_message_id = send_result.internet_message_id
     message.external_message_id = send_result.internet_message_id
+    message.subject = thread_headers.subject
     message.to_address = target_email
     message.from_address = email_adapter.from_email or None
-    message.in_reply_to = latest_reference
-    message.references_raw = latest_reference
+    message.in_reply_to = thread_headers.in_reply_to
+    message.references_raw = thread_headers.references
     message.thread_id = conversation.external_thread_key or conversation.thread_token or message.thread_id
     message.raw_payload_path = outbound_artifact.id
+    existing_raw_payload = dict(message.raw_payload or {})
+    render_payload = dict(existing_raw_payload.get("render") or {})
     message.raw_payload = {
+        **existing_raw_payload,
+        "render": {
+            **render_payload,
+            "html_included": bool(message.body_html),
+            "from_email": email_adapter.from_email or None,
+            "reply_to_email": send_result.reply_to,
+        },
         "provider": send_result.provider,
         "provider_message_id": send_result.provider_message_id,
         "internet_message_id": send_result.internet_message_id,
         "to_address": target_email,
         "reply_to": send_result.reply_to,
+        "threading": {
+            "subject": thread_headers.subject,
+            "in_reply_to": thread_headers.in_reply_to,
+            "references": thread_headers.references,
+        },
+        "archive": {
+            "mode": send_result.archive_mode,
+            "success": send_result.archive_success,
+            "detail": send_result.archive_details,
+        },
         "response": send_result.response_payload,
     }
     message.delivery_status = "queued"
@@ -1666,6 +1716,7 @@ async def send_message_via_policy(
     message.policy_status = "allowed" if policy_decision.severity == "allow" else policy_decision.severity
     conversation.state = ConversationState.AWAITING_DEALER
     conversation.last_message_at = now
+    conversation.subject_line = thread_headers.subject
     conversation.disclosure_version = conversation.disclosure_version or OUTBOUND_TEMPLATE_VERSION
     if send_result.provider_message_id and not conversation.external_thread_key:
         conversation.external_thread_key = send_result.provider_message_id

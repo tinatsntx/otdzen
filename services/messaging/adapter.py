@@ -6,6 +6,7 @@ import imaplib
 import json
 import logging
 import os
+import re
 import smtplib
 import ssl
 import textwrap
@@ -21,6 +22,11 @@ from typing import Any
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+
+from services.messaging.email_archive import append_to_imap_mailbox
+from services.messaging.email_renderer import render_freeform_html_fallback
+from services.messaging.email_threading import build_reference_chain, canonical_message_id
+from services.messaging.models import ArchiveResult, EmailArchiveConfig
 
 
 logger = logging.getLogger("otdzen.messaging")
@@ -64,6 +70,16 @@ def _trace_headers(
 
 
 @dataclass(frozen=True)
+class PreparedOutboundMessage:
+    message: EmailMessage
+    message_id_header: str
+    internet_message_id: str
+    reply_to_email: str | None
+    reply_to_name: str | None
+    body_html: str
+
+
+@dataclass(frozen=True)
 class OutboundSendResult:
     provider: str
     reply_to: str | None
@@ -72,6 +88,9 @@ class OutboundSendResult:
     request_payload: dict[str, Any]
     response_payload: dict[str, Any]
     status_code: int
+    archive_mode: str = "none"
+    archive_success: bool = False
+    archive_details: str | None = None
 
 
 @dataclass(frozen=True)
@@ -80,31 +99,101 @@ class ImapEnvelope:
     raw_message: bytes
 
 
+def build_outbound_email_message(
+    *,
+    provider: str,
+    from_email: str,
+    from_name: str,
+    to_address: str,
+    subject: str,
+    body_text: str,
+    body_html: str | None,
+    reply_to_email: str | None,
+    reply_to_name: str | None,
+    in_reply_to: str | None,
+    references: str | None,
+    trace_headers: dict[str, str],
+    message_id_domain: str | None,
+    message_id_header: str | None = None,
+    deterministic_boundaries: bool = False,
+) -> PreparedOutboundMessage:
+    resolved_message_id = canonical_message_id(message_id_header) or make_msgid(domain=message_id_domain or None)
+    resolved_body_html = body_html or render_freeform_html_fallback(
+        subject=subject,
+        body_text=body_text,
+        chrome_variant="reply" if in_reply_to or references else "initial",
+    )
+    normalized_reply_to = reply_to_email.strip() if reply_to_email else None
+    normalized_references = build_reference_chain(previous_references=references, parent_message_id=None)
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = formataddr((from_name, from_email))
+    message["To"] = to_address
+    message["Message-ID"] = resolved_message_id
+    if normalized_reply_to:
+        message["Reply-To"] = formataddr((reply_to_name or from_name, normalized_reply_to))
+    if in_reply_to:
+        message["In-Reply-To"] = canonical_message_id(in_reply_to)
+    if normalized_references:
+        message["References"] = normalized_references
+    for key, value in trace_headers.items():
+        message[key] = value
+    message["X-OTDZEN-Body-Format"] = "multipart"
+    message.set_content(body_text)
+    message.add_alternative(resolved_body_html, subtype="html")
+    if deterministic_boundaries:
+        _assign_deterministic_boundaries(message, resolved_message_id)
+    return PreparedOutboundMessage(
+        message=message,
+        message_id_header=resolved_message_id,
+        internet_message_id=resolved_message_id,
+        reply_to_email=normalized_reply_to,
+        reply_to_name=reply_to_name or None,
+        body_html=resolved_body_html,
+    )
+
+
 class CommsProviderBase:
     provider = "unknown"
 
     @property
     def from_email(self) -> str:
         return (
-            os.getenv("EMAIL_FROM", "").strip()
+            os.getenv("MAIL_FROM_EMAIL", "").strip()
+            or os.getenv("EMAIL_FROM", "").strip()
             or os.getenv("OTDZEN_SMTP_FROM_EMAIL", "").strip()
         )
 
     @property
     def from_name(self) -> str:
         return (
-            os.getenv("EMAIL_FROM_NAME", "").strip()
+            os.getenv("MAIL_FROM_NAME", "").strip()
+            or os.getenv("EMAIL_FROM_NAME", "").strip()
             or os.getenv("OTDZEN_SMTP_FROM_NAME", "").strip()
             or "OTDZEN Buying Desk"
         )
 
     @property
-    def default_reply_to(self) -> str:
+    def reply_to_name(self) -> str:
         return (
-            os.getenv("EMAIL_REPLY_TO", "").strip()
-            or os.getenv("OTDZEN_REPLY_TO_DOMAIN", "").strip()
-            or self.from_email
+            os.getenv("MAIL_REPLY_TO_NAME", "").strip()
+            or os.getenv("EMAIL_REPLY_TO_NAME", "").strip()
+            or self.from_name
         )
+
+    @property
+    def default_reply_to(self) -> str:
+        configured = (
+            os.getenv("MAIL_REPLY_TO_EMAIL", "").strip()
+            or os.getenv("EMAIL_REPLY_TO", "").strip()
+        )
+        if configured and "@" in configured:
+            return configured
+        return self.from_email
+
+    @property
+    def archive_config(self) -> EmailArchiveConfig:
+        return EmailArchiveConfig.from_env()
 
     @property
     def parse_enabled(self) -> bool:
@@ -142,10 +231,7 @@ class CommsProviderBase:
 
     @property
     def imap_password(self) -> str:
-        return (
-            os.getenv("IMAP_PASSWORD", "").strip()
-            or os.getenv("SMTP_PASSWORD", "").strip()
-        )
+        return os.getenv("IMAP_PASSWORD", "").strip() or os.getenv("SMTP_PASSWORD", "").strip()
 
     @property
     def imap_mailbox(self) -> str:
@@ -226,7 +312,6 @@ class CommsProviderBase:
                         break
         finally:
             self._close_imap_client(client)
-
         return envelopes
 
     def parse_rfc822_headers(self, raw_message: bytes) -> dict[str, str | None]:
@@ -261,6 +346,43 @@ class CommsProviderBase:
             client.logout()
         except Exception:
             pass
+
+    def _prepare_outbound_message(
+        self,
+        *,
+        to_address: str,
+        subject: str,
+        body_text: str,
+        body_html: str | None,
+        conversation_id: int,
+        message_id: int,
+        dealer_id: int | None,
+        vehicle_request_id: int | None,
+        in_reply_to: str | None,
+        references: str | None,
+    ) -> PreparedOutboundMessage:
+        trace_headers = _trace_headers(
+            conversation_id=conversation_id,
+            message_id=message_id,
+            dealer_id=dealer_id,
+            vehicle_request_id=vehicle_request_id,
+            provider=self.provider,
+        )
+        return build_outbound_email_message(
+            provider=self.provider,
+            from_email=self.from_email,
+            from_name=self.from_name,
+            to_address=to_address,
+            subject=subject,
+            body_text=body_text,
+            body_html=body_html,
+            reply_to_email=self.reply_to_address(conversation_id),
+            reply_to_name=self.reply_to_name,
+            in_reply_to=in_reply_to,
+            references=references,
+            trace_headers=trace_headers,
+            message_id_domain=self._reply_domain(),
+        )
 
 
 class SendGridProvider(CommsProviderBase):
@@ -314,9 +436,18 @@ class SendGridProvider(CommsProviderBase):
         if not self.is_configured():
             raise RuntimeError("SendGrid is not configured for outbound dealer messaging")
 
-        generated_message_id = make_msgid(domain=self._reply_domain() or None)
-        internet_message_id = generated_message_id.strip("<>")
-        reply_to = self.reply_to_address(conversation_id)
+        prepared = self._prepare_outbound_message(
+            to_address=to_address,
+            subject=subject,
+            body_text=body_text,
+            body_html=body_html,
+            conversation_id=conversation_id,
+            message_id=message_id,
+            dealer_id=dealer_id,
+            vehicle_request_id=vehicle_request_id,
+            in_reply_to=in_reply_to,
+            references=references,
+        )
         custom_args = {
             "conversation_id": str(conversation_id),
             "message_id": str(message_id),
@@ -327,18 +458,24 @@ class SendGridProvider(CommsProviderBase):
         if vehicle_request_id is not None:
             custom_args["vehicle_request_id"] = str(vehicle_request_id)
 
+        archive_config = self.archive_config
+        personalization: dict[str, Any] = {
+            "to": [{"email": to_address}],
+            "subject": subject,
+            "custom_args": custom_args,
+        }
+        if archive_config.mode == "bcc" and archive_config.bcc_email:
+            personalization["bcc"] = [{"email": archive_config.bcc_email}]
+
         payload: dict[str, Any] = {
-            "personalizations": [
-                {
-                    "to": [{"email": to_address}],
-                    "subject": subject,
-                    "custom_args": custom_args,
-                }
-            ],
+            "personalizations": [personalization],
             "from": {"email": self.from_email, "name": self.from_name},
-            "content": [{"type": "text/plain", "value": body_text}],
+            "content": [
+                {"type": "text/plain", "value": body_text},
+                {"type": "text/html", "value": prepared.body_html},
+            ],
             "headers": {
-                "Message-ID": generated_message_id,
+                "Message-ID": prepared.message_id_header,
                 **_trace_headers(
                     conversation_id=conversation_id,
                     message_id=message_id,
@@ -348,14 +485,15 @@ class SendGridProvider(CommsProviderBase):
                 ),
             },
         }
-        if body_html:
-            payload["content"].append({"type": "text/html", "value": body_html})
-        if reply_to:
-            payload["reply_to"] = {"email": reply_to}
+        if prepared.reply_to_email:
+            payload["reply_to"] = {
+                "email": prepared.reply_to_email,
+                "name": prepared.reply_to_name or self.reply_to_name,
+            }
         if in_reply_to:
-            payload["headers"]["In-Reply-To"] = in_reply_to
+            payload["headers"]["In-Reply-To"] = canonical_message_id(in_reply_to)
         if references:
-            payload["headers"]["References"] = references
+            payload["headers"]["References"] = build_reference_chain(previous_references=references, parent_message_id=None)
 
         logger.info(
             "Sending SendGrid email conversation=%s message=%s to=%s",
@@ -363,13 +501,18 @@ class SendGridProvider(CommsProviderBase):
             message_id,
             to_address,
         )
-        return await asyncio.to_thread(self._send_outbound_sync, payload, reply_to, internet_message_id)
+        return await asyncio.to_thread(
+            self._send_outbound_sync,
+            payload,
+            prepared,
+            archive_config,
+        )
 
     def _send_outbound_sync(
         self,
         payload: dict[str, Any],
-        reply_to: str | None,
-        internet_message_id: str,
+        prepared: PreparedOutboundMessage,
+        archive_config: EmailArchiveConfig,
     ) -> OutboundSendResult:
         request_body = json.dumps(payload).encode("utf-8")
         request = urllib.request.Request(
@@ -398,21 +541,57 @@ class SendGridProvider(CommsProviderBase):
             raise RuntimeError(f"SendGrid send failed: {exc.reason}") from exc
 
         provider_message_id = response_headers.get("X-Message-Id") or response_headers.get("X-Message-ID")
+        archive_result = self._archive_sent_message(prepared=prepared, archive_config=archive_config)
+
         response_payload: dict[str, Any] = {"headers": response_headers}
         if response_body:
             try:
                 response_payload["body"] = json.loads(response_body)
             except json.JSONDecodeError:
                 response_payload["body"] = response_body
+        response_payload["archive"] = {
+            "mode": archive_result.mode,
+            "attempted": archive_result.attempted,
+            "success": archive_result.success,
+            "detail": archive_result.detail,
+        }
 
         return OutboundSendResult(
             provider=self.provider,
-            reply_to=reply_to,
+            reply_to=prepared.reply_to_email,
             provider_message_id=provider_message_id,
-            internet_message_id=internet_message_id,
+            internet_message_id=prepared.internet_message_id,
             request_payload=payload,
             response_payload=response_payload,
             status_code=status_code,
+            archive_mode=archive_result.mode,
+            archive_success=archive_result.success,
+            archive_details=archive_result.detail,
+        )
+
+    def _archive_sent_message(
+        self,
+        *,
+        prepared: PreparedOutboundMessage,
+        archive_config: EmailArchiveConfig,
+    ) -> ArchiveResult:
+        if archive_config.mode == "bcc":
+            return ArchiveResult(
+                mode="bcc",
+                attempted=True,
+                success=True,
+                detail=archive_config.bcc_email,
+            )
+        if archive_config.mode != "imap_append":
+            return ArchiveResult(mode="none", attempted=False, success=False, detail=None)
+        return append_to_imap_mailbox(
+            host=self.imap_host,
+            port=self.imap_port,
+            use_tls=self.imap_use_tls,
+            username=self.imap_username,
+            password=self.imap_password,
+            mailbox=archive_config.sent_folder,
+            raw_message=prepared.message.as_bytes(policy=default_policy),
         )
 
     def verify_event_signature(self, *, signature: str | None, timestamp: str | None, payload: bytes) -> bool:
@@ -491,10 +670,7 @@ class PrivateEmailProvider(CommsProviderBase):
 
     @property
     def smtp_password(self) -> str:
-        return (
-            os.getenv("SMTP_PASSWORD", "").strip()
-            or os.getenv("OTDZEN_SMTP_PASSWORD", "").strip()
-        )
+        return os.getenv("SMTP_PASSWORD", "").strip() or os.getenv("OTDZEN_SMTP_PASSWORD", "").strip()
 
     @property
     def smtp_use_ssl(self) -> bool:
@@ -516,7 +692,7 @@ class PrivateEmailProvider(CommsProviderBase):
 
     @property
     def sent_mailbox(self) -> str:
-        return os.getenv("SMTP_SENT_MAILBOX", "").strip() or "Sent"
+        return self.archive_config.sent_folder
 
     @property
     def imap_host(self) -> str:
@@ -542,38 +718,33 @@ class PrivateEmailProvider(CommsProviderBase):
         if not self.is_configured():
             raise RuntimeError("Private Email SMTP is not configured for outbound dealer messaging")
 
-        generated_message_id = make_msgid(domain=self._reply_domain() or None)
-        internet_message_id = generated_message_id.strip("<>")
-        reply_to = self.reply_to_address(conversation_id)
-        trace_headers = _trace_headers(
+        prepared = self._prepare_outbound_message(
+            to_address=to_address,
+            subject=subject,
+            body_text=body_text,
+            body_html=body_html,
             conversation_id=conversation_id,
             message_id=message_id,
             dealer_id=dealer_id,
             vehicle_request_id=vehicle_request_id,
-            provider=self.provider,
+            in_reply_to=in_reply_to,
+            references=references,
         )
-        message = EmailMessage()
-        message["Subject"] = subject
-        message["From"] = formataddr((self.from_name, self.from_email))
-        message["To"] = to_address
-        message["Message-ID"] = generated_message_id
-        if reply_to:
-            message["Reply-To"] = reply_to
-        if in_reply_to:
-            message["In-Reply-To"] = in_reply_to
-        if references:
-            message["References"] = references
-        for key, value in trace_headers.items():
-            message[key] = value
-        message.set_content(body_text)
-        if body_html:
-            message.add_alternative(body_html, subtype="html")
-
         request_payload = {
             "smtp_host": self.smtp_host,
             "smtp_port": self.smtp_port,
-            "reply_to": reply_to,
-            "headers": {"Message-ID": generated_message_id, **trace_headers},
+            "reply_to": prepared.reply_to_email,
+            "reply_to_name": prepared.reply_to_name or self.reply_to_name,
+            "headers": {
+                "Message-ID": prepared.message_id_header,
+                **_trace_headers(
+                    conversation_id=conversation_id,
+                    message_id=message_id,
+                    dealer_id=dealer_id,
+                    vehicle_request_id=vehicle_request_id,
+                    provider=self.provider,
+                ),
+            },
             "to_address": to_address,
             "subject": subject,
         }
@@ -585,18 +756,14 @@ class PrivateEmailProvider(CommsProviderBase):
         )
         return await asyncio.to_thread(
             self._send_outbound_sync,
-            message,
+            prepared,
             request_payload,
-            reply_to,
-            internet_message_id,
         )
 
     def _send_outbound_sync(
         self,
-        message: EmailMessage,
+        prepared: PreparedOutboundMessage,
         request_payload: dict[str, Any],
-        reply_to: str | None,
-        internet_message_id: str,
     ) -> OutboundSendResult:
         client: smtplib.SMTP | smtplib.SMTP_SSL
         if self.smtp_use_ssl:
@@ -612,7 +779,7 @@ class PrivateEmailProvider(CommsProviderBase):
                     client.starttls(context=ssl.create_default_context())
                     client.ehlo()
                 client.login(self.smtp_username, self.smtp_password)
-                send_errors = client.send_message(message)
+                send_errors = client.send_message(prepared.message)
         except smtplib.SMTPException as exc:
             logger.exception("Private Email SMTP send failed")
             raise RuntimeError(f"Private Email SMTP send failed: {exc}") from exc
@@ -623,40 +790,49 @@ class PrivateEmailProvider(CommsProviderBase):
         if send_errors:
             raise RuntimeError(f"Private Email SMTP rejected recipients: {send_errors}")
 
-        sent_mailbox_mirrored = self._append_to_sent_mailbox(message.as_bytes(policy=default_policy))
+        archive_result = self._append_to_sent_mailbox(prepared.message.as_bytes(policy=default_policy))
+        if isinstance(archive_result, bool):
+            archive_result = ArchiveResult(
+                mode="imap_append",
+                attempted=True,
+                success=archive_result,
+                detail=self.sent_mailbox if archive_result else f"append_failed:{self.sent_mailbox}",
+            )
         response_payload = {
             "smtp_host": self.smtp_host,
             "smtp_port": self.smtp_port,
             "sent_mailbox": self.sent_mailbox,
-            "sent_mailbox_mirrored": sent_mailbox_mirrored,
+            "sent_mailbox_mirrored": archive_result.success,
+            "archive": {
+                "mode": archive_result.mode,
+                "attempted": archive_result.attempted,
+                "success": archive_result.success,
+                "detail": archive_result.detail,
+            },
         }
         return OutboundSendResult(
             provider=self.provider,
-            reply_to=reply_to,
-            provider_message_id=internet_message_id,
-            internet_message_id=internet_message_id,
+            reply_to=prepared.reply_to_email,
+            provider_message_id=prepared.internet_message_id.strip("<>"),
+            internet_message_id=prepared.internet_message_id,
             request_payload=request_payload,
             response_payload=response_payload,
             status_code=250,
+            archive_mode=archive_result.mode,
+            archive_success=archive_result.success,
+            archive_details=archive_result.detail,
         )
 
-    def _append_to_sent_mailbox(self, raw_message: bytes) -> bool:
-        if not self.sent_mailbox or not self.imap_host or not self.imap_username or not self.imap_password:
-            return False
-
-        client = self._open_imap_client()
-        try:
-            client.login(self.imap_username, self.imap_password)
-            status, _ = client.append(self.sent_mailbox, None, None, raw_message)
-            if status == "OK":
-                return True
-            logger.warning("Failed to append outbound message to sent mailbox %s", self.sent_mailbox)
-            return False
-        except Exception:
-            logger.warning("Failed to append outbound message to sent mailbox", exc_info=True)
-            return False
-        finally:
-            self._close_imap_client(client)
+    def _append_to_sent_mailbox(self, raw_message: bytes) -> ArchiveResult:
+        return append_to_imap_mailbox(
+            host=self.imap_host,
+            port=self.imap_port,
+            use_tls=self.imap_use_tls,
+            username=self.imap_username,
+            password=self.imap_password,
+            mailbox=self.sent_mailbox,
+            raw_message=raw_message,
+        )
 
 
 class MessagingAdapter:
@@ -730,6 +906,15 @@ class MessagingAdapter:
         if self._private_email_provider.is_configured():
             return self._private_email_provider
         return self._sendgrid_provider
+
+
+def _assign_deterministic_boundaries(message: EmailMessage, seed: str, depth: int = 0) -> None:
+    if not message.is_multipart():
+        return
+    normalized_seed = re.sub(r"[^A-Za-z0-9]+", "_", seed).strip("_") or "message"
+    message.set_boundary(f"=_otdzen_{normalized_seed}_{depth}")
+    for index, part in enumerate(message.iter_parts()):
+        _assign_deterministic_boundaries(part, f"{normalized_seed}_{index}", depth + 1)
 
 
 email_adapter = MessagingAdapter()

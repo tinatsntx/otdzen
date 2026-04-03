@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from typing import Iterable, Sequence
 
 from packages.schemas.core import QuoteParseResult
-from services.messaging.templates import RenderedTemplate, ensure_disclosure
+from services.messaging.email_renderer import render_transactional_email
+from services.messaging.models import EmailTemplateContent, RenderedTemplate
+from services.messaging.templates import disclosure_footer
 
 
 VIN_PATTERN = re.compile(r"\b[A-HJ-NPR-Z0-9]{17}\b")
@@ -596,6 +598,7 @@ def render_dealer_tag_follow_up(
     request_label: str,
     buyer_state: str | None,
     raw_text: str,
+    thread_subject: str | None = None,
 ) -> RenderedTemplate:
     definition = dealer_tag_definition(tag_id)
     if definition is None:
@@ -608,21 +611,22 @@ def render_dealer_tag_follow_up(
         .replace("[YEAR MAKE MODEL TRIM]", request_label)
         .replace("[BUYER_STATE]", buyer_state or "the buyer's registration state")
     )
-    subject_prefix = "Clarification requested" if definition.category in {"quote_quality", "routing", "add_on_pressure"} else "OTD follow-up"
-    body = "\n".join(
-        [
-            "Hello,",
-            "",
-            reply_text,
-            "",
-            "Thank you,",
-            "OTDZEN Buying Desk",
-        ]
+    template_name = (
+        "dealer_quote_request_followup"
+        if definition.category in {"quote_quality", "routing", "add_on_pressure", "friction"}
+        else "dealer_negotiation_reply"
     )
-    return RenderedTemplate(
-        subject=f"{subject_prefix}: {request_label}",
-        body_text=ensure_disclosure(body),
+    content = EmailTemplateContent(
+        template_name=template_name,
+        subject=thread_subject or f"OTD request: {request_label}",
+        preview=f"Follow-up reply for {request_label}.",
+        greeting="Hello,",
+        intro_lines=(reply_text,),
+        closing_lines=("Thank you for the update.",),
+        disclosure_text=disclosure_footer(),
+        chrome_variant="reply",
     )
+    return render_transactional_email(content)
 
 
 def _extract_unit_reference(raw_text: str) -> str | None:

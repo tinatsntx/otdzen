@@ -34,7 +34,11 @@ async def evaluate_quote_and_draft_counter(quote: Quote, request: VehicleRequest
         tone = "collaborative"
         rebuttal = f"We are getting close, but ${evaluated_otd:,.2f} is still above our target."
         
-    rendered_template = render_counter_request(request, evaluated_otd=evaluated_otd)
+    rendered_template = render_counter_request(
+        request,
+        evaluated_otd=evaluated_otd,
+        thread_subject=conversation.subject_line,
+    )
     msg = Message(
         conversation_id=conversation.id,
         direction=MessageDirection.OUTBOUND,
@@ -42,6 +46,8 @@ async def evaluate_quote_and_draft_counter(quote: Quote, request: VehicleRequest
         provider="sendgrid",
         subject=rendered_template.subject,
         body_text=rendered_template.body_text,
+        body_html=rendered_template.body_html,
+        raw_payload={"render": rendered_template.render_metadata},
         delivery_status="draft",
         parse_status="not_applicable",
     )

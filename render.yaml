@@ -34,6 +34,8 @@ services:
         value: "30"
       - key: OTDZEN_API_INTERNAL_KEY
         sync: false
+      - key: OTDZEN_COMMS_PROVIDER
+        value: sendgrid
       - key: OTDZEN_OPERATOR_USERS_JSON
         sync: false
       - key: OTDZEN_INBOUND_WEBHOOK_SECRET
@@ -60,6 +62,34 @@ services:
         sync: false
       - key: OTDZEN_REPLY_TO_DOMAIN
         sync: false
+      - key: MAIL_FROM_EMAIL
+        value: quotes@otdzen.com
+      - key: MAIL_FROM_NAME
+        value: OTDZEN Buying Desk
+      - key: MAIL_REPLY_TO_EMAIL
+        value: quotes@otdzen.com
+      - key: MAIL_REPLY_TO_NAME
+        value: OTDZEN Buying Desk
+      - key: EMAIL_BASE_URL
+        value: https://otdzen.com
+      - key: EMAIL_LOGO_URL
+        sync: false
+      - key: EMAIL_ICON_URL
+        sync: false
+      - key: EMAIL_BRAND_PRIMARY_COLOR
+        value: "#0F172A"
+      - key: EMAIL_BRAND_ACCENT_COLOR
+        value: "#12B5CB"
+      - key: EMAIL_TEMPLATE_VERSION
+        value: email-v2-2026-04
+      - key: MAIL_ARCHIVE_MODE
+        value: imap_append
+      - key: MAIL_ARCHIVE_BCC_EMAIL
+        sync: false
+      - key: MAIL_APPEND_TO_SENT
+        value: "true"
+      - key: IMAP_SENT_FOLDER
+        value: Sent
       - key: OPENAI_API_KEY
         sync: false
 
@@ -105,6 +135,8 @@ services:
         value: "8"
       - key: OTDZEN_API_INTERNAL_KEY
         sync: false
+      - key: OTDZEN_COMMS_PROVIDER
+        value: sendgrid
       - key: OTDZEN_OPERATOR_USERS_JSON
         sync: false
       - key: OTDZEN_INBOUND_WEBHOOK_SECRET
@@ -129,6 +161,34 @@ services:
         sync: false
       - key: OTDZEN_REPLY_TO_DOMAIN
         sync: false
+      - key: MAIL_FROM_EMAIL
+        value: quotes@otdzen.com
+      - key: MAIL_FROM_NAME
+        value: OTDZEN Buying Desk
+      - key: MAIL_REPLY_TO_EMAIL
+        value: quotes@otdzen.com
+      - key: MAIL_REPLY_TO_NAME
+        value: OTDZEN Buying Desk
+      - key: EMAIL_BASE_URL
+        value: https://otdzen.com
+      - key: EMAIL_LOGO_URL
+        sync: false
+      - key: EMAIL_ICON_URL
+        sync: false
+      - key: EMAIL_BRAND_PRIMARY_COLOR
+        value: "#0F172A"
+      - key: EMAIL_BRAND_ACCENT_COLOR
+        value: "#12B5CB"
+      - key: EMAIL_TEMPLATE_VERSION
+        value: email-v2-2026-04
+      - key: MAIL_ARCHIVE_MODE
+        value: imap_append
+      - key: MAIL_ARCHIVE_BCC_EMAIL
+        sync: false
+      - key: MAIL_APPEND_TO_SENT
+        value: "true"
+      - key: IMAP_SENT_FOLDER
+        value: Sent
       - key: OPENAI_API_KEY
         sync: false
       - key: IMAP_INGEST_ENABLED

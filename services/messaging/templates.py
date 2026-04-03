@@ -1,23 +1,16 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from packages.db.models import InventoryUnit, VehicleRequest
+from services.messaging.email_renderer import render_transactional_email
+from services.messaging.models import DEFAULT_TEMPLATE_VERSION, EmailField, EmailTemplateContent, RenderedTemplate
 
 
-OUTBOUND_TEMPLATE_VERSION = "email-v1-2026-03"
+OUTBOUND_TEMPLATE_VERSION = DEFAULT_TEMPLATE_VERSION
 
 DISCLOSURE_FOOTER = (
     "This message was sent by OTDZEN Buying Desk, an AI-assisted vehicle buying agent. "
     "Buyer approval is required before any deposit, credit, contract, identity, or payment step."
 )
-
-
-@dataclass(frozen=True)
-class RenderedTemplate:
-    subject: str
-    body_text: str
-    template_version: str = OUTBOUND_TEMPLATE_VERSION
 
 
 def disclosure_footer() -> str:
@@ -48,55 +41,70 @@ def render_initial_quote_request(
     *,
     inventory_unit: InventoryUnit | None = None,
 ) -> RenderedTemplate:
-    inventory_bits: list[str] = []
-    if inventory_unit is not None:
-        if inventory_unit.vin:
-            inventory_bits.append(f"VIN {inventory_unit.vin}")
-        if inventory_unit.stock_number:
-            inventory_bits.append(f"stock {inventory_unit.stock_number}")
-
-    inventory_suffix = f" ({' / '.join(inventory_bits)})" if inventory_bits else ""
-    unit_label = f"{request.year_range} {request.make} {request.model} {request.trim}{inventory_suffix}"
+    request_label = _request_label(request)
     subject = f"OTD request: {request.year_range} {request.make} {request.model}"
     if inventory_unit is not None and inventory_unit.vin:
-        subject = f"OTD request: {request.year_range} {request.make} {request.model} VIN {inventory_unit.vin}"
+        subject = f"{subject} VIN {inventory_unit.vin}"
 
-    finance_text = (
-        "The buyer plans to pay cash."
-        if request.finance_mode.value == "cash"
-        else f"The buyer plans to {request.finance_mode.value}."
+    summary_fields = (
+        EmailField(label="Vehicle", value=_inventory_label(request, inventory_unit)),
+        EmailField(label="Buyer mode", value=_finance_mode_label(request)),
+        EmailField(label="Requested by", value="OTDZEN Buying Desk"),
     )
-    body = "\n".join(
-        [
-            "Hello Internet Sales Team,",
-            "",
-            f"OTDZEN is requesting your best itemized out-the-door quote for a {unit_label}.",
-            finance_text,
-            "Please include:",
-            "- vehicle selling price",
-            "- VIN or stock number if not already listed",
-            "- doc fee, tax, registration, and any other mandatory fees",
-            "- dealer-installed products, accessories, or conditions tied to the quoted price",
-            "",
-            "If any discount depends on financing, trade, or other conditions, please call that out clearly.",
-            "",
-            "Thank you,",
-            "OTDZEN Buying Desk",
-        ]
+    content = EmailTemplateContent(
+        template_name="dealer_quote_request_initial",
+        subject=subject,
+        preview=f"Itemized OTD quote request for {request_label}.",
+        greeting="Hello Internet Sales Team,",
+        intro_lines=(
+            f"OTDZEN is requesting your best written itemized out-the-door quote for {request_label}.",
+            "We are comparing clean written offers and keeping the process on email for accuracy and auditability.",
+        ),
+        summary_title="Request summary",
+        summary_fields=summary_fields,
+        detail_title="Please include",
+        detail_items=(
+            "Vehicle selling price",
+            "VIN or stock number if it is not already listed",
+            "Doc fee, tax, registration, and any other mandatory fees",
+            "Dealer-installed products, accessories, or conditions tied to the quoted price",
+        ),
+        action_text=(
+            "If any discount depends on financing, trade, lease structure, or another condition, please call that out clearly in writing."
+        ),
+        closing_lines=("Thank you for the help on this request.",),
+        disclosure_text=disclosure_footer(),
+        chrome_variant="initial",
     )
-    return RenderedTemplate(subject=subject, body_text=ensure_disclosure(body))
+    return render_transactional_email(content)
 
 
 def render_contact_discovery_request(request: VehicleRequest) -> RenderedTemplate:
-    body = (
-        "Hi, I am OTDZEN, an automated purchase assistant authorized by a buyer interested in a "
-        f"{request.year_range} {request.make} {request.model} {request.trim}. "
-        "What is the best sales or internet department email for sending an itemized out-the-door quote request with stock or VIN details?"
-    )
-    return RenderedTemplate(
+    request_label = _request_label(request)
+    content = EmailTemplateContent(
+        template_name="dealer_contact_discovery_handoff",
         subject=f"Contact discovery: {request.year_range} {request.make} {request.model}",
-        body_text=body,
+        preview=f"Contact discovery handoff for {request_label}.",
+        greeting="Hello,",
+        intro_lines=(
+            f"OTDZEN is an automated purchase assistant authorized by a buyer interested in {request_label}.",
+            "What is the best sales or internet department email for sending an itemized out-the-door quote request with stock or VIN details?",
+        ),
+        closing_lines=("Thank you for the direction.",),
+        disclosure_text=disclosure_footer(),
+        chrome_variant="reply",
+    )
+    rendered = render_transactional_email(content)
+    return RenderedTemplate(
+        template_name=rendered.template_name,
+        subject=rendered.subject,
+        body_text=rendered.body_text,
+        body_html=rendered.body_html,
         template_version="webchat-contact-discovery-v1",
+        render_metadata={
+            **rendered.render_metadata,
+            "template_version": "webchat-contact-discovery-v1",
+        },
     )
 
 
@@ -104,62 +112,103 @@ def render_clarification_request(
     request: VehicleRequest,
     *,
     missing_items: list[str] | None = None,
+    thread_subject: str | None = None,
 ) -> RenderedTemplate:
     missing_line = ", ".join(missing_items or ["fees and conditions"])
-    body = "\n".join(
-        [
-            "Hello,",
-            "",
-            f"Thank you for the quote on the {request.year_range} {request.make} {request.model} {request.trim}.",
-            f"We still need a clean itemized breakdown for: {missing_line}.",
-            "Please resend the quote with each fee line, any required add-ons, and any finance-only or conditional discounts separated clearly.",
-            "",
-            "Thank you,",
-            "OTDZEN Buying Desk",
-        ]
+    content = EmailTemplateContent(
+        template_name="dealer_clarification_request",
+        subject=thread_subject or f"OTD request: {request.year_range} {request.make} {request.model}",
+        preview=f"Clarification request for {_request_label(request)}.",
+        greeting="Hello,",
+        intro_lines=(
+            f"Thank you for the quote on {_request_label(request)}.",
+            f"We still need a clean itemized breakdown for {missing_line}.",
+        ),
+        detail_title="Please resend the quote with",
+        detail_items=(
+            "Each fee on its own line",
+            "Any required add-ons marked clearly",
+            "Any finance-only, lease-only, or other conditional discounts separated from the clean OTD",
+        ),
+        closing_lines=("Thank you for tightening up the written breakdown.",),
+        disclosure_text=disclosure_footer(),
+        chrome_variant="reply",
     )
-    return RenderedTemplate(
-        subject=f"Clarification requested: {request.year_range} {request.make} {request.model}",
-        body_text=ensure_disclosure(body),
-    )
+    return render_transactional_email(content)
 
 
 def render_counter_request(
     request: VehicleRequest,
     *,
     evaluated_otd: float,
+    thread_subject: str | None = None,
 ) -> RenderedTemplate:
-    body = "\n".join(
-        [
-            "Hello Internet Sales Team,",
-            "",
+    content = EmailTemplateContent(
+        template_name="dealer_negotiation_reply",
+        subject=thread_subject or f"OTD request: {request.year_range} {request.make} {request.model}",
+        preview=f"Negotiation reply for {_request_label(request)}.",
+        greeting="Hello Internet Sales Team,",
+        intro_lines=(
             f"Thank you for the updated quote. OTDZEN reviewed the current clean out-the-door number of ${evaluated_otd:,.2f}.",
             f"The buyer is prepared to move at ${request.target_otd:,.2f} out the door if you can remove optional products and match the strongest competing pricing.",
-            "If you can meet that figure, please reply with the revised itemized OTD breakdown and the VIN or stock number.",
-            "",
-            "Thank you,",
-            "OTDZEN Buying Desk",
-        ]
+        ),
+        detail_title="Please reply with",
+        detail_items=(
+            "The revised itemized out-the-door breakdown",
+            "The VIN or stock number for the quoted unit",
+            "Any conditions required to reach the revised number",
+        ),
+        closing_lines=("Thank you for taking another look.",),
+        disclosure_text=disclosure_footer(),
+        chrome_variant="reply",
     )
-    return RenderedTemplate(
-        subject=f"Counter request: {request.year_range} {request.make} {request.model}",
-        body_text=ensure_disclosure(body),
-    )
+    return render_transactional_email(content)
 
 
-def render_hold_notice(request: VehicleRequest) -> RenderedTemplate:
-    body = "\n".join(
-        [
-            "Hello,",
-            "",
-            f"OTDZEN has reviewed the current quote for the {request.year_range} {request.make} {request.model} {request.trim}.",
+def render_hold_notice(
+    request: VehicleRequest,
+    *,
+    thread_subject: str | None = None,
+) -> RenderedTemplate:
+    content = EmailTemplateContent(
+        template_name="dealer_quote_request_followup",
+        subject=thread_subject or f"OTD request: {request.year_range} {request.make} {request.model}",
+        preview=f"Follow-up notice for {_request_label(request)}.",
+        greeting="Hello,",
+        intro_lines=(
+            f"OTDZEN has reviewed the current quote for {_request_label(request)}.",
             "The buyer is evaluating next steps and will follow up after review.",
-            "",
-            "Thank you,",
-            "OTDZEN Buying Desk",
-        ]
+        ),
+        closing_lines=("Thank you for keeping the thread open.",),
+        disclosure_text=disclosure_footer(),
+        chrome_variant="reply",
     )
-    return RenderedTemplate(
-        subject=f"Review in progress: {request.year_range} {request.make} {request.model}",
-        body_text=ensure_disclosure(body),
+    return render_transactional_email(content)
+
+
+def _request_label(request: VehicleRequest) -> str:
+    trim = (request.trim or "").strip()
+    return " ".join(
+        token
+        for token in [request.year_range, request.make, request.model, trim]
+        if token and str(token).strip()
     )
+
+
+def _inventory_label(request: VehicleRequest, inventory_unit: InventoryUnit | None) -> str:
+    label = _request_label(request)
+    inventory_bits: list[str] = []
+    if inventory_unit is not None:
+        if inventory_unit.vin:
+            inventory_bits.append(f"VIN {inventory_unit.vin}")
+        if inventory_unit.stock_number:
+            inventory_bits.append(f"stock {inventory_unit.stock_number}")
+    if not inventory_bits:
+        return label
+    return f"{label} ({' / '.join(inventory_bits)})"
+
+
+def _finance_mode_label(request: VehicleRequest) -> str:
+    if request.finance_mode.value == "cash":
+        return "Cash buyer"
+    return request.finance_mode.value.replace("_", " ").title()

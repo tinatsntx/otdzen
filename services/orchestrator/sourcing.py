@@ -435,7 +435,9 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
                     provider="sendgrid",
                     subject=rendered_template.subject,
                     body_text=rendered_template.body_text,
+                    body_html=rendered_template.body_html,
                     to_address=dealer.contact_email,
+                    raw_payload={"render": rendered_template.render_metadata},
                     delivery_status="draft",
                     parse_status="not_applicable",
                 )
@@ -483,7 +485,9 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
             provider="sendgrid",
             subject=rendered_template.subject,
             body_text=rendered_template.body_text,
+            body_html=rendered_template.body_html,
             to_address=dealer.contact_email,
+            raw_payload={"render": rendered_template.render_metadata},
             delivery_status="draft",
             parse_status="not_applicable",
         )
@@ -585,12 +589,15 @@ async def bootstrap_email_conversation_for_request_dealer(
         provider="sendgrid",
         subject=rendered_template.subject,
         body_text=rendered_template.body_text,
+        body_html=rendered_template.body_html,
         to_address=normalized_email,
+        raw_payload={"render": rendered_template.render_metadata},
         delivery_status="draft",
         parse_status="not_applicable",
     )
     if contact_point is not None:
         draft.raw_payload = {
+            **(draft.raw_payload or {}),
             "contact_point_id": contact_point.id,
             "contact_discovery_source": contact_point.discovery_source,
         }

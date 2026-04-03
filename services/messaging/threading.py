@@ -11,6 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.enums import ConversationChannel
 from packages.db.models import Conversation, Dealer, Message
+from services.messaging.email_threading import (
+    message_id_variants,
+    normalize_subject_line,
+    split_references,
+)
 
 
 REPLY_ALIAS_PATTERN = re.compile(r"\+(\d+)@", re.IGNORECASE)
@@ -19,16 +24,10 @@ REPLY_ALIAS_PATTERN = re.compile(r"\+(\d+)@", re.IGNORECASE)
 def normalize_email_address(value: str | None) -> str | None:
     if not value:
         return None
+    parsed = extract_email_addresses(value)
+    if parsed:
+        return parsed[0]
     return value.strip().lower() or None
-
-
-def normalize_subject_line(value: str | None) -> str | None:
-    if not value:
-        return None
-    normalized = re.sub(r"^(re|fw|fwd)\s*:\s*", "", value.strip(), flags=re.IGNORECASE)
-    return normalized.lower() or None
-
-
 def extract_email_addresses(value: str | None) -> list[str]:
     if not value:
         return []
@@ -116,11 +115,11 @@ async def match_conversation_for_inbound(
                 return conversation
 
     message_id_candidates = [
-        candidate.strip()
+        variant
         for raw_value in (headers["in_reply_to"], headers["references"])
         if raw_value
-        for candidate in re.split(r"[\s,]+", raw_value)
-        if candidate and candidate.strip()
+        for candidate in split_references(raw_value)
+        for variant in message_id_variants(candidate)
     ]
     if message_id_candidates:
         message_result = await db.execute(
