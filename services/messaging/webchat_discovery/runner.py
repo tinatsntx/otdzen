@@ -145,14 +145,18 @@ def _install_chromium_browser() -> None:
     with _browser_install_lock:
         if _browser_install_attempted:
             return
-        _browser_install_attempted = True
         logger.info("contact_discovery.chromium_install_started")
-        subprocess.run(
-            [sys.executable, "-m", "playwright", "install", "chromium"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "playwright", "install", "chromium"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except Exception:
+            logger.warning("contact_discovery.chromium_install_failed", exc_info=True)
+            raise
+        _browser_install_attempted = True
         logger.info("contact_discovery.chromium_install_completed")
 
 

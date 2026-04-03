@@ -1,5 +1,6 @@
 import asyncio
 from datetime import datetime, timedelta
+import subprocess
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -21,6 +22,7 @@ from packages.db.models import (
 )
 from services.api.main import app
 from services.messaging.webchat_discovery.extraction import choose_best_email, extract_emails_from_text
+from services.messaging.webchat_discovery import runner as discovery_runner
 from services.messaging.webchat_discovery.models import (
     BrowserArtifact,
     BrowserDiscoveryResult,
@@ -88,6 +90,34 @@ def test_extract_contact_discovery_email_candidates():
     assert "john.smith@citytoyota.com" in emails
     assert "sales@citytoyota.com" in emails
     assert choose_best_email(emails, dealer_domain="citytoyota.com").endswith("@citytoyota.com")
+
+
+def test_failed_chromium_install_can_retry(monkeypatch):
+    attempts: list[str] = []
+
+    def fake_run(*args, **kwargs):
+        attempts.append("run")
+        if len(attempts) == 1:
+            raise subprocess.CalledProcessError(1, ["playwright", "install", "chromium"])
+        return None
+
+    monkeypatch.setattr(discovery_runner.subprocess, "run", fake_run)
+    monkeypatch.setattr(discovery_runner, "_browser_install_attempted", False)
+
+    try:
+        try:
+            discovery_runner._install_chromium_browser()
+        except subprocess.CalledProcessError:
+            pass
+
+        assert discovery_runner._browser_install_attempted is False
+
+        discovery_runner._install_chromium_browser()
+
+        assert attempts == ["run", "run"]
+        assert discovery_runner._browser_install_attempted is True
+    finally:
+        monkeypatch.setattr(discovery_runner, "_browser_install_attempted", False)
 
 
 def test_contact_discovery_policy_blocks_direct_buyer_email_alias():
