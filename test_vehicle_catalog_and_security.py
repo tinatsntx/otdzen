@@ -295,6 +295,7 @@ def test_request_coverage_endpoint_returns_inventory_and_outreach_status(monkeyp
                     id=1,
                     buyer_id=1,
                     purchase_state="TX",
+                    search_city="Dallas",
                     make="Honda",
                     model="CR-V",
                     trim="Sport Touring",
@@ -318,7 +319,19 @@ def test_request_coverage_endpoint_returns_inventory_and_outreach_status(monkeyp
                     response_score=0.8,
                     active=True,
                 )
-                session.add_all([buyer, request, dealer])
+                out_of_area_dealer = Dealer(
+                    id=2,
+                    rooftop_name="Houston Honda",
+                    group_name="Houston Auto",
+                    state="TX",
+                    city="Houston",
+                    franchise_brand="Honda",
+                    primary_domain="houstonhonda.com",
+                    contact_email="sales@houstonhonda.com",
+                    response_score=0.7,
+                    active=True,
+                )
+                session.add_all([buyer, request, dealer, out_of_area_dealer])
                 await session.flush()
                 session.add(
                     InventoryUnit(
@@ -381,6 +394,7 @@ def test_request_coverage_endpoint_returns_inventory_and_outreach_status(monkeyp
             assert payload["purchase_state"] == "TX"
             assert payload["in_search_area_dealers"] == 1
             assert payload["dealers_contacted"] == 1
+            assert payload["total_matching_dealers"] == 1
             assert len(payload["dealers"]) == 1
             assert payload["dealers"][0]["dealer"]["rooftop_name"] == "Plano Honda"
             assert payload["dealers"][0]["inventory_match_count"] == 1

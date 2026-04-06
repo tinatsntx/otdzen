@@ -103,6 +103,7 @@ def test_failed_chromium_install_can_retry(monkeypatch):
 
     monkeypatch.setattr(discovery_runner.subprocess, "run", fake_run)
     monkeypatch.setattr(discovery_runner, "_browser_install_attempted", False)
+    monkeypatch.setenv("OTDZEN_PLAYWRIGHT_AUTO_INSTALL", "true")
 
     try:
         try:
@@ -118,6 +119,32 @@ def test_failed_chromium_install_can_retry(monkeypatch):
         assert discovery_runner._browser_install_attempted is True
     finally:
         monkeypatch.setattr(discovery_runner, "_browser_install_attempted", False)
+
+
+def test_playwright_auto_install_defaults_to_disabled(monkeypatch):
+    monkeypatch.delenv("OTDZEN_PLAYWRIGHT_AUTO_INSTALL", raising=False)
+    assert discovery_runner._playwright_auto_install_enabled() is False
+    monkeypatch.setenv("OTDZEN_PLAYWRIGHT_AUTO_INSTALL", "true")
+    assert discovery_runner._playwright_auto_install_enabled() is True
+
+
+def test_goto_with_http_fallback_for_https_transport_errors():
+    class FakePage:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+            self.url: str | None = None
+
+        async def goto(self, url: str, wait_until: str = "domcontentloaded") -> None:
+            self.calls.append(url)
+            if url.startswith("https://"):
+                raise RuntimeError(f"Page.goto: net::ERR_SSL_VERSION_OR_CIPHER_MISMATCH at {url}")
+            self.url = url
+
+    page = FakePage()
+    final_url = asyncio.run(discovery_runner._goto_with_scheme_fallback(page, "https://dealer.example"))
+
+    assert page.calls == ["https://dealer.example", "http://dealer.example"]
+    assert final_url == "http://dealer.example"
 
 
 def test_contact_discovery_policy_blocks_direct_buyer_email_alias():

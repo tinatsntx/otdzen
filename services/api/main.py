@@ -1095,16 +1095,21 @@ async def build_request_coverage_payload(
     brand_dealers = [
         dealer for dealer in brand_dealer_result.scalars().all() if brand_matches_make(dealer.franchise_brand, vehicle_request.make)
     ]
-    eligible_entries_by_dealer = {entry.dealer.id: entry for entry in coverage_snapshot.entries}
+    scoped_dealer_ids = {entry.dealer.id for entry in coverage_snapshot.entries}
+    scoped_dealer_ids.update(conversations_by_dealer.keys())
+    if not scoped_dealer_ids:
+        scoped_dealer_ids = {dealer.id for dealer in brand_dealers}
+    scoped_brand_dealers = [dealer for dealer in brand_dealers if dealer.id in scoped_dealer_ids]
+    eligible_entries_by_dealer = {entry.dealer.id: entry for entry in coverage_snapshot.entries if entry.dealer.id in scoped_dealer_ids}
 
     contact_attempts_by_dealer: dict[int, list[ContactDiscoveryAttempt]] = {}
     latest_contact_attempt_by_dealer: dict[int, ContactDiscoveryAttempt] = {}
-    if brand_dealers:
+    if scoped_brand_dealers:
         attempt_result = await db.execute(
             select(ContactDiscoveryAttempt)
             .where(
                 ContactDiscoveryAttempt.vehicle_request_id == vehicle_request.id,
-                ContactDiscoveryAttempt.dealer_id.in_([dealer.id for dealer in brand_dealers]),
+                ContactDiscoveryAttempt.dealer_id.in_([dealer.id for dealer in scoped_brand_dealers]),
             )
             .order_by(
                 ContactDiscoveryAttempt.dealer_id.asc(),
@@ -1145,7 +1150,7 @@ async def build_request_coverage_payload(
         )
 
     dealers = []
-    for dealer in sorted(brand_dealers, key=dealer_rank_key)[:20]:
+    for dealer in sorted(scoped_brand_dealers, key=dealer_rank_key)[:20]:
         entry = eligible_entries_by_dealer.get(dealer.id)
         conversation = conversations_by_dealer.get(dealer.id)
         messages = messages_by_conversation.get(conversation.id, []) if conversation is not None else []
@@ -1232,7 +1237,7 @@ async def build_request_coverage_payload(
             }
         )
 
-    eligible_email_dealers = sum(1 for dealer in brand_dealers if has_usable_contact_email(dealer.contact_email))
+    eligible_email_dealers = sum(1 for dealer in scoped_brand_dealers if has_usable_contact_email(dealer.contact_email))
     contact_discovery_queued = sum(
         1
         for dealer_payload in dealers
@@ -1249,20 +1254,20 @@ async def build_request_coverage_payload(
         "search_city": coverage_snapshot.summary.preferred_city,
         "radius_miles": vehicle_request.radius_miles,
         "search_expanded": coverage_snapshot.search_expanded,
-        "total_matching_dealers": len(brand_dealers),
+        "total_matching_dealers": len(scoped_brand_dealers),
         "in_search_area_dealers": sum(
             1
-            for dealer in brand_dealers
+            for dealer in scoped_brand_dealers
             if dealer_within_search_area(vehicle_request, preferred_state, dealer)
         ),
         "exact_inventory_dealers": sum(1 for entry in coverage_snapshot.entries if entry.inventory_units),
         "dealers_contacted": len(conversations_by_dealer),
         "eligible_email_dealers": eligible_email_dealers,
-        "dealers_missing_email": max(len(brand_dealers) - eligible_email_dealers, 0),
+        "dealers_missing_email": max(len(scoped_brand_dealers) - eligible_email_dealers, 0),
         "plan_tier": membership_plan.tier,
         "plan_max_dealer_outreach": membership_plan.max_dealer_outreach,
         "remaining_outreach_slots": max(membership_plan.max_dealer_outreach - len(conversations_by_dealer), 0),
-        "coverage_capped": len(brand_dealers) > membership_plan.max_dealer_outreach,
+        "coverage_capped": len(scoped_brand_dealers) > membership_plan.max_dealer_outreach,
         "contact_discovery_queued": contact_discovery_queued,
         "contact_discovery_attempts_started": sum(len(attempts) for attempts in contact_attempts_by_dealer.values()),
         "contact_discovery_successes": contact_discovery_successes,

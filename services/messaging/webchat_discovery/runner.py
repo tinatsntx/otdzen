@@ -146,7 +146,7 @@ def _now_utc() -> datetime:
 def _playwright_auto_install_enabled() -> bool:
     raw_value = os.getenv("OTDZEN_PLAYWRIGHT_AUTO_INSTALL")
     if raw_value is None:
-        return True
+        return False
     return raw_value.strip().lower() in {"1", "true", "yes", "on"}
 
 
@@ -175,14 +175,57 @@ def _install_chromium_browser() -> None:
 
 
 async def _launch_chromium_browser(playwright: Any) -> Any:
+    launch_kwargs = {
+        "headless": True,
+        "chromium_sandbox": False,
+        "args": [
+            "--disable-dev-shm-usage",
+            "--disable-extensions",
+            "--disable-gpu",
+            "--no-sandbox",
+            "--no-zygote",
+        ],
+    }
     try:
-        return await playwright.chromium.launch(headless=True)
+        return await playwright.chromium.launch(**launch_kwargs)
     except Exception:
+        logger.warning("contact_discovery.chromium_launch_failed", exc_info=True)
         if not _playwright_auto_install_enabled():
             raise
-        logger.warning("contact_discovery.chromium_launch_failed", exc_info=True)
         await asyncio.to_thread(_install_chromium_browser)
-        return await playwright.chromium.launch(headless=True)
+        return await playwright.chromium.launch(**launch_kwargs)
+
+
+def _http_fallback_url(url: str, exc: Exception) -> str | None:
+    lowered_error = str(exc).lower()
+    if not url.startswith("https://"):
+        return None
+    if not any(
+        marker in lowered_error
+        for marker in (
+            "err_connection_refused",
+            "err_connection_closed",
+            "err_ssl",
+        )
+    ):
+        return None
+    return f"http://{url[len('https://'):]}"
+
+
+async def _goto_with_scheme_fallback(page: Any, url: str) -> str:
+    try:
+        await page.goto(url, wait_until="domcontentloaded")
+        return page.url or url
+    except Exception as exc:
+        fallback_url = _http_fallback_url(url, exc)
+        if fallback_url is None:
+            raise
+        logger.info(
+            "contact_discovery.goto_retry_http %s",
+            json.dumps({"entry_url": url, "fallback_url": fallback_url}, sort_keys=True),
+        )
+        await page.goto(fallback_url, wait_until="domcontentloaded")
+        return page.url or fallback_url
 
 
 def _label_for_source(source_text: str) -> str:
@@ -547,9 +590,9 @@ async def _scan_visible_email(
     for candidate_url in candidate_urls[:2]:
         scan_page = await context.new_page()
         try:
-            await scan_page.goto(candidate_url, wait_until="domcontentloaded")
-            scanned_urls.append(candidate_url)
-            scanned_email = await _scan_single_page(scan_page, source_url=candidate_url, dealer_domain=dealer_domain)
+            scanned_url = await _goto_with_scheme_fallback(scan_page, candidate_url)
+            scanned_urls.append(scanned_url)
+            scanned_email = await _scan_single_page(scan_page, source_url=scanned_url, dealer_domain=dealer_domain)
             if scanned_email is not None:
                 return scanned_email, {
                     "page_scan_urls": scanned_urls,
@@ -967,7 +1010,7 @@ async def run_contact_discovery_browser(
                     metrics_json=metrics,
                 )
 
-            await page.goto(entry_url, wait_until="domcontentloaded")
+            await _goto_with_scheme_fallback(page, entry_url)
             artifacts.append(
                 await _capture_page_artifact(
                     page,
