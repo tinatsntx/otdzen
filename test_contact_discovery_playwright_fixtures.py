@@ -134,6 +134,7 @@ def test_page_scan_returns_without_opening_chat_when_visible_email_exists():
         ("iframe-chat/index.html", 1.2, 1, 0),
         ("delayed-widget/index.html", 3.6, 1, 0),
         ("embedded-chat/index.html", 1.2, 2, 1),
+        ("gubagoo-chat/index.html", 1.2, 1, 0),
         ("shadow-launcher/index.html", 1.2, 1, 0),
     ],
 )

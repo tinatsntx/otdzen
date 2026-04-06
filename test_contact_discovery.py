@@ -92,6 +92,14 @@ def test_extract_contact_discovery_email_candidates():
     assert choose_best_email(emails, dealer_domain="citytoyota.com").endswith("@citytoyota.com")
 
 
+def test_choose_best_email_rejects_privacy_only_addresses():
+    assert choose_best_email(["privacy@dealer.example"], dealer_domain="dealer.example") is None
+    assert (
+        choose_best_email(["privacy@dealer.example", "sales@dealer.example"], dealer_domain="dealer.example")
+        == "sales@dealer.example"
+    )
+
+
 def test_failed_chromium_install_can_retry(monkeypatch):
     attempts: list[str] = []
 
@@ -126,6 +134,15 @@ def test_playwright_auto_install_defaults_to_disabled(monkeypatch):
     assert discovery_runner._playwright_auto_install_enabled() is False
     monkeypatch.setenv("OTDZEN_PLAYWRIGHT_AUTO_INSTALL", "true")
     assert discovery_runner._playwright_auto_install_enabled() is True
+
+
+def test_browser_context_defaults_use_stealth_profile():
+    kwargs = discovery_runner._browser_context_kwargs()
+    assert kwargs["user_agent"] == discovery_runner.STEALTH_USER_AGENT
+    assert kwargs["locale"] == "en-US"
+    assert kwargs["timezone_id"] == "America/Chicago"
+    assert kwargs["viewport"] == {"width": 1440, "height": 900}
+    assert kwargs["ignore_https_errors"] is True
 
 
 def test_goto_with_http_fallback_for_https_transport_errors():

@@ -52,15 +52,15 @@ def contact_discovery_canary_enabled() -> bool:
 
 
 def contact_discovery_widget_wait_seconds() -> float:
-    return max(_env_float("OTDZEN_CONTACT_DISCOVERY_WIDGET_WAIT_SECONDS", default=4.0), 0.5)
+    return max(_env_float("OTDZEN_CONTACT_DISCOVERY_WIDGET_WAIT_SECONDS", default=10.0), 0.5)
 
 
 def contact_discovery_reply_timeout_seconds() -> float:
-    return max(_env_float("OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS", default=8.0), 1.0)
+    return max(_env_float("OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS", default=15.0), 1.0)
 
 
 def contact_discovery_max_chat_turns() -> int:
-    return min(max(_env_int("OTDZEN_CONTACT_DISCOVERY_MAX_CHAT_TURNS", default=3), 1), 6)
+    return min(max(_env_int("OTDZEN_CONTACT_DISCOVERY_MAX_CHAT_TURNS", default=4), 1), 6)
 
 
 def contact_discovery_trust_threshold() -> float:

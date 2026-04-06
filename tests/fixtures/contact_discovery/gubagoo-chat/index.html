@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Gubagoo Chat Fixture</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        margin: 2rem;
+      }
+
+      .gg-chat-wrapper {
+        inset: auto 2rem 2rem auto;
+        position: fixed;
+      }
+
+      .gg-chat-panel {
+        background: #fff;
+        border: 1px solid #ccc;
+        border-radius: 12px;
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14);
+        display: none;
+        margin-bottom: 0.75rem;
+        padding: 1rem;
+        width: 320px;
+      }
+
+      .gg-chat-panel.open {
+        display: block;
+      }
+
+      .gg-log {
+        border: 1px solid #ddd;
+        margin-top: 0.75rem;
+        min-height: 120px;
+        padding: 0.75rem;
+      }
+
+      .gg-chat-icon-wrapper {
+        align-items: center;
+        background: #0f5de6;
+        border: 0;
+        border-radius: 999px;
+        color: #fff;
+        cursor: pointer;
+        display: inline-flex;
+        justify-content: center;
+        min-height: 56px;
+        min-width: 56px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Gubagoo-style chat fixture</h1>
+    <footer>Questions about privacy? Email privacy@dealer.example.</footer>
+    <div class="gg-chat-wrapper">
+      <section class="gg-chat-panel" id="panel">
+        <p><strong>Sarah</strong> from Park Place Lexus</p>
+        <textarea aria-label="Type your message"></textarea>
+        <button aria-label="Send Message" type="button">Send</button>
+        <div class="gg-log" id="log"></div>
+      </section>
+      <button
+        class="gg-chat-icon-wrapper"
+        type="button"
+        role="switch"
+        aria-label="Toggle Chat Window"
+        title="Start Chat"
+      >
+        <svg aria-label="Start Chat" title="Start Chat" viewBox="0 0 16 16" width="24" height="24">
+          <circle cx="8" cy="8" r="6" fill="currentColor"></circle>
+        </svg>
+      </button>
+    </div>
+    <script>
+      window.ggChat = { vendor: "gubagoo-fixture" };
+
+      const launcher = document.querySelector(".gg-chat-icon-wrapper");
+      const panel = document.getElementById("panel");
+      const send = document.querySelector("button[aria-label='Send Message']");
+      const message = document.querySelector("textarea[aria-label='Type your message']");
+      const log = document.getElementById("log");
+
+      function append(role, text) {
+        const node = document.createElement("p");
+        node.textContent = role + ": " + text;
+        log.appendChild(node);
+      }
+
+      launcher.addEventListener("click", () => {
+        panel.classList.toggle("open");
+      });
+
+      send.addEventListener("click", () => {
+        const text = message.value.trim();
+        if (!text) {
+          return;
+        }
+        append("otdzen", text);
+        message.value = "";
+        window.setTimeout(() => {
+          append("dealer", "You can reach me at internet@citytoyota.com for the written quote.");
+        }, 250);
+      });
+    </script>
+  </body>
+</html>

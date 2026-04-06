@@ -56,6 +56,16 @@ services:
         value: "true"
       - key: OTDZEN_CONTACT_DISCOVERY_EMAIL_FALLBACK
         value: "true"
+      - key: OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK
+        value: "true"
+      - key: OTDZEN_ENABLE_WEBCHAT_REP_CHAT
+        value: "true"
+      - key: OTDZEN_CONTACT_DISCOVERY_WIDGET_WAIT_SECONDS
+        value: "10"
+      - key: OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS
+        value: "15"
+      - key: OTDZEN_CONTACT_DISCOVERY_MAX_CHAT_TURNS
+        value: "4"
       - key: OTDZEN_CONTACT_DISCOVERY_LOOP_SECONDS
         value: "60"
       - key: OTDZEN_CONTACT_DISCOVERY_BATCH_SIZE
@@ -166,11 +176,11 @@ services:
       - key: OTDZEN_CONTACT_DISCOVERY_TRUST_THRESHOLD
         value: "0.75"
       - key: OTDZEN_CONTACT_DISCOVERY_WIDGET_WAIT_SECONDS
-        value: "4"
+        value: "10"
       - key: OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS
-        value: "8"
+        value: "15"
       - key: OTDZEN_CONTACT_DISCOVERY_MAX_CHAT_TURNS
-        value: "3"
+        value: "4"
       - key: OTDZEN_CONTACT_DISCOVERY_LOOP_SECONDS
         value: "60"
       - key: OTDZEN_CONTACT_DISCOVERY_BATCH_SIZE

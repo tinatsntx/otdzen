@@ -45,6 +45,39 @@ logger = logging.getLogger("otdzen.contact_discovery.runner")
 _browser_install_lock = Lock()
 _browser_install_attempted = False
 
+STEALTH_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/135.0.0.0 Safari/537.36"
+)
+STEALTH_INIT_SCRIPT = """
+Object.defineProperty(Navigator.prototype, 'webdriver', {
+  get: () => undefined,
+  configurable: true,
+});
+Object.defineProperty(Navigator.prototype, 'platform', {
+  get: () => 'Win32',
+  configurable: true,
+});
+Object.defineProperty(Navigator.prototype, 'language', {
+  get: () => 'en-US',
+  configurable: true,
+});
+Object.defineProperty(Navigator.prototype, 'languages', {
+  get: () => ['en-US', 'en'],
+  configurable: true,
+});
+Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', {
+  get: () => 8,
+  configurable: true,
+});
+Object.defineProperty(Navigator.prototype, 'deviceMemory', {
+  get: () => 8,
+  configurable: true,
+});
+window.chrome = window.chrome || { runtime: {} };
+"""
+
 CONTACT_LINK_KEYWORDS = (
     "contact",
     "email",
@@ -58,21 +91,36 @@ CHAT_LAUNCHER_SELECTORS = (
     "button:has-text('Chat')",
     "button:has-text('Live Chat')",
     "button:has-text('Message Us')",
+    "button[aria-label*='toggle chat window' i]",
+    "button[aria-label*='start chat' i]",
+    "button[title*='start chat' i]",
+    "button[role='switch'][aria-label*='chat' i]",
     "a:has-text('Chat')",
     "a:has-text('Live Chat')",
     "[role='button'][aria-label*='chat' i]",
     "[aria-label*='live chat' i]",
+    "[title*='start chat' i]",
+    "[title*='toggle chat window' i]",
     "[title*='chat' i]",
+    "[class*='gg-chat' i]",
+    "[class*='gubagoo' i]",
     "[class*='chat' i]",
+    "[id*='gubagoo' i]",
     "[id*='chat' i]",
 )
 MESSAGE_INPUT_SELECTORS = (
+    "textarea[aria-label*='type your message' i]",
+    "textarea[aria-label*='message' i]",
+    "textarea[name*='message' i]",
+    "textarea[placeholder*='type your message' i]",
     "textarea",
+    "input[aria-label*='message' i]",
+    "input[name*='message' i]",
     "input[placeholder*='message' i]",
-    "input[type='text']",
     "[contenteditable='true']",
 )
 SEND_BUTTON_SELECTORS = (
+    "button[aria-label*='send message' i]",
     "button:has-text('Send')",
     "button[aria-label*='send' i]",
     "button[type='submit']",
@@ -94,9 +142,14 @@ PHONE_FIELD_SELECTORS = (
     "input[placeholder*='phone' i]",
 )
 START_BUTTON_SELECTORS = (
+    "button:has-text('Sales Inquiry')",
+    "button:has-text('Sales inquiry')",
+    "button:has-text('Start Chat')",
+    "button:has-text('Start chat')",
     "button:has-text('Start')",
     "button:has-text('Continue')",
     "button:has-text('Begin')",
+    "button[aria-label*='consent' i]",
 )
 CAPTCHA_MARKERS = ("captcha", "verify you are human", "i'm not a robot", "recaptcha")
 LOGIN_MARKERS = ("sign in", "log in", "login", "account required")
@@ -129,6 +182,31 @@ LOADING_MARKERS = (
     "connecting to chat",
     "starting chat",
     "chat will be available shortly",
+)
+CHAT_REPLY_NOISE_MARKERS = (
+    "serviced by gubagoo",
+    "use is subject to terms",
+    "messages and data rates may apply",
+    "privacy policy",
+    "opt out",
+    "unsubscribe",
+    "manual, automated and pre-recorded",
+    "artificial intelligence",
+)
+CHAT_VENDOR_SELECTORS = (
+    "iframe[title*='chat' i], "
+    "iframe[src*='chat' i], "
+    "iframe[src*='gubagoo' i], "
+    "script[src*='gubagoo' i], "
+    "script[src*='communicator' i], "
+    "script[src*='asbury' i], "
+    "[id*='chat' i], "
+    "[id*='gubagoo' i], "
+    "[class*='chat' i], "
+    "[class*='gg-chat' i], "
+    "[class*='gubagoo' i], "
+    "[data-chat], "
+    "[data-chat-expected]"
 )
 PHONE_PATTERN = re.compile(
     r"(?:\+?1[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4})(?:\s*(?:x|ext\.?|extension)\s*\d{1,5})?",
@@ -180,6 +258,7 @@ async def _launch_chromium_browser(playwright: Any) -> Any:
         "chromium_sandbox": False,
         "args": [
             "--disable-dev-shm-usage",
+            "--disable-blink-features=AutomationControlled",
             "--disable-extensions",
             "--disable-gpu",
             "--no-sandbox",
@@ -194,6 +273,17 @@ async def _launch_chromium_browser(playwright: Any) -> Any:
             raise
         await asyncio.to_thread(_install_chromium_browser)
         return await playwright.chromium.launch(**launch_kwargs)
+
+
+def _browser_context_kwargs() -> dict[str, Any]:
+    return {
+        "user_agent": STEALTH_USER_AGENT,
+        "locale": "en-US",
+        "timezone_id": "America/Chicago",
+        "viewport": {"width": 1440, "height": 900},
+        "color_scheme": "light",
+        "ignore_https_errors": True,
+    }
 
 
 def _http_fallback_url(url: str, exc: Exception) -> str | None:
@@ -262,16 +352,23 @@ def _chat_closeout_prompt() -> str:
 
 def _build_prompt_plan(initial_prompt: str, *, enable_rep_chat: bool, max_turns: int) -> list[dict[str, str]]:
     plan = [{"kind": "intro", "prompt": initial_prompt}]
+    request_context = re.sub(r"\s+", " ", initial_prompt).strip()
+
+    def with_context(prompt_text: str) -> str:
+        if not request_context:
+            return prompt_text
+        return f"{request_context}\n\n{prompt_text}"
+
     if enable_rep_chat:
         plan.extend(
             [
-                {"kind": "quote_request", "prompt": _quote_request_prompt()},
-                {"kind": "contact_record", "prompt": _contact_record_prompt()},
-                {"kind": "closeout", "prompt": _chat_closeout_prompt()},
+                {"kind": "quote_request", "prompt": with_context(_quote_request_prompt())},
+                {"kind": "contact_record", "prompt": with_context(_contact_record_prompt())},
+                {"kind": "closeout", "prompt": with_context(_chat_closeout_prompt())},
             ]
         )
     else:
-        plan.append({"kind": "email_follow_up", "prompt": _follow_up_prompt()})
+        plan.append({"kind": "email_follow_up", "prompt": with_context(_follow_up_prompt())})
     return plan[: max(max_turns, 1)]
 
 
@@ -423,11 +520,123 @@ async def _safe_body_html(context: Any) -> str:
     return "\n".join(part for part in (base_html, shadow_html) if part).strip()
 
 
+async def _chat_scope_payload(context: Any) -> dict[str, str]:
+    composer = await _visible_locator(context, MESSAGE_INPUT_SELECTORS)
+    anchor = composer or await _visible_locator(context, START_BUTTON_SELECTORS)
+    if anchor is None:
+        return {"text": await _safe_body_text(context), "html": await _safe_body_html(context)}
+    try:
+        payload = await anchor.evaluate(
+            """
+            (element) => {
+              const textFor = (node) => (node?.innerText || node?.textContent || '').trim();
+              const score = (node) => {
+                if (!node || !(node instanceof Element)) {
+                  return -9999;
+                }
+                const text = textFor(node);
+                if (!text) {
+                  return -9999;
+                }
+                const className = (node.className || '').toString().toLowerCase();
+                const id = (node.id || '').toLowerCase();
+                const role = (node.getAttribute('role') || '').toLowerCase();
+                const tag = node.tagName.toLowerCase();
+                let value = 0;
+                if (
+                  className.includes('chat') ||
+                  className.includes('gg-') ||
+                  className.includes('gubagoo') ||
+                  className.includes('communicator') ||
+                  className.includes('conversation') ||
+                  className.includes('widget') ||
+                  className.includes('panel')
+                ) {
+                  value += 6;
+                }
+                if (id.includes('chat') || id.includes('gubagoo')) {
+                  value += 4;
+                }
+                if (role === 'dialog' || role === 'log' || role === 'region') {
+                  value += 3;
+                }
+                if (node.querySelector('[role=\"log\"], #log, [class*=\"log\"], [class*=\"message\"], [class*=\"messages\"], [class*=\"conversation\"]')) {
+                  value += 3;
+                }
+                if (node.querySelector('textarea, input, [contenteditable=\"true\"]')) {
+                  value += 1;
+                }
+                if (node.querySelector('button')) {
+                  value += 1;
+                }
+                if (tag === 'body' || tag === 'html') {
+                  value -= 2;
+                }
+                if (text.length <= 4000) {
+                  value += 2;
+                }
+                if (text.length > 12000) {
+                  value -= 5;
+                }
+                return value;
+              };
+
+              let best = null;
+              let bestScore = -9999;
+              let bestLength = 0;
+              let node = element instanceof Element ? element : null;
+              while (node) {
+                const currentScore = score(node);
+                const currentLength = textFor(node).length;
+                if (
+                  currentScore > bestScore ||
+                  (currentScore === bestScore && currentLength > bestLength && currentLength <= 5000)
+                ) {
+                  best = node;
+                  bestScore = currentScore;
+                  bestLength = currentLength;
+                }
+                node = node.parentElement;
+              }
+
+              const target = best || element;
+              return {
+                text: textFor(target),
+                html: (target instanceof Element ? target.innerHTML : '') || '',
+              };
+            }
+            """
+        )
+    except Exception:
+        return {"text": await _safe_body_text(context), "html": await _safe_body_html(context)}
+    if not isinstance(payload, dict):
+        return {"text": await _safe_body_text(context), "html": await _safe_body_html(context)}
+    text_value = str(payload.get("text") or "").strip()
+    html_value = str(payload.get("html") or "").strip()
+    if not text_value:
+        text_value = await _safe_body_text(context)
+    if not html_value:
+        html_value = await _safe_body_html(context)
+    return {"text": text_value, "html": html_value}
+
+
+async def _chat_scope_text(context: Any) -> str:
+    return (await _chat_scope_payload(context)).get("text", "").strip()
+
+
+async def _chat_scope_html(context: Any) -> str:
+    return (await _chat_scope_payload(context)).get("html", "").strip()
+
+
 async def _context_url(context: Any) -> str | None:
     try:
         return getattr(context, "url", None) or None
     except Exception:
         return None
+
+
+def _page_contexts(page: Any) -> list[Any]:
+    return [page] + [frame for frame in page.frames if frame != page.main_frame]
 
 
 async def _shadow_root_text(context: Any) -> str:
@@ -505,12 +714,44 @@ async def _visible_locator(context: Any, selectors: tuple[str, ...]):
     return None
 
 
+async def _visible_locator_across_contexts(page: Any, selectors: tuple[str, ...]):
+    for context in _page_contexts(page):
+        locator = await _visible_locator(context, selectors)
+        if locator is not None:
+            return locator
+    return None
+
+
+async def _chat_surface_ready(page: Any) -> bool:
+    message_input = await _visible_locator_across_contexts(page, MESSAGE_INPUT_SELECTORS)
+    if message_input is not None:
+        return True
+    start_button = await _visible_locator_across_contexts(page, START_BUTTON_SELECTORS)
+    return start_button is not None
+
+
 async def _chat_related_dom_present(page: Any) -> bool:
+    for context in _page_contexts(page):
+        try:
+            count = await context.locator(CHAT_VENDOR_SELECTORS).count()
+            if count > 0:
+                return True
+        except Exception:
+            continue
     try:
-        count = await page.locator(
-            "iframe[title*='chat' i], iframe[src*='chat' i], [id*='chat' i], [class*='chat' i], [data-chat], [data-chat-expected]"
-        ).count()
-        return count > 0
+        return bool(
+            await page.evaluate(
+                """
+                () => Boolean(
+                  window.ggChat ||
+                  window.gubagoo ||
+                  window.Gubagoo ||
+                  window.AsburyCommunicator ||
+                  window.Communicator
+                )
+                """
+            )
+        )
     except Exception:
         return False
 
@@ -677,11 +918,19 @@ async def _visible_shadow_element(context: Any, *, mode: str):
                     (
                       text.includes('chat') ||
                       text.includes('message us') ||
+                      text.includes('start chat') ||
                       aria.includes('chat') ||
+                      aria.includes('toggle chat window') ||
+                      aria.includes('start chat') ||
                       title.includes('chat') ||
+                      title.includes('start chat') ||
+                      className.includes('gg-chat') ||
+                      className.includes('gubagoo') ||
                       className.includes('chat') ||
+                      id.includes('gubagoo') ||
                       id.includes('chat') ||
-                      role === 'button'
+                      role === 'button' ||
+                      role === 'switch'
                     )
                   );
                 },
@@ -689,10 +938,13 @@ async def _visible_shadow_element(context: Any, *, mode: str):
                   const tag = element.tagName.toLowerCase();
                   const type = (element.getAttribute('type') || '').toLowerCase();
                   const placeholder = (element.getAttribute('placeholder') || '').toLowerCase();
+                  const aria = (element.getAttribute('aria-label') || '').toLowerCase();
                   return (
                     tag === 'textarea' ||
                     element.getAttribute('contenteditable') === 'true' ||
-                    (tag === 'input' && (type === 'text' || placeholder.includes('message')))
+                    (tag === 'input' && (type === 'text' || placeholder.includes('message') || aria.includes('message'))) ||
+                    placeholder.includes('type your message') ||
+                    aria.includes('message')
                   );
                 },
                 send: (element) => {
@@ -727,7 +979,8 @@ async def _visible_shadow_element(context: Any, *, mode: str):
                 },
                 start: (element) => {
                   const text = (element.innerText || element.textContent || '').trim().toLowerCase();
-                  return ['button', 'a'].includes(element.tagName.toLowerCase()) && ['start', 'continue', 'begin'].some((value) => text.includes(value));
+                  const aria = (element.getAttribute('aria-label') || '').toLowerCase();
+                  return ['button', 'a'].includes(element.tagName.toLowerCase()) && ['sales inquiry', 'start', 'continue', 'begin', 'consent'].some((value) => text.includes(value) || aria.includes(value));
                 },
               };
 
@@ -764,9 +1017,11 @@ async def _wait_for_widget(page: Any, *, wait_seconds: float) -> tuple[Any | Non
         dead_end = _classify_dead_end_from_text(combined_text)
         if dead_end is not None:
             return None, dead_end
-        launcher = await _visible_locator(page, CHAT_LAUNCHER_SELECTORS)
+        launcher = await _visible_locator_across_contexts(page, CHAT_LAUNCHER_SELECTORS)
         if launcher is not None:
             return launcher, CONTACT_DISCOVERY_FOUND_EMAIL
+        if await _chat_surface_ready(page):
+            return None, CONTACT_DISCOVERY_FOUND_EMAIL
         page_text = combined_text.lower()
         if any(marker in page_text for marker in LOADING_MARKERS):
             saw_loading_signal = True
@@ -776,22 +1031,48 @@ async def _wait_for_widget(page: Any, *, wait_seconds: float) -> tuple[Any | Non
     return None, CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT if saw_loading_signal else CONTACT_DISCOVERY_NO_WIDGET
 
 
+async def _click_chat_launcher(launcher: Any) -> bool:
+    click_attempts = (
+        lambda: launcher.click(timeout=2500),
+        lambda: launcher.click(timeout=2500, force=True),
+        lambda: launcher.dispatch_event("click"),
+        lambda: launcher.evaluate("(element) => element.click()"),
+    )
+    try:
+        await launcher.scroll_into_view_if_needed(timeout=1000)
+    except Exception:
+        pass
+    for attempt in click_attempts:
+        try:
+            await attempt()
+            return True
+        except Exception:
+            continue
+    return False
+
+
 async def _open_chat_widget(page: Any, *, widget_wait_seconds: float) -> tuple[bool, str]:
+    if await _chat_surface_ready(page):
+        return True, CONTACT_DISCOVERY_FOUND_EMAIL
     launcher, status = await _wait_for_widget(page, wait_seconds=widget_wait_seconds)
+    if launcher is None and await _chat_surface_ready(page):
+        return True, CONTACT_DISCOVERY_FOUND_EMAIL
     if launcher is None:
         return False, status
     pre_click_dead_end = _classify_dead_end_from_text(await _combined_chat_text(page))
     if pre_click_dead_end is not None:
         return False, pre_click_dead_end
-    try:
-        await launcher.click(timeout=2500)
-        await page.wait_for_timeout(800)
+    if not await _click_chat_launcher(launcher):
+        return False, CONTACT_DISCOVERY_NO_WIDGET
+    deadline = asyncio.get_running_loop().time() + max(widget_wait_seconds, 2.0)
+    while asyncio.get_running_loop().time() < deadline:
+        await page.wait_for_timeout(250)
+        if await _chat_surface_ready(page):
+            return True, CONTACT_DISCOVERY_FOUND_EMAIL
         post_click_dead_end = _classify_dead_end_from_text(await _combined_chat_text(page))
         if post_click_dead_end is not None:
             return False, post_click_dead_end
-        return True, CONTACT_DISCOVERY_FOUND_EMAIL
-    except Exception:
-        return False, CONTACT_DISCOVERY_NO_WIDGET
+    return False, CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT
 
 
 async def _fill_first_visible(context: Any, selectors: tuple[str, ...], value: str | None) -> bool:
@@ -808,39 +1089,40 @@ async def _fill_first_visible(context: Any, selectors: tuple[str, ...], value: s
 
 
 async def _prepare_chat_context(page: Any, *, alias_name: str, alias_email: str | None, alias_phone: str | None) -> tuple[Any | None, str | None]:
-    contexts = [page] + [frame for frame in page.frames if frame != page.main_frame]
-    for context in contexts:
-        current_text = await _safe_body_text(context)
-        dead_end = _classify_dead_end_from_text(current_text)
-        if dead_end is not None:
-            return None, dead_end
+    for _ in range(6):
+        for context in _page_contexts(page):
+            current_text = await _safe_body_text(context)
+            dead_end = _classify_dead_end_from_text(current_text)
+            if dead_end is not None:
+                return None, dead_end
 
-        await _fill_first_visible(context, NAME_FIELD_SELECTORS, alias_name)
-        await _fill_first_visible(context, EMAIL_FIELD_SELECTORS, alias_email)
-        phone_locator = await _visible_locator(context, PHONE_FIELD_SELECTORS)
-        if phone_locator is not None:
-            if alias_phone:
-                try:
-                    await phone_locator.fill(alias_phone)
-                except Exception:
-                    pass
-            else:
-                return None, CONTACT_DISCOVERY_PHONE_REQUIRED
+            await _fill_first_visible(context, NAME_FIELD_SELECTORS, alias_name)
+            await _fill_first_visible(context, EMAIL_FIELD_SELECTORS, alias_email)
+            phone_locator = await _visible_locator(context, PHONE_FIELD_SELECTORS)
+            if phone_locator is not None:
+                if alias_phone:
+                    try:
+                        await phone_locator.fill(alias_phone)
+                    except Exception:
+                        pass
+                else:
+                    return None, CONTACT_DISCOVERY_PHONE_REQUIRED
 
-        message_input = await _visible_locator(context, MESSAGE_INPUT_SELECTORS)
-        if message_input is not None:
-            return context, None
-
-        start_button = await _visible_locator(context, START_BUTTON_SELECTORS)
-        if start_button is not None:
-            try:
-                await start_button.click(timeout=2000)
-                await page.wait_for_timeout(400)
-            except Exception:
-                continue
             message_input = await _visible_locator(context, MESSAGE_INPUT_SELECTORS)
             if message_input is not None:
                 return context, None
+
+            start_button = await _visible_locator(context, START_BUTTON_SELECTORS)
+            if start_button is not None:
+                try:
+                    await _click_chat_launcher(start_button)
+                    await page.wait_for_timeout(400)
+                except Exception:
+                    continue
+                message_input = await _visible_locator(context, MESSAGE_INPUT_SELECTORS)
+                if message_input is not None:
+                    return context, None
+        await page.wait_for_timeout(300)
     return None, CONTACT_DISCOVERY_NO_WIDGET
 
 
@@ -861,16 +1143,35 @@ async def _send_prompt(context: Any, *, prompt_text: str) -> bool:
     except Exception:
         return False
 
+    async def input_still_contains_prompt() -> bool:
+        try:
+            current_value = await message_input.evaluate(
+                """
+                (element) => {
+                  if ('value' in element) {
+                    return element.value || '';
+                  }
+                  return (element.innerText || element.textContent || '');
+                }
+                """
+            )
+        except Exception:
+            return False
+        return re.sub(r"\s+", " ", str(current_value).strip()) == re.sub(r"\s+", " ", prompt_text.strip())
+
     send_button = await _visible_locator(context, SEND_BUTTON_SELECTORS)
     if send_button is not None:
         try:
             await send_button.click(timeout=2000)
-            return True
+            await context.wait_for_timeout(350)
+            if not await input_still_contains_prompt():
+                return True
         except Exception:
-            return False
+            pass
     try:
         await message_input.press("Enter")
-        return True
+        await context.wait_for_timeout(350)
+        return not await input_still_contains_prompt()
     except Exception:
         return False
 
@@ -881,14 +1182,56 @@ def _delta_text(previous_text: str, current_text: str) -> str:
     return current_text.strip()
 
 
-async def _wait_for_new_chat_text(page: Any, *, baseline_text: str, timeout_seconds: float) -> tuple[str | None, str]:
+def _clean_chat_reply_delta(delta_text: str, *, sent_prompt_text: str | None) -> str | None:
+    normalized_prompt = re.sub(r"\s+", " ", (sent_prompt_text or "").strip()).lower()
+    cleaned_lines: list[str] = []
+    seen: set[str] = set()
+    for raw_line in delta_text.splitlines():
+        line = re.sub(r"\s+", " ", raw_line).strip()
+        lowered = line.lower()
+        if not line:
+            continue
+        if normalized_prompt and (
+            lowered == normalized_prompt
+            or lowered in normalized_prompt
+            or (normalized_prompt in lowered and len(lowered) >= max(len(normalized_prompt) - 8, 24))
+        ):
+            continue
+        if any(marker in lowered for marker in CHAT_REPLY_NOISE_MARKERS):
+            continue
+        if lowered in {"start chat", "sales inquiry", "service inquiry", "text", "a few seconds ago"}:
+            continue
+        if len(lowered.split()) <= 3 and not any(ch.isdigit() for ch in lowered) and not any(
+            token in lowered for token in ("@", "?", "!", "$", "stock", "vin", "price", "quote")
+        ):
+            continue
+        if lowered in seen:
+            continue
+        seen.add(lowered)
+        cleaned_lines.append(line)
+    cleaned = "\n".join(cleaned_lines).strip()
+    return cleaned or None
+
+
+async def _wait_for_new_chat_text(
+    context: Any,
+    *,
+    baseline_text: str,
+    timeout_seconds: float,
+    sent_prompt_text: str | None,
+) -> tuple[str | None, str]:
+    current_baseline = baseline_text
     deadline = asyncio.get_running_loop().time() + timeout_seconds
     while asyncio.get_running_loop().time() < deadline:
-        await page.wait_for_timeout(300)
-        current_text = await _combined_chat_text(page)
-        if current_text and current_text != baseline_text:
-            return _delta_text(baseline_text, current_text) or current_text, current_text
-    return None, baseline_text
+        await context.wait_for_timeout(300)
+        current_text = await _chat_scope_text(context)
+        if current_text and current_text != current_baseline:
+            delta = _delta_text(current_baseline, current_text) or current_text
+            cleaned_delta = _clean_chat_reply_delta(delta, sent_prompt_text=sent_prompt_text)
+            current_baseline = current_text
+            if cleaned_delta:
+                return cleaned_delta, current_text
+    return None, current_baseline
 
 
 async def _append_trace_artifact(artifacts: list[BrowserArtifact], context: Any) -> None:
@@ -956,7 +1299,8 @@ async def run_contact_discovery_browser(
 
     async with async_playwright() as playwright:
         browser = await _launch_chromium_browser(playwright)
-        context = await browser.new_context()
+        context = await browser.new_context(**_browser_context_kwargs())
+        await context.add_init_script(STEALTH_INIT_SCRIPT)
         if capture_trace:
             await context.tracing.start(screenshots=True, snapshots=True)
         page = await context.new_page()
@@ -1089,7 +1433,7 @@ async def run_contact_discovery_browser(
                     failure_reason="Unable to reach a supported live chat composer",
                 )
 
-            baseline_text = await _combined_chat_text(page)
+            baseline_text = await _chat_scope_text(chat_context)
             transcript_entries: list[TranscriptEntry] = []
             chat_widget_origin = await _context_url(chat_context) or page.url
             current_full_text = baseline_text
@@ -1140,9 +1484,10 @@ async def run_contact_discovery_browser(
                     )
 
                 reply_delta, current_full_text = await _wait_for_new_chat_text(
-                    page,
+                    chat_context,
                     baseline_text=current_full_text,
                     timeout_seconds=reply_timeout,
+                    sent_prompt_text=outbound_text,
                 )
                 if reply_delta is None:
                     await ensure_final_screenshot()
@@ -1173,7 +1518,7 @@ async def run_contact_discovery_browser(
                         text=reply_delta,
                         extracted_emails=reply_entities["emails"],
                         timestamp=_now_utc(),
-                        raw_html_excerpt=await _safe_body_html(chat_context),
+                        raw_html_excerpt=await _chat_scope_html(chat_context),
                         metadata={
                             "workflow_step": prompt_kind,
                             "workflow_mode": workflow_mode,
