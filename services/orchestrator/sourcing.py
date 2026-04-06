@@ -101,6 +101,14 @@ class PendingContactDiscoveryCandidate:
     queue_reason: str
 
 
+def request_allows_incremental_sourcing(status: RequestStatus | str | None) -> bool:
+    return status in {
+        RequestStatus.SOURCING,
+        RequestStatus.NO_DEALER_COVERAGE,
+        RequestStatus.AWAITING_QUOTES,
+    }
+
+
 def _normalize_email(value: str | None) -> str:
     normalized = (value or "").strip().lower()
     return normalized if "@" in normalized else ""
@@ -486,7 +494,15 @@ async def load_pending_contact_discovery_candidates(
 
     request_result = await db.execute(
         select(VehicleRequest)
-        .where(VehicleRequest.status.in_([RequestStatus.SOURCING, RequestStatus.NO_DEALER_COVERAGE]))
+        .where(
+            VehicleRequest.status.in_(
+                [
+                    RequestStatus.SOURCING,
+                    RequestStatus.NO_DEALER_COVERAGE,
+                    RequestStatus.AWAITING_QUOTES,
+                ]
+            )
+        )
         .order_by(VehicleRequest.created_at.asc(), VehicleRequest.id.asc())
     )
     candidates: list[PendingContactDiscoveryCandidate] = []
@@ -631,8 +647,8 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
     """
     Finds active dealer contacts for the requested brand and bootstraps real outreach drafts.
     """
-    if request.status not in {RequestStatus.SOURCING, RequestStatus.NO_DEALER_COVERAGE}:
-        logger.warning("Request %s is not in SOURCING state. Skipping.", request.id)
+    if not request_allows_incremental_sourcing(request.status):
+        logger.warning("Request %s is not eligible for incremental sourcing. Skipping.", request.id)
         return 0
 
     buyer = await db.get(Buyer, request.buyer_id) if request.buyer_id else None
