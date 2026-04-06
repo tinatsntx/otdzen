@@ -139,7 +139,8 @@ export default async function RequestDetailPage({
         coverage.contact_discovery_queued === 0 &&
         coverage.contact_discovery_attempts_started === 0));
   const requestLabel = formatVehicleRequestLabel(request);
-  const resolvedMsrp = resolveDisplayedMsrp(pricePlan);
+  const resolvedMsrp = resolveDisplayedMsrp(pricePlan, coverage, request);
+  const resolvedMsrpNote = describeDisplayedMsrp(pricePlan, coverage, request, resolvedMsrp);
   const requestIdentity = pricePlan?.vehicle_identity_snapshot;
   const targetSnapshot = pricePlan?.target_price_snapshot;
 
@@ -200,6 +201,9 @@ export default async function RequestDetailPage({
           <Metric label="Resolved MSRP" value={formatMoney(resolvedMsrp)} />
           <Metric label="Drivetrain" value={request.drivetrain || requestIdentity?.drivetrain || "Any"} />
         </div>
+        {resolvedMsrpNote ? (
+          <p className="mt-3 text-sm text-slate-400">{resolvedMsrpNote}</p>
+        ) : null}
 
         <div className="mt-4 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
           <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
@@ -825,14 +829,60 @@ function formatMoney(value: number | null | undefined) {
   return `$${value.toLocaleString()}`;
 }
 
-function resolveDisplayedMsrp(pricePlan: RequestPricePlanResponse | null) {
-  return (
+function resolveDisplayedMsrp(
+  pricePlan: RequestPricePlanResponse | null,
+  coverage: RequestCoverageRecord | null,
+  request: VehicleRequestSummary,
+) {
+  const resolvedFromPlan =
     pricePlan?.msrp_resolution?.monroney_total_price ??
     pricePlan?.msrp_resolution?.displayed_dealer_msrp ??
     pricePlan?.msrp_resolution?.credit_program_msrp ??
-    pricePlan?.msrp_resolution?.base_msrp ??
-    null
+    pricePlan?.msrp_resolution?.base_msrp;
+
+  if (resolvedFromPlan !== null && resolvedFromPlan !== undefined) {
+    return resolvedFromPlan;
+  }
+
+  const observedInventoryMsrp = coverage?.dealers
+    .flatMap((dealer) => dealer.inventory_units)
+    .find((unit) => unit.msrp !== null && unit.msrp !== undefined)?.msrp;
+
+  if (observedInventoryMsrp !== null && observedInventoryMsrp !== undefined) {
+    return observedInventoryMsrp;
+  }
+
+  return request.msrp_cap ?? null;
+}
+
+function describeDisplayedMsrp(
+  pricePlan: RequestPricePlanResponse | null,
+  coverage: RequestCoverageRecord | null,
+  request: VehicleRequestSummary,
+  resolvedMsrp: number | null,
+) {
+  const resolvedFromPlan =
+    pricePlan?.msrp_resolution?.monroney_total_price ??
+    pricePlan?.msrp_resolution?.displayed_dealer_msrp ??
+    pricePlan?.msrp_resolution?.credit_program_msrp ??
+    pricePlan?.msrp_resolution?.base_msrp;
+
+  if (resolvedFromPlan !== null && resolvedFromPlan !== undefined) {
+    return null;
+  }
+
+  const hasObservedInventoryMsrp = coverage?.dealers.some((dealer) =>
+    dealer.inventory_units.some((unit) => unit.msrp !== null && unit.msrp !== undefined),
   );
+  if (hasObservedInventoryMsrp) {
+    return "Showing the latest MSRP observed from dealer inventory because no verified sticker has been resolved yet.";
+  }
+
+  if (resolvedMsrp !== null && resolvedMsrp !== undefined && request.msrp_cap !== null && request.msrp_cap !== undefined) {
+    return "No verified sticker has been resolved for this request yet. Showing the buyer MSRP cap until live inventory or a dealer quote provides a firm MSRP basis.";
+  }
+
+  return "No verified sticker has been resolved for this request yet.";
 }
 
 function formatRequestList(values: string[] | null | undefined) {

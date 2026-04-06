@@ -23,8 +23,12 @@ const ALLOWED_POST_PROXY_PATHS = [
   /^operator-users\/\d+\/status$/,
   /^operator-users\/\d+\/rotate-password$/,
 ];
+const ALLOWED_DELETE_PROXY_PATHS = [
+  /^vehicle-requests\/\d+$/,
+];
 const ALLOWED_GET_PROXY_PATHS = [
   /^conversations\/\d+$/,
+  /^vehicle-requests\/\d+\/price-plan$/,
   /^vehicle-requests\/\d+\/coverage$/,
   /^contact-discovery\/\d+$/,
   /^contact-discovery\/\d+\/transcript$/,
@@ -39,12 +43,17 @@ const ALLOWED_GET_PROXY_PATHS = [
 
 function isAllowedProxyPath(path: string[], method: string): boolean {
   const normalizedPath = path.join("/");
-  const patterns = method === "GET" ? ALLOWED_GET_PROXY_PATHS : ALLOWED_POST_PROXY_PATHS;
+  const patterns =
+    method === "GET"
+      ? ALLOWED_GET_PROXY_PATHS
+      : method === "DELETE"
+        ? ALLOWED_DELETE_PROXY_PATHS
+        : ALLOWED_POST_PROXY_PATHS;
   return patterns.some((pattern) => pattern.test(normalizedPath));
 }
 
 async function proxy(request: NextRequest, path: string[]): Promise<Response> {
-  if (!["GET", "POST"].includes(request.method) || !isAllowedProxyPath(path, request.method)) {
+  if (!["GET", "POST", "DELETE"].includes(request.method) || !isAllowedProxyPath(path, request.method)) {
     return Response.json({ detail: "Not found" }, { status: 404 });
   }
 
@@ -84,6 +93,11 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pat
 }
 
 export async function POST(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const { path } = await context.params;
+  return proxy(request, path);
+}
+
+export async function DELETE(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
   return proxy(request, path);
 }
