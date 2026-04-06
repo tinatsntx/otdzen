@@ -138,6 +138,34 @@ def render_clarification_request(
     return render_transactional_email(content)
 
 
+def render_agent_identity_response(
+    request: VehicleRequest,
+    *,
+    thread_subject: str | None = None,
+) -> RenderedTemplate:
+    request_label = _request_label(request)
+    content = EmailTemplateContent(
+        template_name="dealer_identity_disclosure_reply",
+        subject=thread_subject or f"OTD request: {request.year_range} {request.make} {request.model}",
+        preview=f"Identity confirmation for {request_label}.",
+        greeting="Hello,",
+        intro_lines=(
+            f"Yes, there is a real buyer behind this request for {request_label}.",
+            "OTDZEN Buying Desk manages the email thread as an authorized AI-assisted purchase agent so the buyer can compare written offers cleanly and keep an accurate record.",
+        ),
+        detail_title="Please reply with",
+        detail_items=(
+            "Your written itemized out-the-door quote",
+            "The VIN or stock number for the quoted unit",
+            "Any dealer-installed products or conditions tied to the quoted number",
+        ),
+        closing_lines=("If your store can work by email, we will keep the thread moving here.",),
+        disclosure_text=disclosure_footer(),
+        chrome_variant="reply",
+    )
+    return render_transactional_email(content)
+
+
 def render_counter_request(
     request: VehicleRequest,
     *,

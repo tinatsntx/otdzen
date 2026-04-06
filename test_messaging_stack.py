@@ -583,6 +583,63 @@ def test_inbound_match_offer_claim_persists_tags_and_drafts_follow_up():
     asyncio.run(scenario())
 
 
+def test_inbound_ai_authenticity_question_with_quoted_disclosure_drafts_identity_reply():
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+            response = client.post(
+                "/api/webhooks/inbound-email",
+                json={
+                    "to": "dealer+1@reply.otdzen.com",
+                    "from": "sales@citytoyota.com",
+                    "subject": "Re: OTD request",
+                    "text": (
+                        "Do you have the real buyer or is this just AI?\n\n"
+                        "On Mon, OTDZEN Buying Desk wrote:\n"
+                        "This message was sent by OTDZEN Buying Desk, an AI-assisted vehicle buying agent."
+                    ),
+                },
+            )
+            assert response.status_code == 200
+
+            conversation_response = client.get("/api/conversations/1", headers=_buyer_headers())
+            assert conversation_response.status_code == 200
+            payload = conversation_response.json()
+
+            inbound_message = next(message for message in payload["messages"] if message["direction"] == "inbound")
+            assert any(tag["tag"] == "agent_detection_or_ai_redirect" for tag in inbound_message["dealer_tags"])
+
+            outbound_draft = next(message for message in payload["messages"] if message["direction"] == "outbound")
+            assert "Yes, there is a real buyer behind this request" in (outbound_draft["body_text"] or "")
+            assert "authorized AI-assisted purchase agent" in (outbound_draft["body_text"] or "")
+            assert "We still need a clean itemized breakdown" not in (outbound_draft["body_text"] or "")
+            assert outbound_draft["sent_at"] is None
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_inbound_primary_tag_overrides_counter_with_tag_follow_up():
     async def scenario():
         engine = create_async_engine(
@@ -635,6 +692,51 @@ def test_inbound_primary_tag_overrides_counter_with_tag_follow_up():
                 assert len(outbound_messages) == 1
                 assert "Please itemize each mandatory dealer-installed product" in (outbound_messages[0].body_text or "")
                 assert "The buyer is prepared to move at" not in (outbound_messages[0].body_text or "")
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_admin_messaging_health_reports_llm_parser_status(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+            monkeypatch.setenv("OTDZEN_ENABLE_LLM_PARSER", "true")
+            monkeypatch.setenv("OTDZEN_PARSER_MODEL", "gpt-test-mini")
+            client = _client()
+            response = client.get(
+                "/api/admin/messaging/health",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-operator-email": "admin@example.com",
+                    "x-otdzen-operator-name": "Admin",
+                    "x-otdzen-operator-role": "admin",
+                },
+            )
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["openai_configured"] is True
+            assert payload["llm_parser_requested"] is True
+            assert payload["llm_parser_enabled"] is True
+            assert payload["llm_parser_model"] == "gpt-test-mini"
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

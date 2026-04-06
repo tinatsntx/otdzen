@@ -470,6 +470,27 @@ def detect_dealer_tags(
     if phrase := contains_any((" boss", "buddy", "brother", "my friend")):
         add("overfamiliar_tone", 0.8, phrase.strip())
 
+    if phrase := contains_any(
+        (
+            "real buyer",
+            "actual buyer",
+            "real customer",
+            "actual customer",
+            "real person",
+            "real human",
+            "human buyer",
+            "is this ai",
+            "are you ai",
+            "just ai",
+            "just an ai",
+            "is this a bot",
+            "are you a bot",
+            "is this automated",
+            "are you automated",
+        )
+    ):
+        add("agent_detection_or_ai_redirect", 0.97, phrase)
+
     ai_match = re.search(r"\b(bot|automated|automation|ai|willow)\b", lowered)
     if ai_match and "otdzen buying desk" not in lowered:
         add("agent_detection_or_ai_redirect", 0.88, ai_match.group(1))

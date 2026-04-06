@@ -111,7 +111,13 @@ from services.billing.membership import (
 from services.catalog.vehicle_catalog import vehicle_catalog_service
 from services.evaluation.benchmarking import DealCandidate, BenchmarkSnapshotValues, build_benchmark_snapshot
 from services.ingest.artifacts import artifact_size_limit_bytes, prepare_artifact
-from services.ingest.parser import parse_quote_text
+from services.ingest.parser import (
+    llm_parser_enabled,
+    llm_parser_has_api_key,
+    llm_parser_model,
+    llm_parser_requested,
+    parse_quote_text,
+)
 from services.ingest.persistence import persist_quote_parse
 from services.messaging.adapter import email_adapter
 from services.messaging.dealer_tags import (
@@ -136,6 +142,7 @@ from services.messaging.threading import extract_thread_headers, match_conversat
 from services.messaging.templates import (
     OUTBOUND_TEMPLATE_VERSION,
     ensure_disclosure,
+    render_agent_identity_response,
     render_contact_discovery_request,
     render_clarification_request,
     render_initial_quote_request,
@@ -1371,13 +1378,19 @@ async def draft_inbound_follow_up(
     reason = ""
     reply_driver_tag = pick_reply_driving_tag(detected_tags)
     if reply_driver_tag is not None:
-        rendered_template = render_dealer_tag_follow_up(
-            reply_driver_tag.tag_id,
-            request_label=request_vehicle_label(vehicle_request),
-            buyer_state=vehicle_request.purchase_state,
-            raw_text=raw_text,
-            thread_subject=conversation.subject_line or inbound_message.subject,
-        )
+        if reply_driver_tag.tag_id in {"agent_detection_or_ai_redirect", "agent_recognized_by_dealer"}:
+            rendered_template = render_agent_identity_response(
+                vehicle_request,
+                thread_subject=conversation.subject_line or inbound_message.subject,
+            )
+        else:
+            rendered_template = render_dealer_tag_follow_up(
+                reply_driver_tag.tag_id,
+                request_label=request_vehicle_label(vehicle_request),
+                buyer_state=vehicle_request.purchase_state,
+                raw_text=raw_text,
+                thread_subject=conversation.subject_line or inbound_message.subject,
+            )
         reason = "dealer_tag"
     elif message_needs_clarification(parsed):
         rendered_template = render_clarification_request(
@@ -5075,6 +5088,10 @@ async def get_messaging_health(
         "outbound_configured": email_adapter.is_configured(),
         "sendgrid_parse_enabled": email_adapter.parse_enabled,
         "imap_ingest_enabled": email_adapter.imap_enabled,
+        "openai_configured": llm_parser_has_api_key(),
+        "llm_parser_requested": llm_parser_requested(),
+        "llm_parser_enabled": llm_parser_enabled(),
+        "llm_parser_model": llm_parser_model() if llm_parser_enabled() else None,
         "reply_mode": "sendgrid_parse" if email_adapter.parse_enabled else "mailbox_reply_to",
         "imap_poll_seconds": email_adapter.imap_poll_seconds if email_adapter.imap_enabled else None,
         "last_inbound_received_at": last_inbound_result.scalar_one_or_none(),

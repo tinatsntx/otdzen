@@ -42,6 +42,7 @@ ADDON_LABELS = (
     "film",
     "coating",
 )
+TRUTHY_ENV_VALUES = {"1", "true", "yes", "on"}
 
 
 @dataclass
@@ -236,9 +237,8 @@ def _heuristic_parse_quote(raw_text: str) -> QuoteParseResult:
 
 async def _llm_parse_quote(raw_text: str) -> QuoteParseResult | None:
     api_key = os.getenv("OPENAI_API_KEY")
-    use_llm_parser = os.getenv("OTDZEN_ENABLE_LLM_PARSER", "").lower() in {"1", "true", "yes"}
 
-    if not api_key or not use_llm_parser:
+    if not api_key or not llm_parser_enabled():
         return None
 
     import instructor
@@ -247,7 +247,7 @@ async def _llm_parse_quote(raw_text: str) -> QuoteParseResult | None:
     client = instructor.from_openai(AsyncOpenAI(api_key=api_key))
 
     return await client.chat.completions.create(
-        model=os.getenv("OTDZEN_PARSER_MODEL", "gpt-4o-mini"),
+        model=llm_parser_model(),
         response_model=QuoteParseResult,
         messages=[
             {
@@ -270,3 +270,19 @@ async def parse_quote_text(raw_text: str) -> QuoteParseResult:
 
     llm_result = await _llm_parse_quote(raw_text)
     return llm_result or heuristic_result
+
+
+def llm_parser_has_api_key() -> bool:
+    return bool(os.getenv("OPENAI_API_KEY", "").strip())
+
+
+def llm_parser_requested() -> bool:
+    return os.getenv("OTDZEN_ENABLE_LLM_PARSER", "").strip().lower() in TRUTHY_ENV_VALUES
+
+
+def llm_parser_enabled() -> bool:
+    return llm_parser_requested() and llm_parser_has_api_key()
+
+
+def llm_parser_model() -> str:
+    return os.getenv("OTDZEN_PARSER_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"

@@ -11,7 +11,11 @@ from packages.db.models import Buyer, Conversation, Dealer, InventoryUnit, Messa
 from services.messaging.adapter import ArchiveResult, SendGridProvider, build_outbound_email_message
 from services.messaging.email_threading import build_outbound_thread_headers
 from services.messaging.models import EmailArchiveConfig, EmailBranding, EmailIdentity
-from services.messaging.templates import render_clarification_request, render_initial_quote_request
+from services.messaging.templates import (
+    render_agent_identity_response,
+    render_clarification_request,
+    render_initial_quote_request,
+)
 from services.messaging.threading import match_conversation_for_inbound
 
 
@@ -90,6 +94,20 @@ def test_render_clarification_request_snapshots(monkeypatch):
     assert rendered.template_name == "dealer_clarification_request"
     assert _normalize(rendered.body_text) == _snapshot("clarification_request.txt")
     assert _normalize(rendered.body_html or "") == _snapshot("clarification_request.html")
+
+
+def test_render_agent_identity_response_contains_real_buyer_confirmation(monkeypatch):
+    _configure_email_env(monkeypatch)
+    rendered = render_agent_identity_response(
+        _sample_request(),
+        thread_subject="OTD request: 2026 Honda Accord VIN 1HGCY2F59TA000111",
+    )
+
+    assert rendered.template_name == "dealer_identity_disclosure_reply"
+    assert "Yes, there is a real buyer behind this request" in rendered.body_text
+    assert "authorized AI-assisted purchase agent" in rendered.body_text
+    assert "written itemized out-the-door quote" in rendered.body_text
+    assert "real buyer behind this request" in (rendered.body_html or "")
 
 
 def test_build_outbound_email_message_mime_snapshots(monkeypatch):
