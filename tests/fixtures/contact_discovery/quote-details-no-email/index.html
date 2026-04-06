@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Quote Details No Email Fixture</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        margin: 2rem;
+      }
+
+      #panel {
+        display: none;
+      }
+
+      #log {
+        border: 1px solid #ccc;
+        margin-top: 1rem;
+        min-height: 160px;
+        padding: 0.75rem;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="launcher" type="button">Chat</button>
+    <section id="panel">
+      <input name="name" placeholder="Your name" />
+      <input type="email" placeholder="Your email" />
+      <textarea placeholder="Type your message"></textarea>
+      <button id="send" type="button">Send</button>
+      <div id="log"></div>
+    </section>
+    <script>
+      const launcher = document.getElementById("launcher");
+      const panel = document.getElementById("panel");
+      const send = document.getElementById("send");
+      const message = document.querySelector("textarea");
+      const log = document.getElementById("log");
+      let sendCount = 0;
+
+      function append(role, text) {
+        const node = document.createElement("p");
+        node.textContent = role + ": " + text;
+        log.appendChild(node);
+      }
+
+      launcher.addEventListener("click", () => {
+        panel.style.display = "block";
+      });
+
+      send.addEventListener("click", () => {
+        const text = message.value.trim();
+        if (!text) {
+          return;
+        }
+        sendCount += 1;
+        message.value = "";
+        window.setTimeout(() => {
+          if (sendCount === 1) {
+            append("dealer", "Happy to help here. Stock 4412 is available at $39,620 before TTL.");
+            return;
+          }
+          if (sendCount === 2) {
+            append("dealer", "Doc fee is $225, no required add-ons, and you can ask Emma at 214-555-1212 for updates.");
+            return;
+          }
+          append("dealer", "I do not have a direct email to share, but I can keep helping here in chat.");
+        }, 250);
+      });
+    </script>
+  </body>
+</html>

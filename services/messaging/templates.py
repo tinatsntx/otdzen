@@ -88,7 +88,8 @@ def render_contact_discovery_request(request: VehicleRequest) -> RenderedTemplat
         greeting="Hello,",
         intro_lines=(
             f"OTDZEN is an automated purchase assistant authorized by a buyer interested in {request_label}.",
-            "What is the best sales or internet department email for sending an itemized out-the-door quote request with stock or VIN details?",
+            "We prefer a clean written record for the client. If email is best, please share the direct sales or internet department email for the itemized out-the-door quote request.",
+            "If you can help in chat, please send the stock or VIN plus the written price breakdown here.",
         ),
         closing_lines=("Thank you for the direction.",),
         disclosure_text=disclosure_footer(),
@@ -100,10 +101,10 @@ def render_contact_discovery_request(request: VehicleRequest) -> RenderedTemplat
         subject=rendered.subject,
         body_text=rendered.body_text,
         body_html=rendered.body_html,
-        template_version="webchat-contact-discovery-v1",
+        template_version="webchat-contact-discovery-v2",
         render_metadata={
             **rendered.render_metadata,
-            "template_version": "webchat-contact-discovery-v1",
+            "template_version": "webchat-contact-discovery-v2",
         },
     )
 

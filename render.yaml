@@ -125,6 +125,8 @@ services:
         value: "false"
       - key: OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK
         value: "true"
+      - key: OTDZEN_ENABLE_WEBCHAT_REP_CHAT
+        value: "true"
       - key: OTDZEN_ENABLE_CONTACT_DISCOVERY_CANARY
         value: "false"
       - key: OTDZEN_CONTACT_DISCOVERY_TRUST_THRESHOLD
@@ -133,6 +135,8 @@ services:
         value: "4"
       - key: OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS
         value: "8"
+      - key: OTDZEN_CONTACT_DISCOVERY_MAX_CHAT_TURNS
+        value: "3"
       - key: OTDZEN_API_INTERNAL_KEY
         sync: false
       - key: OTDZEN_COMMS_PROVIDER

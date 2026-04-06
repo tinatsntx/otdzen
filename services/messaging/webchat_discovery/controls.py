@@ -20,12 +20,26 @@ def _env_float(name: str, *, default: float) -> float:
         return default
 
 
+def _env_int(name: str, *, default: int) -> int:
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return default
+    try:
+        return int(raw_value)
+    except ValueError:
+        return default
+
+
 def contact_discovery_kill_switch_enabled() -> bool:
     return _env_flag("OTDZEN_CONTACT_DISCOVERY_KILL_SWITCH", default=False)
 
 
 def contact_discovery_chat_fallback_enabled() -> bool:
     return _env_flag("OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK", default=False)
+
+
+def contact_discovery_rep_chat_enabled() -> bool:
+    return _env_flag("OTDZEN_ENABLE_WEBCHAT_REP_CHAT", default=False)
 
 
 def contact_discovery_canary_enabled() -> bool:
@@ -38,6 +52,10 @@ def contact_discovery_widget_wait_seconds() -> float:
 
 def contact_discovery_reply_timeout_seconds() -> float:
     return max(_env_float("OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS", default=8.0), 1.0)
+
+
+def contact_discovery_max_chat_turns() -> int:
+    return min(max(_env_int("OTDZEN_CONTACT_DISCOVERY_MAX_CHAT_TURNS", default=3), 1), 6)
 
 
 def contact_discovery_trust_threshold() -> float:

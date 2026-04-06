@@ -150,11 +150,14 @@ from services.messaging.webchat_discovery.controls import (
     contact_discovery_canary_enabled,
     contact_discovery_chat_fallback_enabled,
     contact_discovery_kill_switch_enabled,
+    contact_discovery_max_chat_turns,
+    contact_discovery_rep_chat_enabled,
     contact_discovery_reply_timeout_seconds,
     contact_discovery_trust_threshold,
     contact_discovery_widget_wait_seconds,
 )
 from services.messaging.webchat_discovery.models import (
+    CONTACT_DISCOVERY_CHAT_ENGAGED,
     CONTACT_DISCOVERY_ANTI_BOT_SUSPECTED,
     CONTACT_DISCOVERY_CAPTCHA_BLOCKED,
     CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED,
@@ -3425,6 +3428,8 @@ async def execute_contact_discovery_run(
         timeout_seconds=contact_discovery_reply_timeout_seconds(),
         widget_wait_seconds=contact_discovery_widget_wait_seconds(),
         enable_chat_fallback=contact_discovery_chat_fallback_enabled(),
+        enable_rep_chat=contact_discovery_rep_chat_enabled(),
+        max_chat_turns=contact_discovery_max_chat_turns(),
     )
     attempt.discovery_channel = result.discovery_channel
     attempt.final_url = result.final_url
@@ -3523,6 +3528,24 @@ async def execute_contact_discovery_run(
             increment_metric("contact_discovery.page_scan_success")
         else:
             increment_metric("contact_discovery.chat_success")
+    elif result.status == CONTACT_DISCOVERY_CHAT_ENGAGED:
+        attempt.status = result.status
+        attempt.bootstrap_status = "chat_only"
+        attempt.bootstrap_decision_reason = result.failure_reason
+        increment_metric("contact_discovery.chat_engaged")
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="contact_discovery.chat_engaged",
+            entity_type="contact_discovery_attempt",
+            entity_id=str(attempt.id),
+            payload={
+                "dealer_id": dealer.id,
+                "vehicle_request_id": vehicle_request.id,
+                "status": result.status,
+                "summary": (result.metrics_json or {}).get("workflow_summary"),
+            },
+        )
     else:
         attempt.status = result.status
         attempt.bootstrap_status = "not_bootstrapped"
@@ -3825,6 +3848,8 @@ async def get_contact_discovery_metrics(request: Request) -> dict[str, Any]:
         "metrics": metric_snapshot(),
         "kill_switch_enabled": contact_discovery_kill_switch_enabled(),
         "chat_fallback_enabled": contact_discovery_chat_fallback_enabled(),
+        "rep_chat_enabled": contact_discovery_rep_chat_enabled(),
+        "max_chat_turns": contact_discovery_max_chat_turns(),
         "canary_enabled": contact_discovery_canary_enabled(),
     }
 

@@ -1,6 +1,7 @@
 export type ContactDiscoveryStatus =
   | "running"
   | "found_email"
+  | "chat_engaged"
   | "captcha_blocked"
   | "requires_login"
   | "no_widget"

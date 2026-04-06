@@ -172,7 +172,8 @@ When IMAP fallback is enabled, the API starts a background polling loop on start
 - Masked SMS uses self-managed number bindings from `TWILIO_MASKED_NUMBER_POOL`; no Twilio Proxy dependency is required.
 - Inbound SMS can capture salesperson email, VIN, and stock number, then automatically bootstrap the email thread back onto the existing conversation.
 - STOP / opt-out state is stored locally in `sms_bridge_states` and enforced by policy middleware.
-- Dealer live-chat discovery is email bootstrap only. Dealer SMS discovery remains disabled and is not part of the default routing path.
+- Dealer live chat now runs a bounded rep-chat intake workflow: it can ask for quote details, salesperson contact info, and preferred email handoff while preserving a transcript and browser artifacts for review.
+- Dealer SMS discovery remains disabled and is not part of the default routing path.
 
 ## Contact Discovery Rollout
 
@@ -180,10 +181,12 @@ Feature controls:
 
 - `OTDZEN_CONTACT_DISCOVERY_KILL_SWITCH=true` disables all contact discovery runs and staging canaries.
 - `OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK=false` keeps chat fallback off by default. Page-scan discovery still runs.
+- `OTDZEN_ENABLE_WEBCHAT_REP_CHAT=true` upgrades webchat from email-only discovery to a bounded multi-turn rep-chat intake workflow.
 - `OTDZEN_ENABLE_CONTACT_DISCOVERY_CANARY=true` enables the staging-only canary command.
 - `OTDZEN_CONTACT_DISCOVERY_TRUST_THRESHOLD=0.75` controls automatic email bootstrap eligibility.
 - `OTDZEN_CONTACT_DISCOVERY_WIDGET_WAIT_SECONDS=4`
 - `OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS=8`
+- `OTDZEN_CONTACT_DISCOVERY_MAX_CHAT_TURNS=3` caps the scripted webchat turns, including the opening disclosure prompt.
 - `OTDZEN_CONTACT_DISCOVERY_APPROVED_ALIAS_MAP=citytoyota.com=cityautogroup.com,citytoyota.net`
 - `OTDZEN_CONTACT_DISCOVERY_CANARY_MIN_INTERVAL_SECONDS=5`
 - `OTDZEN_CONTACT_DISCOVERY_CANARY_DOMAIN_COOLDOWN_SECONDS=3600`
@@ -203,7 +206,7 @@ Production worker rollout:
 2. Run the dedicated background worker with `python -m apps.worker.main`
 3. Set `OTDZEN_DISABLE_BACKGROUND_WORKERS=true` on the API service once the worker is live
 4. Keep `OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK=true` only after the worker and browser runtime are deployed
-5. Keep dealer SMS discovery disabled; live chat remains discovery-only and email remains the negotiation channel
+5. Keep dealer SMS discovery disabled; use live chat as a bounded intake and logging channel, then hand back to email whenever a durable address is available
 
 ## API endpoints
 

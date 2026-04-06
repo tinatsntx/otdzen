@@ -218,7 +218,8 @@ class PolicyService:
                 reasons=[f"missing_{field}" for field in missing_fields],
             )
 
-        message_text = f"{normalized_subject}\n{normalized_body}".lower()
+        disclosure_text = disclosure_footer().lower()
+        message_text = f"{normalized_subject}\n{normalized_body}".lower().replace(disclosure_text, "")
 
         for gate_type, patterns in MESSAGE_RULES.items():
             matched_terms = [

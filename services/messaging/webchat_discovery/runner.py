@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,11 +14,16 @@ from threading import Lock
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
-from .controls import contact_discovery_reply_timeout_seconds, contact_discovery_widget_wait_seconds
+from .controls import (
+    contact_discovery_max_chat_turns,
+    contact_discovery_reply_timeout_seconds,
+    contact_discovery_widget_wait_seconds,
+)
 from .extraction import choose_best_email, extract_emails_from_href, extract_emails_from_text
 from .models import (
     BrowserArtifact,
     BrowserDiscoveryResult,
+    CONTACT_DISCOVERY_CHAT_ENGAGED,
     CONTACT_DISCOVERY_ANTI_BOT_SUSPECTED,
     CONTACT_DISCOVERY_CAPTCHA_BLOCKED,
     CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED,
@@ -123,6 +130,13 @@ LOADING_MARKERS = (
     "starting chat",
     "chat will be available shortly",
 )
+PHONE_PATTERN = re.compile(
+    r"(?:\+?1[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4})(?:\s*(?:x|ext\.?|extension)\s*\d{1,5})?",
+    flags=re.IGNORECASE,
+)
+VIN_PATTERN = re.compile(r"\b[A-HJ-NPR-Z0-9]{17}\b", flags=re.IGNORECASE)
+STOCK_PATTERN = re.compile(r"\b(?:stock|stk)(?:\s*(?:number|#))?\s*[:#-]?\s*([A-Z0-9-]{3,})\b", flags=re.IGNORECASE)
+PRICE_PATTERN = re.compile(r"\$\s?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$\s?\d{4,}(?:\.\d{2})?")
 
 
 def _now_utc() -> datetime:
@@ -180,6 +194,170 @@ def _label_for_source(source_text: str) -> str:
     if "manager" in lowered:
         return "manager"
     return "unknown"
+
+
+def _quote_request_prompt() -> str:
+    return (
+        "If you can help in chat for now, please send the stock or VIN, selling price, doc fee, any required dealer-installed "
+        "items, and the total out-the-door if you have it."
+    )
+
+
+def _contact_record_prompt() -> str:
+    return (
+        "To keep the client record clean, please also share your name and the best direct email or phone extension for this quote. "
+        "Email is still preferred for the full written breakdown."
+    )
+
+
+def _chat_closeout_prompt() -> str:
+    return (
+        "Understood. We can continue here for now. Please send any remaining written OTD details in your next reply, and include "
+        "a direct email if one becomes available."
+    )
+
+
+def _build_prompt_plan(initial_prompt: str, *, enable_rep_chat: bool, max_turns: int) -> list[dict[str, str]]:
+    plan = [{"kind": "intro", "prompt": initial_prompt}]
+    if enable_rep_chat:
+        plan.extend(
+            [
+                {"kind": "quote_request", "prompt": _quote_request_prompt()},
+                {"kind": "contact_record", "prompt": _contact_record_prompt()},
+                {"kind": "closeout", "prompt": _chat_closeout_prompt()},
+            ]
+        )
+    else:
+        plan.append({"kind": "email_follow_up", "prompt": _follow_up_prompt()})
+    return plan[: max(max_turns, 1)]
+
+
+def _extract_phones_from_text(text: str | None) -> list[str]:
+    raw_text = (text or "").strip()
+    if not raw_text:
+        return []
+    phones = {
+        re.sub(r"\s+", " ", match.group(0)).strip()
+        for match in PHONE_PATTERN.finditer(raw_text)
+        if len(re.sub(r"\D", "", match.group(0))) >= 10
+    }
+    return sorted(phones)
+
+
+def _extract_vins_from_text(text: str | None) -> list[str]:
+    raw_text = (text or "").strip().upper()
+    if not raw_text:
+        return []
+    return sorted({match.group(0) for match in VIN_PATTERN.finditer(raw_text)})
+
+
+def _extract_stock_numbers_from_text(text: str | None) -> list[str]:
+    raw_text = (text or "").strip()
+    if not raw_text:
+        return []
+    return sorted({match.group(1).upper() for match in STOCK_PATTERN.finditer(raw_text)})
+
+
+def _extract_price_mentions(text: str | None) -> list[str]:
+    raw_text = (text or "").strip()
+    if not raw_text:
+        return []
+    return sorted({match.group(0).replace(" ", "") for match in PRICE_PATTERN.finditer(raw_text)})
+
+
+def _extract_workflow_entities(text: str | None) -> dict[str, list[str]]:
+    return {
+        "emails": extract_emails_from_text(text),
+        "phones": _extract_phones_from_text(text),
+        "vins": _extract_vins_from_text(text),
+        "stock_numbers": _extract_stock_numbers_from_text(text),
+        "price_mentions": _extract_price_mentions(text),
+    }
+
+
+def _empty_workflow_state() -> dict[str, Any]:
+    return {
+        "dealer_reply_count": 0,
+        "emails": set(),
+        "phones": set(),
+        "vins": set(),
+        "stock_numbers": set(),
+        "price_mentions": set(),
+    }
+
+
+def _update_workflow_state(state: dict[str, Any], text: str | None) -> dict[str, list[str]]:
+    entities = _extract_workflow_entities(text)
+    state["dealer_reply_count"] = int(state.get("dealer_reply_count", 0)) + 1
+    for key in ("emails", "phones", "vins", "stock_numbers", "price_mentions"):
+        bucket = state.setdefault(key, set())
+        bucket.update(entities[key])
+    return entities
+
+
+def _workflow_has_engagement(state: dict[str, Any]) -> bool:
+    return int(state.get("dealer_reply_count", 0)) > 0
+
+
+def _build_workflow_summary(
+    *,
+    workflow_mode: str,
+    prompt_plan: list[dict[str, str]],
+    sent_prompt_kinds: list[str],
+    state: dict[str, Any],
+    status: str,
+    failure_reason: str | None,
+    final_url: str | None,
+) -> dict[str, Any]:
+    emails = sorted(state.get("emails", set()))
+    phones = sorted(state.get("phones", set()))
+    vins = sorted(state.get("vins", set()))
+    stock_numbers = sorted(state.get("stock_numbers", set()))
+    price_mentions = sorted(state.get("price_mentions", set()))
+    dealer_reply_count = int(state.get("dealer_reply_count", 0))
+    quote_signals_present = bool(vins or stock_numbers or price_mentions)
+    if emails:
+        handoff_recommended = "email"
+        record_quality = "durable"
+    elif dealer_reply_count > 0:
+        handoff_recommended = "manual_chat_review"
+        record_quality = "chat_transcript_only"
+    else:
+        handoff_recommended = "retry_or_manual_review"
+        record_quality = "no_engagement"
+    return {
+        "workflow_mode": workflow_mode,
+        "status": status,
+        "failure_reason": failure_reason,
+        "planned_prompt_kinds": [item["kind"] for item in prompt_plan],
+        "sent_prompt_kinds": sent_prompt_kinds,
+        "dealer_reply_count": dealer_reply_count,
+        "emails": emails,
+        "phones": phones,
+        "vins": vins,
+        "stock_numbers": stock_numbers,
+        "price_mentions": price_mentions,
+        "quote_signals_present": quote_signals_present,
+        "handoff_recommended": handoff_recommended,
+        "client_record_quality": record_quality,
+        "final_url": final_url,
+    }
+
+
+def _append_workflow_summary_artifact(artifacts: list[BrowserArtifact], workflow_summary: dict[str, Any]) -> None:
+    artifacts.append(
+        BrowserArtifact(
+            filename="contact-discovery-summary.json",
+            content_type="application/json",
+            blob_bytes=json.dumps(workflow_summary, indent=2, sort_keys=True).encode("utf-8"),
+            evidence_type="contact_discovery_workflow_json",
+            metadata={
+                "status": workflow_summary.get("status"),
+                "workflow_mode": workflow_summary.get("workflow_mode"),
+                "handoff_recommended": workflow_summary.get("handoff_recommended"),
+            },
+        )
+    )
 
 
 async def _safe_body_text(context: Any) -> str:
@@ -702,6 +880,8 @@ async def run_contact_discovery_browser(
     timeout_seconds: float | None = None,
     widget_wait_seconds: float | None = None,
     enable_chat_fallback: bool = True,
+    enable_rep_chat: bool = False,
+    max_chat_turns: int | None = None,
     capture_trace: bool = False,
 ) -> BrowserDiscoveryResult:
     try:
@@ -711,14 +891,24 @@ async def run_contact_discovery_browser(
 
     reply_timeout = timeout_seconds if timeout_seconds is not None else contact_discovery_reply_timeout_seconds()
     widget_timeout = widget_wait_seconds if widget_wait_seconds is not None else contact_discovery_widget_wait_seconds()
+    turn_limit = max(max_chat_turns if max_chat_turns is not None else contact_discovery_max_chat_turns(), 1)
+    workflow_mode = "rep_chat" if enable_rep_chat else "email_handoff"
+    prompt_plan = _build_prompt_plan(prompt_text, enable_rep_chat=enable_rep_chat, max_turns=turn_limit)
+    workflow_state = _empty_workflow_state()
+    sent_prompt_kinds: list[str] = []
     metrics: dict[str, Any] = {
         "page_scan_urls": [],
         "contact_link_count": 0,
         "chat_opened": False,
         "outbound_message_count": 0,
         "follow_up_count": 0,
+        "dealer_reply_count": 0,
         "frame_count": 0,
         "enable_chat_fallback": enable_chat_fallback,
+        "enable_rep_chat": enable_rep_chat,
+        "workflow_mode": workflow_mode,
+        "max_chat_turns": turn_limit,
+        "workflow_prompt_kinds": [item["kind"] for item in prompt_plan],
     }
 
     async with async_playwright() as playwright:
@@ -729,6 +919,54 @@ async def run_contact_discovery_browser(
         page = await context.new_page()
         artifacts: list[BrowserArtifact] = []
         try:
+            final_screenshot_captured = False
+
+            async def ensure_final_screenshot() -> None:
+                nonlocal final_screenshot_captured
+                if final_screenshot_captured:
+                    return
+                artifacts.append(
+                    await _capture_page_artifact(
+                        page,
+                        filename="contact-discovery-final.png",
+                        evidence_type="contact_discovery_final_screenshot",
+                    )
+                )
+                final_screenshot_captured = True
+
+            def finalize_result(
+                *,
+                status: str,
+                discovery_channel: str,
+                final_url: str | None,
+                contact_email: DiscoveredEmail | None = None,
+                failure_reason: str | None = None,
+                chat_widget_origin: str | None = None,
+                transcript_entries: list[TranscriptEntry] | None = None,
+            ) -> BrowserDiscoveryResult:
+                metrics["dealer_reply_count"] = int(workflow_state.get("dealer_reply_count", 0))
+                metrics["workflow_summary"] = _build_workflow_summary(
+                    workflow_mode=workflow_mode,
+                    prompt_plan=prompt_plan,
+                    sent_prompt_kinds=sent_prompt_kinds,
+                    state=workflow_state,
+                    status=status,
+                    failure_reason=failure_reason,
+                    final_url=final_url,
+                )
+                _append_workflow_summary_artifact(artifacts, metrics["workflow_summary"])
+                return BrowserDiscoveryResult(
+                    status=status,
+                    discovery_channel=discovery_channel,
+                    final_url=final_url,
+                    contact_email=contact_email,
+                    failure_reason=failure_reason,
+                    chat_widget_origin=chat_widget_origin,
+                    transcript_entries=transcript_entries or [],
+                    artifacts=artifacts,
+                    metrics_json=metrics,
+                )
+
             await page.goto(entry_url, wait_until="domcontentloaded")
             artifacts.append(
                 await _capture_page_artifact(
@@ -747,41 +985,29 @@ async def run_contact_discovery_browser(
             metrics.update(scan_metrics)
             metrics["frame_count"] = len(page.frames)
             if discovered_email is not None:
-                artifacts.append(
-                    await _capture_page_artifact(
-                        page,
-                        filename="contact-discovery-final.png",
-                        evidence_type="contact_discovery_final_screenshot",
-                    )
-                )
-                return BrowserDiscoveryResult(
+                await ensure_final_screenshot()
+                return finalize_result(
                     status=CONTACT_DISCOVERY_FOUND_EMAIL,
                     discovery_channel="page_scan",
                     final_url=page.url,
                     contact_email=discovered_email,
-                    artifacts=artifacts,
-                    metrics_json=metrics,
                 )
 
             if not enable_chat_fallback:
-                return BrowserDiscoveryResult(
+                return finalize_result(
                     status=CONTACT_DISCOVERY_POLICY_BLOCKED,
                     discovery_channel="page_scan",
                     final_url=page.url,
                     failure_reason="Webchat fallback is disabled by feature flag",
-                    artifacts=artifacts,
-                    metrics_json=metrics,
                 )
 
             opened, widget_status = await _open_chat_widget(page, widget_wait_seconds=widget_timeout)
             if not opened:
-                return BrowserDiscoveryResult(
+                return finalize_result(
                     status=widget_status,
                     discovery_channel="page_scan",
                     final_url=page.url,
                     failure_reason="Live chat launcher was not available for interaction",
-                    artifacts=artifacts,
-                    metrics_json=metrics,
                 )
 
             metrics["chat_opened"] = True
@@ -797,13 +1023,12 @@ async def run_contact_discovery_browser(
             combined_text = await _combined_chat_text(page)
             dead_end = _classify_dead_end_from_text(combined_text)
             if dead_end is not None:
-                return BrowserDiscoveryResult(
+                await ensure_final_screenshot()
+                return finalize_result(
                     status=dead_end,
                     discovery_channel="webchat",
                     final_url=page.url,
                     failure_reason=f"Chat flow stopped with {dead_end}",
-                    artifacts=artifacts,
-                    metrics_json=metrics,
                 )
 
             chat_context, prepare_error = await _prepare_chat_context(
@@ -813,178 +1038,161 @@ async def run_contact_discovery_browser(
                 alias_phone=alias_phone,
             )
             if chat_context is None:
-                return BrowserDiscoveryResult(
+                await ensure_final_screenshot()
+                return finalize_result(
                     status=prepare_error or CONTACT_DISCOVERY_NO_WIDGET,
                     discovery_channel="webchat",
                     final_url=page.url,
                     failure_reason="Unable to reach a supported live chat composer",
-                    artifacts=artifacts,
-                    metrics_json=metrics,
                 )
 
             baseline_text = await _combined_chat_text(page)
-            if not await _send_prompt(chat_context, prompt_text=prompt_text):
-                return BrowserDiscoveryResult(
-                    status=CONTACT_DISCOVERY_NO_WIDGET,
-                    discovery_channel="webchat",
-                    final_url=page.url,
-                    failure_reason="Chat prompt could not be sent through the visible UI",
-                    artifacts=artifacts,
-                    metrics_json=metrics,
+            transcript_entries: list[TranscriptEntry] = []
+            chat_widget_origin = await _context_url(chat_context) or page.url
+            current_full_text = baseline_text
+
+            for index, prompt_step in enumerate(prompt_plan):
+                prompt_kind = prompt_step["kind"]
+                outbound_text = prompt_step["prompt"]
+                if not await _send_prompt(chat_context, prompt_text=outbound_text):
+                    await ensure_final_screenshot()
+                    return finalize_result(
+                        status=(
+                            CONTACT_DISCOVERY_NO_WIDGET
+                            if index == 0 and not _workflow_has_engagement(workflow_state)
+                            else CONTACT_DISCOVERY_CHAT_ENGAGED
+                            if enable_rep_chat and _workflow_has_engagement(workflow_state)
+                            else CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED
+                        ),
+                        discovery_channel="webchat",
+                        final_url=page.url,
+                        failure_reason=(
+                            "Chat prompt could not be sent through the visible UI"
+                            if index == 0
+                            else f"Chat workflow stopped before the {prompt_kind} prompt could be sent"
+                        ),
+                        chat_widget_origin=chat_widget_origin,
+                        transcript_entries=transcript_entries,
+                    )
+
+                sent_prompt_kinds.append(prompt_kind)
+                metrics["outbound_message_count"] = len(sent_prompt_kinds)
+                metrics["follow_up_count"] = max(len(sent_prompt_kinds) - 1, 0)
+                metrics["scripted_turn_count"] = len(sent_prompt_kinds)
+                transcript_entries.append(
+                    TranscriptEntry(
+                        role="otdzen",
+                        text=outbound_text,
+                        timestamp=_now_utc(),
+                        metadata={"workflow_step": prompt_kind, "workflow_mode": workflow_mode},
+                    )
                 )
-            metrics["outbound_message_count"] = 1
-            artifacts.append(
-                await _capture_page_artifact(
+                if index == 0:
+                    artifacts.append(
+                        await _capture_page_artifact(
+                            page,
+                            filename="contact-discovery-sent.png",
+                            evidence_type="contact_discovery_sent_screenshot",
+                        )
+                    )
+
+                reply_delta, current_full_text = await _wait_for_new_chat_text(
                     page,
-                    filename="contact-discovery-sent.png",
-                    evidence_type="contact_discovery_sent_screenshot",
+                    baseline_text=current_full_text,
+                    timeout_seconds=reply_timeout,
                 )
-            )
+                if reply_delta is None:
+                    await ensure_final_screenshot()
+                    return finalize_result(
+                        status=(
+                            CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT
+                            if index == 0 and not _workflow_has_engagement(workflow_state)
+                            else CONTACT_DISCOVERY_CHAT_ENGAGED
+                            if enable_rep_chat and _workflow_has_engagement(workflow_state)
+                            else CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED
+                        ),
+                        discovery_channel="webchat",
+                        final_url=page.url,
+                        failure_reason=(
+                            "Dealer reply was not observed before timeout"
+                            if index == 0
+                            else "Dealer stopped replying before the scripted chat workflow completed"
+                        ),
+                        chat_widget_origin=chat_widget_origin,
+                        transcript_entries=transcript_entries,
+                    )
 
-            transcript_entries: list[TranscriptEntry] = [
-                TranscriptEntry(role="otdzen", text=prompt_text, timestamp=_now_utc())
-            ]
-
-            reply_delta, full_text = await _wait_for_new_chat_text(
-                page,
-                baseline_text=baseline_text,
-                timeout_seconds=reply_timeout,
-            )
-            artifacts.append(
-                await _capture_page_artifact(
-                    page,
-                    filename="contact-discovery-final.png",
-                    evidence_type="contact_discovery_final_screenshot",
-                )
-            )
-            if reply_delta is None:
-                return BrowserDiscoveryResult(
-                    status=CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT,
-                    discovery_channel="webchat",
-                    final_url=page.url,
-                    failure_reason="Dealer reply was not observed before timeout",
-                    artifacts=artifacts,
-                    transcript_entries=transcript_entries,
-                    metrics_json=metrics,
-                )
-
-            transcript_entries.append(
-                TranscriptEntry(
-                    role="dealer",
-                    text=reply_delta,
-                    extracted_emails=extract_emails_from_text(reply_delta),
-                    timestamp=_now_utc(),
-                    raw_html_excerpt=await _safe_body_html(chat_context),
-                )
-            )
-            dead_end = _classify_dead_end_from_text(reply_delta)
-            if dead_end is not None:
-                return BrowserDiscoveryResult(
-                    status=dead_end,
-                    discovery_channel="webchat",
-                    final_url=page.url,
-                    failure_reason=f"Dealer reply classified as {dead_end}",
-                    chat_widget_origin=await _context_url(chat_context) or page.url,
-                    transcript_entries=transcript_entries,
-                    artifacts=artifacts,
-                    metrics_json=metrics,
-                )
-
-            extracted_emails = extract_emails_from_text(reply_delta)
-            best_email = choose_best_email(extracted_emails, dealer_domain=dealer_domain)
-            if best_email:
-                return BrowserDiscoveryResult(
-                    status=CONTACT_DISCOVERY_FOUND_EMAIL,
-                    discovery_channel="webchat",
-                    final_url=page.url,
-                    chat_widget_origin=await _context_url(chat_context) or page.url,
-                    contact_email=DiscoveredEmail(
-                        value=best_email,
-                        label=_label_for_source(reply_delta),
-                        confidence=0.92,
-                        source_type="chat_response",
-                        source_url=page.url,
-                        metadata={"frame_count": len(page.frames)},
-                    ),
-                    transcript_entries=transcript_entries,
-                    artifacts=artifacts,
-                    metrics_json=metrics,
-                )
-
-            follow_up_text = _follow_up_prompt()
-            if not await _send_prompt(chat_context, prompt_text=follow_up_text):
-                return BrowserDiscoveryResult(
-                    status=CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED,
-                    discovery_channel="webchat",
-                    final_url=page.url,
-                    failure_reason="Dealer did not provide an email and follow-up could not be sent",
-                    chat_widget_origin=await _context_url(chat_context) or page.url,
-                    transcript_entries=transcript_entries,
-                    artifacts=artifacts,
-                    metrics_json=metrics,
-                )
-            metrics["outbound_message_count"] = 2
-            metrics["follow_up_count"] = 1
-            transcript_entries.append(TranscriptEntry(role="otdzen", text=follow_up_text, timestamp=_now_utc()))
-
-            second_delta, _ = await _wait_for_new_chat_text(
-                page,
-                baseline_text=full_text,
-                timeout_seconds=reply_timeout,
-            )
-            if second_delta:
+                reply_entities = _update_workflow_state(workflow_state, reply_delta)
+                metrics["dealer_reply_count"] = int(workflow_state["dealer_reply_count"])
                 transcript_entries.append(
                     TranscriptEntry(
                         role="dealer",
-                        text=second_delta,
-                        extracted_emails=extract_emails_from_text(second_delta),
+                        text=reply_delta,
+                        extracted_emails=reply_entities["emails"],
                         timestamp=_now_utc(),
                         raw_html_excerpt=await _safe_body_html(chat_context),
+                        metadata={
+                            "workflow_step": prompt_kind,
+                            "workflow_mode": workflow_mode,
+                            "entities": reply_entities,
+                        },
                     )
                 )
-                dead_end = _classify_dead_end_from_text(second_delta)
+
+                dead_end = _classify_dead_end_from_text(reply_delta)
                 if dead_end is not None:
-                    return BrowserDiscoveryResult(
+                    await ensure_final_screenshot()
+                    return finalize_result(
                         status=dead_end,
                         discovery_channel="webchat",
                         final_url=page.url,
-                        failure_reason=f"Dealer follow-up reply classified as {dead_end}",
-                        chat_widget_origin=await _context_url(chat_context) or page.url,
+                        failure_reason=f"Dealer reply classified as {dead_end}",
+                        chat_widget_origin=chat_widget_origin,
                         transcript_entries=transcript_entries,
-                        artifacts=artifacts,
-                        metrics_json=metrics,
                     )
 
-                second_emails = extract_emails_from_text(second_delta)
-                best_email = choose_best_email(second_emails, dealer_domain=dealer_domain)
+                best_email = choose_best_email(reply_entities["emails"], dealer_domain=dealer_domain)
                 if best_email:
-                    return BrowserDiscoveryResult(
+                    await ensure_final_screenshot()
+                    return finalize_result(
                         status=CONTACT_DISCOVERY_FOUND_EMAIL,
                         discovery_channel="webchat",
                         final_url=page.url,
-                        chat_widget_origin=await _context_url(chat_context) or page.url,
+                        chat_widget_origin=chat_widget_origin,
                         contact_email=DiscoveredEmail(
                             value=best_email,
-                            label=_label_for_source(second_delta),
-                            confidence=0.9,
+                            label=_label_for_source(reply_delta),
+                            confidence=0.92 if prompt_kind == "intro" else 0.9,
                             source_type="chat_response",
                             source_url=page.url,
-                            metadata={"frame_count": len(page.frames), "follow_up_used": True},
+                            metadata={
+                                "frame_count": len(page.frames),
+                                "workflow_mode": workflow_mode,
+                                "prompt_kind": prompt_kind,
+                                "captured_entities": reply_entities,
+                            },
                         ),
                         transcript_entries=transcript_entries,
-                        artifacts=artifacts,
-                        metrics_json=metrics,
                     )
 
-            return BrowserDiscoveryResult(
-                status=CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED,
+            await ensure_final_screenshot()
+            final_status = (
+                CONTACT_DISCOVERY_CHAT_ENGAGED
+                if enable_rep_chat and _workflow_has_engagement(workflow_state)
+                else CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED
+            )
+            final_reason = (
+                "Dealer replied in chat but no direct email was captured during the scripted workflow"
+                if final_status == CONTACT_DISCOVERY_CHAT_ENGAGED
+                else "Dealer chat did not provide a usable email after the scripted workflow completed"
+            )
+            return finalize_result(
+                status=final_status,
                 discovery_channel="webchat",
                 final_url=page.url,
-                chat_widget_origin=await _context_url(chat_context) or page.url,
-                failure_reason="Dealer chat did not provide a usable email after one follow-up",
+                chat_widget_origin=chat_widget_origin,
+                failure_reason=final_reason,
                 transcript_entries=transcript_entries,
-                artifacts=artifacts,
-                metrics_json=metrics,
             )
         except Exception as exc:
             logger.exception("contact_discovery.runner_error")
@@ -998,13 +1206,11 @@ async def run_contact_discovery_browser(
                 )
             except Exception:
                 pass
-            return BrowserDiscoveryResult(
+            return finalize_result(
                 status=CONTACT_DISCOVERY_ERROR,
                 discovery_channel="webchat",
                 final_url=page.url if page else entry_url,
                 failure_reason=str(exc),
-                artifacts=artifacts,
-                metrics_json=metrics,
             )
         finally:
             if capture_trace:

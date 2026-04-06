@@ -6,6 +6,7 @@ from typing import Any
 
 
 CONTACT_DISCOVERY_FOUND_EMAIL = "found_email"
+CONTACT_DISCOVERY_CHAT_ENGAGED = "chat_engaged"
 CONTACT_DISCOVERY_CAPTCHA_BLOCKED = "captcha_blocked"
 CONTACT_DISCOVERY_REQUIRES_LOGIN = "requires_login"
 CONTACT_DISCOVERY_NO_WIDGET = "no_widget"

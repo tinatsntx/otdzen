@@ -91,7 +91,14 @@ def fixture_server():
         server.server_close()
 
 
-def _run_browser(base_url: str, fixture_path: str, *, widget_wait_seconds: float = 1.2):
+def _run_browser(
+    base_url: str,
+    fixture_path: str,
+    *,
+    widget_wait_seconds: float = 1.2,
+    enable_rep_chat: bool = False,
+    max_chat_turns: int | None = None,
+):
     return asyncio.run(
         run_contact_discovery_browser(
             entry_url=f"{base_url}/{fixture_path}",
@@ -103,6 +110,8 @@ def _run_browser(base_url: str, fixture_path: str, *, widget_wait_seconds: float
             timeout_seconds=1.5,
             widget_wait_seconds=widget_wait_seconds,
             enable_chat_fallback=True,
+            enable_rep_chat=enable_rep_chat,
+            max_chat_turns=max_chat_turns,
         )
     )
 
@@ -175,6 +184,29 @@ def test_runner_sets_canonical_failure_codes_for_dead_end_fixtures(
         assert result.metrics_json["outbound_message_count"] == 0
 
 
+def test_runner_rep_chat_workflow_captures_structured_quote_signals_without_email():
+    with fixture_server() as base_url:
+        result = _run_browser(
+            base_url,
+            "quote-details-no-email/index.html",
+            widget_wait_seconds=1.2,
+            enable_rep_chat=True,
+            max_chat_turns=3,
+        )
+    assert result.status == "chat_engaged"
+    assert result.discovery_channel == "webchat"
+    assert result.contact_email is None
+    assert result.metrics_json["outbound_message_count"] == 3
+    assert result.metrics_json["dealer_reply_count"] == 3
+    summary = result.metrics_json["workflow_summary"]
+    assert summary["handoff_recommended"] == "manual_chat_review"
+    assert summary["stock_numbers"] == ["4412"]
+    assert "214-555-1212" in summary["phones"]
+    assert summary["quote_signals_present"] is True
+    assert len(result.transcript_entries) == 6
+    assert any(artifact.evidence_type == "contact_discovery_workflow_json" for artifact in result.artifacts)
+
+
 def test_real_runner_persists_artifacts_and_transcripts_for_embedded_fixture(monkeypatch):
     async def scenario():
         engine = create_async_engine(
@@ -230,6 +262,73 @@ def test_real_runner_persists_artifacts_and_transcripts_for_embedded_fixture(mon
                 assert len(transcripts) == 4
                 assert len(evidence) >= 4
                 assert len(messages) == 1
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_api_persists_chat_only_rep_chat_attempt(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_contact_discovery_request(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("EMAIL_FROM", "quotes@otdzen.com")
+            monkeypatch.setenv("OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK", "true")
+            monkeypatch.setenv("OTDZEN_ENABLE_WEBCHAT_REP_CHAT", "true")
+            monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_MAX_CHAT_TURNS", "3")
+            with fixture_server() as base_url:
+                client = _client()
+                response = client.post(
+                    "/api/contact-discovery/dealers/1/run",
+                    headers=_buyer_headers(),
+                    json={
+                        "vehicle_request_id": 1,
+                        "entry_url": f"{base_url}/quote-details-no-email/index.html",
+                        "auto_send_email": False,
+                    },
+                )
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["attempt"]["status"] == "chat_engaged"
+            assert payload["attempt"]["bootstrap_status"] == "chat_only"
+            assert payload["contact_point"] is None
+            assert payload["conversation"] is None
+            assert payload["draft_message"] is None
+
+            async with session_factory() as session:
+                attempt = (await session.execute(select(ContactDiscoveryAttempt))).scalar_one()
+                transcripts = (
+                    await session.execute(
+                        select(WebchatTranscript).order_by(WebchatTranscript.sequence_no.asc(), WebchatTranscript.id.asc())
+                    )
+                ).scalars().all()
+                evidence = (await session.execute(select(ContactEvidence))).scalars().all()
+                messages = (await session.execute(select(Message))).scalars().all()
+                assert attempt.status == "chat_engaged"
+                assert attempt.bootstrap_status == "chat_only"
+                assert len(transcripts) == 6
+                assert len(messages) == 0
+                assert any(item.evidence_type == "contact_discovery_workflow_json" for item in evidence)
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
