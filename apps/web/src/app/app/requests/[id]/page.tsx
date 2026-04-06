@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, CarFront, FileStack, Fingerprint, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CarFront, ChevronDown, FileStack, Fingerprint, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
 import ArchiveRequestAction from "@/components/ArchiveRequestAction";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
 import ContactDiscoveryAction from "@/components/ContactDiscoveryAction";
@@ -284,6 +284,8 @@ export default async function RequestDetailPage({
               </p>
             </div>
           </div>
+
+          <StrategyDetailsDisclosure strategy={strategy} compareTable={compareTable} request={request} />
         </section>
       ) : null}
 
@@ -822,6 +824,173 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
+function StrategyDetailsDisclosure({
+  strategy,
+  compareTable,
+  request,
+}: {
+  strategy: StrategyResponse;
+  compareTable: CompareBoardRow[];
+  request: VehicleRequestSummary;
+}) {
+  const sampleSize = strategy.benchmark_snapshot.sample_size;
+  const summary = strategy.benchmark_snapshot.summary_json ?? {};
+  const spreadCents = summaryNumber(summary, "spread_cents");
+  const suspiciousQuoteCount = summaryNumber(summary, "suspicious_quote_count") ?? 0;
+  const medianMinusBestCents = summaryNumber(summary, "median_minus_best_cents");
+  const bestQuoteId = summaryNumber(summary, "best_quote_id");
+  const basisQuote = bestQuoteId !== null ? compareTable.find((row) => row.quote_id === bestQuoteId) ?? null : null;
+  const mode = resolveStrategyMode(summary, sampleSize);
+  const rangeWidthCents = Math.max(toCents(strategy.target_otd_high) - toCents(strategy.target_otd_low), 0);
+  const walkAwayFromTargetCents = toCents(request.target_otd) + 100000;
+  const walkAwayFromBestCents =
+    strategy.current_best_clean_otd !== null ? toCents(strategy.current_best_clean_otd) + 75000 : null;
+  const walkAwayFromMedianCents =
+    sampleSize > 0
+      ? toCents(strategy.benchmark_snapshot.median_clean_otd) +
+        clampCents(Math.max((spreadCents ?? 0) / 2, 50000), 50000, 150000)
+      : null;
+  const counterStepCents =
+    sampleSize > 0
+      ? clampCents(Math.max((spreadCents ?? 0) / 4, 15000), 15000, 75000)
+      : 25000;
+
+  const strategyModeLabel =
+    mode === "quotes" ? "Live quote benchmark" : mode === "target_only" ? "Target-only fallback" : "Deterministic benchmark";
+  const basisLabel =
+    basisQuote
+      ? `${basisQuote.dealer_name} at ${formatMoney(basisQuote.clean_otd)} clean OTD`
+      : mode === "target_only"
+        ? `Buyer target OTD ${formatMoney(request.target_otd)}`
+        : "Waiting for a basis quote";
+  const spreadLabel =
+    spreadCents !== null && sampleSize > 0 ? formatMoney(centsToMoney(spreadCents)) : "No quote spread yet";
+  const snapshotTimestamp = formatTimestamp(strategy.benchmark_snapshot.created_at);
+
+  const rangeLines =
+    mode === "quotes"
+      ? [
+          `Buyer target OTD anchor: ${formatMoney(request.target_otd)}.`,
+          `Current best clean quote anchor: ${formatMoney(strategy.current_best_clean_otd)}.`,
+          `Target high is the lower of those two anchors, which yields ${formatMoney(strategy.target_otd_high)}.`,
+          `Range width is one-third of the clean OTD spread, clamped between $250 and $1,500. Here that width is ${formatMoney(centsToMoney(rangeWidthCents))}.`,
+          `Target low is therefore ${formatMoney(strategy.target_otd_low)}.`,
+        ]
+      : [
+          "No live clean quotes are in the benchmark yet, so the strategy is using target-only math.",
+          `Target high stays at the buyer target OTD of ${formatMoney(request.target_otd)}.`,
+          `Target low is fixed at buyer target minus $500, which yields ${formatMoney(strategy.target_otd_low)}.`,
+        ];
+  const thresholdLines =
+    mode === "quotes"
+      ? [
+          `Strong deal sits above target high by half the range width, clamped between $150 and $500, which yields ${formatMoney(strategy.strong_deal_threshold)}.`,
+          `Walk-away uses the highest of three guardrails: buyer target + $1,000 (${formatMoney(centsToMoney(walkAwayFromTargetCents))}), best clean quote + $750 (${formatMoney(centsToMoney(walkAwayFromBestCents))}), and median clean quote + half-spread clamp (${formatMoney(centsToMoney(walkAwayFromMedianCents))}).`,
+          `The highest guardrail becomes the walk-away ceiling at ${formatMoney(strategy.walk_away_threshold)}.`,
+        ]
+      : [
+          `Strong deal is fixed at target high + $250, which yields ${formatMoney(strategy.strong_deal_threshold)}.`,
+          `Walk-away is fixed at target high + $1,500, which yields ${formatMoney(strategy.walk_away_threshold)}.`,
+          "These values will tighten automatically once live quotes arrive and the spread can be measured.",
+        ];
+  const counterLines =
+    mode === "quotes"
+      ? [
+          `Counter step is one-quarter of spread, clamped between $150 and $750. Here that step is ${formatMoney(centsToMoney(counterStepCents))}.`,
+          `The next counter starts from the best clean quote and subtracts that step, then stays bounded inside the target range.`,
+          `That produces the current next counter of ${formatMoney(strategy.recommended_next_counter)}.`,
+        ]
+      : [
+          `Next counter is fixed at target high - $250, which yields ${formatMoney(strategy.recommended_next_counter)}.`,
+          "Once live quotes arrive, the next counter will shift from a fixed offset to spread-based math tied to the current market floor.",
+        ];
+
+  return (
+    <details className="group mt-5 overflow-hidden rounded-[1.4rem] border border-white/10 bg-black/20">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-4 marker:hidden">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Strategy details</p>
+          <p className="mt-2 text-sm text-slate-300">
+            Open the benchmark basis, threshold math, and counter reasoning behind this deterministic strategy.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200">
+          Show details
+          <ChevronDown className="h-4 w-4 transition group-open:rotate-180" />
+        </span>
+      </summary>
+
+      <div className="border-t border-white/10 px-4 py-4">
+        <div className="grid gap-3 md:grid-cols-4">
+          <MetricCard label="Mode" value={strategyModeLabel} />
+          <MetricCard label="Basis" value={basisLabel} />
+          <MetricCard label="Observed spread" value={spreadLabel} />
+          <MetricCard label="Snapshot" value={snapshotTimestamp} />
+        </div>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-3">
+          <StrategyDetailCard title="Range construction" lines={rangeLines} />
+          <StrategyDetailCard title="Threshold guardrails" lines={thresholdLines} />
+          <StrategyDetailCard title="Counter logic" lines={counterLines} />
+        </div>
+
+        <div className="mt-4 grid gap-4 md:grid-cols-3">
+          <StrategyFact
+            label="Live quotes in benchmark"
+            value={sampleSize.toLocaleString()}
+            note={sampleSize === 0 ? "No dealer quote is shaping this range yet." : "Quotes with clean OTD values are driving the benchmark."}
+          />
+          <StrategyFact
+            label="Suspicious quotes flagged"
+            value={suspiciousQuoteCount.toLocaleString()}
+            note={
+              sampleSize === 0
+                ? "No quote noise exists yet because no quotes are in the sample."
+                : `${suspiciousQuoteCount.toLocaleString()} of ${sampleSize.toLocaleString()} benchmark quote(s) carried suspicious fees.`
+            }
+          />
+          <StrategyFact
+            label="Median gap to best"
+            value={
+              medianMinusBestCents !== null && sampleSize > 0
+                ? formatMoney(centsToMoney(medianMinusBestCents))
+                : "Not available yet"
+            }
+            note={
+              sampleSize > 0
+                ? "This shows how far the median clean quote sits above the current market floor."
+                : "Median-vs-best only appears after live quotes are in the sample."
+            }
+          />
+        </div>
+      </div>
+    </details>
+  );
+}
+
+function StrategyDetailCard({ title, lines }: { title: string; lines: string[] }) {
+  return (
+    <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">{title}</p>
+      <div className="mt-3 space-y-2 text-sm leading-7 text-slate-300">
+        {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StrategyFact({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">{label}</p>
+      <p className="mt-2 text-lg font-semibold text-white">{value}</p>
+      <p className="mt-2 text-sm leading-6 text-slate-400">{note}</p>
+    </div>
+  );
+}
+
 function formatMoney(value: number | null | undefined) {
   if (value === null || value === undefined) {
     return "--";
@@ -995,6 +1164,41 @@ function formatDealerDistance(value: number | null) {
 
 function formatKilobytes(value: number) {
   return `${(value / 1024).toFixed(1)} KB`;
+}
+
+function summaryNumber(summary: Record<string, unknown>, key: string) {
+  const value = summary[key];
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function resolveStrategyMode(summary: Record<string, unknown>, sampleSize: number) {
+  const mode = summary["mode"];
+  if (mode === "quotes" || mode === "target_only") {
+    return mode;
+  }
+  return sampleSize > 0 ? "quotes" : "target_only";
+}
+
+function toCents(value: number) {
+  return Math.round(value * 100);
+}
+
+function centsToMoney(value: number | null) {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  return value / 100;
+}
+
+function clampCents(value: number, lower: number, upper: number) {
+  return Math.min(Math.max(Math.round(value), lower), upper);
 }
 
 function formatDeliveryStatusLabel(value: string) {
