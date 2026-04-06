@@ -595,13 +595,13 @@ export default function NewRequestPage() {
             </Field>
             <Field
               label="Approximate expansion"
-              help="OTDZEN starts with the selected local market when provided, then uses this only as an approximate expansion limit until exact ZIP or city-centered search is available."
+              help="OTDZEN centers the search on the selected city when supported, then falls back to local-market matching before widening further."
             >
               <select name="radius_miles" value={formData.radius_miles} onChange={handleChange} className={`${inputClassName} appearance-none`}>
-                <option value="50">Approximate 50-mile expansion</option>
-                <option value="100">Approximate 100-mile expansion</option>
-                <option value="250">Approximate 250-mile expansion</option>
-                <option value="500">Approximate 500-mile expansion</option>
+                <option value="50">50-mile search radius</option>
+                <option value="100">100-mile search radius</option>
+                <option value="250">250-mile search radius</option>
+                <option value="500">500-mile search radius</option>
               </select>
             </Field>
           </div>

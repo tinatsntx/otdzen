@@ -15,7 +15,11 @@ from packages.core.enums import (
     MessageDirection,
     RequestStatus,
 )
-from packages.core.local_market import cities_share_local_market, normalize_market_city
+from packages.core.local_market import (
+    approximate_city_distance_miles,
+    cities_share_local_market,
+    normalize_market_city,
+)
 from packages.core.us_states import approximate_state_distance_miles, normalize_us_state_code
 from packages.db.models import (
     AuditEvent,
@@ -140,6 +144,9 @@ def dealer_distance_miles(request: VehicleRequest, preferred_state: str | None, 
     if dealer_state is None:
         return None
     preferred_city = resolve_request_search_city(request)
+    city_distance = approximate_city_distance_miles(preferred_state, preferred_city, dealer_state, dealer.city)
+    if city_distance is not None:
+        return city_distance
     if dealer_state == preferred_state and dealer_in_preferred_market(request, preferred_state, preferred_city, dealer):
         return 0.0
     if dealer_state == preferred_state:
@@ -155,6 +162,14 @@ def dealer_within_search_area(request: VehicleRequest, preferred_state: str | No
     if dealer_state is None:
         return False
     preferred_city = resolve_request_search_city(request)
+    if preferred_city is None:
+        return dealer_state == preferred_state
+
+    city_distance = approximate_city_distance_miles(preferred_state, preferred_city, dealer_state, dealer.city)
+    if city_distance is not None:
+        radius = max(int(getattr(request, "radius_miles", 0) or 0), 0)
+        return radius > 0 and city_distance <= radius
+
     if dealer_state == preferred_state:
         return dealer_in_preferred_market(request, preferred_state, preferred_city, dealer)
 

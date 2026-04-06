@@ -28,7 +28,7 @@ export function formatRequestSearchArea(
     return null;
   }
   if (request.search_city) {
-    return `Coverage: ${request.search_city} area in ${request.purchase_state}, with approximate expansion up to ${request.radius_miles} miles if needed`;
+    return `Coverage: ${request.search_city} area in ${request.purchase_state}, with up to ${request.radius_miles} miles of city-centered expansion when supported`;
   }
-  return `Coverage: ${request.purchase_state} statewide, with approximate expansion up to ${request.radius_miles} miles if needed`;
+  return `Coverage: ${request.purchase_state} statewide, with up to ${request.radius_miles} miles of expansion if needed`;
 }
