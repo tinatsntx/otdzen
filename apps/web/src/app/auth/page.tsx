@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import Script from "next/script";
 import BrandMark from "@/components/BrandMark";
 import BuyerAuthHiddenFields from "@/components/BuyerAuthHiddenFields";
@@ -190,6 +191,16 @@ export default async function AuthPage({
 
             <p className="text-center text-sm leading-7 text-[var(--brand-slate)]">
               Your workspace keeps dealer communication structured, masked, and approval-gated.
+            </p>
+            <p className="text-center text-xs leading-6 text-[var(--brand-slate)]">
+              OTDZEN staff or admin?{" "}
+              <Link
+                href={`/access?next=${encodeURIComponent(nextPath)}`}
+                className="font-medium text-[var(--brand-teal)] underline-offset-4 hover:underline"
+              >
+                Use internal access
+              </Link>
+              .
             </p>
           </div>
         </Surface>

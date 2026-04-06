@@ -575,6 +575,58 @@ async def _record_request_system_event(
     await db.flush()
 
 
+def _desired_local_market_coverage_target(membership_plan) -> int:
+    # Keep the local-market roster healthy without expanding discovery to the full plan cap.
+    return min(max(int(membership_plan.max_dealer_outreach), 3), 5)
+
+
+async def _supplement_request_dealer_roster(
+    request: VehicleRequest,
+    db: AsyncSession,
+    *,
+    membership_plan,
+    coverage: DealerCoverageSummary,
+) -> list[Dealer]:
+    discovery_reason: str | None = None
+    preferred_city = resolve_request_search_city(request)
+    if coverage.matching_dealer_count == 0:
+        discovery_reason = "no_matching_dealers"
+    elif preferred_city is not None:
+        desired_local_count = _desired_local_market_coverage_target(membership_plan)
+        if coverage.within_radius_count < desired_local_count:
+            discovery_reason = "local_coverage_gap"
+
+    if discovery_reason is None:
+        return []
+
+    discovery_limit = max(membership_plan.max_dealer_outreach, 5)
+    discovered_dealers = await dealer_discovery_service.discover_for_request(
+        request,
+        db,
+        max_dealers=discovery_limit,
+    )
+    if not discovered_dealers:
+        return []
+
+    await _record_request_system_event(
+        db,
+        request_id=request.id,
+        event_type="dealer_discovery.seeded",
+        payload={
+            "make": request.make,
+            "purchase_state": coverage.preferred_state,
+            "search_city": preferred_city,
+            "radius_miles": request.radius_miles,
+            "discovery_reason": discovery_reason,
+            "within_radius_before": coverage.within_radius_count,
+            "matching_before": coverage.matching_dealer_count,
+            "discovered_count": len(discovered_dealers),
+            "dealer_ids": [dealer.id for dealer in discovered_dealers],
+        },
+    )
+    return discovered_dealers
+
+
 async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
     """
     Finds active dealer contacts for the requested brand and bootstraps real outreach drafts.
@@ -598,29 +650,16 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
         coverage.preferred_state or "national roster",
     )
 
-    if coverage.matching_dealer_count == 0:
-        discovery_limit = max(membership_plan.max_dealer_outreach, 5)
-        discovered_dealers = await dealer_discovery_service.discover_for_request(
-            request,
-            db,
-            max_dealers=discovery_limit,
-        )
-        if discovered_dealers:
-            await _record_request_system_event(
-                db,
-                request_id=request.id,
-                event_type="dealer_discovery.seeded",
-                payload={
-                    "make": request.make,
-                    "purchase_state": coverage.preferred_state,
-                    "radius_miles": request.radius_miles,
-                    "discovered_count": len(discovered_dealers),
-                    "dealer_ids": [dealer.id for dealer in discovered_dealers],
-                },
-            )
-            coverage_snapshot = await build_request_dealer_coverage(request, db, refresh_inventory=False)
-            coverage = coverage_snapshot.summary
-            ranked_entries = coverage_snapshot.entries
+    discovered_dealers = await _supplement_request_dealer_roster(
+        request,
+        db,
+        membership_plan=membership_plan,
+        coverage=coverage,
+    )
+    if discovered_dealers:
+        coverage_snapshot = await build_request_dealer_coverage(request, db, refresh_inventory=False)
+        coverage = coverage_snapshot.summary
+        ranked_entries = coverage_snapshot.entries
 
     if coverage.matching_dealer_count == 0:
         logger.info("No active dealer contacts found for %s on request %s", request.make, request.id)

@@ -364,6 +364,7 @@ def test_request_coverage_endpoint_returns_inventory_and_outreach_status(monkeyp
             monkeypatch.setattr(api_main, "build_request_dealer_coverage", wrapped_build_request_dealer_coverage)
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+            monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
             reset_rate_limit_store()
             client = _client()
             headers = {
@@ -455,6 +456,7 @@ def test_vehicle_request_summary_flags_retry_when_dealer_coverage_appears_later(
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+            monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
             reset_rate_limit_store()
             client = _client()
             headers = {
@@ -529,6 +531,7 @@ def test_create_dealer_bootstraps_existing_matching_requests(monkeypatch):
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+            monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
             reset_rate_limit_store()
             client = _client()
             headers = {
@@ -637,6 +640,7 @@ def test_search_area_update_endpoint_retries_request_bootstrap(monkeypatch):
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+            monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
             reset_rate_limit_store()
             client = _client()
             headers = {

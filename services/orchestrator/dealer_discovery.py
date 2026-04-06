@@ -123,6 +123,21 @@ def _normalize_text(value: str | None) -> str:
     return " ".join((value or "").strip().split())
 
 
+def _dedupe_text_items(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    deduped: list[str] = []
+    for value in values:
+        normalized = _normalize_text(value)
+        if not normalized:
+            continue
+        key = normalized.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(normalized)
+    return deduped
+
+
 def _normalize_domain(value: str | None) -> str:
     cleaned = _normalize_text(value).lower()
     if not cleaned:
@@ -436,6 +451,13 @@ class DealerDiscoveryService:
         max_dealers: int,
     ) -> list[DiscoveredDealerCandidate]:
         client = AsyncOpenAI(api_key=api_key)
+        preferred_city = _normalize_text(getattr(request, "search_city", None))
+        local_market_instruction = ""
+        if preferred_city:
+            local_market_instruction = (
+                f" Prioritize rooftops in or near {preferred_city}, {state_name} within about "
+                f"{request.radius_miles} miles before considering the wider state roster."
+            )
 
         try:
             response = await client.responses.parse(
@@ -458,7 +480,7 @@ class DealerDiscoveryService:
                         "content": (
                             "You discover official U.S. franchised new-car dealership rooftops for buyer outreach. "
                             "Return only official dealership domains, never aggregators, directories, or manufacturer locator pages. "
-                            "Find dealerships for the requested make in the purchase state. "
+                            f"Find dealerships for the requested make in the purchase state.{local_market_instruction} "
                             "When a precise center point is not available, prioritize broad in-state coverage. "
                             "Only include rooftops where you can verify a usable dealership email address for internet sales, sales, new car sales, or contact. "
                             "primary_domain must be the dealership hostname only, with no path. "
@@ -473,6 +495,7 @@ class DealerDiscoveryService:
                             f"Vehicle request: {request.year_range} {request.make} {request.model} {request.trim}\n"
                             f"Requested make: {request.make}\n"
                             f"Purchase state: {state_name}\n"
+                            f"Preferred local market center: {preferred_city or 'none'}\n"
                             f"Search radius: {request.radius_miles} miles\n"
                             "Discover official dealership rooftops that should be contacted for a quote request."
                         ),
@@ -568,11 +591,24 @@ class DealerDiscoveryService:
         deadline = asyncio.get_running_loop().time() + _public_web_discovery_budget_seconds()
         search_result_limit = _search_result_limit()
         slow_result_limit = _public_web_slow_result_limit()
-        queries = [
-            f"{request.make} dealer {state_name}",
-            f"{request.make} dealership {state_name}",
-            f"{request.make} internet sales {state_name}",
-        ]
+        preferred_city = _normalize_text(getattr(request, "search_city", None))
+        queries: list[str] = []
+        if preferred_city:
+            queries.extend(
+                [
+                    f"{request.make} dealer {preferred_city} {state_name}",
+                    f"{request.make} dealership near {preferred_city} {state_name}",
+                    f"{request.make} internet sales {preferred_city} {state_name}",
+                ]
+            )
+        queries.extend(
+            [
+                f"{request.make} dealer {state_name}",
+                f"{request.make} dealership {state_name}",
+                f"{request.make} internet sales {state_name}",
+            ]
+        )
+        queries = _dedupe_text_items(queries)
 
         for query in queries:
             remaining_budget = deadline - asyncio.get_running_loop().time()
