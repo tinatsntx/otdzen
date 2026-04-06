@@ -21,7 +21,9 @@ services:
           name: otdzen-redis
           property: connectionString
       - key: OTDZEN_ENABLE_LLM_PARSER
-        value: "false"
+        value: "true"
+      - key: OTDZEN_PARSER_MODEL
+        value: gpt-5-mini
       - key: OTDZEN_ALLOWED_ORIGINS
         value: https://otdzen.app,https://www.otdzen.app,http://localhost:3000,http://127.0.0.1:3000
       - key: OTDZEN_ALLOWED_HOSTS
@@ -115,6 +117,10 @@ services:
           property: connectionString
       - key: OTDZEN_BOOTSTRAP_DB
         value: managed-postgres-verified
+      - key: OTDZEN_ENABLE_LLM_PARSER
+        value: "true"
+      - key: OTDZEN_PARSER_MODEL
+        value: gpt-5-mini
       - key: OTDZEN_WORKER_ENABLE_IMAP
         value: "true"
       - key: OTDZEN_WORKER_ENABLE_OUTBOUND_RETRY

@@ -285,4 +285,4 @@ def llm_parser_enabled() -> bool:
 
 
 def llm_parser_model() -> str:
-    return os.getenv("OTDZEN_PARSER_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
+    return os.getenv("OTDZEN_PARSER_MODEL", "gpt-5-mini").strip() or "gpt-5-mini"
