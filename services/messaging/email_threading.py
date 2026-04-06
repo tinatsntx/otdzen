@@ -73,11 +73,10 @@ def build_outbound_thread_headers(
     normalized_base = normalize_subject_line(base_subject)
     resolved_subject = base_subject
     if parent_message_id:
-        reply_base = parent_subject or base_subject
         if normalized_parent and normalized_base and normalized_parent != normalized_base:
             resolved_subject = parent_subject or base_subject
-        elif not re.match(r"^\s*re\s*:", base_subject, flags=re.IGNORECASE):
-            resolved_subject = f"Re: {reply_base}"
+        elif parent_subject:
+            resolved_subject = parent_subject
     return OutboundThreadHeaders(
         subject=resolved_subject,
         in_reply_to=canonical_message_id(parent_message_id),

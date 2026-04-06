@@ -155,6 +155,19 @@ def test_thread_headers_prefer_existing_subject_and_canonicalize_references():
     assert headers.references == "<seed-1@reply.otdzen.com> <dealer-42@reply.otdzen.com>"
 
 
+def test_thread_headers_do_not_inject_re_prefix_for_same_subject_thread():
+    headers = build_outbound_thread_headers(
+        subject="OTD request: 2026 Honda Accord",
+        parent_subject="OTD request: 2026 Honda Accord",
+        parent_message_id="dealer-42@reply.otdzen.com",
+        previous_references="<seed-1@reply.otdzen.com>",
+    )
+
+    assert headers.subject == "OTD request: 2026 Honda Accord"
+    assert headers.in_reply_to == "<dealer-42@reply.otdzen.com>"
+    assert headers.references == "<seed-1@reply.otdzen.com> <dealer-42@reply.otdzen.com>"
+
+
 def test_match_conversation_for_inbound_accepts_bracket_variants():
     async def scenario():
         engine = create_async_engine(
