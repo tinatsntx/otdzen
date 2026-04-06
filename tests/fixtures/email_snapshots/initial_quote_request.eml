@@ -25,9 +25,14 @@ curacy and auditability.
 Request summary:
 - Vehicle: 2026 Honda Accord EX-L Hybrid (VIN 1HGCY2F59TA000111 / stock A4512)
 - Buyer mode: Cash buyer
+- MSRP ceiling: $41,000
+- Drivetrain: FWD
+- Search area: TX within about 250 miles
 - Requested by: OTDZEN Buying Desk
 
-Please include:
+Buyer requirements and quote checklist:
+- Observed advertised price: $36,495
+- Listing URL: https://dealer.example/accord
 - Vehicle selling price
 - VIN or stock number if it is not already listed
 - Doc fee, tax, registration, and any other mandatory fees
@@ -86,12 +91,25 @@ ght:20px;font-weight:700;vertical-align:top;white-space:nowrap;">Buyer mode</=
 td><td style=3D"padding:0 0 10px;color:#0F172A;font-size:14px;line-height:20p=
 x;vertical-align:top;">Cash buyer</td></tr><tr><td style=3D"padding:0 16px 10=
 px 0;color:#64748B;font-size:13px;line-height:20px;font-weight:700;vertical-a=
-lign:top;white-space:nowrap;">Requested by</td><td style=3D"padding:0 0 10px;=
-color:#0F172A;font-size:14px;line-height:20px;vertical-align:top;">OTDZEN Buy=
-ing Desk</td></tr></table></div><div style=3D"margin:20px 0 10px;color:#0F172=
-A;font-size:14px;line-height:20px;font-weight:700;">Please include</div><ul s=
-tyle=3D"margin:0;padding-left:20px;color:#0F172A;font-size:14px;line-height:2=
-2px;"><li style=3D"margin:0 0 8px 0;">Vehicle selling price</li><li style=3D"=
+lign:top;white-space:nowrap;">MSRP ceiling</td><td style=3D"padding:0 0 10px;=
+color:#0F172A;font-size:14px;line-height:20px;vertical-align:top;">$41,000</t=
+d></tr><tr><td style=3D"padding:0 16px 10px 0;color:#64748B;font-size:13px;li=
+ne-height:20px;font-weight:700;vertical-align:top;white-space:nowrap;">Drivet=
+rain</td><td style=3D"padding:0 0 10px;color:#0F172A;font-size:14px;line-heig=
+ht:20px;vertical-align:top;">FWD</td></tr><tr><td style=3D"padding:0 16px 10p=
+x 0;color:#64748B;font-size:13px;line-height:20px;font-weight:700;vertical-al=
+ign:top;white-space:nowrap;">Search area</td><td style=3D"padding:0 0 10px;co=
+lor:#0F172A;font-size:14px;line-height:20px;vertical-align:top;">TX within ab=
+out 250 miles</td></tr><tr><td style=3D"padding:0 16px 10px 0;color:#64748B;f=
+ont-size:13px;line-height:20px;font-weight:700;vertical-align:top;white-space=
+:nowrap;">Requested by</td><td style=3D"padding:0 0 10px;color:#0F172A;font-s=
+ize:14px;line-height:20px;vertical-align:top;">OTDZEN Buying Desk</td></tr></=
+table></div><div style=3D"margin:20px 0 10px;color:#0F172A;font-size:14px;lin=
+e-height:20px;font-weight:700;">Buyer requirements and quote checklist</div><=
+ul style=3D"margin:0;padding-left:20px;color:#0F172A;font-size:14px;line-heig=
+ht:22px;"><li style=3D"margin:0 0 8px 0;">Observed advertised price: $36,495<=
+/li><li style=3D"margin:0 0 8px 0;">Listing URL: https://dealer.example/accor=
+d</li><li style=3D"margin:0 0 8px 0;">Vehicle selling price</li><li style=3D"=
 margin:0 0 8px 0;">VIN or stock number if it is not already listed</li><li st=
 yle=3D"margin:0 0 8px 0;">Doc fee, tax, registration, and any other mandatory=
  fees</li><li style=3D"margin:0 0 8px 0;">Dealer-installed products, accessor=

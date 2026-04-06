@@ -166,6 +166,50 @@ def test_send_message_allowed_and_persisted(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_archive_vehicle_request_hides_it_from_active_list(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            client = _client()
+
+            archive_response = client.delete("/api/vehicle-requests/1", headers=_buyer_headers())
+            assert archive_response.status_code == 200
+            assert archive_response.json()["status"] == "abandoned"
+
+            list_response = client.get("/api/vehicle-requests", headers=_buyer_headers())
+            assert list_response.status_code == 200
+            assert list_response.json() == []
+
+            all_response = client.get("/api/vehicle-requests?include_inactive=true", headers=_buyer_headers())
+            assert all_response.status_code == 200
+            assert len(all_response.json()) == 1
+            assert all_response.json()[0]["status"] == "abandoned"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_private_email_provider_sends_via_smtp_with_trace_headers(monkeypatch):
     captured: dict[str, object] = {}
 

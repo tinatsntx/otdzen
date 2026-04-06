@@ -140,6 +140,90 @@ def test_create_vehicle_request_uses_buyer_home_state_and_surfaces_no_coverage(m
     asyncio.run(scenario())
 
 
+def test_create_vehicle_request_chat_first_surfaces_website_sourcing(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                session.add_all(
+                    [
+                        Buyer(
+                            id=1,
+                            email="buyer@example.com",
+                            legal_name="Buyer",
+                            home_state="TX",
+                            active=True,
+                        ),
+                        Dealer(
+                            id=1,
+                            rooftop_name="Plano Honda",
+                            group_name="North Texas Auto",
+                            state="TX",
+                            city="Plano",
+                            franchise_brand="Honda of Plano",
+                            primary_domain="planohonda.com",
+                            contact_email="internet.sales@planohonda.com",
+                            response_score=0.8,
+                            active=True,
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", "true")
+            monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+            client = _client()
+            response = client.post(
+                "/api/vehicle-requests",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-buyer-id": "1",
+                    "x-otdzen-buyer-email": "buyer@example.com",
+                    "x-otdzen-buyer-name": "Buyer",
+                },
+                json={
+                    "year_range": "2026",
+                    "make": "Honda",
+                    "model": "Accord",
+                    "trim": "Hybrid Touring",
+                    "drivetrain": "FWD",
+                    "msrp_cap": 43000,
+                    "target_otd": 41500,
+                    "finance_mode": "cash",
+                    "radius_miles": 100,
+                    "search_city": "Dallas",
+                    "notes": "Need a clean quote.",
+                },
+            )
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["status"] == "sourcing_candidates"
+            assert payload["dealers_contacted"] == 0
+            assert payload["auto_sent_threads"] == 0
+            assert "checking dealer websites" in payload["status_note"]
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_strategy_endpoint_returns_deterministic_thresholds(monkeypatch):
     async def scenario():
         engine = create_async_engine(

@@ -6,9 +6,14 @@ We are comparing clean written offers and keeping the process on email for accur
 Request summary:
 - Vehicle: 2026 Honda Accord EX-L Hybrid (VIN 1HGCY2F59TA000111 / stock A4512)
 - Buyer mode: Cash buyer
+- MSRP ceiling: $41,000
+- Drivetrain: FWD
+- Search area: TX within about 250 miles
 - Requested by: OTDZEN Buying Desk
 
-Please include:
+Buyer requirements and quote checklist:
+- Observed advertised price: $36,495
+- Listing URL: https://dealer.example/accord
 - Vehicle selling price
 - VIN or stock number if it is not already listed
 - Doc fee, tax, registration, and any other mandatory fees

@@ -24,6 +24,12 @@ services:
         value: "true"
       - key: OTDZEN_PARSER_MODEL
         value: gpt-5-mini
+      - key: OTDZEN_ENABLE_AI_CATALOG_MODELS
+        value: "true"
+      - key: OTDZEN_ENABLE_AI_CATALOG_TRIMS
+        value: "true"
+      - key: OTDZEN_CATALOG_MODEL
+        value: gpt-5-mini
       - key: OTDZEN_ALLOWED_ORIGINS
         value: https://otdzen.app,https://www.otdzen.app,http://localhost:3000,http://127.0.0.1:3000
       - key: OTDZEN_ALLOWED_HOSTS
@@ -46,6 +52,14 @@ services:
         value: "10485760"
       - key: OTDZEN_DISABLE_BACKGROUND_WORKERS
         value: "true"
+      - key: OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST
+        value: "true"
+      - key: OTDZEN_CONTACT_DISCOVERY_EMAIL_FALLBACK
+        value: "true"
+      - key: OTDZEN_CONTACT_DISCOVERY_LOOP_SECONDS
+        value: "60"
+      - key: OTDZEN_CONTACT_DISCOVERY_BATCH_SIZE
+        value: "2"
       - key: OTDZEN_SMTP_HOST
         sync: false
       - key: OTDZEN_SMTP_PORT
@@ -121,14 +135,26 @@ services:
         value: "true"
       - key: OTDZEN_PARSER_MODEL
         value: gpt-5-mini
+      - key: OTDZEN_ENABLE_AI_CATALOG_MODELS
+        value: "true"
+      - key: OTDZEN_ENABLE_AI_CATALOG_TRIMS
+        value: "true"
+      - key: OTDZEN_CATALOG_MODEL
+        value: gpt-5-mini
       - key: OTDZEN_WORKER_ENABLE_IMAP
         value: "true"
       - key: OTDZEN_WORKER_ENABLE_OUTBOUND_RETRY
+        value: "true"
+      - key: OTDZEN_WORKER_ENABLE_CONTACT_DISCOVERY
         value: "true"
       - key: OTDZEN_PLAYWRIGHT_AUTO_INSTALL
         value: "true"
       - key: OTDZEN_CONTACT_DISCOVERY_KILL_SWITCH
         value: "false"
+      - key: OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST
+        value: "true"
+      - key: OTDZEN_CONTACT_DISCOVERY_EMAIL_FALLBACK
+        value: "true"
       - key: OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK
         value: "true"
       - key: OTDZEN_ENABLE_WEBCHAT_REP_CHAT
@@ -143,6 +169,10 @@ services:
         value: "8"
       - key: OTDZEN_CONTACT_DISCOVERY_MAX_CHAT_TURNS
         value: "3"
+      - key: OTDZEN_CONTACT_DISCOVERY_LOOP_SECONDS
+        value: "60"
+      - key: OTDZEN_CONTACT_DISCOVERY_BATCH_SIZE
+        value: "2"
       - key: OTDZEN_API_INTERNAL_KEY
         sync: false
       - key: OTDZEN_COMMS_PROVIDER

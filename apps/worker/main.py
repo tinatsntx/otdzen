@@ -11,8 +11,18 @@ from typing import Any
 
 from packages.db.database import AsyncSessionLocal
 from services.api.audit import record_request_audit_event
-from services.api.main import auto_send_bootstrapped_messages, outbound_retry_seconds, poll_imap_inbox
+from services.api.main import (
+    auto_send_bootstrapped_messages,
+    outbound_retry_seconds,
+    poll_imap_inbox,
+    run_contact_discovery_queue_iteration,
+)
 from services.messaging.adapter import email_adapter
+from services.messaging.webchat_discovery.controls import (
+    contact_discovery_batch_size,
+    contact_discovery_chat_first_enabled,
+    contact_discovery_loop_seconds,
+)
 
 
 logger = logging.getLogger("otdzen.worker")
@@ -34,6 +44,10 @@ def worker_imap_enabled() -> bool:
 
 def worker_outbound_retry_enabled() -> bool:
     return _env_flag("OTDZEN_WORKER_ENABLE_OUTBOUND_RETRY", default=True)
+
+
+def worker_contact_discovery_enabled() -> bool:
+    return _env_flag("OTDZEN_WORKER_ENABLE_CONTACT_DISCOVERY", default=True)
 
 
 def configure_logging() -> None:
@@ -74,6 +88,26 @@ async def run_outbound_retry_iteration() -> dict[str, Any]:
             )
         await db.commit()
         return {"sent_count": sent_count}
+
+
+async def run_contact_discovery_iteration() -> dict[str, Any]:
+    async with AsyncSessionLocal() as db:
+        result = await run_contact_discovery_queue_iteration(
+            db,
+            request=None,
+            max_runs=contact_discovery_batch_size(),
+        )
+        if result.get("runs_started", 0) > 0 or result.get("queued_candidates", 0) > 0:
+            await record_request_audit_event(
+                db,
+                None,
+                event_type="messaging.contact_discovery",
+                entity_type="messaging",
+                entity_id="contact_discovery",
+                payload=result,
+            )
+        await db.commit()
+        return result
 
 
 async def _run_loop(
@@ -170,6 +204,36 @@ async def run_worker(*, once: bool = False, max_messages: int = 20) -> None:
             logger.warning(
                 "worker.loop_skipped %s",
                 json.dumps({"loop": "outbound_retry", "reason": "email_not_configured"}),
+            )
+
+    if worker_contact_discovery_enabled():
+        if contact_discovery_chat_first_enabled():
+            enabled_loops.append("contact_discovery")
+            if once:
+                contact_discovery_result = await run_contact_discovery_iteration()
+                logger.info(
+                    "worker.run_once_result %s",
+                    json.dumps(
+                        {"loop": "contact_discovery", "result": contact_discovery_result},
+                        sort_keys=True,
+                        default=str,
+                    ),
+                )
+            else:
+                tasks.append(
+                    asyncio.create_task(
+                        _run_loop(
+                            loop_name="contact_discovery",
+                            stop_event=stop_event,
+                            interval_seconds=contact_discovery_loop_seconds,
+                            iteration=run_contact_discovery_iteration,
+                        )
+                    )
+                )
+        else:
+            logger.warning(
+                "worker.loop_skipped %s",
+                json.dumps({"loop": "contact_discovery", "reason": "chat_first_disabled"}),
             )
 
     if not enabled_loops:

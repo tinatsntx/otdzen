@@ -83,6 +83,22 @@ def test_render_initial_quote_request_snapshots(monkeypatch):
     assert _normalize(rendered.body_html or "") == _snapshot("initial_quote_request.html")
 
 
+def test_render_initial_quote_request_includes_buyer_preferences(monkeypatch):
+    _configure_email_env(monkeypatch)
+    request = _sample_request()
+    request.color_preferences = ["Black", "Palomino"]
+    request.option_constraints = ["Luxury trim only", "No dealer add-ons"]
+    request.notes = "Need the buyer-facing quote to stay fully itemized."
+
+    rendered = render_initial_quote_request(request, inventory_unit=_sample_inventory())
+
+    assert "Preferred colors: Black, Palomino" in rendered.body_text
+    assert "Required details or constraints: Luxury trim only, No dealer add-ons" in rendered.body_text
+    assert "Buyer notes: Need the buyer-facing quote to stay fully itemized." in rendered.body_text
+    assert "Preferred colors: Black, Palomino" in (rendered.body_html or "")
+    assert "No dealer add-ons" in (rendered.body_html or "")
+
+
 def test_render_clarification_request_snapshots(monkeypatch):
     _configure_email_env(monkeypatch)
     rendered = render_clarification_request(

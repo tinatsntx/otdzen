@@ -24,6 +24,7 @@ from packages.core.us_states import approximate_state_distance_miles, normalize_
 from packages.db.models import (
     AuditEvent,
     Buyer,
+    ContactDiscoveryAttempt,
     Conversation,
     Dealer,
     DealerContactPoint,
@@ -33,6 +34,15 @@ from packages.db.models import (
     VehicleRequest,
 )
 from services.billing.membership import get_buyer_membership_plan
+from services.messaging.webchat_discovery.controls import (
+    contact_discovery_chat_first_enabled,
+    contact_discovery_cooldown_until,
+    contact_discovery_email_fallback_enabled,
+)
+from services.messaging.webchat_discovery.models import (
+    CONTACT_DISCOVERY_CHAT_ENGAGED,
+    CONTACT_DISCOVERY_FAILURE_STATUSES,
+)
 from services.messaging.templates import OUTBOUND_TEMPLATE_VERSION, render_initial_quote_request
 from services.orchestrator.dealer_discovery import dealer_discovery_service
 from services.orchestrator.inventory import (
@@ -71,6 +81,24 @@ class DealerCoverageSnapshot:
 class DealerReplayResult:
     request_ids: list[int]
     bootstrapped_conversations: int
+
+
+@dataclass(frozen=True)
+class DealerOutreachDecision:
+    email_address: str | None
+    contact_point: DealerContactPoint | None
+    bootstrap_reason: str | None
+    run_contact_discovery_now: bool
+    queue_reason: str | None
+
+
+@dataclass(frozen=True)
+class PendingContactDiscoveryCandidate:
+    buyer: Buyer
+    vehicle_request: VehicleRequest
+    dealer: Dealer
+    entry_url: str
+    queue_reason: str
 
 
 def _normalize_email(value: str | None) -> str:
@@ -118,6 +146,15 @@ async def resolve_request_purchase_state(request: VehicleRequest, db: AsyncSessi
 
 def resolve_request_search_city(request: VehicleRequest) -> str | None:
     return normalize_market_city(getattr(request, "search_city", None))
+
+
+def default_contact_discovery_entry_url(dealer: Dealer) -> str | None:
+    domain = (dealer.primary_domain or "").strip().lower().replace("www.", "")
+    if not domain:
+        return None
+    if domain.startswith("http://") or domain.startswith("https://"):
+        return domain
+    return f"https://{domain}"
 
 
 def dealer_in_preferred_market(
@@ -281,6 +318,243 @@ async def build_request_dealer_coverage(
     )
 
 
+async def _load_latest_contact_discovery_attempts(
+    db: AsyncSession,
+    *,
+    vehicle_request_id: int,
+    dealer_ids: list[int],
+) -> dict[int, ContactDiscoveryAttempt]:
+    if not dealer_ids:
+        return {}
+
+    result = await db.execute(
+        select(ContactDiscoveryAttempt)
+        .where(
+            ContactDiscoveryAttempt.vehicle_request_id == vehicle_request_id,
+            ContactDiscoveryAttempt.dealer_id.in_(dealer_ids),
+        )
+        .order_by(
+            ContactDiscoveryAttempt.dealer_id.asc(),
+            ContactDiscoveryAttempt.started_at.desc(),
+            ContactDiscoveryAttempt.id.desc(),
+        )
+    )
+    latest_by_dealer: dict[int, ContactDiscoveryAttempt] = {}
+    for attempt in result.scalars().all():
+        latest_by_dealer.setdefault(attempt.dealer_id, attempt)
+    return latest_by_dealer
+
+
+async def _load_bootstrap_contact_points(
+    db: AsyncSession,
+    *,
+    dealer_ids: list[int],
+) -> dict[int, DealerContactPoint]:
+    if not dealer_ids:
+        return {}
+
+    result = await db.execute(
+        select(DealerContactPoint)
+        .where(
+            DealerContactPoint.dealer_id.in_(dealer_ids),
+            DealerContactPoint.channel == "email",
+            DealerContactPoint.is_active.is_(True),
+            DealerContactPoint.contact_value.is_not(None),
+        )
+        .order_by(
+            DealerContactPoint.dealer_id.asc(),
+            DealerContactPoint.last_verified_at.desc(),
+            DealerContactPoint.score.desc(),
+            DealerContactPoint.route_priority.asc(),
+            DealerContactPoint.id.asc(),
+        )
+    )
+    selected: dict[int, DealerContactPoint] = {}
+    for point in result.scalars().all():
+        if not (point.metadata_json or {}).get("bootstrap_eligible", True):
+            continue
+        selected.setdefault(point.dealer_id, point)
+    return selected
+
+
+def decide_dealer_outreach(
+    *,
+    dealer: Dealer,
+    latest_attempt: ContactDiscoveryAttempt | None,
+    bootstrap_contact_point: DealerContactPoint | None,
+    now: datetime,
+) -> DealerOutreachDecision:
+    direct_email = _normalize_email(dealer.contact_email)
+    if bootstrap_contact_point is not None:
+        contact_email = _normalize_email(bootstrap_contact_point.contact_value)
+        if contact_email:
+            return DealerOutreachDecision(
+                email_address=contact_email,
+                contact_point=bootstrap_contact_point,
+                bootstrap_reason="contact_discovery_contact_point",
+                run_contact_discovery_now=False,
+                queue_reason=None,
+            )
+
+    if contact_discovery_chat_first_enabled():
+        entry_url = default_contact_discovery_entry_url(dealer)
+        if entry_url:
+            latest_status = (latest_attempt.status or "").strip().lower() if latest_attempt is not None else ""
+            if latest_attempt is None:
+                return DealerOutreachDecision(
+                    email_address=None,
+                    contact_point=None,
+                    bootstrap_reason=None,
+                    run_contact_discovery_now=True,
+                    queue_reason="contact_discovery_initial",
+                )
+            if latest_status == "running":
+                return DealerOutreachDecision(
+                    email_address=None,
+                    contact_point=None,
+                    bootstrap_reason=None,
+                    run_contact_discovery_now=False,
+                    queue_reason="contact_discovery_running",
+                )
+            if latest_attempt.contact_point_id is not None and bootstrap_contact_point is None:
+                if contact_discovery_email_fallback_enabled() and direct_email:
+                    return DealerOutreachDecision(
+                        email_address=direct_email,
+                        contact_point=None,
+                        bootstrap_reason="fallback_direct_email_after_untrusted_contact",
+                        run_contact_discovery_now=False,
+                        queue_reason=None,
+                    )
+                return DealerOutreachDecision(
+                    email_address=None,
+                    contact_point=None,
+                    bootstrap_reason=None,
+                    run_contact_discovery_now=False,
+                    queue_reason="contact_discovery_discovered_only",
+                )
+            if latest_status == CONTACT_DISCOVERY_CHAT_ENGAGED:
+                if contact_discovery_email_fallback_enabled() and direct_email:
+                    return DealerOutreachDecision(
+                        email_address=direct_email,
+                        contact_point=None,
+                        bootstrap_reason="fallback_direct_email_after_chat_engaged",
+                        run_contact_discovery_now=False,
+                        queue_reason=None,
+                    )
+                cooldown_until = contact_discovery_cooldown_until(latest_attempt.status, latest_attempt.finished_at)
+                return DealerOutreachDecision(
+                    email_address=None,
+                    contact_point=None,
+                    bootstrap_reason=None,
+                    run_contact_discovery_now=cooldown_until is None or cooldown_until <= now,
+                    queue_reason="contact_discovery_chat_engaged",
+                )
+            if latest_status in CONTACT_DISCOVERY_FAILURE_STATUSES:
+                if contact_discovery_email_fallback_enabled() and direct_email:
+                    return DealerOutreachDecision(
+                        email_address=direct_email,
+                        contact_point=None,
+                        bootstrap_reason=f"fallback_direct_email_after_{latest_status}",
+                        run_contact_discovery_now=False,
+                        queue_reason=None,
+                    )
+                cooldown_until = contact_discovery_cooldown_until(latest_attempt.status, latest_attempt.finished_at)
+                return DealerOutreachDecision(
+                    email_address=None,
+                    contact_point=None,
+                    bootstrap_reason=None,
+                    run_contact_discovery_now=cooldown_until is None or cooldown_until <= now,
+                    queue_reason=f"contact_discovery_{latest_status or 'retry'}",
+                )
+
+    return DealerOutreachDecision(
+        email_address=direct_email or None,
+        contact_point=None,
+        bootstrap_reason="dealer_contact_email" if direct_email else None,
+        run_contact_discovery_now=False,
+        queue_reason=None,
+    )
+
+
+async def load_pending_contact_discovery_candidates(
+    db: AsyncSession,
+    *,
+    max_candidates: int,
+) -> list[PendingContactDiscoveryCandidate]:
+    if max_candidates <= 0 or not contact_discovery_chat_first_enabled():
+        return []
+
+    request_result = await db.execute(
+        select(VehicleRequest)
+        .where(VehicleRequest.status.in_([RequestStatus.SOURCING, RequestStatus.NO_DEALER_COVERAGE]))
+        .order_by(VehicleRequest.created_at.asc(), VehicleRequest.id.asc())
+    )
+    candidates: list[PendingContactDiscoveryCandidate] = []
+    for vehicle_request in request_result.scalars().all():
+        if len(candidates) >= max_candidates:
+            break
+
+        buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+        if buyer is None:
+            continue
+
+        membership_plan = get_buyer_membership_plan(buyer)
+        coverage_snapshot = await build_request_dealer_coverage(vehicle_request, db, refresh_inventory=False)
+        ranked_entries = coverage_snapshot.entries
+        if not ranked_entries:
+            continue
+
+        conversation_result = await db.execute(
+            select(Conversation.dealer_id).where(Conversation.vehicle_request_id == vehicle_request.id)
+        )
+        existing_dealer_ids = {
+            dealer_id
+            for dealer_id in conversation_result.scalars().all()
+            if dealer_id is not None
+        }
+        available_slots = max(membership_plan.max_dealer_outreach - len(existing_dealer_ids), 0)
+        if available_slots <= 0:
+            continue
+
+        dealer_ids = [entry.dealer.id for entry in ranked_entries]
+        latest_attempts = await _load_latest_contact_discovery_attempts(
+            db,
+            vehicle_request_id=vehicle_request.id,
+            dealer_ids=dealer_ids,
+        )
+        bootstrap_contact_points = await _load_bootstrap_contact_points(db, dealer_ids=dealer_ids)
+        now = datetime.utcnow()
+
+        for entry in ranked_entries:
+            if len(candidates) >= max_candidates or available_slots <= 0:
+                break
+            dealer = entry.dealer
+            if dealer.id in existing_dealer_ids:
+                continue
+            decision = decide_dealer_outreach(
+                dealer=dealer,
+                latest_attempt=latest_attempts.get(dealer.id),
+                bootstrap_contact_point=bootstrap_contact_points.get(dealer.id),
+                now=now,
+            )
+            if not decision.run_contact_discovery_now:
+                continue
+            entry_url = default_contact_discovery_entry_url(dealer)
+            if not entry_url:
+                continue
+            candidates.append(
+                PendingContactDiscoveryCandidate(
+                    buyer=buyer,
+                    vehicle_request=vehicle_request,
+                    dealer=dealer,
+                    entry_url=entry_url,
+                    queue_reason=decision.queue_reason or "contact_discovery_initial",
+                )
+            )
+            available_slots -= 1
+    return candidates
+
+
 async def _record_request_system_event(
     db: AsyncSession,
     *,
@@ -390,6 +664,14 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
         existing_conversations_by_dealer.setdefault(conversation.dealer_id, []).append(conversation)
     existing_dealer_ids = set(existing_conversations_by_dealer.keys())
     available_slots = max(membership_plan.max_dealer_outreach - len(existing_dealer_ids), 0)
+    dealer_ids = [entry.dealer.id for entry in ranked_entries]
+    latest_attempts = await _load_latest_contact_discovery_attempts(
+        db,
+        vehicle_request_id=request.id,
+        dealer_ids=dealer_ids,
+    )
+    bootstrap_contact_points = await _load_bootstrap_contact_points(db, dealer_ids=dealer_ids)
+    now = datetime.utcnow()
 
     if coverage.matching_dealer_count > membership_plan.max_dealer_outreach:
         await _record_request_system_event(
@@ -406,18 +688,39 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
         )
 
     bootstrapped = 0
+    queued_discovery_dealers: list[dict[str, object | None]] = []
 
     for entry in ranked_entries:
         dealer = entry.dealer
         lead_unit = entry.inventory_units[0] if entry.inventory_units else None
         rendered_template = render_initial_quote_request(request, inventory_unit=lead_unit)
         existing_conversations_for_dealer = existing_conversations_by_dealer.get(dealer.id, [])
+        decision = decide_dealer_outreach(
+            dealer=dealer,
+            latest_attempt=latest_attempts.get(dealer.id),
+            bootstrap_contact_point=bootstrap_contact_points.get(dealer.id),
+            now=now,
+        )
+        selected_email = _normalize_email(decision.email_address)
+        selected_contact_point = decision.contact_point
+
+        if not selected_email and decision.queue_reason:
+            queued_discovery_dealers.append(
+                {
+                    "dealer_id": dealer.id,
+                    "dealer_name": dealer.rooftop_name,
+                    "queue_reason": decision.queue_reason,
+                    "entry_url": default_contact_discovery_entry_url(dealer),
+                    "within_search_area": entry.within_search_area,
+                    "approximate_distance_miles": entry.approximate_distance_miles,
+                }
+            )
+
         if existing_conversations_for_dealer:
-            normalized_dealer_email = _normalize_email(dealer.contact_email)
-            if not normalized_dealer_email:
+            if not selected_email:
                 continue
             if any(
-                _normalize_email(conversation.dealer_email) == normalized_dealer_email
+                _normalize_email(conversation.dealer_email) == selected_email
                 for conversation in existing_conversations_for_dealer
             ):
                 continue
@@ -430,7 +733,7 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
                     Message.direction == MessageDirection.OUTBOUND,
                     Message.sent_at.is_(None),
                     Message.delivery_status.in_(["draft", "send_failed"]),
-                    func.lower(Message.to_address) == normalized_dealer_email,
+                    func.lower(Message.to_address) == selected_email,
                 )
                 .limit(1)
             )
@@ -438,10 +741,17 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
                 continue
 
             previous_email = existing_conversation.dealer_email
-            existing_conversation.dealer_email = dealer.contact_email
+            existing_conversation.dealer_email = selected_email
             existing_conversation.subject_line = rendered_template.subject
             existing_conversation.state = ConversationState.DRAFTING
             existing_conversation.last_message_at = datetime.utcnow()
+            raw_payload = {"render": rendered_template.render_metadata}
+            if selected_contact_point is not None:
+                raw_payload = {
+                    **raw_payload,
+                    "contact_point_id": selected_contact_point.id,
+                    "contact_discovery_source": selected_contact_point.discovery_source,
+                }
             db.add(
                 Message(
                     conversation_id=existing_conversation.id,
@@ -451,8 +761,8 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
                     subject=rendered_template.subject,
                     body_text=rendered_template.body_text,
                     body_html=rendered_template.body_html,
-                    to_address=dealer.contact_email,
-                    raw_payload={"render": rendered_template.render_metadata},
+                    to_address=selected_email,
+                    raw_payload=raw_payload,
                     delivery_status="draft",
                     parse_status="not_applicable",
                 )
@@ -467,7 +777,8 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
                     "dealer_name": dealer.rooftop_name,
                     "conversation_id": existing_conversation.id,
                     "old_email": previous_email,
-                    "new_email": dealer.contact_email,
+                    "new_email": selected_email,
+                    "bootstrap_reason": decision.bootstrap_reason,
                     "within_search_area": entry.within_search_area,
                     "approximate_distance_miles": entry.approximate_distance_miles,
                 },
@@ -476,6 +787,8 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
 
         if available_slots <= 0:
             break
+        if not selected_email:
+            continue
 
         conv = Conversation(
             buyer_id=request.buyer_id,
@@ -486,13 +799,20 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
             subject_line=rendered_template.subject,
             thread_token=f"request-{request.id}-dealer-{dealer.id}",
             external_thread_key=f"request-{request.id}-dealer-{dealer.id}",
-            dealer_email=dealer.contact_email,
+            dealer_email=selected_email,
             last_message_at=datetime.utcnow(),
             disclosure_version=OUTBOUND_TEMPLATE_VERSION,
         )
         db.add(conv)
         await db.flush()
 
+        raw_payload = {"render": rendered_template.render_metadata}
+        if selected_contact_point is not None:
+            raw_payload = {
+                **raw_payload,
+                "contact_point_id": selected_contact_point.id,
+                "contact_discovery_source": selected_contact_point.discovery_source,
+            }
         msg = Message(
             conversation_id=conv.id,
             direction=MessageDirection.OUTBOUND,
@@ -501,8 +821,8 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
             subject=rendered_template.subject,
             body_text=rendered_template.body_text,
             body_html=rendered_template.body_html,
-            to_address=dealer.contact_email,
-            raw_payload={"render": rendered_template.render_metadata},
+            to_address=selected_email,
+            raw_payload=raw_payload,
             delivery_status="draft",
             parse_status="not_applicable",
         )
@@ -523,6 +843,19 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
                 "approximate_distance_miles": entry.approximate_distance_miles,
                 "inventory_vin": lead_unit.vin if lead_unit is not None else None,
                 "inventory_listing_url": lead_unit.listing_url if lead_unit is not None else None,
+                "bootstrap_reason": decision.bootstrap_reason,
+                "contact_point_id": selected_contact_point.id if selected_contact_point is not None else None,
+            },
+        )
+
+    if queued_discovery_dealers:
+        await _record_request_system_event(
+            db,
+            request_id=request.id,
+            event_type="dealer_sourcing.contact_discovery_queued",
+            payload={
+                "queued_count": len(queued_discovery_dealers),
+                "dealers": queued_discovery_dealers,
             },
         )
 
@@ -541,12 +874,13 @@ async def bootstrap_email_conversation_for_request_dealer(
     *,
     contact_point: DealerContactPoint | None = None,
     dealer_email: str | None = None,
+    inventory_unit: InventoryUnit | None = None,
 ) -> tuple[Conversation, Message, bool]:
     normalized_email = _normalize_email(dealer_email or dealer.contact_email)
     if not normalized_email:
         raise ValueError("Dealer email is required to bootstrap the email conversation")
 
-    rendered_template = render_initial_quote_request(request)
+    rendered_template = render_initial_quote_request(request, inventory_unit=inventory_unit)
     existing_result = await db.execute(
         select(Conversation)
         .where(

@@ -49,7 +49,7 @@ export default function RequestBootstrapAction({
       {error ? <p className="text-xs text-rose-300">{error}</p> : null}
       <button onClick={handleClick} disabled={status !== "idle"} className={buttonClassName}>
         {status === "working" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
-        Retry dealer sourcing
+        Restart sourcing scan
       </button>
     </div>
   )

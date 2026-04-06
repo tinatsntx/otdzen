@@ -46,6 +46,22 @@ DEFAULT_MAKES = [
     "Volvo",
 ]
 
+OFFICIAL_TRIM_OVERRIDES: dict[tuple[str, str, str], list[str]] = {
+    (
+        "2026",
+        "lexus",
+        "lx",
+    ): [
+        "LX 600 Premium",
+        "LX 600 F SPORT Handling",
+        "LX 600 Luxury",
+        "LX 700h Overtrail",
+        "LX 700h F SPORT Handling",
+        "LX 700h Luxury",
+        "LX 700h Ultra Luxury",
+    ],
+}
+
 @dataclass(slots=True)
 class CacheEntry:
     value: VehicleCatalogOptionsOut
@@ -101,6 +117,10 @@ def _canonical_model_catalog_value(value: str) -> str:
     cleaned = re.sub(r"\([^)]*\)", " ", value)
     cleaned = cleaned.replace("/", " ")
     return _collapse_whitespace(cleaned).casefold()
+
+
+def _official_trim_override_key(*, make: str, model: str, year: str) -> tuple[str, str, str]:
+    return (year.strip(), _collapse_whitespace(make).casefold(), _collapse_whitespace(model).casefold())
 
 
 def _matches_official_model_catalog(candidate: str, official_variants: list[str]) -> bool:
@@ -315,7 +335,23 @@ class VehicleCatalogService:
         payload = await self._fetch_fuel_economy_menu("model", make=make, year=year)
         return _normalize_options(payload)
 
+    async def _load_official_trim_variants(self, *, make: str, model: str, year: str) -> list[str]:
+        override = OFFICIAL_TRIM_OVERRIDES.get(_official_trim_override_key(make=make, model=model, year=year))
+        if override:
+            return _normalize_options(override)
+        payload = await self._fetch_fuel_economy_menu("options", make=make, model=model, year=year)
+        return _normalize_options(payload)
+
     async def _load_trim_suggestions(self, *, make: str, model: str, year: str) -> VehicleCatalogOptionsOut:
+        official_options = await self._load_official_trim_variants(make=make, model=model, year=year)
+        if official_options:
+            override = OFFICIAL_TRIM_OVERRIDES.get(_official_trim_override_key(make=make, model=model, year=year))
+            return VehicleCatalogOptionsOut(
+                options=official_options,
+                source="official_trim_override" if override else "epa_fueleconomy",
+                allow_custom=False,
+            )
+
         options = await self._generate_trim_suggestions(make=make, model=model, year=year)
         return VehicleCatalogOptionsOut(
             options=options,
@@ -371,7 +407,7 @@ class VehicleCatalogService:
             try:
                 result = await asyncio.wait_for(
                     client.chat.completions.create(
-                        model=os.getenv("OTDZEN_CATALOG_MODEL", "gpt-4o-mini"),
+                        model=os.getenv("OTDZEN_CATALOG_MODEL", "gpt-5-mini"),
                         temperature=0,
                         response_model=TrimSuggestionResult,
                         messages=[
@@ -401,7 +437,7 @@ class VehicleCatalogService:
         return []
 
     async def _generate_model_suggestions(self, *, make: str, year: str) -> list[str]:
-        if not _truthy_env("OTDZEN_ENABLE_AI_CATALOG_TRIMS", True):
+        if not _truthy_env("OTDZEN_ENABLE_AI_CATALOG_MODELS", True):
             return []
 
         api_key = os.getenv("OPENAI_API_KEY", "").strip()
@@ -419,7 +455,7 @@ class VehicleCatalogService:
             try:
                 result = await asyncio.wait_for(
                     client.chat.completions.create(
-                        model=os.getenv("OTDZEN_CATALOG_MODEL", "gpt-4o-mini"),
+                        model=os.getenv("OTDZEN_CATALOG_MODEL", "gpt-5-mini"),
                         temperature=0,
                         response_model=ModelSuggestionResult,
                         messages=[

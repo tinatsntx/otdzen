@@ -63,6 +63,20 @@ def test_vehicle_catalog_service_does_not_cache_empty_trim_results(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_vehicle_catalog_service_uses_official_trim_override_for_2026_lexus_lx():
+    async def scenario():
+        service = VehicleCatalogService()
+
+        result = await service.list_trims(make="Lexus", model="LX", year="2026")
+
+        assert result.source == "official_trim_override"
+        assert result.allow_custom is False
+        assert "LX 600 Luxury" in result.options
+        assert "LX 700h Ultra Luxury" in result.options
+
+    asyncio.run(scenario())
+
+
 def test_vehicle_catalog_service_falls_back_to_ai_model_suggestions(monkeypatch):
     async def scenario():
         service = VehicleCatalogService()

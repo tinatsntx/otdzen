@@ -337,6 +337,11 @@ class RequestCoverageDealerOut(BaseModel):
     last_activity_at: datetime | None = None
     quote_count: int = 0
     status_reason: str | None = None
+    contact_email_available: bool = False
+    contact_discovery_attempt_count: int = 0
+    contact_discovery_status: str | None = None
+    contact_discovery_attempt_id: int | None = None
+    contact_discovery_last_attempt_at: datetime | None = None
 
 
 class RequestCoverageOut(BaseModel):
@@ -348,6 +353,15 @@ class RequestCoverageOut(BaseModel):
     in_search_area_dealers: int = 0
     exact_inventory_dealers: int = 0
     dealers_contacted: int = 0
+    eligible_email_dealers: int = 0
+    dealers_missing_email: int = 0
+    plan_tier: str | None = None
+    plan_max_dealer_outreach: int = 0
+    remaining_outreach_slots: int = 0
+    coverage_capped: bool = False
+    contact_discovery_queued: int = 0
+    contact_discovery_attempts_started: int = 0
+    contact_discovery_successes: int = 0
     dealers: list[RequestCoverageDealerOut] = Field(default_factory=list)
 
 

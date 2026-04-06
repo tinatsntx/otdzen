@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timedelta
 
 
 def _env_flag(name: str, *, default: bool) -> bool:
@@ -34,6 +35,10 @@ def contact_discovery_kill_switch_enabled() -> bool:
     return _env_flag("OTDZEN_CONTACT_DISCOVERY_KILL_SWITCH", default=False)
 
 
+def contact_discovery_chat_first_enabled() -> bool:
+    return _env_flag("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", default=False)
+
+
 def contact_discovery_chat_fallback_enabled() -> bool:
     return _env_flag("OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK", default=False)
 
@@ -62,9 +67,44 @@ def contact_discovery_trust_threshold() -> float:
     return min(max(_env_float("OTDZEN_CONTACT_DISCOVERY_TRUST_THRESHOLD", default=0.75), 0.0), 1.0)
 
 
+def contact_discovery_email_fallback_enabled() -> bool:
+    return _env_flag("OTDZEN_CONTACT_DISCOVERY_EMAIL_FALLBACK", default=True)
+
+
+def contact_discovery_loop_seconds() -> float:
+    return max(_env_float("OTDZEN_CONTACT_DISCOVERY_LOOP_SECONDS", default=60.0), 15.0)
+
+
+def contact_discovery_batch_size() -> int:
+    return min(max(_env_int("OTDZEN_CONTACT_DISCOVERY_BATCH_SIZE", default=2), 1), 10)
+
+
 def contact_discovery_canary_min_interval_seconds() -> float:
     return max(_env_float("OTDZEN_CONTACT_DISCOVERY_CANARY_MIN_INTERVAL_SECONDS", default=5.0), 0.0)
 
 
 def contact_discovery_canary_domain_cooldown_seconds() -> float:
     return max(_env_float("OTDZEN_CONTACT_DISCOVERY_CANARY_DOMAIN_COOLDOWN_SECONDS", default=3600.0), 0.0)
+
+
+CONTACT_DISCOVERY_COOLDOWNS_DAYS: dict[str, int] = {
+    "captcha_blocked": 30,
+    "requires_login": 14,
+    "phone_required": 14,
+    "no_widget": 14,
+    "widget_load_timeout": 3,
+    "no_agent_available": 3,
+    "redirected_to_form": 7,
+    "anti_bot_suspected": 30,
+    "email_not_provided": 3,
+}
+
+
+def contact_discovery_cooldown_until(status: str | None, finished_at: datetime | None) -> datetime | None:
+    normalized_status = (status or "").strip().lower()
+    if not normalized_status or finished_at is None:
+        return None
+    cooldown_days = CONTACT_DISCOVERY_COOLDOWNS_DAYS.get(normalized_status)
+    if not cooldown_days:
+        return None
+    return finished_at + timedelta(days=cooldown_days)

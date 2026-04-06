@@ -12,15 +12,19 @@ export interface VehicleRequestSummary {
   buyer_id: number;
   purchase_state: string | null;
   search_city?: string | null;
+  registration_state?: string | null;
   make: string;
   model: string;
   trim: string;
   year_range: string | null;
   drivetrain: string | null;
+  color_preferences: string[];
+  option_constraints: string[];
   target_otd: number;
   msrp_cap: number;
   finance_mode: FinanceMode;
   radius_miles: number;
+  notes?: string | null;
   status: string;
   status_note?: string | null;
   dealers_contacted: number;
@@ -89,6 +93,11 @@ export interface RequestCoverageDealerRecord {
   last_activity_at: string | null;
   quote_count: number;
   status_reason: string | null;
+  contact_email_available: boolean;
+  contact_discovery_attempt_count: number;
+  contact_discovery_status: string | null;
+  contact_discovery_attempt_id: number | null;
+  contact_discovery_last_attempt_at: string | null;
 }
 
 export interface RequestCoverageRecord {
@@ -100,6 +109,15 @@ export interface RequestCoverageRecord {
   in_search_area_dealers: number;
   exact_inventory_dealers: number;
   dealers_contacted: number;
+  eligible_email_dealers: number;
+  dealers_missing_email: number;
+  plan_tier: string | null;
+  plan_max_dealer_outreach: number;
+  remaining_outreach_slots: number;
+  coverage_capped: boolean;
+  contact_discovery_queued: number;
+  contact_discovery_attempts_started: number;
+  contact_discovery_successes: number;
   dealers: RequestCoverageDealerRecord[];
 }
 
@@ -330,4 +348,26 @@ export interface StrategyResponse {
   recommended_next_counter: number;
   current_best_clean_otd: number | null;
   explanation: string[];
+}
+
+export interface RequestPricePlanResponse {
+  vehicle_request_id: number;
+  msrp_resolution: {
+    base_msrp: number | null;
+    monroney_total_price: number | null;
+    displayed_dealer_msrp: number | null;
+    credit_program_msrp: number | null;
+    confidence: string;
+  } | null;
+  vehicle_identity_snapshot: {
+    trim_label: string | null;
+    drivetrain: string | null;
+    fuel_type: string | null;
+    confidence: string;
+  } | null;
+  target_price_snapshot: {
+    target_otd: number | null;
+    target_otd_low: number | null;
+    target_otd_high: number | null;
+  } | null;
 }

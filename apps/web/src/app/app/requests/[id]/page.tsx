@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ArrowLeft, CarFront, FileStack, Fingerprint, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
+import ArchiveRequestAction from "@/components/ArchiveRequestAction";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
+import ContactDiscoveryAction from "@/components/ContactDiscoveryAction";
 import MessageReprocessAction from "@/components/MessageReprocessAction";
 import RequestRecoveryPanel from "@/components/RequestRecoveryPanel";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
@@ -12,6 +14,7 @@ import type {
   ConversationRecord,
   MessagingHealthRecord,
   RequestCoverageRecord,
+  RequestPricePlanResponse,
   StrategyResponse,
   VehicleRequestSummary,
 } from "@/lib/types";
@@ -63,6 +66,15 @@ async function getStrategy(id: string) {
   }
 }
 
+async function getRequestPricePlan(id: string) {
+  try {
+    return await fetchApiJson<RequestPricePlanResponse>(`/api/vehicle-requests/${id}/price-plan`);
+  } catch (error) {
+    console.error("Failed to fetch request price plan:", error);
+    return null;
+  }
+}
+
 async function getRequestCoverage(id: string) {
   try {
     return await fetchApiJson<RequestCoverageRecord>(`/api/vehicle-requests/${id}/coverage`);
@@ -96,12 +108,13 @@ export default async function RequestDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [request, conversations, artifacts, compareTable, strategy, coverage, activity, messagingHealth] = await Promise.all([
+  const [request, conversations, artifacts, compareTable, strategy, pricePlan, coverage, activity, messagingHealth] = await Promise.all([
     getRequestDetail(id),
     getRequestConversations(id),
     getRequestArtifacts(id),
     getCompareTable(id),
     getStrategy(id),
+    getRequestPricePlan(id),
     getRequestCoverage(id),
     getRequestActivity(id),
     getMessagingHealth(),
@@ -120,7 +133,15 @@ export default async function RequestDetailPage({
 
   const showRecoveryPanel =
     conversations.length === 0 &&
-    ["needs_dealer_coverage", "sourcing_candidates"].includes(request.status);
+    ["needs_dealer_coverage", "sourcing_candidates"].includes(request.status) &&
+    (!coverage ||
+      (coverage.total_matching_dealers === 0 &&
+        coverage.contact_discovery_queued === 0 &&
+        coverage.contact_discovery_attempts_started === 0));
+  const requestLabel = formatVehicleRequestLabel(request);
+  const resolvedMsrp = resolveDisplayedMsrp(pricePlan);
+  const requestIdentity = pricePlan?.vehicle_identity_snapshot;
+  const targetSnapshot = pricePlan?.target_price_snapshot;
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000 sm:space-y-8">
@@ -139,7 +160,7 @@ export default async function RequestDetailPage({
           </p>
           <h1 className="mb-2 flex items-center gap-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
             <CarFront className="h-7 w-7 text-[var(--brand-teal)] sm:h-8 sm:w-8" />
-            {request.year_range ?? "New"} {request.make} {request.model} {request.trim}
+            {requestLabel}
           </h1>
           <p className="text-base text-slate-300 sm:text-lg">
             Target OTD: <span className="text-white">${request.target_otd.toLocaleString()}</span> | Mode:{" "}
@@ -152,10 +173,63 @@ export default async function RequestDetailPage({
             <p className="mt-2 max-w-3xl text-sm text-slate-300">{request.status_note}</p>
           ) : null}
         </div>
-        <div className="self-start rounded-full border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 px-4 py-2 text-sm font-medium capitalize text-[var(--brand-teal)] md:self-auto">
-          Status: {formatRequestStatusLabel(request.status)}
+        <div className="flex flex-wrap items-center gap-3 md:justify-end">
+          <ArchiveRequestAction requestId={request.id} />
+          <div className="self-start rounded-full border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 px-4 py-2 text-sm font-medium capitalize text-[var(--brand-teal)] md:self-auto">
+            Status: {formatRequestStatusLabel(request.status)}
+          </div>
         </div>
       </header>
+
+      <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-4 backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6">
+        <div className="mb-5 flex items-center gap-3">
+          <div className="rounded-2xl bg-white/5 p-3 text-slate-300">
+            <CarFront className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-xl font-semibold text-white sm:text-2xl">Buyer spec</h2>
+            <p className="text-sm text-slate-400">
+              The exact request OTDZEN is carrying into dealer outreach.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-4">
+          <Metric label="Requested vehicle" value={requestLabel} />
+          <Metric label="Buyer MSRP cap" value={formatMoney(request.msrp_cap)} />
+          <Metric label="Resolved MSRP" value={formatMoney(resolvedMsrp)} />
+          <Metric label="Drivetrain" value={request.drivetrain || requestIdentity?.drivetrain || "Any"} />
+        </div>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
+          <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Requested preferences</p>
+            <div className="mt-3 space-y-3 text-sm text-slate-300">
+              <PreferenceRow label="Colors" value={formatRequestList(request.color_preferences)} />
+              <PreferenceRow label="Option constraints" value={formatRequestList(request.option_constraints)} />
+              <PreferenceRow label="Notes" value={request.notes?.trim() || "None provided"} />
+            </div>
+          </div>
+          <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Pricing context</p>
+            <div className="mt-3 space-y-3 text-sm text-slate-300">
+              <PreferenceRow label="Search area" value={formatRequestSearchArea(request) ?? "Search area not set"} />
+              <PreferenceRow label="Vehicle identity" value={requestIdentity?.trim_label || request.trim || "Not resolved"} />
+              <PreferenceRow
+                label="Target range"
+                value={
+                  targetSnapshot?.target_otd_low !== null &&
+                  targetSnapshot?.target_otd_low !== undefined &&
+                  targetSnapshot?.target_otd_high !== null &&
+                  targetSnapshot?.target_otd_high !== undefined
+                    ? `${formatMoney(targetSnapshot.target_otd_low)} to ${formatMoney(targetSnapshot.target_otd_high)}`
+                    : "Not resolved"
+                }
+              />
+            </div>
+          </div>
+        </div>
+      </section>
 
       {showRecoveryPanel ? (
         <RequestRecoveryPanel
@@ -481,14 +555,26 @@ export default async function RequestDetailPage({
               <>
                 <div className="grid grid-cols-2 gap-3">
                   <Metric label="Matching dealers" value={coverage.total_matching_dealers.toString()} />
+                  <Metric label="Direct email ready" value={coverage.eligible_email_dealers.toString()} />
+                  <Metric label="Missing direct email" value={coverage.dealers_missing_email.toString()} />
                   <Metric label="In preferred market" value={coverage.in_search_area_dealers.toString()} />
                   <Metric label="Exact inventory" value={coverage.exact_inventory_dealers.toString()} />
                   <Metric label="Threads started" value={coverage.dealers_contacted.toString()} />
+                  <Metric label="Website checks queued" value={coverage.contact_discovery_queued.toString()} />
+                  <Metric label="Website checks started" value={coverage.contact_discovery_attempts_started.toString()} />
+                  <Metric label="Website checks succeeded" value={coverage.contact_discovery_successes.toString()} />
+                  <Metric label="Remaining plan slots" value={coverage.remaining_outreach_slots.toString()} />
                 </div>
 
                 {coverage.search_expanded ? (
                   <p className="mt-4 rounded-2xl border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-sm text-amber-100">
                     No matching dealers were found inside the current preferred coverage, so sourcing expanded to the wider dealer set.
+                  </p>
+                ) : null}
+
+                {coverage.coverage_capped ? (
+                  <p className="mt-4 rounded-2xl border border-sky-300/20 bg-sky-300/10 px-4 py-3 text-sm text-sky-100">
+                    {coverage.plan_tier ? `${coverage.plan_tier} plan` : "Current plan"} caps automatic outreach at {coverage.plan_max_dealer_outreach} dealer thread(s). Coverage below now distinguishes between stores that were eligible, stores missing a direct email, and stores where website contact discovery has or has not run.
                   </p>
                 ) : null}
 
@@ -507,6 +593,11 @@ export default async function RequestDetailPage({
                               {entry.dealer.city}, {entry.dealer.state}
                               {entry.within_search_area ? " | Preferred coverage" : " | Expanded coverage"}
                               {formatDealerDistance(entry.approximate_distance_miles)}
+                            </p>
+                            <p className="mt-1 text-xs text-slate-500">
+                              {entry.contact_email_available
+                                ? entry.dealer.contact_email || "Direct email on file"
+                                : "No direct sales email on file yet"}
                             </p>
                           </div>
                           <span className={coverageStatusClassName(entry.outreach_status)}>
@@ -548,11 +639,35 @@ export default async function RequestDetailPage({
                           <p className="mt-3 text-xs leading-6 text-slate-400">{entry.status_reason}</p>
                         ) : null}
 
+                        {(entry.contact_discovery_status ||
+                          entry.contact_discovery_attempt_count > 0 ||
+                          entry.outreach_status.startsWith("contact_discovery_")) ? (
+                          <div className="mt-3 rounded-2xl border border-white/10 bg-black/20 px-3 py-3 text-xs leading-6 text-slate-300">
+                            <p className="font-semibold uppercase tracking-[0.14em] text-slate-400">Website contact discovery</p>
+                            <p className="mt-2">
+                              Status: {formatContactDiscoveryStatusLabel(
+                                entry.contact_discovery_status ??
+                                  (entry.outreach_status === "contact_discovery_queued" ? "queued" : null),
+                              )}
+                              {entry.contact_discovery_attempt_count > 0 ? ` | Attempts ${entry.contact_discovery_attempt_count}` : ""}
+                            </p>
+                            {entry.contact_discovery_last_attempt_at ? (
+                              <p className="mt-1 text-slate-500">
+                                Last attempt {formatTimestamp(entry.contact_discovery_last_attempt_at)}
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : null}
+
                         <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-500">
                           {entry.latest_sent_at ? <span>Last sent {formatTimestamp(entry.latest_sent_at)}</span> : null}
                           {entry.last_activity_at ? <span>Last activity {formatTimestamp(entry.last_activity_at)}</span> : null}
                           {entry.quote_count > 0 ? <span>{entry.quote_count} quote(s)</span> : null}
                         </div>
+
+                        {!entry.contact_email_available ? (
+                          <ContactDiscoveryAction dealerId={entry.dealer.id} requestId={request.id} compact />
+                        ) : null}
                       </article>
                     ))
                   )}
@@ -676,6 +791,15 @@ function ArtifactSection({
   );
 }
 
+function PreferenceRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">{label}</p>
+      <p className="mt-1 leading-7 text-slate-300">{value}</p>
+    </div>
+  );
+}
+
 function MetricCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
@@ -699,6 +823,40 @@ function formatMoney(value: number | null | undefined) {
     return "--";
   }
   return `$${value.toLocaleString()}`;
+}
+
+function resolveDisplayedMsrp(pricePlan: RequestPricePlanResponse | null) {
+  return (
+    pricePlan?.msrp_resolution?.monroney_total_price ??
+    pricePlan?.msrp_resolution?.displayed_dealer_msrp ??
+    pricePlan?.msrp_resolution?.credit_program_msrp ??
+    pricePlan?.msrp_resolution?.base_msrp ??
+    null
+  );
+}
+
+function formatRequestList(values: string[] | null | undefined) {
+  if (!values || values.length === 0) {
+    return "None specified";
+  }
+  return values.join(", ");
+}
+
+function formatVehicleRequestLabel(request: VehicleRequestSummary) {
+  const trim = formatTrimLabel(request.model, request.trim);
+  return [request.year_range ?? "New", request.make, request.model, trim].filter(Boolean).join(" ");
+}
+
+function formatTrimLabel(model: string, trim: string) {
+  const normalizedTrim = trim.trim();
+  if (!normalizedTrim) {
+    return "";
+  }
+  const normalizedModel = model.trim();
+  if (normalizedModel && normalizedTrim.toLowerCase().startsWith(`${normalizedModel.toLowerCase()} `)) {
+    return normalizedTrim.slice(normalizedModel.length).trim();
+  }
+  return normalizedTrim;
 }
 
 function formatTimestamp(value: string | null) {
@@ -729,6 +887,13 @@ function formatCoverageStatusLabel(value: string) {
     dealer_replied: "Dealer replied",
     quote_received: "Quote received",
     thread_started: "Thread started",
+    contact_discovery_queued: "Website-first queued",
+    contact_discovery_needed: "Website check needed",
+    contact_discovery_running: "Website check running",
+    contact_discovery_engaged: "Rep reached in chat",
+    contact_discovery_completed: "Website check complete",
+    contact_discovery_fallback_ready: "Fallback email ready",
+    contact_discovery_blocked: "Website check blocked",
   };
   return labels[value] ?? value.replace(/_/g, " ");
 }
@@ -744,8 +909,31 @@ function coverageStatusClassName(value: string) {
     dealer_replied: "border-emerald-300/20 bg-emerald-300/10 text-emerald-200",
     quote_received: "border-emerald-300/20 bg-emerald-300/10 text-emerald-200",
     thread_started: "border-white/10 bg-black/20 text-slate-300",
+    contact_discovery_queued: "border-slate-300/15 bg-black/20 text-slate-300",
+    contact_discovery_needed: "border-slate-300/15 bg-black/20 text-slate-300",
+    contact_discovery_running: "border-sky-300/20 bg-sky-300/10 text-sky-200",
+    contact_discovery_engaged: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
+    contact_discovery_completed: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
+    contact_discovery_fallback_ready: "border-amber-300/20 bg-amber-300/10 text-amber-100",
+    contact_discovery_blocked: "border-rose-300/20 bg-rose-300/10 text-rose-100",
   };
   return `${base} ${palette[value] ?? palette.thread_started}`;
+}
+
+function formatContactDiscoveryStatusLabel(value: string | null) {
+  if (!value) {
+    return "Not started";
+  }
+  const labels: Record<string, string> = {
+    queued: "Queued",
+    running: "Running",
+    bootstrapped: "Bootstrapped outreach",
+    completed: "Completed",
+    engaged: "Rep reached in chat",
+    discovered_only: "Found contact but held",
+    failed: "Blocked or failed",
+  };
+  return labels[value] ?? value.replace(/_/g, " ");
 }
 
 function formatDealerDistance(value: number | null) {

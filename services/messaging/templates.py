@@ -46,11 +46,26 @@ def render_initial_quote_request(
     if inventory_unit is not None and inventory_unit.vin:
         subject = f"{subject} VIN {inventory_unit.vin}"
 
-    summary_fields = (
+    summary_fields = [
         EmailField(label="Vehicle", value=_inventory_label(request, inventory_unit)),
         EmailField(label="Buyer mode", value=_finance_mode_label(request)),
-        EmailField(label="Requested by", value="OTDZEN Buying Desk"),
-    )
+        EmailField(label="MSRP ceiling", value=_money_label(request.msrp_cap)),
+    ]
+    if request.drivetrain:
+        summary_fields.append(EmailField(label="Drivetrain", value=request.drivetrain))
+    search_area = _search_area_label(request)
+    if search_area:
+        summary_fields.append(EmailField(label="Search area", value=search_area))
+    summary_fields.append(EmailField(label="Requested by", value="OTDZEN Buying Desk"))
+
+    detail_items = [
+        *_request_preference_items(request),
+        *_inventory_context_items(inventory_unit),
+        "Vehicle selling price",
+        "VIN or stock number if it is not already listed",
+        "Doc fee, tax, registration, and any other mandatory fees",
+        "Dealer-installed products, accessories, or conditions tied to the quoted price",
+    ]
     content = EmailTemplateContent(
         template_name="dealer_quote_request_initial",
         subject=subject,
@@ -61,14 +76,9 @@ def render_initial_quote_request(
             "We are comparing clean written offers and keeping the process on email for accuracy and auditability.",
         ),
         summary_title="Request summary",
-        summary_fields=summary_fields,
-        detail_title="Please include",
-        detail_items=(
-            "Vehicle selling price",
-            "VIN or stock number if it is not already listed",
-            "Doc fee, tax, registration, and any other mandatory fees",
-            "Dealer-installed products, accessories, or conditions tied to the quoted price",
-        ),
+        summary_fields=tuple(summary_fields),
+        detail_title="Buyer requirements and quote checklist",
+        detail_items=tuple(detail_items),
         action_text=(
             "If any discount depends on financing, trade, lease structure, or another condition, please call that out clearly in writing."
         ),
@@ -216,7 +226,7 @@ def render_hold_notice(
 
 
 def _request_label(request: VehicleRequest) -> str:
-    trim = (request.trim or "").strip()
+    trim = _display_trim_label(request.model, request.trim)
     return " ".join(
         token
         for token in [request.year_range, request.make, request.model, trim]
@@ -241,3 +251,63 @@ def _finance_mode_label(request: VehicleRequest) -> str:
     if request.finance_mode.value == "cash":
         return "Cash buyer"
     return request.finance_mode.value.replace("_", " ").title()
+
+
+def _display_trim_label(model: str | None, trim: str | None) -> str:
+    normalized_model = " ".join((model or "").strip().split())
+    normalized_trim = " ".join((trim or "").strip().split())
+    if not normalized_trim:
+        return ""
+    if normalized_model and normalized_trim.casefold().startswith(f"{normalized_model.casefold()} "):
+        return normalized_trim[len(normalized_model) :].strip()
+    return normalized_trim
+
+
+def _money_label(value: float | int | None) -> str:
+    if value is None:
+        return "Not specified"
+    return f"${float(value):,.0f}"
+
+
+def _search_area_label(request: VehicleRequest) -> str | None:
+    city = " ".join((getattr(request, "search_city", "") or "").strip().split())
+    state = " ".join((getattr(request, "purchase_state", "") or "").strip().split())
+    radius = int(getattr(request, "radius_miles", 0) or 0)
+    if city and state and radius > 0:
+        return f"{city}, {state} within about {radius} miles"
+    if city and state:
+        return f"{city}, {state}"
+    if state and radius > 0:
+        return f"{state} within about {radius} miles"
+    if state:
+        return state
+    return None
+
+
+def _request_preference_items(request: VehicleRequest) -> list[str]:
+    items: list[str] = []
+    colors = [item.strip() for item in (getattr(request, "color_preferences", None) or []) if item and item.strip()]
+    if colors:
+        items.append(f"Preferred colors: {', '.join(colors)}")
+    option_constraints = [
+        item.strip() for item in (getattr(request, "option_constraints", None) or []) if item and item.strip()
+    ]
+    if option_constraints:
+        items.append(f"Required details or constraints: {', '.join(option_constraints)}")
+    notes = " ".join((getattr(request, "notes", "") or "").strip().split())
+    if notes:
+        items.append(f"Buyer notes: {notes}")
+    return items
+
+
+def _inventory_context_items(inventory_unit: InventoryUnit | None) -> list[str]:
+    if inventory_unit is None:
+        return []
+    items: list[str] = []
+    if inventory_unit.msrp is not None:
+        items.append(f"Observed website MSRP: {_money_label(inventory_unit.msrp)}")
+    if inventory_unit.advertised_price is not None:
+        items.append(f"Observed advertised price: {_money_label(inventory_unit.advertised_price)}")
+    if inventory_unit.listing_url:
+        items.append(f"Listing URL: {inventory_unit.listing_url}")
+    return items

@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { Sparkles } from "lucide-react";
 import ApprovalCard from "@/components/ApprovalCard";
+import ArchiveRequestAction from "@/components/ArchiveRequestAction";
 import RequestBootstrapAction from "@/components/RequestBootstrapAction";
 import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
@@ -389,13 +390,15 @@ function RequestCard({
   request: VehicleRequestSummary;
   operatorMode: boolean;
 }) {
+  const requestLabel = formatVehicleRequestLabel(request);
+
   return (
     <Surface tone="muted" padding="md" className="rounded-[1.5rem]">
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-3">
             <h3 className="text-xl font-semibold text-[var(--brand-navy)]">
-              {request.year_range ?? "New"} {request.make} {request.model} {request.trim}
+              {requestLabel}
             </h3>
             <StatusChip tone="info">{formatRequestStatusLabel(request.status)}</StatusChip>
           </div>
@@ -410,6 +413,7 @@ function RequestCard({
           <ButtonLink href={`/app/requests/${request.id}`} tone="secondary" size="sm">
             Open request
           </ButtonLink>
+          <ArchiveRequestAction requestId={request.id} compact />
           {!operatorMode ? (
             <ButtonLink href="/app/compare" size="sm">
               Compare
@@ -492,4 +496,21 @@ function formatMoney(value: number | null | undefined) {
     return "--";
   }
   return `$${value.toLocaleString()}`;
+}
+
+function formatVehicleRequestLabel(request: VehicleRequestSummary) {
+  const trim = formatTrimLabel(request.model, request.trim);
+  return [request.year_range ?? "New", request.make, request.model, trim].filter(Boolean).join(" ");
+}
+
+function formatTrimLabel(model: string, trim: string) {
+  const normalizedTrim = trim.trim();
+  if (!normalizedTrim) {
+    return "";
+  }
+  const normalizedModel = model.trim();
+  if (normalizedModel && normalizedTrim.toLowerCase().startsWith(`${normalizedModel.toLowerCase()} `)) {
+    return normalizedTrim.slice(normalizedModel.length).trim();
+  }
+  return normalizedTrim;
 }

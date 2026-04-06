@@ -20,7 +20,7 @@ from packages.db.models import (
     VehicleRequest,
     WebchatTranscript,
 )
-from services.api.main import app
+from services.api.main import app, run_contact_discovery_queue_iteration
 from services.messaging.webchat_discovery.extraction import choose_best_email, extract_emails_from_text
 from services.messaging.webchat_discovery import runner as discovery_runner
 from services.messaging.webchat_discovery.models import (
@@ -220,6 +220,59 @@ def test_contact_discovery_webchat_result_bootstraps_email(monkeypatch):
                 assert len(evidence) >= 2
         finally:
             app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_contact_discovery_queue_iteration_runs_pending_chat_first_candidate(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def fake_execute_contact_discovery_run(db, **kwargs):
+            dealer = kwargs["dealer"]
+            vehicle_request = kwargs["vehicle_request"]
+            await db.flush()
+            return {
+                "attempt": {
+                    "status": "chat_engaged",
+                    "bootstrap_status": "chat_only",
+                },
+                "contact_point": None,
+                "conversation": None,
+                "draft_message": None,
+                "auto_sent": False,
+                "send_error": None,
+                "reused_cooldown": False,
+            }
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_contact_discovery_request(session, existing_dealer_email="sales@citytoyota.com")
+                request = await session.get(VehicleRequest, 1)
+                if request is not None:
+                    request.status = RequestStatus.SOURCING
+                await session.commit()
+
+            monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", "true")
+            monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+            monkeypatch.setattr("services.api.main.execute_contact_discovery_run", fake_execute_contact_discovery_run)
+
+            async with session_factory() as session:
+                result = await run_contact_discovery_queue_iteration(session, request=None, max_runs=1)
+
+            assert result["queued_candidates"] == 1
+            assert result["runs_started"] == 1
+            assert result["failures"] == 0
+        finally:
             await engine.dispose()
 
     asyncio.run(scenario())
