@@ -209,6 +209,36 @@ def test_goto_with_http_fallback_for_https_transport_errors():
     assert final_url == "http://dealer.example"
 
 
+def test_goto_with_timeout_reuses_partially_loaded_page():
+    class FakeLocator:
+        async def inner_text(self, timeout: int = 0) -> str:
+            return "Dealer homepage"
+
+    class FakePage:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+            self.url: str | None = "https://www.parkplacelexusgrapevine.com/"
+
+        async def goto(self, url: str, wait_until: str = "domcontentloaded") -> None:
+            self.calls.append(url)
+            raise RuntimeError(f"Page.goto: Timeout 30000ms exceeded at {url}")
+
+        async def evaluate(self, script: str) -> str:
+            return "interactive"
+
+        def locator(self, selector: str) -> FakeLocator:
+            assert selector == "body"
+            return FakeLocator()
+
+    page = FakePage()
+    final_url = asyncio.run(
+        discovery_runner._goto_with_scheme_fallback(page, "https://parkplacelexusgrapevine.com")
+    )
+
+    assert page.calls == ["https://parkplacelexusgrapevine.com"]
+    assert final_url == "https://www.parkplacelexusgrapevine.com/"
+
+
 def test_contact_discovery_policy_blocks_direct_buyer_email_alias():
     decision = asyncio.run(
         policy_service.evaluate_contact_discovery(

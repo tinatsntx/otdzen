@@ -409,6 +409,16 @@ def _canonical_chat_url(url: str | None) -> str:
     return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{path}"
 
 
+def _same_chat_host(left_url: str | None, right_url: str | None) -> bool:
+    left_host = urlparse((left_url or "").strip()).netloc.lower()
+    right_host = urlparse((right_url or "").strip()).netloc.lower()
+    if not left_host or not right_host:
+        return False
+    left_naked = left_host[4:] if left_host.startswith("www.") else left_host
+    right_naked = right_host[4:] if right_host.startswith("www.") else right_host
+    return left_naked == right_naked
+
+
 def _chat_host_candidates(*urls: str) -> list[str]:
     hosts: list[str] = []
     for raw_url in urls:
@@ -560,6 +570,29 @@ async def _goto_with_scheme_fallback(page: Any, url: str) -> str:
         await page.goto(url, wait_until="domcontentloaded")
         return page.url or url
     except Exception as exc:
+        if "timeout" in str(exc).lower() and _same_chat_host(page.url, url):
+            try:
+                ready_state = await page.evaluate("() => document.readyState")
+            except Exception:
+                ready_state = ""
+            try:
+                body_text = ((await page.locator("body").inner_text(timeout=1000)) or "").strip()
+            except Exception:
+                body_text = ""
+            if ready_state in {"interactive", "complete"} or body_text:
+                logger.info(
+                    "contact_discovery.goto_timeout_reused %s",
+                    json.dumps(
+                        {
+                            "entry_url": url,
+                            "final_url": page.url or url,
+                            "ready_state": ready_state,
+                            "body_text_length": len(body_text),
+                        },
+                        sort_keys=True,
+                    ),
+                )
+                return page.url or url
         fallback_url = _http_fallback_url(url, exc)
         if fallback_url is None:
             raise
