@@ -686,7 +686,37 @@ def test_source_dealers_chat_first_falls_back_to_direct_email_after_captcha_bloc
                         final_url="https://planohonda.com",
                         started_at=datetime.utcnow(),
                         finished_at=datetime.utcnow(),
-                        artifact_bundle_id="contact-discovery-test",
+                        artifact_bundle_id="contact-discovery-test-1",
+                        bootstrap_status="not_bootstrapped",
+                    )
+                )
+                session.add(
+                    ContactDiscoveryAttempt(
+                        buyer_id=buyer.id,
+                        vehicle_request_id=request.id,
+                        dealer_id=dealer.id,
+                        discovery_channel="webchat",
+                        status="captcha_blocked",
+                        entry_url="https://planohonda.com",
+                        final_url="https://planohonda.com",
+                        started_at=datetime.utcnow(),
+                        finished_at=datetime.utcnow(),
+                        artifact_bundle_id="contact-discovery-test-2",
+                        bootstrap_status="not_bootstrapped",
+                    )
+                )
+                session.add(
+                    ContactDiscoveryAttempt(
+                        buyer_id=buyer.id,
+                        vehicle_request_id=request.id,
+                        dealer_id=dealer.id,
+                        discovery_channel="webchat",
+                        status="captcha_blocked",
+                        entry_url="https://planohonda.com",
+                        final_url="https://planohonda.com",
+                        started_at=datetime.utcnow(),
+                        finished_at=datetime.utcnow(),
+                        artifact_bundle_id="contact-discovery-test-3",
                         bootstrap_status="not_bootstrapped",
                     )
                 )
@@ -709,6 +739,85 @@ def test_source_dealers_chat_first_falls_back_to_direct_email_after_captcha_bloc
 
     monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", "true")
     monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_EMAIL_FALLBACK", "true")
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_MIN_ATTEMPTS_BEFORE_EMAIL_FALLBACK", "3")
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+    monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
+    asyncio.run(scenario())
+
+
+def test_source_dealers_chat_first_keeps_queue_before_captcha_fallback_threshold(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    search_city="Dallas",
+                    make="Honda",
+                    model="Accord",
+                    trim="Hybrid Touring",
+                    year_range="2026",
+                    drivetrain="FWD",
+                    msrp_cap=43000,
+                    target_otd=41500,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                dealer = Dealer(
+                    rooftop_name="Plano Honda",
+                    group_name="North Texas Auto",
+                    state="TX",
+                    city="Plano",
+                    franchise_brand="Honda of Plano",
+                    primary_domain="planohonda.com",
+                    contact_email="internet.sales@planohonda.com",
+                    response_score=0.7,
+                    active=True,
+                )
+                session.add_all([buyer, request, dealer])
+                await session.flush()
+                session.add(
+                    ContactDiscoveryAttempt(
+                        buyer_id=buyer.id,
+                        vehicle_request_id=request.id,
+                        dealer_id=dealer.id,
+                        discovery_channel="webchat",
+                        status="captcha_blocked",
+                        entry_url="https://planohonda.com",
+                        final_url="https://planohonda.com",
+                        started_at=datetime.utcnow(),
+                        finished_at=datetime.utcnow(),
+                        artifact_bundle_id="contact-discovery-test",
+                        bootstrap_status="not_bootstrapped",
+                    )
+                )
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+                await session.commit()
+
+                conversation_result = await session.execute(select(Conversation).order_by(Conversation.id.asc()))
+                conversations = conversation_result.scalars().all()
+                refreshed_request = await session.get(VehicleRequest, request.id)
+
+                assert bootstrapped_count == 0
+                assert conversations == []
+                assert refreshed_request is not None
+                assert refreshed_request.status == RequestStatus.SOURCING
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", "true")
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_EMAIL_FALLBACK", "true")
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_MIN_ATTEMPTS_BEFORE_EMAIL_FALLBACK", "3")
     monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
     monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
     asyncio.run(scenario())

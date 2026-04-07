@@ -98,6 +98,11 @@ export interface RequestCoverageDealerRecord {
   contact_discovery_status: string | null;
   contact_discovery_attempt_id: number | null;
   contact_discovery_last_attempt_at: string | null;
+  contact_discovery_failure_reason: string | null;
+  contact_discovery_chat_opened: boolean;
+  contact_discovery_sent_prompt_count: number;
+  contact_discovery_dealer_reply_count: number;
+  contact_discovery_available: boolean;
 }
 
 export interface RequestCoverageRecord {

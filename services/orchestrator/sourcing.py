@@ -38,6 +38,7 @@ from services.messaging.webchat_discovery.controls import (
     contact_discovery_chat_first_enabled,
     contact_discovery_cooldown_until,
     contact_discovery_email_fallback_enabled,
+    contact_discovery_min_attempts_before_email_fallback,
 )
 from services.messaging.webchat_discovery.models import (
     CONTACT_DISCOVERY_CHAT_ENGAGED,
@@ -368,6 +369,30 @@ async def _load_latest_contact_discovery_attempts(
     return latest_by_dealer
 
 
+async def _load_contact_discovery_attempt_counts(
+    db: AsyncSession,
+    *,
+    vehicle_request_id: int,
+    dealer_ids: list[int],
+) -> dict[int, int]:
+    if not dealer_ids:
+        return {}
+
+    result = await db.execute(
+        select(ContactDiscoveryAttempt.dealer_id, func.count(ContactDiscoveryAttempt.id))
+        .where(
+            ContactDiscoveryAttempt.vehicle_request_id == vehicle_request_id,
+            ContactDiscoveryAttempt.dealer_id.in_(dealer_ids),
+        )
+        .group_by(ContactDiscoveryAttempt.dealer_id)
+    )
+    return {
+        int(dealer_id): int(attempt_count or 0)
+        for dealer_id, attempt_count in result.all()
+        if dealer_id is not None
+    }
+
+
 async def _load_bootstrap_contact_points(
     db: AsyncSession,
     *,
@@ -404,10 +429,20 @@ def decide_dealer_outreach(
     *,
     dealer: Dealer,
     latest_attempt: ContactDiscoveryAttempt | None,
+    attempt_count: int,
     bootstrap_contact_point: DealerContactPoint | None,
     now: datetime,
 ) -> DealerOutreachDecision:
     direct_email = _normalize_email(dealer.contact_email)
+    min_attempts_before_fallback = contact_discovery_min_attempts_before_email_fallback()
+
+    def direct_email_fallback_allowed() -> bool:
+        return bool(
+            contact_discovery_email_fallback_enabled()
+            and direct_email
+            and attempt_count >= min_attempts_before_fallback
+        )
+
     if bootstrap_contact_point is not None:
         contact_email = _normalize_email(bootstrap_contact_point.contact_value)
         if contact_email:
@@ -440,7 +475,8 @@ def decide_dealer_outreach(
                     queue_reason="contact_discovery_running",
                 )
             if latest_attempt.contact_point_id is not None and bootstrap_contact_point is None:
-                if contact_discovery_email_fallback_enabled() and direct_email:
+                cooldown_until = contact_discovery_cooldown_until(latest_attempt.status, latest_attempt.finished_at)
+                if direct_email_fallback_allowed():
                     return DealerOutreachDecision(
                         email_address=direct_email,
                         contact_point=None,
@@ -452,7 +488,7 @@ def decide_dealer_outreach(
                     email_address=None,
                     contact_point=None,
                     bootstrap_reason=None,
-                    run_contact_discovery_now=False,
+                    run_contact_discovery_now=cooldown_until is None or cooldown_until <= now,
                     queue_reason="contact_discovery_discovered_only",
                 )
             if latest_status == CONTACT_DISCOVERY_CHAT_ENGAGED:
@@ -466,6 +502,14 @@ def decide_dealer_outreach(
                 )
             if latest_status in CONTACT_DISCOVERY_FAILURE_STATUSES:
                 cooldown_until = contact_discovery_cooldown_until(latest_attempt.status, latest_attempt.finished_at)
+                if direct_email_fallback_allowed():
+                    return DealerOutreachDecision(
+                        email_address=direct_email,
+                        contact_point=None,
+                        bootstrap_reason=f"fallback_direct_email_after_{latest_status}",
+                        run_contact_discovery_now=False,
+                        queue_reason=None,
+                    )
                 if latest_status in CHAT_FIRST_RETRY_STATUSES:
                     return DealerOutreachDecision(
                         email_address=None,
@@ -473,14 +517,6 @@ def decide_dealer_outreach(
                         bootstrap_reason=None,
                         run_contact_discovery_now=cooldown_until is None or cooldown_until <= now,
                         queue_reason=f"contact_discovery_{latest_status or 'retry'}",
-                    )
-                if contact_discovery_email_fallback_enabled() and direct_email:
-                    return DealerOutreachDecision(
-                        email_address=direct_email,
-                        contact_point=None,
-                        bootstrap_reason=f"fallback_direct_email_after_{latest_status}",
-                        run_contact_discovery_now=False,
-                        queue_reason=None,
                     )
                 return DealerOutreachDecision(
                     email_address=None,
@@ -553,6 +589,11 @@ async def load_pending_contact_discovery_candidates(
             vehicle_request_id=vehicle_request.id,
             dealer_ids=dealer_ids,
         )
+        attempt_counts = await _load_contact_discovery_attempt_counts(
+            db,
+            vehicle_request_id=vehicle_request.id,
+            dealer_ids=dealer_ids,
+        )
         bootstrap_contact_points = await _load_bootstrap_contact_points(db, dealer_ids=dealer_ids)
         now = datetime.utcnow()
 
@@ -564,13 +605,13 @@ async def load_pending_contact_discovery_candidates(
             decision = decide_dealer_outreach(
                 dealer=dealer,
                 latest_attempt=latest_attempt,
+                attempt_count=attempt_counts.get(dealer.id, 0),
                 bootstrap_contact_point=bootstrap_contact_points.get(dealer.id),
                 now=now,
             )
-            if dealer.id in existing_dealer_ids and (
-                latest_attempt is None
-                or (latest_attempt.status or "").strip().lower() not in CHAT_FIRST_RETRY_STATUSES
-            ):
+            if dealer.id in existing_dealer_ids and latest_attempt is None:
+                continue
+            if dealer.id in existing_dealer_ids and not decision.run_contact_discovery_now:
                 continue
             if not decision.run_contact_discovery_now:
                 continue
@@ -744,6 +785,11 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
         vehicle_request_id=request.id,
         dealer_ids=dealer_ids,
     )
+    attempt_counts = await _load_contact_discovery_attempt_counts(
+        db,
+        vehicle_request_id=request.id,
+        dealer_ids=dealer_ids,
+    )
     bootstrap_contact_points = await _load_bootstrap_contact_points(db, dealer_ids=dealer_ids)
     now = datetime.utcnow()
 
@@ -772,6 +818,7 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
         decision = decide_dealer_outreach(
             dealer=dealer,
             latest_attempt=latest_attempts.get(dealer.id),
+            attempt_count=attempt_counts.get(dealer.id, 0),
             bootstrap_contact_point=bootstrap_contact_points.get(dealer.id),
             now=now,
         )

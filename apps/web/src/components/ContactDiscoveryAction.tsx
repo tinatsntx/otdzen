@@ -33,14 +33,14 @@ export default function ContactDiscoveryAction({
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as { detail?: string } | null
         setStatus("idle")
-        setError(payload?.detail ?? "Failed to start website contact discovery.")
+        setError(payload?.detail ?? "Failed to retry website chat.")
         return
       }
       window.location.reload()
     } catch (caughtError) {
       console.error(caughtError)
       setStatus("idle")
-      setError("Failed to start website contact discovery.")
+      setError("Failed to retry website chat.")
     }
   }
 
@@ -53,7 +53,7 @@ export default function ContactDiscoveryAction({
       {error ? <p className="text-xs text-rose-300">{error}</p> : null}
       <button onClick={handleRun} disabled={status !== "idle"} className={buttonClassName}>
         {status === "working" ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessagesSquare className="h-4 w-4" />}
-        Check website chat
+        Retry website chat
       </button>
     </div>
   )

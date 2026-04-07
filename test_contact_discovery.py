@@ -397,6 +397,52 @@ def test_contact_discovery_queue_iteration_runs_pending_chat_first_candidate(mon
     asyncio.run(scenario())
 
 
+def test_contact_discovery_queue_iteration_counts_failed_attempt_statuses(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def fake_execute_contact_discovery_run(db, request, buyer, vehicle_request, dealer, run_request):
+            return {
+                "attempt": {
+                    "status": "no_widget",
+                    "bootstrap_status": "not_bootstrapped",
+                },
+                "contact_point": None,
+                "conversation": None,
+                "draft_message": None,
+                "auto_sent": False,
+                "send_error": None,
+                "reused_cooldown": False,
+            }
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_contact_discovery_request(session, existing_dealer_email="sales@citytoyota.com")
+                request = await session.get(VehicleRequest, 1)
+                if request is not None:
+                    request.status = RequestStatus.SOURCING
+                await session.commit()
+
+            monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", "true")
+            monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+            monkeypatch.setattr("services.api.main.execute_contact_discovery_run", fake_execute_contact_discovery_run)
+
+            async with session_factory() as session:
+                result = await run_contact_discovery_queue_iteration(session, request=None, max_runs=1)
+
+            assert result["queued_candidates"] == 1
+            assert result["runs_started"] == 1
+            assert result["failures"] == 1
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_contact_discovery_low_trust_email_stays_discovered_only(monkeypatch):
     async def scenario():
         engine = create_async_engine(

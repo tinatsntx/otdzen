@@ -6,7 +6,7 @@ services:
     region: oregon
     branch: main
     autoDeploy: true
-    buildCommand: pip install -r requirements.txt && python -m playwright install chromium
+    buildCommand: pip install -r requirements.txt && PLAYWRIGHT_BROWSERS_PATH=0 python -m playwright install chromium-headless-shell chromium
     startCommand: alembic upgrade head && uvicorn services.api.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
@@ -56,22 +56,26 @@ services:
         value: "true"
       - key: OTDZEN_CONTACT_DISCOVERY_EMAIL_FALLBACK
         value: "true"
+      - key: OTDZEN_CONTACT_DISCOVERY_MIN_ATTEMPTS_BEFORE_EMAIL_FALLBACK
+        value: "3"
       - key: OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK
         value: "true"
       - key: OTDZEN_ENABLE_WEBCHAT_REP_CHAT
         value: "true"
       - key: OTDZEN_CONTACT_DISCOVERY_WIDGET_WAIT_SECONDS
-        value: "10"
-      - key: OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS
         value: "15"
+      - key: OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS
+        value: "45"
       - key: OTDZEN_CONTACT_DISCOVERY_MAX_CHAT_TURNS
-        value: "4"
+        value: "3"
+      - key: PLAYWRIGHT_BROWSERS_PATH
+        value: "0"
       - key: OTDZEN_CONTACT_DISCOVERY_LOOP_SECONDS
         value: "60"
       - key: OTDZEN_CONTACT_DISCOVERY_BATCH_SIZE
         value: "2"
       - key: OTDZEN_PLAYWRIGHT_AUTO_INSTALL
-        value: "true"
+        value: "false"
       - key: OTDZEN_SMTP_HOST
         sync: false
       - key: OTDZEN_SMTP_PORT
@@ -128,7 +132,7 @@ services:
     region: oregon
     branch: main
     autoDeploy: true
-    buildCommand: pip install -r requirements.txt && python -m playwright install chromium
+    buildCommand: pip install -r requirements.txt && PLAYWRIGHT_BROWSERS_PATH=0 python -m playwright install chromium-headless-shell chromium
     startCommand: python -m apps.worker.main
     envVars:
       - key: PYTHON_VERSION
@@ -160,13 +164,15 @@ services:
       - key: OTDZEN_WORKER_ENABLE_CONTACT_DISCOVERY
         value: "true"
       - key: OTDZEN_PLAYWRIGHT_AUTO_INSTALL
-        value: "true"
+        value: "false"
       - key: OTDZEN_CONTACT_DISCOVERY_KILL_SWITCH
         value: "false"
       - key: OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST
         value: "true"
       - key: OTDZEN_CONTACT_DISCOVERY_EMAIL_FALLBACK
         value: "true"
+      - key: OTDZEN_CONTACT_DISCOVERY_MIN_ATTEMPTS_BEFORE_EMAIL_FALLBACK
+        value: "3"
       - key: OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK
         value: "true"
       - key: OTDZEN_ENABLE_WEBCHAT_REP_CHAT
@@ -176,11 +182,13 @@ services:
       - key: OTDZEN_CONTACT_DISCOVERY_TRUST_THRESHOLD
         value: "0.75"
       - key: OTDZEN_CONTACT_DISCOVERY_WIDGET_WAIT_SECONDS
-        value: "10"
-      - key: OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS
         value: "15"
+      - key: OTDZEN_CONTACT_DISCOVERY_REPLY_TIMEOUT_SECONDS
+        value: "45"
       - key: OTDZEN_CONTACT_DISCOVERY_MAX_CHAT_TURNS
-        value: "4"
+        value: "3"
+      - key: PLAYWRIGHT_BROWSERS_PATH
+        value: "0"
       - key: OTDZEN_CONTACT_DISCOVERY_LOOP_SECONDS
         value: "60"
       - key: OTDZEN_CONTACT_DISCOVERY_BATCH_SIZE

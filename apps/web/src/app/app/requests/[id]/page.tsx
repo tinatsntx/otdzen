@@ -13,6 +13,7 @@ import type {
   CompareBoardRow,
   ConversationRecord,
   MessagingHealthRecord,
+  RequestCoverageDealerRecord,
   RequestCoverageRecord,
   RequestPricePlanResponse,
   StrategyResponse,
@@ -662,6 +663,9 @@ export default async function RequestDetailPage({
                                 Last attempt {formatTimestamp(entry.contact_discovery_last_attempt_at)}
                               </p>
                             ) : null}
+                            {describeContactDiscoveryProgress(entry) ? (
+                              <p className="mt-2 text-slate-300">{describeContactDiscoveryProgress(entry)}</p>
+                            ) : null}
                           </div>
                         ) : null}
 
@@ -671,7 +675,7 @@ export default async function RequestDetailPage({
                           {entry.quote_count > 0 ? <span>{entry.quote_count} quote(s)</span> : null}
                         </div>
 
-                        {!entry.contact_email_available ? (
+                        {entry.contact_discovery_available && entry.quote_count === 0 ? (
                           <ContactDiscoveryAction dealerId={entry.dealer.id} requestId={request.id} compact />
                         ) : null}
                       </article>
@@ -1153,6 +1157,16 @@ function formatContactDiscoveryStatusLabel(value: string | null) {
     failed: "Blocked or failed",
   };
   return labels[value] ?? value.replace(/_/g, " ");
+}
+
+function describeContactDiscoveryProgress(entry: RequestCoverageDealerRecord) {
+  if (entry.contact_discovery_chat_opened && entry.contact_discovery_sent_prompt_count > 0) {
+    if (entry.contact_discovery_dealer_reply_count > 0) {
+      return `OTDZEN opened the website chat, sent ${entry.contact_discovery_sent_prompt_count} prompt(s), and captured ${entry.contact_discovery_dealer_reply_count} dealer repl${entry.contact_discovery_dealer_reply_count === 1 ? "y" : "ies"}.`;
+    }
+    return `OTDZEN opened the website chat and sent ${entry.contact_discovery_sent_prompt_count} prompt(s), but no dealer reply was captured before the attempt ended.`;
+  }
+  return entry.contact_discovery_failure_reason;
 }
 
 function formatDealerDistance(value: number | null) {

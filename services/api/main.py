@@ -160,6 +160,7 @@ from services.messaging.webchat_discovery.controls import (
     contact_discovery_cooldown_until as contact_discovery_cooldown_deadline,
     contact_discovery_kill_switch_enabled,
     contact_discovery_max_chat_turns,
+    contact_discovery_min_attempts_before_email_fallback,
     contact_discovery_rep_chat_enabled,
     contact_discovery_reply_timeout_seconds,
     contact_discovery_trust_threshold,
@@ -170,6 +171,7 @@ from services.messaging.webchat_discovery.models import (
     CONTACT_DISCOVERY_ANTI_BOT_SUSPECTED,
     CONTACT_DISCOVERY_CAPTCHA_BLOCKED,
     CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED,
+    CONTACT_DISCOVERY_FAILURE_STATUSES,
     CONTACT_DISCOVERY_FOUND_EMAIL,
     CONTACT_DISCOVERY_NO_AGENT_AVAILABLE,
     CONTACT_DISCOVERY_NO_WIDGET,
@@ -937,6 +939,7 @@ async def serialize_vehicle_request_summary(
         effective_status == RequestStatus.SOURCING
         and dealers_contacted == 0
         and coverage.matching_dealer_count > 0
+        and not contact_discovery_chat_first_enabled()
     )
     serialized_request["best_otd"] = await request_best_otd(db, vehicle_request.id)
     serialized_request["best_clean_otd"] = await request_best_clean_otd(db, vehicle_request.id)
@@ -976,6 +979,29 @@ def has_usable_contact_email(value: str | None) -> bool:
     return "@" in normalized
 
 
+def _contact_discovery_metrics(attempt: ContactDiscoveryAttempt | None) -> dict[str, Any]:
+    if attempt is None:
+        return {}
+    metrics = attempt.metrics_json
+    return metrics if isinstance(metrics, dict) else {}
+
+
+def _contact_discovery_metric_int(metrics: dict[str, Any], key: str) -> int:
+    raw_value = metrics.get(key)
+    try:
+        return max(int(raw_value or 0), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _contact_discovery_prompt_progress(attempt: ContactDiscoveryAttempt | None) -> tuple[bool, int, int]:
+    metrics = _contact_discovery_metrics(attempt)
+    chat_opened = bool(metrics.get("chat_opened"))
+    sent_prompt_count = _contact_discovery_metric_int(metrics, "outbound_message_count")
+    dealer_reply_count = _contact_discovery_metric_int(metrics, "dealer_reply_count")
+    return chat_opened, sent_prompt_count, dealer_reply_count
+
+
 def coverage_contact_discovery_status(
     latest_attempt: ContactDiscoveryAttempt | None,
 ) -> tuple[str | None, str | None]:
@@ -984,10 +1010,19 @@ def coverage_contact_discovery_status(
 
     latest_status = (latest_attempt.status or "").strip().lower()
     bootstrap_status = (latest_attempt.bootstrap_status or "").strip().lower()
+    chat_opened, sent_prompt_count, dealer_reply_count = _contact_discovery_prompt_progress(latest_attempt)
     if latest_status == "running":
         return "running", "Website contact discovery is in progress for this dealer."
-    if latest_status == CONTACT_DISCOVERY_CHAT_ENGAGED:
-        return "engaged", "Website chat reached a live rep, but no direct email was captured yet."
+    if latest_status == CONTACT_DISCOVERY_CHAT_ENGAGED or (chat_opened and sent_prompt_count > 0):
+        if dealer_reply_count > 0:
+            return (
+                "engaged",
+                f"Website chat opened and exchanged {sent_prompt_count} OTDZEN prompt(s) with {dealer_reply_count} dealer repl{'y' if dealer_reply_count == 1 else 'ies'}, but no direct email was captured yet.",
+            )
+        return (
+            "engaged",
+            f"Website chat opened and OTDZEN sent {sent_prompt_count} prompt(s), but no dealer reply was captured before the attempt ended.",
+        )
     if latest_attempt.contact_point_id and bootstrap_status.startswith("bootstrapped"):
         return "bootstrapped", "Website contact discovery found a trusted contact route and started outreach."
     if latest_attempt.contact_point_id or latest_status == "succeeded":
@@ -1022,9 +1057,11 @@ def auto_contact_discovery_outreach_status(
     *,
     dealer: Dealer,
     latest_attempt: ContactDiscoveryAttempt | None,
+    attempt_count: int,
 ) -> tuple[str, str]:
     discovery_status, discovery_reason = coverage_contact_discovery_status(latest_attempt)
     direct_email = has_usable_contact_email(dealer.contact_email)
+    min_attempts_before_fallback = contact_discovery_min_attempts_before_email_fallback()
     if discovery_status == "running":
         return "contact_discovery_running", discovery_reason or "Website-first sourcing is currently checking this dealer."
     if discovery_status == "engaged":
@@ -1036,6 +1073,12 @@ def auto_contact_discovery_outreach_status(
         return "contact_discovery_engaged", discovery_reason or "Website chat reached a live rep."
     if discovery_status == "bootstrapped":
         return "contact_discovery_completed", discovery_reason or "Website contact discovery already found a contact route."
+    if discovery_status in {"discovered_only", "failed"} and attempt_count < min_attempts_before_fallback:
+        attempt_label = f"attempt {attempt_count} of {min_attempts_before_fallback}" if attempt_count > 0 else "initial pass"
+        return (
+            "contact_discovery_queued",
+            f"Website-first sourcing is still retrying live dealer chat before email fallback is allowed ({attempt_label}).",
+        )
     if discovery_status == "discovered_only":
         if direct_email:
             return (
@@ -1160,6 +1203,8 @@ async def build_request_coverage_payload(
             default=None,
         )
         latest_attempt = latest_contact_attempt_by_dealer.get(dealer.id)
+        attempt_count = len(contact_attempts_by_dealer.get(dealer.id, []))
+        chat_opened, sent_prompt_count, dealer_reply_count = _contact_discovery_prompt_progress(latest_attempt)
         discovery_status, _ = coverage_contact_discovery_status(latest_attempt)
         if conversation is not None or entry is not None:
             status, reason = coverage_outreach_status(
@@ -1187,6 +1232,7 @@ async def build_request_coverage_payload(
             status, reason = auto_contact_discovery_outreach_status(
                 dealer=dealer,
                 latest_attempt=latest_attempt,
+                attempt_count=attempt_count,
             )
         elif has_usable_contact_email(dealer.contact_email):
             status = "not_contacted"
@@ -1226,7 +1272,7 @@ async def build_request_coverage_payload(
                 "quote_count": quote_count,
                 "status_reason": reason,
                 "contact_email_available": has_usable_contact_email(dealer.contact_email),
-                "contact_discovery_attempt_count": len(contact_attempts_by_dealer.get(dealer.id, [])),
+                "contact_discovery_attempt_count": attempt_count,
                 "contact_discovery_status": discovery_status,
                 "contact_discovery_attempt_id": latest_attempt.id if latest_attempt is not None else None,
                 "contact_discovery_last_attempt_at": (
@@ -1234,6 +1280,11 @@ async def build_request_coverage_payload(
                     if latest_attempt is not None and (latest_attempt.finished_at or latest_attempt.started_at) is not None
                     else None
                 ),
+                "contact_discovery_failure_reason": latest_attempt.failure_reason if latest_attempt is not None else None,
+                "contact_discovery_chat_opened": chat_opened,
+                "contact_discovery_sent_prompt_count": sent_prompt_count,
+                "contact_discovery_dealer_reply_count": dealer_reply_count,
+                "contact_discovery_available": default_contact_discovery_entry_url(dealer) is not None,
             }
         )
 
@@ -3932,6 +3983,10 @@ async def run_contact_discovery_queue_iteration(
                 bootstrapped += 1
             if result.get("auto_sent"):
                 auto_sent += 1
+            attempt_payload = result.get("attempt") or {}
+            attempt_status = str(attempt_payload.get("status") or "").strip().lower()
+            if attempt_status in CONTACT_DISCOVERY_FAILURE_STATUSES:
+                failures += 1
         except HTTPException as exc:
             failures += 1
             await record_request_audit_event(

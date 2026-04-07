@@ -99,7 +99,7 @@ def render_contact_discovery_request(request: VehicleRequest) -> RenderedTemplat
         intro_lines=(
             f"OTDZEN is an automated purchase assistant authorized by a buyer interested in {request_label}.",
             "We prefer a clean written record for the client. If email is best, please share the direct sales or internet department email for the itemized out-the-door quote request.",
-            "If you can help in chat, please send the stock or VIN plus the written price breakdown here.",
+            "If you can help in chat right now, please send the stock or VIN, MSRP if available, selling price, dealer-installed items, fees, total out-the-door, and your direct email or extension.",
         ),
         closing_lines=("Thank you for the direction.",),
         disclosure_text=disclosure_footer(),

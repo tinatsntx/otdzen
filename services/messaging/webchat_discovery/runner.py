@@ -325,6 +325,8 @@ def _install_chromium_browser(*, force: bool = False) -> None:
         logger.info("contact_discovery.chromium_install_started")
         install_errors: list[Exception] = []
         install_succeeded = False
+        install_env = dict(os.environ)
+        install_env.setdefault("PLAYWRIGHT_BROWSERS_PATH", "0")
         for browser_name in ("chromium-headless-shell", "chromium"):
             try:
                 subprocess.run(
@@ -332,6 +334,7 @@ def _install_chromium_browser(*, force: bool = False) -> None:
                     check=True,
                     capture_output=True,
                     text=True,
+                    env=install_env,
                 )
                 install_succeeded = True
             except Exception as exc:
@@ -522,6 +525,8 @@ async def _locator_has_chat_semantics(locator: Any, *, mode: str) -> bool:
                   for (let depth = 0; current && depth < 5; depth += 1, current = current.parentElement) {
                     lineage.push(tokens(current));
                   }
+                  const rootNode = element.getRootNode ? element.getRootNode() : null;
+                  const rootText = lower(rootNode && 'textContent' in rootNode ? rootNode.textContent || '' : '');
                   const semantic = lineage.join(' ');
 
                   const hasAny = (haystack, values) => values.some((value) => haystack.includes(value));
@@ -531,7 +536,7 @@ async def _locator_has_chat_semantics(locator: Any, *, mode: str) -> bool:
                   if (mode === 'message') {
                     const tag = lower(element.tagName);
                     const contentEditable = lower(element.getAttribute('contenteditable'));
-                    const hasChatContext = hasAny(`${semantic} ${text}`, chatHints);
+                    const hasChatContext = hasAny(`${semantic} ${text} ${rootText}`, chatHints);
                     const hasMessageIntent = hasAny(`${direct} ${text}`, ['message', 'type your message', 'reply', 'chat']);
                     const hasBadFieldIntent = hasAny(`${direct} ${text}`, badFieldHints);
                     if (hasBadFieldIntent) {
@@ -548,7 +553,7 @@ async def _locator_has_chat_semantics(locator: Any, *, mode: str) -> bool:
 
                   if (mode === 'send') {
                     const hasSendIntent = hasAny(`${direct} ${text}`, ['send', 'send message', 'submit chat', 'start chat', 'continue']);
-                    const hasChatContext = hasAny(`${semantic} ${text}`, chatHints);
+                    const hasChatContext = hasAny(`${semantic} ${text} ${rootText}`, chatHints);
                     if (text.includes('search')) {
                       return false;
                     }
@@ -648,7 +653,6 @@ def _build_prompt_plan(initial_prompt: str, *, enable_rep_chat: bool, max_turns:
     if enable_rep_chat:
         plan.extend(
             [
-                {"kind": "quote_request", "prompt": with_context(_quote_request_prompt())},
                 {"kind": "contact_record", "prompt": with_context(_contact_record_prompt())},
                 {"kind": "closeout", "prompt": with_context(_chat_closeout_prompt())},
             ]
@@ -1251,6 +1255,8 @@ async def _visible_shadow_element(context: Any, *, mode: str):
                   for (let depth = 0; current && depth < 5; depth += 1, current = current.parentElement) {
                     lineage.push(tokens(current));
                   }
+                  const rootNode = element.getRootNode ? element.getRootNode() : null;
+                  const rootText = lower(rootNode && 'textContent' in rootNode ? rootNode.textContent || '' : '');
                   const semantic = lineage.join(' ');
                   const hasAny = (haystack, values) => values.some((value) => haystack.includes(value));
                   const chatHints = ['chat', 'message', 'conversation', 'communicator', 'gubagoo', 'gg-', 'sales inquiry', 'text us'];
@@ -1259,11 +1265,11 @@ async def _visible_shadow_element(context: Any, *, mode: str):
                     const tag = lower(element.tagName);
                     const type = lower(element.getAttribute('type'));
                     const contentEditable = lower(element.getAttribute('contenteditable'));
-                    const hasChatContext = hasAny(`${semantic} ${text}`, chatHints);
+                    const hasChatContext = hasAny(`${semantic} ${text} ${rootText}`, chatHints);
                     const hasMessageIntent = hasAny(`${direct} ${text}`, ['message', 'type your message', 'reply', 'chat']);
                     const hasBadFieldIntent = hasAny(`${direct} ${text}`, badFieldHints);
                     if (hasBadFieldIntent) {
-                      return false;
+                        return false;
                     }
                     return (
                       tag === 'textarea' ||
@@ -1273,7 +1279,7 @@ async def _visible_shadow_element(context: Any, *, mode: str):
                   }
                   if (kind === 'send') {
                     const hasSendIntent = hasAny(`${direct} ${text}`, ['send', 'send message', 'submit chat', 'start chat', 'continue']);
-                    const hasChatContext = hasAny(`${semantic} ${text}`, chatHints);
+                    const hasChatContext = hasAny(`${semantic} ${text} ${rootText}`, chatHints);
                     return !text.includes('search') && hasSendIntent && (hasChatContext || text.includes('send'));
                   }
                   return false;
