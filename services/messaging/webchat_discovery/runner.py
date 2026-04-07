@@ -80,6 +80,34 @@ Object.defineProperty(Navigator.prototype, 'deviceMemory', {
   configurable: true,
 });
 window.chrome = window.chrome || { runtime: {} };
+window.chrome.app = window.chrome.app || { isInstalled: false };
+window.chrome.webstore = window.chrome.webstore || {};
+const hookWindowValue = (propertyName, onSet) => {
+  let currentValue = window[propertyName];
+  try {
+    Object.defineProperty(window, propertyName, {
+      configurable: true,
+      get: () => currentValue,
+      set: (value) => {
+        currentValue = value;
+        try {
+          onSet(value);
+        } catch (error) {
+          // Ignore site-specific hook failures and continue with generic discovery.
+        }
+      },
+    });
+  } catch (error) {
+    // Ignore sites that lock these globals down early.
+  }
+  if (typeof currentValue !== 'undefined') {
+    try {
+      onSet(currentValue);
+    } catch (error) {
+      // Ignore site-specific hook failures and continue with generic discovery.
+    }
+  }
+};
 const patchVendorHeadlessChecks = () => {
   try {
     if (window.ggFramework && typeof window.ggFramework.checkHeadless === 'function') {
@@ -89,6 +117,22 @@ const patchVendorHeadlessChecks = () => {
     // Ignore site-specific patch failures and continue with generic discovery.
   }
 };
+hookWindowValue('ggFramework', (value) => {
+  if (value && typeof value.checkHeadless === 'function') {
+    value.checkHeadless = () => false;
+  }
+});
+hookWindowValue('ggLoader', (value) => {
+  if (!value || typeof value.init !== 'function' || value.__otdzenHeadlessWrapped) {
+    return;
+  }
+  const originalInit = value.init.bind(value);
+  value.init = (...args) => {
+    patchVendorHeadlessChecks();
+    return originalInit(...args);
+  };
+  value.__otdzenHeadlessWrapped = true;
+});
 patchVendorHeadlessChecks();
 setInterval(patchVendorHeadlessChecks, 50);
 """
