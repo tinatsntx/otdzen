@@ -41,7 +41,13 @@ from services.messaging.webchat_discovery.controls import (
 )
 from services.messaging.webchat_discovery.models import (
     CONTACT_DISCOVERY_CHAT_ENGAGED,
+    CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED,
     CONTACT_DISCOVERY_FAILURE_STATUSES,
+    CONTACT_DISCOVERY_NO_AGENT_AVAILABLE,
+    CONTACT_DISCOVERY_NO_WIDGET,
+    CONTACT_DISCOVERY_REDIRECTED_TO_FORM,
+    CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT,
+    CONTACT_DISCOVERY_ERROR,
 )
 from services.messaging.templates import OUTBOUND_TEMPLATE_VERSION, render_initial_quote_request
 from services.orchestrator.dealer_discovery import dealer_discovery_service
@@ -51,6 +57,15 @@ from services.orchestrator.inventory import (
 )
 
 logger = logging.getLogger("otdzen.sourcing")
+CHAT_FIRST_RETRY_STATUSES = {
+    CONTACT_DISCOVERY_CHAT_ENGAGED,
+    CONTACT_DISCOVERY_NO_WIDGET,
+    CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT,
+    CONTACT_DISCOVERY_NO_AGENT_AVAILABLE,
+    CONTACT_DISCOVERY_REDIRECTED_TO_FORM,
+    CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED,
+    CONTACT_DISCOVERY_ERROR,
+}
 
 
 @dataclass(frozen=True)
@@ -441,14 +456,6 @@ def decide_dealer_outreach(
                     queue_reason="contact_discovery_discovered_only",
                 )
             if latest_status == CONTACT_DISCOVERY_CHAT_ENGAGED:
-                if contact_discovery_email_fallback_enabled() and direct_email:
-                    return DealerOutreachDecision(
-                        email_address=direct_email,
-                        contact_point=None,
-                        bootstrap_reason="fallback_direct_email_after_chat_engaged",
-                        run_contact_discovery_now=False,
-                        queue_reason=None,
-                    )
                 cooldown_until = contact_discovery_cooldown_until(latest_attempt.status, latest_attempt.finished_at)
                 return DealerOutreachDecision(
                     email_address=None,
@@ -458,6 +465,15 @@ def decide_dealer_outreach(
                     queue_reason="contact_discovery_chat_engaged",
                 )
             if latest_status in CONTACT_DISCOVERY_FAILURE_STATUSES:
+                cooldown_until = contact_discovery_cooldown_until(latest_attempt.status, latest_attempt.finished_at)
+                if latest_status in CHAT_FIRST_RETRY_STATUSES:
+                    return DealerOutreachDecision(
+                        email_address=None,
+                        contact_point=None,
+                        bootstrap_reason=None,
+                        run_contact_discovery_now=cooldown_until is None or cooldown_until <= now,
+                        queue_reason=f"contact_discovery_{latest_status or 'retry'}",
+                    )
                 if contact_discovery_email_fallback_enabled() and direct_email:
                     return DealerOutreachDecision(
                         email_address=direct_email,
@@ -466,7 +482,6 @@ def decide_dealer_outreach(
                         run_contact_discovery_now=False,
                         queue_reason=None,
                     )
-                cooldown_until = contact_discovery_cooldown_until(latest_attempt.status, latest_attempt.finished_at)
                 return DealerOutreachDecision(
                     email_address=None,
                     contact_point=None,
@@ -545,14 +560,18 @@ async def load_pending_contact_discovery_candidates(
             if len(candidates) >= max_candidates or available_slots <= 0:
                 break
             dealer = entry.dealer
-            if dealer.id in existing_dealer_ids:
-                continue
+            latest_attempt = latest_attempts.get(dealer.id)
             decision = decide_dealer_outreach(
                 dealer=dealer,
-                latest_attempt=latest_attempts.get(dealer.id),
+                latest_attempt=latest_attempt,
                 bootstrap_contact_point=bootstrap_contact_points.get(dealer.id),
                 now=now,
             )
+            if dealer.id in existing_dealer_ids and (
+                latest_attempt is None
+                or (latest_attempt.status or "").strip().lower() not in CHAT_FIRST_RETRY_STATUSES
+            ):
+                continue
             if not decision.run_contact_discovery_now:
                 continue
             entry_url = default_contact_discovery_entry_url(dealer)

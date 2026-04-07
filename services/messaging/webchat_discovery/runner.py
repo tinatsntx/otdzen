@@ -87,6 +87,21 @@ CONTACT_LINK_KEYWORDS = (
     "eprice",
     "pricing",
 )
+CHAT_RECOVERY_PATHS = (
+    "/",
+    "/contact-us/",
+    "/contact-us/index.htm",
+    "/contact/",
+    "/about-us/contact-us/",
+)
+CHAT_HOSTILE_PATH_MARKERS = (
+    "clicklane",
+    "service",
+    "parts",
+    "finance",
+    "trade",
+    "payment",
+)
 CHAT_LAUNCHER_SELECTORS = (
     "button:has-text('Chat')",
     "button:has-text('Live Chat')",
@@ -228,10 +243,19 @@ def _playwright_auto_install_enabled() -> bool:
     return raw_value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _install_chromium_browser() -> None:
+def _missing_playwright_browser_error(exc: Exception) -> bool:
+    lowered = str(exc or "").lower()
+    return "executable doesn't exist at" in lowered or "playwright was just installed or updated" in lowered
+
+
+def _launch_failure_requires_browser_install(exc: Exception) -> bool:
+    return _playwright_auto_install_enabled() or _missing_playwright_browser_error(exc)
+
+
+def _install_chromium_browser(*, force: bool = False) -> None:
     global _browser_install_attempted
 
-    if _browser_install_attempted or not _playwright_auto_install_enabled():
+    if _browser_install_attempted or (not force and not _playwright_auto_install_enabled()):
         return
 
     with _browser_install_lock:
@@ -276,11 +300,11 @@ async def _launch_chromium_browser(playwright: Any) -> Any:
     }
     try:
         return await playwright.chromium.launch(**launch_kwargs)
-    except Exception:
+    except Exception as exc:
         logger.warning("contact_discovery.chromium_launch_failed", exc_info=True)
-        if not _playwright_auto_install_enabled():
+        if not _launch_failure_requires_browser_install(exc):
             raise
-        await asyncio.to_thread(_install_chromium_browser)
+        await asyncio.to_thread(_install_chromium_browser, force=_missing_playwright_browser_error(exc))
         return await playwright.chromium.launch(**launch_kwargs)
 
 
@@ -309,6 +333,74 @@ def _http_fallback_url(url: str, exc: Exception) -> str | None:
     ):
         return None
     return f"http://{url[len('https://'):]}"
+
+
+def _canonical_chat_url(url: str | None) -> str:
+    parsed = urlparse((url or "").strip())
+    if not parsed.scheme or not parsed.netloc:
+        return (url or "").strip()
+    path = parsed.path or "/"
+    if path != "/" and path.endswith("/"):
+        path = path.rstrip("/")
+    return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{path}"
+
+
+def _chat_host_candidates(*urls: str) -> list[str]:
+    hosts: list[str] = []
+    for raw_url in urls:
+        parsed = urlparse((raw_url or "").strip())
+        host = parsed.netloc.lower()
+        if not host:
+            continue
+        naked = host[4:] if host.startswith("www.") else host
+        for candidate in (host, naked, f"www.{naked}"):
+            if candidate and candidate not in hosts:
+                hosts.append(candidate)
+    return hosts
+
+
+def _is_local_chat_host(host: str | None) -> bool:
+    normalized = (host or "").strip().lower()
+    host_only = normalized.split(":", 1)[0]
+    return host_only in {"localhost", "127.0.0.1", "::1", "[::1]"} or normalized.startswith("localhost:")
+
+
+def _looks_like_chat_hostile_path(url: str | None) -> bool:
+    path = (urlparse((url or "").strip()).path or "/").lower()
+    if path in {"", "/"}:
+        return False
+    return any(marker in path for marker in CHAT_HOSTILE_PATH_MARKERS)
+
+
+def _chat_navigation_candidates(entry_url: str, current_url: str | None) -> list[str]:
+    current = (current_url or entry_url or "").strip()
+    if not current:
+        return []
+
+    parsed_current = urlparse(current)
+    scheme = parsed_current.scheme or urlparse(entry_url).scheme or "https"
+    hosts = _chat_host_candidates(current, entry_url)
+    candidates: list[str] = []
+
+    def add(url: str) -> None:
+        canonical = _canonical_chat_url(url)
+        if canonical and canonical not in candidates:
+            candidates.append(canonical)
+
+    add(current)
+    if not any(_is_local_chat_host(host) for host in hosts):
+        for host in hosts:
+            add(f"{scheme}://{host}/")
+
+    current_path = (parsed_current.path or "/").strip() or "/"
+    if (current_path != "/" or _looks_like_chat_hostile_path(current)) and not any(
+        _is_local_chat_host(host) for host in hosts
+    ):
+        for path in CHAT_RECOVERY_PATHS[1:]:
+            for host in hosts:
+                add(f"{scheme}://{host}{path}")
+
+    return candidates
 
 
 async def _goto_with_scheme_fallback(page: Any, url: str) -> str:
@@ -1372,23 +1464,6 @@ async def run_contact_discovery_browser(
                 )
             )
 
-            discovered_email, scan_metrics = await _scan_visible_email(
-                page,
-                context,
-                entry_url=entry_url,
-                dealer_domain=dealer_domain,
-            )
-            metrics.update(scan_metrics)
-            metrics["frame_count"] = len(page.frames)
-            if discovered_email is not None:
-                await ensure_final_screenshot()
-                return finalize_result(
-                    status=CONTACT_DISCOVERY_FOUND_EMAIL,
-                    discovery_channel="page_scan",
-                    final_url=page.url,
-                    contact_email=discovered_email,
-                )
-
             if not enable_chat_fallback:
                 return finalize_result(
                     status=CONTACT_DISCOVERY_POLICY_BLOCKED,
@@ -1397,7 +1472,69 @@ async def run_contact_discovery_browser(
                     failure_reason="Webchat fallback is disabled by feature flag",
                 )
 
-            opened, widget_status = await _open_chat_widget(page, widget_wait_seconds=widget_timeout)
+            aggregated_page_scan_urls: list[str] = []
+            aggregated_contact_link_count = 0
+            metrics["chat_attempt_urls"] = []
+            navigation_candidates = _chat_navigation_candidates(entry_url, page.url or entry_url)
+            opened = False
+            widget_status = CONTACT_DISCOVERY_NO_WIDGET
+
+            for candidate_index, candidate_url in enumerate(navigation_candidates):
+                if candidate_index > 0 and _canonical_chat_url(page.url or "") != _canonical_chat_url(candidate_url):
+                    await _goto_with_scheme_fallback(page, candidate_url)
+                    artifacts.append(
+                        await _capture_page_artifact(
+                            page,
+                            filename=f"contact-discovery-reentry-{candidate_index}.png",
+                            evidence_type="contact_discovery_reentry_screenshot",
+                        )
+                    )
+
+                current_attempt_url = _canonical_chat_url(page.url or candidate_url)
+                if current_attempt_url and current_attempt_url not in metrics["chat_attempt_urls"]:
+                    metrics["chat_attempt_urls"].append(current_attempt_url)
+
+                discovered_email, scan_metrics = await _scan_visible_email(
+                    page,
+                    context,
+                    entry_url=entry_url,
+                    dealer_domain=dealer_domain,
+                )
+                for scanned_url in scan_metrics.get("page_scan_urls", []):
+                    canonical_scanned_url = _canonical_chat_url(scanned_url)
+                    if canonical_scanned_url and canonical_scanned_url not in aggregated_page_scan_urls:
+                        aggregated_page_scan_urls.append(canonical_scanned_url)
+                aggregated_contact_link_count = max(
+                    aggregated_contact_link_count,
+                    int(scan_metrics.get("contact_link_count", 0) or 0),
+                )
+                metrics["frame_count"] = len(page.frames)
+                if discovered_email is not None:
+                    metrics["page_scan_urls"] = aggregated_page_scan_urls
+                    metrics["contact_link_count"] = aggregated_contact_link_count
+                    await ensure_final_screenshot()
+                    return finalize_result(
+                        status=CONTACT_DISCOVERY_FOUND_EMAIL,
+                        discovery_channel="page_scan",
+                        final_url=page.url,
+                        contact_email=discovered_email,
+                    )
+
+                opened, widget_status = await _open_chat_widget(page, widget_wait_seconds=widget_timeout)
+                if opened:
+                    break
+                if widget_status not in {CONTACT_DISCOVERY_NO_WIDGET, CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT}:
+                    metrics["page_scan_urls"] = aggregated_page_scan_urls
+                    metrics["contact_link_count"] = aggregated_contact_link_count
+                    return finalize_result(
+                        status=widget_status,
+                        discovery_channel="page_scan",
+                        final_url=page.url,
+                        failure_reason="Live chat launcher was not available for interaction",
+                    )
+
+            metrics["page_scan_urls"] = aggregated_page_scan_urls
+            metrics["contact_link_count"] = aggregated_contact_link_count
             if not opened:
                 return finalize_result(
                     status=widget_status,

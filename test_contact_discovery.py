@@ -128,6 +128,25 @@ def test_failed_chromium_install_can_retry(monkeypatch):
         monkeypatch.setattr(discovery_runner, "_browser_install_attempted", False)
 
 
+def test_launch_failure_requires_install_when_browser_binary_is_missing():
+    missing_browser_error = RuntimeError(
+        "BrowserType.launch: Executable doesn't exist at /opt/render/.cache/ms-playwright/chromium_headless_shell"
+    )
+    assert discovery_runner._launch_failure_requires_browser_install(missing_browser_error) is True
+
+
+def test_chat_navigation_candidates_recover_from_clicklane_redirect():
+    candidates = discovery_runner._chat_navigation_candidates(
+        "https://parkplacelexusplano.com",
+        "https://www.parkplacelexusplano.com/clicklane.htm",
+    )
+
+    assert candidates[0] == "https://www.parkplacelexusplano.com/clicklane.htm"
+    assert "https://www.parkplacelexusplano.com/" in candidates
+    assert "https://parkplacelexusplano.com/" in candidates
+    assert "https://www.parkplacelexusplano.com/contact-us" in candidates
+
+
 def test_playwright_auto_install_defaults_to_disabled(monkeypatch):
     monkeypatch.delenv("OTDZEN_PLAYWRIGHT_AUTO_INSTALL", raising=False)
     assert discovery_runner._playwright_auto_install_enabled() is False

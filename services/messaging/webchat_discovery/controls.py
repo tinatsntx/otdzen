@@ -87,16 +87,16 @@ def contact_discovery_canary_domain_cooldown_seconds() -> float:
     return max(_env_float("OTDZEN_CONTACT_DISCOVERY_CANARY_DOMAIN_COOLDOWN_SECONDS", default=3600.0), 0.0)
 
 
-CONTACT_DISCOVERY_COOLDOWNS_DAYS: dict[str, int] = {
-    "captcha_blocked": 30,
-    "requires_login": 14,
-    "phone_required": 14,
-    "no_widget": 14,
-    "widget_load_timeout": 3,
-    "no_agent_available": 3,
-    "redirected_to_form": 7,
-    "anti_bot_suspected": 30,
-    "email_not_provided": 3,
+CONTACT_DISCOVERY_COOLDOWNS: dict[str, timedelta] = {
+    "captcha_blocked": timedelta(days=30),
+    "requires_login": timedelta(days=14),
+    "phone_required": timedelta(days=7),
+    "no_widget": timedelta(minutes=20),
+    "widget_load_timeout": timedelta(minutes=30),
+    "no_agent_available": timedelta(hours=1),
+    "redirected_to_form": timedelta(hours=12),
+    "anti_bot_suspected": timedelta(days=7),
+    "email_not_provided": timedelta(hours=2),
 }
 
 
@@ -104,7 +104,7 @@ def contact_discovery_cooldown_until(status: str | None, finished_at: datetime |
     normalized_status = (status or "").strip().lower()
     if not normalized_status or finished_at is None:
         return None
-    cooldown_days = CONTACT_DISCOVERY_COOLDOWNS_DAYS.get(normalized_status)
-    if not cooldown_days:
+    cooldown = CONTACT_DISCOVERY_COOLDOWNS.get(normalized_status)
+    if cooldown is None:
         return None
-    return finished_at + timedelta(days=cooldown_days)
+    return finished_at + cooldown

@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -546,7 +546,7 @@ def test_source_dealers_chat_first_queues_website_discovery_before_direct_email(
     asyncio.run(scenario())
 
 
-def test_source_dealers_chat_first_falls_back_to_direct_email_after_failed_discovery(monkeypatch):
+def test_source_dealers_chat_first_keeps_queue_after_no_widget(monkeypatch):
     async def scenario():
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
@@ -592,6 +592,96 @@ def test_source_dealers_chat_first_falls_back_to_direct_email_after_failed_disco
                         dealer_id=dealer.id,
                         discovery_channel="webchat",
                         status="no_widget",
+                        entry_url="https://planohonda.com",
+                        final_url="https://planohonda.com",
+                        started_at=datetime.utcnow(),
+                        finished_at=datetime.utcnow(),
+                        artifact_bundle_id="contact-discovery-test",
+                        bootstrap_status="not_bootstrapped",
+                    )
+                )
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+                await session.commit()
+
+                conversation_result = await session.execute(select(Conversation).order_by(Conversation.id.asc()))
+                conversations = conversation_result.scalars().all()
+                audit_result = await session.execute(
+                    select(AuditEvent)
+                    .where(
+                        AuditEvent.entity_type == "vehicle_request",
+                        AuditEvent.entity_id == str(request.id),
+                    )
+                    .order_by(AuditEvent.id.asc())
+                )
+                refreshed_request = await session.get(VehicleRequest, request.id)
+
+                assert bootstrapped_count == 0
+                assert len(conversations) == 0
+                assert refreshed_request is not None
+                assert refreshed_request.status == RequestStatus.SOURCING
+                assert any(
+                    event.event_type == "dealer_sourcing.contact_discovery_queued"
+                    and event.payload_json.get("queued_count") == 1
+                    for event in audit_result.scalars().all()
+                )
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", "true")
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_EMAIL_FALLBACK", "true")
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+    monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
+    asyncio.run(scenario())
+
+
+def test_source_dealers_chat_first_falls_back_to_direct_email_after_captcha_blocked(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    search_city="Dallas",
+                    make="Honda",
+                    model="Accord",
+                    trim="Hybrid Touring",
+                    year_range="2026",
+                    drivetrain="FWD",
+                    msrp_cap=43000,
+                    target_otd=41500,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                dealer = Dealer(
+                    rooftop_name="Plano Honda",
+                    group_name="North Texas Auto",
+                    state="TX",
+                    city="Plano",
+                    franchise_brand="Honda of Plano",
+                    primary_domain="planohonda.com",
+                    contact_email="internet.sales@planohonda.com",
+                    response_score=0.7,
+                    active=True,
+                )
+                session.add_all([buyer, request, dealer])
+                await session.flush()
+                session.add(
+                    ContactDiscoveryAttempt(
+                        buyer_id=buyer.id,
+                        vehicle_request_id=request.id,
+                        dealer_id=dealer.id,
+                        discovery_channel="webchat",
+                        status="captcha_blocked",
                         entry_url="https://planohonda.com",
                         final_url="https://planohonda.com",
                         started_at=datetime.utcnow(),
@@ -781,6 +871,87 @@ def test_contact_discovery_queue_includes_awaiting_quotes_requests_with_open_slo
                 assert len(candidates) == 1
                 assert candidates[0].vehicle_request.id == request.id
                 assert candidates[0].dealer.city == "Plano"
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", "true")
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+    monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
+    asyncio.run(scenario())
+
+
+def test_contact_discovery_queue_retries_soft_chat_failures_even_with_existing_conversation(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    search_city="Dallas",
+                    make="Honda",
+                    model="Accord",
+                    trim="Hybrid Touring",
+                    year_range="2026",
+                    drivetrain="FWD",
+                    msrp_cap=43000,
+                    target_otd=41500,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.AWAITING_QUOTES,
+                )
+                dealer = Dealer(
+                    rooftop_name="Plano Honda",
+                    group_name="North Texas Auto",
+                    state="TX",
+                    city="Plano",
+                    franchise_brand="Honda of Plano",
+                    primary_domain="planohonda.com",
+                    contact_email="internet.sales@planohonda.com",
+                    response_score=0.9,
+                    active=True,
+                )
+                session.add_all([buyer, request, dealer])
+                await session.flush()
+                session.add(
+                    Conversation(
+                        buyer_id=buyer.id,
+                        dealer_id=dealer.id,
+                        vehicle_request_id=request.id,
+                        channel=ConversationChannel.EMAIL,
+                        state=ConversationState.AWAITING_DEALER,
+                        subject_line="Existing outreach",
+                        dealer_email="internet.sales@planohonda.com",
+                        last_message_at=datetime.utcnow(),
+                    )
+                )
+                session.add(
+                    ContactDiscoveryAttempt(
+                        buyer_id=buyer.id,
+                        vehicle_request_id=request.id,
+                        dealer_id=dealer.id,
+                        discovery_channel="webchat",
+                        status="no_widget",
+                        entry_url="https://planohonda.com",
+                        final_url="https://planohonda.com",
+                        started_at=datetime.utcnow() - timedelta(minutes=45),
+                        finished_at=datetime.utcnow() - timedelta(minutes=30),
+                        artifact_bundle_id="contact-discovery-test",
+                        bootstrap_status="not_bootstrapped",
+                    )
+                )
+                await session.commit()
+
+                candidates = await load_pending_contact_discovery_candidates(session, max_candidates=5)
+                assert len(candidates) == 1
+                assert candidates[0].vehicle_request.id == request.id
+                assert candidates[0].dealer.id == dealer.id
         finally:
             await engine.dispose()
 
