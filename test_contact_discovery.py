@@ -532,6 +532,86 @@ def test_contact_discovery_low_trust_email_stays_discovered_only(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_contact_discovery_persists_phone_contact_point_without_email(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def fake_run_contact_discovery_browser(**kwargs):
+            return BrowserDiscoveryResult(
+                status="no_widget",
+                discovery_channel="page_scan",
+                final_url="https://citytoyota.com/contact",
+                failure_reason="Live chat launcher was not available for interaction",
+                transcript_entries=[],
+                artifacts=[
+                    BrowserArtifact(
+                        filename="contact-discovery-final.png",
+                        content_type="image/png",
+                        blob_bytes=b"png-bytes",
+                        evidence_type="contact_discovery_final_screenshot",
+                    )
+                ],
+                metrics_json={
+                    "page_scan_phones": ["214-555-1212"],
+                    "workflow_summary": {
+                        "phones": ["214-555-1212"],
+                        "handoff_recommended": "sms",
+                    },
+                },
+            )
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_contact_discovery_request(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("EMAIL_FROM", "quotes@otdzen.com")
+            monkeypatch.setattr("services.api.main.run_contact_discovery_browser", fake_run_contact_discovery_browser)
+            client = _client()
+            response = client.post(
+                "/api/contact-discovery/dealers/1/run",
+                headers=_buyer_headers(),
+                json={"vehicle_request_id": 1, "auto_send_email": False},
+            )
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["attempt"]["status"] == "no_widget"
+            assert payload["attempt"]["bootstrap_status"] == "sms_ready"
+            assert payload["contact_point"]["channel"] == "sms"
+            assert payload["contact_point"]["contact_value"] == "+12145551212"
+            assert payload["conversation"] is None
+            assert payload["draft_message"] is None
+
+            async with session_factory() as session:
+                points = (
+                    await session.execute(
+                        select(DealerContactPoint)
+                        .where(DealerContactPoint.dealer_id == 1)
+                        .order_by(DealerContactPoint.id.asc())
+                    )
+                ).scalars().all()
+                assert any(point.channel == "sms" and point.contact_value == "+12145551212" for point in points)
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_contact_discovery_duplicate_discovery_reuses_existing_conversation(monkeypatch):
     async def scenario():
         engine = create_async_engine(

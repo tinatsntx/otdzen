@@ -119,6 +119,37 @@ def render_contact_discovery_request(request: VehicleRequest) -> RenderedTemplat
     )
 
 
+def render_sms_contact_request(
+    request: VehicleRequest,
+    *,
+    inventory_unit: InventoryUnit | None = None,
+) -> RenderedTemplate:
+    request_label = _inventory_label(request, inventory_unit)
+    body_lines = [
+        f"OTDZEN Buying Desk for a real buyer shopping {request_label}.",
+        "We checked your website first.",
+        "Please reply with the best direct salesperson or internet-sales email for written OTD quotes.",
+        "If easier, text MSRP, selling price, fees/add-ons, and your email.",
+        "Reply STOP to opt out.",
+    ]
+    body_text = " ".join(part.strip() for part in body_lines if part.strip())
+    return RenderedTemplate(
+        template_name="dealer_sms_contact_request",
+        subject=f"SMS bridge: {request.year_range} {request.make} {request.model}",
+        body_text=body_text,
+        body_html=None,
+        template_version="sms-bridge-v1-2026-04",
+        render_metadata={
+            "template_name": "dealer_sms_contact_request",
+            "template_version": "sms-bridge-v1-2026-04",
+            "request_label": request_label,
+            "inventory_vin": inventory_unit.vin if inventory_unit is not None else None,
+            "inventory_stock_number": inventory_unit.stock_number if inventory_unit is not None else None,
+            "handoff_goal": "capture_salesperson_email",
+        },
+    )
+
+
 def render_clarification_request(
     request: VehicleRequest,
     *,

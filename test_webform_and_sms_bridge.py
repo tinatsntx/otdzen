@@ -181,6 +181,19 @@ def test_sms_policy_blocks_cold_outbound_and_opt_out():
     assert "sms_opt_out" in opted_out.reasons
 
 
+def test_sms_policy_allows_audited_cold_bridge_outreach():
+    allowed = asyncio.run(
+        policy_service.evaluate_outbound_message(
+            subject=None,
+            body="Please reply with your salesperson email for written OTD quotes.",
+            channel="sms",
+            has_prior_inbound=False,
+            sms_cold_outreach_allowed=True,
+        )
+    )
+    assert allowed.allowed is True
+
+
 def test_twilio_inbound_sms_bootstraps_email_handoff(monkeypatch):
     async def scenario():
         engine = create_async_engine(

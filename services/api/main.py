@@ -134,6 +134,7 @@ from services.messaging.sms_bridge import (
     allocate_masked_number_binding,
     bootstrap_email_handoff_from_bridge,
     ensure_email_contact_point,
+    ensure_sms_contact_point,
     get_or_create_sms_bridge_state,
     normalize_sms_phone,
     parse_sms_bridge_entities,
@@ -182,6 +183,7 @@ from services.messaging.webchat_discovery.controls import (
     contact_discovery_widget_wait_seconds,
 )
 from services.messaging.webchat_discovery.models import (
+    BrowserDiscoveryResult,
     CONTACT_DISCOVERY_CHAT_ENGAGED,
     CONTACT_DISCOVERY_ANTI_BOT_SUSPECTED,
     CONTACT_DISCOVERY_CAPTCHA_BLOCKED,
@@ -1009,6 +1011,8 @@ def coverage_outreach_status(
     has_draft_outbound: bool,
     has_send_failed_outbound: bool,
     has_sent_outbound: bool,
+    has_draft_sms_outbound: bool,
+    has_sent_sms_outbound: bool,
     has_inbound: bool,
     quote_count: int,
 ) -> tuple[str, str | None]:
@@ -1021,8 +1025,12 @@ def coverage_outreach_status(
         return "quote_received", "Dealer pricing received and attached to this request."
     if has_inbound:
         return "dealer_replied", "Dealer replied but no normalized quote is attached yet."
+    if has_sent_sms_outbound:
+        return "awaiting_reply", "SMS outreach was sent to the dealer phone captured from the website and is awaiting reply."
     if has_sent_outbound or conversation.state == ConversationState.AWAITING_DEALER:
         return "awaiting_reply", "Initial outreach was sent and is awaiting dealer response."
+    if has_draft_sms_outbound:
+        return "queued_for_send", "Dealer SMS outreach is queued for send."
     if has_send_failed_outbound:
         return "auto_retry", "Automated RFQ send hit a delivery error and will retry automatically."
     if has_draft_outbound or conversation.state == ConversationState.DRAFTING:
@@ -1269,6 +1277,7 @@ async def build_request_coverage_payload(
                 has_draft_outbound=any(
                     message.direction == MessageDirection.OUTBOUND
                     and message.sent_at is None
+                    and message.channel != ConversationChannel.SMS
                     and (message.delivery_status or "draft") == "draft"
                     for message in messages
                 ),
@@ -1279,7 +1288,23 @@ async def build_request_coverage_payload(
                     for message in messages
                 ),
                 has_sent_outbound=any(
-                    message.direction == MessageDirection.OUTBOUND and message.sent_at is not None for message in messages
+                    message.direction == MessageDirection.OUTBOUND
+                    and message.channel != ConversationChannel.SMS
+                    and message.sent_at is not None
+                    for message in messages
+                ),
+                has_draft_sms_outbound=any(
+                    message.direction == MessageDirection.OUTBOUND
+                    and message.channel == ConversationChannel.SMS
+                    and message.sent_at is None
+                    and (message.delivery_status or "draft") == "draft"
+                    for message in messages
+                ),
+                has_sent_sms_outbound=any(
+                    message.direction == MessageDirection.OUTBOUND
+                    and message.channel == ConversationChannel.SMS
+                    and message.sent_at is not None
+                    for message in messages
                 ),
                 has_inbound=any(message.direction == MessageDirection.INBOUND for message in messages),
                 quote_count=quote_count,
@@ -1914,6 +1939,7 @@ async def send_message_via_policy(
         has_prior_inbound=bool(sms_state and sms_state.last_inbound_at),
         sms_opted_out=bool(sms_state and sms_state.opt_out_at),
         sms_handoff_complete=bool(sms_state and sms_state.handoff_completed_at),
+        sms_cold_outreach_allowed=bool((message.raw_payload or {}).get("sms_bridge_cold_outreach")),
     )
     audit_event = await record_request_audit_event(
         db,
@@ -2409,6 +2435,28 @@ async def bootstrap_email_from_contact_discovery(
         except RuntimeError as exc:
             send_error = str(exc)
     return conversation, draft, auto_sent, send_error, created_draft
+
+
+def discovered_phone_candidates_from_browser_result(result: BrowserDiscoveryResult) -> list[str]:
+    metrics = result.metrics_json if isinstance(result.metrics_json, dict) else {}
+    workflow_summary = metrics.get("workflow_summary") if isinstance(metrics.get("workflow_summary"), dict) else {}
+    raw_candidates: list[str] = []
+    for bucket in (
+        workflow_summary.get("phones"),
+        metrics.get("page_scan_phones"),
+    ):
+        if isinstance(bucket, list):
+            raw_candidates.extend(str(item) for item in bucket if item)
+
+    normalized_candidates: list[str] = []
+    seen: set[str] = set()
+    for candidate in raw_candidates:
+        normalized = normalize_sms_phone(candidate)
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        normalized_candidates.append(normalized)
+    return normalized_candidates
 
 
 def log_contact_discovery_event(event_name: str, **payload: Any) -> None:
@@ -3951,6 +3999,26 @@ async def execute_contact_discovery_run(
         uploaded_by_email=request_actor_email(request),
     )
 
+    discovered_phone_candidates = discovered_phone_candidates_from_browser_result(result)
+    phone_contact_point = None
+    if discovered_phone_candidates:
+        phone_contact_point = await ensure_sms_contact_point(
+            db,
+            dealer=dealer,
+            phone_number=discovered_phone_candidates[0],
+            label="website_sales_phone",
+            contact_role="sales",
+            route_priority=14 if result.discovery_channel == "webchat" else 16,
+            score=0.74 if result.discovery_channel == "webchat" else 0.68,
+            discovery_source=f"{result.discovery_channel}_phone",
+            metadata_json={
+                "source_url": result.final_url or entry_url,
+                "source_status": result.status,
+                "captured_phone_candidates": discovered_phone_candidates,
+                "bootstrap_eligible": True,
+            },
+        )
+
     contact_point = None
     conversation = None
     draft = None
@@ -4032,7 +4100,7 @@ async def execute_contact_discovery_run(
     elif result.status == CONTACT_DISCOVERY_CHAT_ENGAGED:
         attempt.status = result.status
         attempt.bootstrap_status = "chat_only"
-        attempt.bootstrap_decision_reason = result.failure_reason
+        attempt.bootstrap_decision_reason = result.failure_reason or "chat_engaged_waiting_manual_review"
         increment_metric("contact_discovery.chat_engaged")
         await record_request_audit_event(
             db,
@@ -4049,8 +4117,14 @@ async def execute_contact_discovery_run(
         )
     else:
         attempt.status = result.status
-        attempt.bootstrap_status = "not_bootstrapped"
-        attempt.bootstrap_decision_reason = result.failure_reason
+        if phone_contact_point is not None:
+            attempt.contact_point_id = phone_contact_point.id
+            contact_point = phone_contact_point
+            attempt.bootstrap_status = "sms_ready"
+            attempt.bootstrap_decision_reason = "dealer_phone_captured"
+        else:
+            attempt.bootstrap_status = "not_bootstrapped"
+            attempt.bootstrap_decision_reason = result.failure_reason
         increment_metric(f"contact_discovery.{result.status}")
         if result.status == CONTACT_DISCOVERY_CAPTCHA_BLOCKED:
             increment_metric("contact_discovery.captcha_blocks")
@@ -4069,6 +4143,21 @@ async def execute_contact_discovery_run(
                 "vehicle_request_id": vehicle_request.id,
                 "status": result.status,
                 "failure_reason": result.failure_reason,
+            },
+        )
+    if phone_contact_point is not None:
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="contact_discovery.phone_captured",
+            entity_type="contact_discovery_attempt",
+            entity_id=str(attempt.id),
+            payload={
+                "dealer_id": dealer.id,
+                "vehicle_request_id": vehicle_request.id,
+                "contact_point_id": phone_contact_point.id,
+                "phone_number": phone_contact_point.contact_value,
+                "candidate_count": len(discovered_phone_candidates),
             },
         )
     attempt.finished_at = datetime.utcnow()

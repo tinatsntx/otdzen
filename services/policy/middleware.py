@@ -167,6 +167,7 @@ class PolicyService:
         has_prior_inbound: bool = True,
         sms_opted_out: bool = False,
         sms_handoff_complete: bool = False,
+        sms_cold_outreach_allowed: bool = False,
     ) -> PolicyEvalResponse:
         normalized_channel = (channel or "email").strip().lower()
         normalized_subject = (subject or "").strip()
@@ -188,7 +189,7 @@ class PolicyService:
                     matched_terms=["stop"],
                     reasons=["sms_opt_out"],
                 )
-            if not has_prior_inbound:
+            if not has_prior_inbound and not sms_cold_outreach_allowed:
                 return PolicyEvalResponse(
                     allowed=False,
                     reason="Cold outbound SMS is not allowed",

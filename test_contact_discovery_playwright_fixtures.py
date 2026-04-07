@@ -128,6 +128,16 @@ def test_page_scan_returns_without_opening_chat_when_visible_email_exists():
     assert len(result.artifacts) >= 2
 
 
+def test_page_scan_collects_phone_when_no_widget_is_available():
+    with fixture_server() as base_url:
+        result = _run_browser(base_url, "page-phone-no-widget/index.html", widget_wait_seconds=0.8)
+    assert result.status == "no_widget"
+    summary = result.metrics_json["workflow_summary"]
+    assert summary["handoff_recommended"] == "sms"
+    assert "+12145551212" in summary["phones"]
+    assert result.metrics_json["page_scan_phone_count"] == 1
+
+
 @pytest.mark.parametrize(
     ("fixture_path", "widget_wait_seconds", "expected_outbound", "expected_follow_up"),
     [

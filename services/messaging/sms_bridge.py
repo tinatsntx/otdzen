@@ -79,6 +79,12 @@ def masked_number_pool() -> list[str]:
     return [number for number in numbers if number]
 
 
+def sms_bridge_outbound_available() -> bool:
+    from services.messaging.twilio_gateway import twilio_outbound_configured
+
+    return twilio_outbound_configured() and bool(masked_number_pool())
+
+
 async def get_or_create_sms_bridge_state(
     db: AsyncSession,
     *,
@@ -243,6 +249,68 @@ async def ensure_email_contact_point(
         channel="email",
         label=label,
         contact_value=normalized_email,
+        contact_role=contact_role,
+        route_priority=route_priority,
+        score=score,
+        discovery_source=discovery_source,
+        metadata_json=metadata_json or {"source": discovery_source},
+        is_active=True,
+        last_verified_at=datetime.utcnow(),
+    )
+    db.add(point)
+    await db.flush()
+    return point
+
+
+async def ensure_sms_contact_point(
+    db: AsyncSession,
+    *,
+    dealer: Dealer,
+    phone_number: str,
+    label: str = "sales_phone",
+    contact_role: str = "sales",
+    route_priority: int = 15,
+    score: float = 0.72,
+    discovery_source: str = "contact_discovery_phone",
+    metadata_json: dict[str, Any] | None = None,
+) -> DealerContactPoint:
+    normalized_phone = normalize_sms_phone(phone_number)
+    if normalized_phone is None:
+        raise ValueError("Phone number must be a valid SMS target")
+
+    existing_result = await db.execute(
+        select(DealerContactPoint)
+        .where(
+            DealerContactPoint.dealer_id == dealer.id,
+            DealerContactPoint.channel == "sms",
+            DealerContactPoint.contact_value == normalized_phone,
+        )
+        .limit(1)
+    )
+    existing = existing_result.scalar_one_or_none()
+    if existing is not None:
+        existing.is_active = True
+        existing.last_verified_at = datetime.utcnow()
+        if existing.label is None:
+            existing.label = label
+        if existing.contact_role is None:
+            existing.contact_role = contact_role
+        if existing.discovery_source is None:
+            existing.discovery_source = discovery_source
+        existing.score = max(float(existing.score or 0.0), float(score or 0.0))
+        existing.route_priority = min(int(existing.route_priority or route_priority), int(route_priority))
+        if metadata_json:
+            existing.metadata_json = {
+                **(existing.metadata_json or {}),
+                **metadata_json,
+            }
+        return existing
+
+    point = DealerContactPoint(
+        dealer_id=dealer.id,
+        channel="sms",
+        label=label,
+        contact_value=normalized_phone,
         contact_role=contact_role,
         route_priority=route_priority,
         score=score,

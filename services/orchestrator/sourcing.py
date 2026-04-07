@@ -34,6 +34,7 @@ from packages.db.models import (
     VehicleRequest,
 )
 from services.billing.membership import get_buyer_membership_plan
+from services.messaging.sms_bridge import allocate_masked_number_binding, normalize_sms_phone, sms_bridge_outbound_available
 from services.messaging.webchat_discovery.controls import (
     contact_discovery_chat_first_enabled,
     contact_discovery_cooldown_until,
@@ -50,7 +51,7 @@ from services.messaging.webchat_discovery.models import (
     CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT,
     CONTACT_DISCOVERY_ERROR,
 )
-from services.messaging.templates import OUTBOUND_TEMPLATE_VERSION, render_initial_quote_request
+from services.messaging.templates import OUTBOUND_TEMPLATE_VERSION, render_initial_quote_request, render_sms_contact_request
 from services.orchestrator.dealer_discovery import dealer_discovery_service
 from services.orchestrator.inventory import (
     dealer_inventory_research_service,
@@ -101,11 +102,18 @@ class DealerReplayResult:
 
 @dataclass(frozen=True)
 class DealerOutreachDecision:
-    email_address: str | None
+    channel: str | None
+    contact_target: str | None
     contact_point: DealerContactPoint | None
     bootstrap_reason: str | None
     run_contact_discovery_now: bool
     queue_reason: str | None
+
+
+@dataclass(frozen=True)
+class DealerBootstrapContacts:
+    email_contact_point: DealerContactPoint | None = None
+    sms_contact_point: DealerContactPoint | None = None
 
 
 @dataclass(frozen=True)
@@ -128,6 +136,10 @@ def request_allows_incremental_sourcing(status: RequestStatus | str | None) -> b
 def _normalize_email(value: str | None) -> str:
     normalized = (value or "").strip().lower()
     return normalized if "@" in normalized else ""
+
+
+def _normalize_sms_target(value: str | None) -> str:
+    return normalize_sms_phone(value) or ""
 
 
 def _brand_tokens(value: str | None) -> list[str]:
@@ -397,7 +409,7 @@ async def _load_bootstrap_contact_points(
     db: AsyncSession,
     *,
     dealer_ids: list[int],
-) -> dict[int, DealerContactPoint]:
+) -> dict[int, DealerBootstrapContacts]:
     if not dealer_ids:
         return {}
 
@@ -405,24 +417,39 @@ async def _load_bootstrap_contact_points(
         select(DealerContactPoint)
         .where(
             DealerContactPoint.dealer_id.in_(dealer_ids),
-            DealerContactPoint.channel == "email",
+            DealerContactPoint.channel.in_(["email", "sms"]),
             DealerContactPoint.is_active.is_(True),
             DealerContactPoint.contact_value.is_not(None),
         )
         .order_by(
             DealerContactPoint.dealer_id.asc(),
+            case(
+                (DealerContactPoint.channel == "email", 0),
+                (DealerContactPoint.channel == "sms", 1),
+                else_=2,
+            ),
             DealerContactPoint.last_verified_at.desc(),
             DealerContactPoint.score.desc(),
             DealerContactPoint.route_priority.asc(),
             DealerContactPoint.id.asc(),
         )
     )
-    selected: dict[int, DealerContactPoint] = {}
+    selected: dict[int, dict[str, DealerContactPoint | None]] = {}
     for point in result.scalars().all():
         if not (point.metadata_json or {}).get("bootstrap_eligible", True):
             continue
-        selected.setdefault(point.dealer_id, point)
-    return selected
+        bucket = selected.setdefault(point.dealer_id, {"email": None, "sms": None})
+        if point.channel == "email" and bucket["email"] is None:
+            bucket["email"] = point
+        elif point.channel == "sms" and bucket["sms"] is None:
+            bucket["sms"] = point
+    return {
+        dealer_id: DealerBootstrapContacts(
+            email_contact_point=bucket.get("email"),
+            sms_contact_point=bucket.get("sms"),
+        )
+        for dealer_id, bucket in selected.items()
+    }
 
 
 def decide_dealer_outreach(
@@ -430,10 +457,17 @@ def decide_dealer_outreach(
     dealer: Dealer,
     latest_attempt: ContactDiscoveryAttempt | None,
     attempt_count: int,
-    bootstrap_contact_point: DealerContactPoint | None,
+    bootstrap_contacts: DealerBootstrapContacts | None,
     now: datetime,
 ) -> DealerOutreachDecision:
     direct_email = _normalize_email(dealer.contact_email)
+    bootstrap_email_point = bootstrap_contacts.email_contact_point if bootstrap_contacts is not None else None
+    bootstrap_sms_point = bootstrap_contacts.sms_contact_point if bootstrap_contacts is not None else None
+    sms_target = (
+        _normalize_sms_target(bootstrap_sms_point.contact_value if bootstrap_sms_point is not None else None)
+        if sms_bridge_outbound_available()
+        else ""
+    )
     min_attempts_before_fallback = contact_discovery_min_attempts_before_email_fallback()
 
     def direct_email_fallback_allowed() -> bool:
@@ -441,14 +475,16 @@ def decide_dealer_outreach(
             contact_discovery_email_fallback_enabled()
             and direct_email
             and attempt_count >= min_attempts_before_fallback
+            and not sms_target
         )
 
-    if bootstrap_contact_point is not None:
-        contact_email = _normalize_email(bootstrap_contact_point.contact_value)
+    if bootstrap_email_point is not None:
+        contact_email = _normalize_email(bootstrap_email_point.contact_value)
         if contact_email:
             return DealerOutreachDecision(
-                email_address=contact_email,
-                contact_point=bootstrap_contact_point,
+                channel=ConversationChannel.EMAIL.value,
+                contact_target=contact_email,
+                contact_point=bootstrap_email_point,
                 bootstrap_reason="contact_discovery_contact_point",
                 run_contact_discovery_now=False,
                 queue_reason=None,
@@ -460,7 +496,8 @@ def decide_dealer_outreach(
             latest_status = (latest_attempt.status or "").strip().lower() if latest_attempt is not None else ""
             if latest_attempt is None:
                 return DealerOutreachDecision(
-                    email_address=None,
+                    channel=None,
+                    contact_target=None,
                     contact_point=None,
                     bootstrap_reason=None,
                     run_contact_discovery_now=True,
@@ -468,24 +505,36 @@ def decide_dealer_outreach(
                 )
             if latest_status == "running":
                 return DealerOutreachDecision(
-                    email_address=None,
+                    channel=None,
+                    contact_target=None,
                     contact_point=None,
                     bootstrap_reason=None,
                     run_contact_discovery_now=False,
                     queue_reason="contact_discovery_running",
                 )
-            if latest_attempt.contact_point_id is not None and bootstrap_contact_point is None:
+            if latest_attempt.contact_point_id is not None and sms_target:
+                return DealerOutreachDecision(
+                    channel=ConversationChannel.SMS.value,
+                    contact_target=sms_target,
+                    contact_point=bootstrap_sms_point,
+                    bootstrap_reason="contact_discovery_sms_contact_point",
+                    run_contact_discovery_now=False,
+                    queue_reason=None,
+                )
+            if latest_attempt.contact_point_id is not None and bootstrap_email_point is None:
                 cooldown_until = contact_discovery_cooldown_until(latest_attempt.status, latest_attempt.finished_at)
                 if direct_email_fallback_allowed():
                     return DealerOutreachDecision(
-                        email_address=direct_email,
+                        channel=ConversationChannel.EMAIL.value,
+                        contact_target=direct_email,
                         contact_point=None,
                         bootstrap_reason="fallback_direct_email_after_untrusted_contact",
                         run_contact_discovery_now=False,
                         queue_reason=None,
                     )
                 return DealerOutreachDecision(
-                    email_address=None,
+                    channel=None,
+                    contact_target=None,
                     contact_point=None,
                     bootstrap_reason=None,
                     run_contact_discovery_now=cooldown_until is None or cooldown_until <= now,
@@ -494,17 +543,28 @@ def decide_dealer_outreach(
             if latest_status == CONTACT_DISCOVERY_CHAT_ENGAGED:
                 cooldown_until = contact_discovery_cooldown_until(latest_attempt.status, latest_attempt.finished_at)
                 return DealerOutreachDecision(
-                    email_address=None,
+                    channel=None,
+                    contact_target=None,
                     contact_point=None,
                     bootstrap_reason=None,
                     run_contact_discovery_now=cooldown_until is None or cooldown_until <= now,
                     queue_reason="contact_discovery_chat_engaged",
                 )
             if latest_status in CONTACT_DISCOVERY_FAILURE_STATUSES:
+                if sms_target:
+                    return DealerOutreachDecision(
+                        channel=ConversationChannel.SMS.value,
+                        contact_target=sms_target,
+                        contact_point=bootstrap_sms_point,
+                        bootstrap_reason=f"fallback_sms_after_{latest_status}",
+                        run_contact_discovery_now=False,
+                        queue_reason=None,
+                    )
                 cooldown_until = contact_discovery_cooldown_until(latest_attempt.status, latest_attempt.finished_at)
                 if direct_email_fallback_allowed():
                     return DealerOutreachDecision(
-                        email_address=direct_email,
+                        channel=ConversationChannel.EMAIL.value,
+                        contact_target=direct_email,
                         contact_point=None,
                         bootstrap_reason=f"fallback_direct_email_after_{latest_status}",
                         run_contact_discovery_now=False,
@@ -512,22 +572,35 @@ def decide_dealer_outreach(
                     )
                 if latest_status in CHAT_FIRST_RETRY_STATUSES:
                     return DealerOutreachDecision(
-                        email_address=None,
+                        channel=None,
+                        contact_target=None,
                         contact_point=None,
                         bootstrap_reason=None,
                         run_contact_discovery_now=cooldown_until is None or cooldown_until <= now,
                         queue_reason=f"contact_discovery_{latest_status or 'retry'}",
                     )
                 return DealerOutreachDecision(
-                    email_address=None,
+                    channel=None,
+                    contact_target=None,
                     contact_point=None,
                     bootstrap_reason=None,
                     run_contact_discovery_now=cooldown_until is None or cooldown_until <= now,
                     queue_reason=f"contact_discovery_{latest_status or 'retry'}",
                 )
 
+    if sms_target:
+        return DealerOutreachDecision(
+            channel=ConversationChannel.SMS.value,
+            contact_target=sms_target,
+            contact_point=bootstrap_sms_point,
+            bootstrap_reason="dealer_sms_contact_point",
+            run_contact_discovery_now=False,
+            queue_reason=None,
+        )
+
     return DealerOutreachDecision(
-        email_address=direct_email or None,
+        channel=ConversationChannel.EMAIL.value if direct_email else None,
+        contact_target=direct_email or None,
         contact_point=None,
         bootstrap_reason="dealer_contact_email" if direct_email else None,
         run_contact_discovery_now=False,
@@ -606,7 +679,7 @@ async def load_pending_contact_discovery_candidates(
                 dealer=dealer,
                 latest_attempt=latest_attempt,
                 attempt_count=attempt_counts.get(dealer.id, 0),
-                bootstrap_contact_point=bootstrap_contact_points.get(dealer.id),
+                bootstrap_contacts=bootstrap_contact_points.get(dealer.id),
                 now=now,
             )
             if dealer.id in existing_dealer_ids and latest_attempt is None:
@@ -701,6 +774,121 @@ async def _supplement_request_dealer_roster(
         },
     )
     return discovered_dealers
+
+
+async def bootstrap_sms_conversation_for_request_dealer(
+    request: VehicleRequest,
+    dealer: Dealer,
+    db: AsyncSession,
+    *,
+    contact_point: DealerContactPoint | None = None,
+    dealer_phone: str | None = None,
+    inventory_unit: InventoryUnit | None = None,
+) -> tuple[Conversation, Message, bool]:
+    normalized_phone = _normalize_sms_target(
+        dealer_phone or (contact_point.contact_value if contact_point is not None else None)
+    )
+    if not normalized_phone:
+        raise ValueError("Dealer phone is required to bootstrap the SMS conversation")
+
+    rendered_template = render_sms_contact_request(request, inventory_unit=inventory_unit)
+    existing_result = await db.execute(
+        select(Conversation)
+        .where(
+            Conversation.vehicle_request_id == request.id,
+            Conversation.dealer_id == dealer.id,
+        )
+        .order_by(Conversation.id.asc())
+    )
+    existing_conversations = existing_result.scalars().all()
+    existing_conversation = existing_conversations[-1] if existing_conversations else None
+
+    if existing_conversation is None:
+        existing_conversation = Conversation(
+            buyer_id=request.buyer_id,
+            dealer_id=dealer.id,
+            vehicle_request_id=request.id,
+            channel=ConversationChannel.SMS,
+            state=ConversationState.DRAFTING,
+            subject_line=rendered_template.subject,
+            thread_token=f"request-{request.id}-dealer-{dealer.id}",
+            external_thread_key=f"request-{request.id}-dealer-{dealer.id}",
+            dealer_email=_normalize_email(dealer.contact_email) or None,
+            last_message_at=datetime.utcnow(),
+            disclosure_version=rendered_template.template_version,
+            channel_strategy="sms_bridge",
+        )
+        db.add(existing_conversation)
+        await db.flush()
+    else:
+        existing_conversation.subject_line = rendered_template.subject
+        existing_conversation.state = ConversationState.DRAFTING
+        existing_conversation.last_message_at = datetime.utcnow()
+        existing_conversation.channel_strategy = "sms_bridge"
+
+    binding, state = await allocate_masked_number_binding(
+        db,
+        conversation=existing_conversation,
+        dealer=dealer,
+        buyer_id=request.buyer_id,
+        dealer_phone=normalized_phone,
+    )
+    existing_conversation.masked_number_binding_id = binding.id
+    state.dealer_phone = normalized_phone
+    state.state = "awaiting_dealer_sms"
+    state.metadata_json = {
+        **(state.metadata_json or {}),
+        "handoff_goal": "capture_salesperson_email",
+    }
+
+    existing_message_result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == existing_conversation.id,
+            Message.direction == MessageDirection.OUTBOUND,
+            Message.channel == ConversationChannel.SMS,
+            Message.to_address == normalized_phone,
+        )
+        .order_by(Message.id.desc())
+        .limit(1)
+    )
+    existing_message = existing_message_result.scalar_one_or_none()
+    if existing_message is not None:
+        return existing_conversation, existing_message, False
+
+    draft = Message(
+        conversation_id=existing_conversation.id,
+        direction=MessageDirection.OUTBOUND,
+        channel=ConversationChannel.SMS,
+        provider="twilio_sms",
+        subject=rendered_template.subject,
+        body_text=rendered_template.body_text,
+        body_html=None,
+        to_address=normalized_phone,
+        from_address=binding.phone_number,
+        external_to=normalized_phone,
+        external_from=binding.phone_number,
+        raw_payload={
+            "render": rendered_template.render_metadata,
+            "binding_id": binding.id,
+            "masked_number": binding.phone_number,
+            "dealer_phone": normalized_phone,
+            "sms_bridge_cold_outreach": True,
+            "sms_bridge_goal": "capture_salesperson_email",
+        },
+        delivery_status="draft",
+        parse_status="not_applicable",
+        policy_status="pending",
+    )
+    if contact_point is not None:
+        draft.raw_payload = {
+            **(draft.raw_payload or {}),
+            "contact_point_id": contact_point.id,
+            "contact_discovery_source": contact_point.discovery_source,
+        }
+    db.add(draft)
+    await db.flush()
+    return existing_conversation, draft, True
 
 
 async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
@@ -813,19 +1001,36 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
     for entry in ranked_entries:
         dealer = entry.dealer
         lead_unit = entry.inventory_units[0] if entry.inventory_units else None
-        rendered_template = render_initial_quote_request(request, inventory_unit=lead_unit)
         existing_conversations_for_dealer = existing_conversations_by_dealer.get(dealer.id, [])
         decision = decide_dealer_outreach(
             dealer=dealer,
             latest_attempt=latest_attempts.get(dealer.id),
             attempt_count=attempt_counts.get(dealer.id, 0),
-            bootstrap_contact_point=bootstrap_contact_points.get(dealer.id),
+            bootstrap_contacts=bootstrap_contact_points.get(dealer.id),
             now=now,
         )
-        selected_email = _normalize_email(decision.email_address)
+        selected_channel = (decision.channel or "").strip().lower()
+        selected_target = (
+            _normalize_email(decision.contact_target)
+            if selected_channel == ConversationChannel.EMAIL.value
+            else _normalize_sms_target(decision.contact_target)
+        )
         selected_contact_point = decision.contact_point
+        if existing_conversations_for_dealer and selected_target:
+            latest_existing_conversation = existing_conversations_for_dealer[-1]
+            existing_target = (
+                _normalize_email(latest_existing_conversation.dealer_email)
+                if selected_channel == ConversationChannel.EMAIL.value
+                else None
+            )
+            if (
+                selected_channel == ConversationChannel.EMAIL.value
+                and latest_existing_conversation.channel == ConversationChannel.EMAIL
+                and existing_target == selected_target
+            ):
+                continue
 
-        if not selected_email and decision.queue_reason:
+        if not selected_target and decision.queue_reason:
             queued_discovery_dealers.append(
                 {
                     "dealer_id": dealer.id,
@@ -837,119 +1042,39 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
                 }
             )
 
-        if existing_conversations_for_dealer:
-            if not selected_email:
-                continue
-            if any(
-                _normalize_email(conversation.dealer_email) == selected_email
-                for conversation in existing_conversations_for_dealer
-            ):
-                continue
-
-            existing_conversation = existing_conversations_for_dealer[-1]
-            pending_result = await db.execute(
-                select(Message.id)
-                .where(
-                    Message.conversation_id == existing_conversation.id,
-                    Message.direction == MessageDirection.OUTBOUND,
-                    Message.sent_at.is_(None),
-                    Message.delivery_status.in_(["draft", "send_failed"]),
-                    func.lower(Message.to_address) == selected_email,
-                )
-                .limit(1)
-            )
-            if pending_result.scalar_one_or_none() is not None:
-                continue
-
-            previous_email = existing_conversation.dealer_email
-            existing_conversation.dealer_email = selected_email
-            existing_conversation.subject_line = rendered_template.subject
-            existing_conversation.state = ConversationState.DRAFTING
-            existing_conversation.last_message_at = datetime.utcnow()
-            raw_payload = {"render": rendered_template.render_metadata}
-            if selected_contact_point is not None:
-                raw_payload = {
-                    **raw_payload,
-                    "contact_point_id": selected_contact_point.id,
-                    "contact_discovery_source": selected_contact_point.discovery_source,
-                }
-            db.add(
-                Message(
-                    conversation_id=existing_conversation.id,
-                    direction=MessageDirection.OUTBOUND,
-                    channel=ConversationChannel.EMAIL,
-                    provider="sendgrid",
-                    subject=rendered_template.subject,
-                    body_text=rendered_template.body_text,
-                    body_html=rendered_template.body_html,
-                    to_address=selected_email,
-                    raw_payload=raw_payload,
-                    delivery_status="draft",
-                    parse_status="not_applicable",
-                )
-            )
-            bootstrapped += 1
-            await _record_request_system_event(
-                db,
-                request_id=request.id,
-                event_type="dealer_sourcing.recipient_retargeted",
-                payload={
-                    "dealer_id": dealer.id,
-                    "dealer_name": dealer.rooftop_name,
-                    "conversation_id": existing_conversation.id,
-                    "old_email": previous_email,
-                    "new_email": selected_email,
-                    "bootstrap_reason": decision.bootstrap_reason,
-                    "within_search_area": entry.within_search_area,
-                    "approximate_distance_miles": entry.approximate_distance_miles,
-                },
-            )
-            continue
-
-        if available_slots <= 0:
+        if not existing_conversations_for_dealer and available_slots <= 0:
             break
-        if not selected_email:
+        if not selected_target or not selected_channel:
             continue
 
-        conv = Conversation(
-            buyer_id=request.buyer_id,
-            dealer_id=dealer.id,
-            vehicle_request_id=request.id,
-            channel=ConversationChannel.EMAIL,
-            state=ConversationState.DRAFTING,
-            subject_line=rendered_template.subject,
-            thread_token=f"request-{request.id}-dealer-{dealer.id}",
-            external_thread_key=f"request-{request.id}-dealer-{dealer.id}",
-            dealer_email=selected_email,
-            last_message_at=datetime.utcnow(),
-            disclosure_version=OUTBOUND_TEMPLATE_VERSION,
-        )
-        db.add(conv)
-        await db.flush()
+        had_existing_conversation = bool(existing_conversations_for_dealer)
+        if selected_channel == ConversationChannel.SMS.value:
+            conv, msg, created_draft = await bootstrap_sms_conversation_for_request_dealer(
+                request,
+                dealer,
+                db,
+                contact_point=selected_contact_point,
+                dealer_phone=selected_target,
+                inventory_unit=lead_unit,
+            )
+        else:
+            conv, msg, created_draft = await bootstrap_email_conversation_for_request_dealer(
+                request,
+                dealer,
+                db,
+                contact_point=selected_contact_point,
+                dealer_email=selected_target,
+                inventory_unit=lead_unit,
+            )
 
-        raw_payload = {"render": rendered_template.render_metadata}
-        if selected_contact_point is not None:
-            raw_payload = {
-                **raw_payload,
-                "contact_point_id": selected_contact_point.id,
-                "contact_discovery_source": selected_contact_point.discovery_source,
-            }
-        msg = Message(
-            conversation_id=conv.id,
-            direction=MessageDirection.OUTBOUND,
-            channel=ConversationChannel.EMAIL,
-            provider="sendgrid",
-            subject=rendered_template.subject,
-            body_text=rendered_template.body_text,
-            body_html=rendered_template.body_html,
-            to_address=selected_email,
-            raw_payload=raw_payload,
-            delivery_status="draft",
-            parse_status="not_applicable",
-        )
-        db.add(msg)
+        if not created_draft:
+            continue
+
         bootstrapped += 1
-        available_slots -= 1
+        if not had_existing_conversation:
+            available_slots -= 1
+            existing_conversations_by_dealer.setdefault(dealer.id, []).append(conv)
+            existing_dealer_ids.add(dealer.id)
 
         await _record_request_system_event(
             db,
@@ -962,10 +1087,14 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
                 "state": dealer.state,
                 "within_search_area": entry.within_search_area,
                 "approximate_distance_miles": entry.approximate_distance_miles,
+                "conversation_id": conv.id,
+                "channel": selected_channel,
+                "contact_target": selected_target,
                 "inventory_vin": lead_unit.vin if lead_unit is not None else None,
                 "inventory_listing_url": lead_unit.listing_url if lead_unit is not None else None,
                 "bootstrap_reason": decision.bootstrap_reason,
                 "contact_point_id": selected_contact_point.id if selected_contact_point is not None else None,
+                "message_id": msg.id,
             },
         )
 

@@ -14,6 +14,8 @@ from threading import Lock
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
+from services.messaging.sms_bridge import normalize_sms_phone
+
 from .controls import (
     contact_discovery_max_chat_turns,
     contact_discovery_reply_timeout_seconds,
@@ -735,12 +737,18 @@ def _build_workflow_summary(
     prompt_plan: list[dict[str, str]],
     sent_prompt_kinds: list[str],
     state: dict[str, Any],
+    page_scan_phones: list[str] | None,
     status: str,
     failure_reason: str | None,
     final_url: str | None,
 ) -> dict[str, Any]:
     emails = sorted(state.get("emails", set()))
-    phones = sorted(state.get("phones", set()))
+    normalized_page_scan_phones = {
+        normalize_sms_phone(value) or value
+        for value in (page_scan_phones or [])
+        if value
+    }
+    phones = sorted({*state.get("phones", set()), *normalized_page_scan_phones})
     vins = sorted(state.get("vins", set()))
     stock_numbers = sorted(state.get("stock_numbers", set()))
     price_mentions = sorted(state.get("price_mentions", set()))
@@ -752,6 +760,9 @@ def _build_workflow_summary(
     elif dealer_reply_count > 0:
         handoff_recommended = "manual_chat_review"
         record_quality = "chat_transcript_only"
+    elif phones:
+        handoff_recommended = "sms"
+        record_quality = "phone_capture"
     else:
         handoff_recommended = "retry_or_manual_review"
         record_quality = "no_engagement"
@@ -1059,7 +1070,12 @@ async def _capture_page_artifact(page: Any, *, filename: str, evidence_type: str
     )
 
 
-async def _scan_single_page(page: Any, *, source_url: str, dealer_domain: str | None) -> DiscoveredEmail | None:
+async def _scan_single_page(
+    page: Any,
+    *,
+    source_url: str,
+    dealer_domain: str | None,
+) -> tuple[DiscoveredEmail | None, list[str]]:
     anchors = await page.locator("a[href]").evaluate_all(
         """
         (elements) => elements.map((element) => ({
@@ -1070,11 +1086,12 @@ async def _scan_single_page(page: Any, *, source_url: str, dealer_domain: str | 
     )
     body_text = await _safe_body_text(page)
     emails = extract_emails_from_text(body_text)
+    phones = _extract_phones_from_text(body_text)
     for anchor in anchors:
         emails.extend(extract_emails_from_href(anchor.get("href")))
     best = choose_best_email(emails, dealer_domain=dealer_domain)
     if not best:
-        return None
+        return None, phones
     return DiscoveredEmail(
         value=best,
         label=_label_for_source(body_text),
@@ -1082,7 +1099,7 @@ async def _scan_single_page(page: Any, *, source_url: str, dealer_domain: str | 
         source_type="page_scan",
         source_url=source_url,
         metadata={"scan_scope": "single_page"},
-    )
+    ), phones
 
 
 async def _scan_visible_email(
@@ -1092,9 +1109,14 @@ async def _scan_visible_email(
     entry_url: str,
     dealer_domain: str | None,
 ) -> tuple[DiscoveredEmail | None, dict[str, Any]]:
-    page_email = await _scan_single_page(page, source_url=page.url or entry_url, dealer_domain=dealer_domain)
+    page_email, page_phones = await _scan_single_page(page, source_url=page.url or entry_url, dealer_domain=dealer_domain)
+    aggregated_phones = sorted(set(page_phones))
     if page_email is not None:
-        return page_email, {"page_scan_urls": [page.url or entry_url], "contact_link_count": 0}
+        return page_email, {
+            "page_scan_urls": [page.url or entry_url],
+            "contact_link_count": 0,
+            "page_scan_phones": aggregated_phones,
+        }
 
     anchors = await page.locator("a[href]").evaluate_all(
         """
@@ -1126,15 +1148,25 @@ async def _scan_visible_email(
         try:
             scanned_url = await _goto_with_scheme_fallback(scan_page, candidate_url)
             scanned_urls.append(scanned_url)
-            scanned_email = await _scan_single_page(scan_page, source_url=scanned_url, dealer_domain=dealer_domain)
+            scanned_email, scanned_phones = await _scan_single_page(
+                scan_page,
+                source_url=scanned_url,
+                dealer_domain=dealer_domain,
+            )
+            aggregated_phones = sorted({*aggregated_phones, *scanned_phones})
             if scanned_email is not None:
                 return scanned_email, {
                     "page_scan_urls": scanned_urls,
                     "contact_link_count": len(candidate_urls),
+                    "page_scan_phones": aggregated_phones,
                 }
         finally:
             await scan_page.close()
-    return None, {"page_scan_urls": scanned_urls, "contact_link_count": len(candidate_urls)}
+    return None, {
+        "page_scan_urls": scanned_urls,
+        "contact_link_count": len(candidate_urls),
+        "page_scan_phones": aggregated_phones,
+    }
 
 
 async def _combined_chat_text(page: Any) -> str:
@@ -1683,6 +1715,7 @@ async def run_contact_discovery_browser(
                     prompt_plan=prompt_plan,
                     sent_prompt_kinds=sent_prompt_kinds,
                     state=workflow_state,
+                    page_scan_phones=metrics.get("page_scan_phones") if isinstance(metrics.get("page_scan_phones"), list) else [],
                     status=status,
                     failure_reason=failure_reason,
                     final_url=final_url,
@@ -1753,6 +1786,8 @@ async def run_contact_discovery_browser(
                     aggregated_contact_link_count,
                     int(scan_metrics.get("contact_link_count", 0) or 0),
                 )
+                metrics["page_scan_phones"] = scan_metrics.get("page_scan_phones", [])
+                metrics["page_scan_phone_count"] = len(metrics["page_scan_phones"])
                 metrics["frame_count"] = len(page.frames)
                 if discovered_email is not None:
                     metrics["page_scan_urls"] = aggregated_page_scan_urls

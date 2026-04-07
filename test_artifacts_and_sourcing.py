@@ -20,10 +20,13 @@ from packages.db.models import (
     ContactDiscoveryAttempt,
     Conversation,
     Dealer,
+    DealerContactPoint,
     FeeLine,
     InventoryUnit,
+    MaskedNumberBinding,
     Message,
     Quote,
+    SmsBridgeState,
     VehicleRequest,
 )
 from packages.schemas.core import FeeLineOut, QuoteParseResult
@@ -740,6 +743,110 @@ def test_source_dealers_chat_first_falls_back_to_direct_email_after_captcha_bloc
     monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", "true")
     monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_EMAIL_FALLBACK", "true")
     monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_MIN_ATTEMPTS_BEFORE_EMAIL_FALLBACK", "3")
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+    monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
+    asyncio.run(scenario())
+
+
+def test_source_dealers_chat_first_uses_sms_fallback_before_direct_email(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    search_city="Dallas",
+                    make="Honda",
+                    model="Accord",
+                    trim="Hybrid Touring",
+                    year_range="2026",
+                    drivetrain="FWD",
+                    msrp_cap=43000,
+                    target_otd=41500,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                dealer = Dealer(
+                    rooftop_name="Plano Honda",
+                    group_name="North Texas Auto",
+                    state="TX",
+                    city="Plano",
+                    franchise_brand="Honda of Plano",
+                    primary_domain="planohonda.com",
+                    contact_email="internet.sales@planohonda.com",
+                    response_score=0.7,
+                    active=True,
+                )
+                session.add_all([buyer, request, dealer])
+                await session.flush()
+                session.add(
+                    ContactDiscoveryAttempt(
+                        buyer_id=buyer.id,
+                        vehicle_request_id=request.id,
+                        dealer_id=dealer.id,
+                        discovery_channel="page_scan",
+                        status="no_widget",
+                        entry_url="https://planohonda.com",
+                        final_url="https://planohonda.com",
+                        started_at=datetime.utcnow(),
+                        finished_at=datetime.utcnow(),
+                        artifact_bundle_id="contact-discovery-test",
+                        bootstrap_status="sms_ready",
+                    )
+                )
+                session.add(
+                    DealerContactPoint(
+                        dealer_id=dealer.id,
+                        channel="sms",
+                        label="website_sales_phone",
+                        contact_value="+12145551212",
+                        contact_role="sales",
+                        route_priority=15,
+                        score=0.78,
+                        discovery_source="page_scan_phone",
+                        metadata_json={"bootstrap_eligible": True},
+                        is_active=True,
+                    )
+                )
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+                await session.commit()
+
+                conversations = (await session.execute(select(Conversation).order_by(Conversation.id.asc()))).scalars().all()
+                messages = (await session.execute(select(Message).order_by(Message.id.asc()))).scalars().all()
+                bindings = (await session.execute(select(MaskedNumberBinding).order_by(MaskedNumberBinding.id.asc()))).scalars().all()
+                states = (await session.execute(select(SmsBridgeState).order_by(SmsBridgeState.id.asc()))).scalars().all()
+
+                assert bootstrapped_count == 1
+                assert len(conversations) == 1
+                assert conversations[0].channel == ConversationChannel.SMS
+                assert len(messages) == 1
+                assert messages[0].channel == ConversationChannel.SMS
+                assert messages[0].to_address == "+12145551212"
+                assert "direct salesperson or internet-sales email" in (messages[0].body_text or "")
+                assert len(bindings) == 1
+                assert bindings[0].external_number == "+12145551212"
+                assert len(states) == 1
+                assert states[0].dealer_phone == "+12145551212"
+                assert request.status == RequestStatus.AWAITING_QUOTES
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", "true")
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_EMAIL_FALLBACK", "true")
+    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "AC123")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+    monkeypatch.setenv("TWILIO_MESSAGING_SERVICE_SID", "MG123")
+    monkeypatch.setenv("TWILIO_MASKED_NUMBER_POOL", "+15551230001")
     monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
     monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
     asyncio.run(scenario())
