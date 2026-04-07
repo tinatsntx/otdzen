@@ -1,5 +1,6 @@
 import asyncio
 from datetime import datetime, timedelta
+from pathlib import Path
 import subprocess
 
 from fastapi.testclient import TestClient
@@ -161,6 +162,18 @@ def test_browser_context_defaults_use_stealth_profile():
     assert kwargs["timezone_id"] == "America/Chicago"
     assert kwargs["viewport"] == {"width": 1440, "height": 900}
     assert kwargs["ignore_https_errors"] is True
+
+
+def test_stealth_init_script_masks_window_webdriver_and_vendor_headless_checks():
+    script = discovery_runner.STEALTH_INIT_SCRIPT
+    assert "Object.defineProperty(window, 'webdriver'" in script
+    assert "window.ggFramework.checkHeadless = () => false;" in script
+
+
+def test_shadow_launcher_matching_requires_chat_semantics():
+    runner_source = Path(discovery_runner.__file__).read_text(encoding="utf-8")
+    assert "const hasChatSemantic = (" in runner_source
+    assert "(['button', 'a'].includes(element.tagName.toLowerCase()) || role === 'button' || role === 'switch') &&" in runner_source
 
 
 def test_goto_with_http_fallback_for_https_transport_errors():

@@ -55,6 +55,10 @@ Object.defineProperty(Navigator.prototype, 'webdriver', {
   get: () => undefined,
   configurable: true,
 });
+Object.defineProperty(window, 'webdriver', {
+  get: () => undefined,
+  configurable: true,
+});
 Object.defineProperty(Navigator.prototype, 'platform', {
   get: () => 'Win32',
   configurable: true,
@@ -76,6 +80,17 @@ Object.defineProperty(Navigator.prototype, 'deviceMemory', {
   configurable: true,
 });
 window.chrome = window.chrome || { runtime: {} };
+const patchVendorHeadlessChecks = () => {
+  try {
+    if (window.ggFramework && typeof window.ggFramework.checkHeadless === 'function') {
+      window.ggFramework.checkHeadless = () => false;
+    }
+  } catch (error) {
+    // Ignore site-specific patch failures and continue with generic discovery.
+  }
+};
+patchVendorHeadlessChecks();
+setInterval(patchVendorHeadlessChecks, 50);
 """
 
 CONTACT_LINK_KEYWORDS = (
@@ -1014,25 +1029,24 @@ async def _visible_shadow_element(context: Any, *, mode: str):
                   const className = (element.className || '').toString().toLowerCase();
                   const id = (element.id || '').toLowerCase();
                   const role = (element.getAttribute('role') || '').toLowerCase();
+                  const hasChatSemantic = (
+                    text.includes('chat') ||
+                    text.includes('message us') ||
+                    text.includes('start chat') ||
+                    aria.includes('chat') ||
+                    aria.includes('toggle chat window') ||
+                    aria.includes('start chat') ||
+                    title.includes('chat') ||
+                    title.includes('start chat') ||
+                    className.includes('gg-chat') ||
+                    className.includes('gubagoo') ||
+                    className.includes('chat') ||
+                    id.includes('gubagoo') ||
+                    id.includes('chat')
+                  );
                   return (
-                    ['button', 'a'].includes(element.tagName.toLowerCase()) &&
-                    (
-                      text.includes('chat') ||
-                      text.includes('message us') ||
-                      text.includes('start chat') ||
-                      aria.includes('chat') ||
-                      aria.includes('toggle chat window') ||
-                      aria.includes('start chat') ||
-                      title.includes('chat') ||
-                      title.includes('start chat') ||
-                      className.includes('gg-chat') ||
-                      className.includes('gubagoo') ||
-                      className.includes('chat') ||
-                      id.includes('gubagoo') ||
-                      id.includes('chat') ||
-                      role === 'button' ||
-                      role === 'switch'
-                    )
+                    (['button', 'a'].includes(element.tagName.toLowerCase()) || role === 'button' || role === 'switch') &&
+                    hasChatSemantic
                   );
                 },
                 message: (element) => {
