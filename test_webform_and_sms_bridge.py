@@ -1,13 +1,16 @@
 import asyncio
+from datetime import datetime
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
+from twilio.request_validator import RequestValidator
 
 from packages.core.enums import ConversationChannel, ConversationState, FinanceMode, MessageDirection, RequestStatus
 from packages.db.database import Base, get_db
 from packages.db.models import (
+    AuditEvent,
     Buyer,
     ContactEvidence,
     Conversation,
@@ -15,17 +18,34 @@ from packages.db.models import (
     EmailDeliveryEvent,
     MaskedNumberBinding,
     Message,
+    SmsBridgeState,
     VehicleRequest,
     WebformAttempt,
     WebformRecipe,
 )
-from services.api.main import app
+from services.api.main import app, auto_send_bootstrapped_messages
+from services.messaging.twilio_gateway import send_outbound_sms
 from services.messaging.webforms import WebformExecutionResult
 from services.policy.middleware import policy_service
 
 
 def _client() -> TestClient:
-    return TestClient(app, base_url="https://api.otdzen.app")
+    return TestClient(app, base_url="https://api.otdzen.com")
+
+
+def _twilio_headers(
+    path: str,
+    payload: dict[str, str],
+    *,
+    auth_token: str = "twilio-auth-token",
+    base_url: str = "https://api.otdzen.com",
+) -> dict[str, str]:
+    validator = RequestValidator(auth_token)
+    signature = validator.compute_signature(f"{base_url}{path}", payload)
+    return {
+        "x-twilio-signature": signature,
+        "content-type": "application/x-www-form-urlencoded",
+    }
 
 
 def _buyer_headers() -> dict[str, str]:
@@ -193,21 +213,25 @@ def test_twilio_inbound_sms_bootstraps_email_handoff(monkeypatch):
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
-            monkeypatch.setenv("TWILIO_WEBHOOK_SECRET", "secret")
+            monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+            monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
+            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.com")
             client = _client()
+            payload = {
+                "From": "+1 (555) 444-1212",
+                "To": "+1 (555) 123-0001",
+                "Body": "Reach me at cam@citytoyota.com VIN JTEBU5JR4G1234567 stock 4412",
+                "MessageSid": "SM123",
+                "NumMedia": "0",
+            }
             response = client.post(
-                "/api/webhooks/twilio/sms/inbound",
-                headers={"x-otdzen-webhook-secret": "secret", "content-type": "application/x-www-form-urlencoded"},
-                data={
-                    "From": "+1 (555) 444-1212",
-                    "To": "+1 (555) 123-0001",
-                    "Body": "Reach me at cam@citytoyota.com VIN JTEBU5JR4G1234567 stock 4412",
-                    "MessageSid": "SM123",
-                },
+                "/twilio/sms/inbound",
+                headers=_twilio_headers("/twilio/sms/inbound", payload),
+                data=payload,
             )
             assert response.status_code == 200
-            payload = response.json()
-            assert payload["bootstrapped_email"] is True
+            assert response.headers["content-type"].startswith("application/xml")
+            assert "<Response" in response.text
 
             async with session_factory() as session:
                 conversation = await session.get(Conversation, 1)
@@ -274,12 +298,15 @@ def test_twilio_status_callback_updates_sms_delivery(monkeypatch):
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
-            monkeypatch.setenv("TWILIO_WEBHOOK_SECRET", "secret")
+            monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+            monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
+            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.com")
             client = _client()
+            payload = {"MessageSid": "SM-STATUS-1", "SmsStatus": "delivered"}
             response = client.post(
-                "/api/webhooks/twilio/sms/status",
-                headers={"x-otdzen-webhook-secret": "secret", "content-type": "application/x-www-form-urlencoded"},
-                data={"MessageSid": "SM-STATUS-1", "SmsStatus": "delivered"},
+                "/twilio/sms/status",
+                headers=_twilio_headers("/twilio/sms/status", payload),
+                data=payload,
             )
             assert response.status_code == 200
             assert response.json()["delivery_status"] == "delivered"
@@ -293,6 +320,238 @@ def test_twilio_status_callback_updates_sms_delivery(monkeypatch):
                 assert events[0].provider == "twilio_sms"
         finally:
             app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_twilio_inbound_sms_rejects_invalid_signature(monkeypatch):
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+    monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
+    monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.com")
+    client = _client()
+    response = client.post(
+        "/twilio/sms/inbound",
+        headers={"content-type": "application/x-www-form-urlencoded"},
+        data={"From": "+15554441212", "To": "+15551230001", "Body": "Hello", "MessageSid": "SM-bad"},
+    )
+    assert response.status_code == 403
+
+
+def test_twilio_voice_routes_return_twiml_and_log_status(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+            monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
+            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.com")
+            client = _client()
+
+            inbound_payload = {
+                "CallSid": "CA123",
+                "CallStatus": "ringing",
+                "From": "+15554441212",
+                "To": "+15551230001",
+            }
+            inbound_response = client.post(
+                "/twilio/voice/inbound",
+                headers=_twilio_headers("/twilio/voice/inbound", inbound_payload),
+                data=inbound_payload,
+            )
+            assert inbound_response.status_code == 200
+            assert inbound_response.headers["content-type"].startswith("application/xml")
+            assert "Thanks for calling OTDZEN" in inbound_response.text
+
+            fallback_payload = {
+                "CallSid": "CA124",
+                "CallStatus": "ringing",
+                "From": "+15554441212",
+                "To": "+15551230001",
+            }
+            fallback_response = client.post(
+                "/twilio/voice/fallback",
+                headers=_twilio_headers("/twilio/voice/fallback", fallback_payload),
+                data=fallback_payload,
+            )
+            assert fallback_response.status_code == 200
+            assert "unable to handle your call" in fallback_response.text
+
+            status_payload = {
+                "CallSid": "CA123",
+                "CallStatus": "completed",
+                "From": "+15554441212",
+                "To": "+15551230001",
+                "Direction": "inbound",
+                "CallDuration": "42",
+            }
+            status_response = client.post(
+                "/twilio/voice/status",
+                headers=_twilio_headers("/twilio/voice/status", status_payload),
+                data=status_payload,
+            )
+            assert status_response.status_code == 200
+            assert status_response.json()["status"] == "processed"
+
+            duplicate_response = client.post(
+                "/twilio/voice/status",
+                headers=_twilio_headers("/twilio/voice/status", status_payload),
+                data=status_payload,
+            )
+            assert duplicate_response.status_code == 200
+            assert duplicate_response.json()["status"] == "duplicate"
+
+            async with session_factory() as session:
+                voice_events = (
+                    await session.execute(
+                        select(AuditEvent)
+                        .where(AuditEvent.entity_type == "twilio_voice_call")
+                        .order_by(AuditEvent.id.asc())
+                    )
+                ).scalars().all()
+                assert len(voice_events) == 3
+                assert voice_events[-1].event_type == "twilio_voice.status.completed"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_twilio_outbound_sms_prefers_messaging_service(monkeypatch):
+    captured: dict[str, str] = {}
+
+    class FakeMessages:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+
+            class _Response:
+                sid = "SM999"
+                status = "queued"
+                to = kwargs["to"]
+                from_ = None
+                messaging_service_sid = kwargs.get("messaging_service_sid")
+                error_code = None
+                error_message = None
+
+            return _Response()
+
+    class FakeClient:
+        messages = FakeMessages()
+
+    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "AC123")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+    monkeypatch.setenv("TWILIO_MESSAGING_SERVICE_SID", "MG123")
+    monkeypatch.delenv("TWILIO_PHONE_NUMBER", raising=False)
+    monkeypatch.setattr("services.messaging.twilio_gateway._twilio_client", lambda: FakeClient())
+
+    result = send_outbound_sms(
+        to_number="+15554441212",
+        body_text="Reply with your quote.",
+        status_callback_url="https://api.otdzen.com/twilio/sms/status",
+    )
+
+    assert captured["messaging_service_sid"] == "MG123"
+    assert "from_" not in captured
+    assert result.provider_message_id == "SM999"
+
+
+def test_auto_send_bootstrapped_messages_supports_sms(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_request_thread(session)
+                session.add(
+                    MaskedNumberBinding(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        buyer_id=1,
+                        phone_number="+15551230001",
+                        external_number="+15554441212",
+                        status="active",
+                    )
+                )
+                session.add(
+                    SmsBridgeState(
+                        conversation_id=1,
+                        masked_number_binding_id=1,
+                        state="awaiting_dealer_sms",
+                        dealer_phone="+15554441212",
+                        last_inbound_at=datetime.utcnow(),
+                    )
+                )
+                session.add(
+                    Message(
+                        id=1,
+                        conversation_id=1,
+                        provider="twilio_sms",
+                        direction=MessageDirection.OUTBOUND,
+                        channel=ConversationChannel.SMS,
+                        subject="SMS bridge",
+                        body_text="Reply with your email.",
+                        delivery_status="draft",
+                    )
+                )
+                await session.commit()
+
+            monkeypatch.setenv("TWILIO_ACCOUNT_SID", "AC123")
+            monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+            monkeypatch.setenv("TWILIO_MESSAGING_SERVICE_SID", "MG123")
+            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.com")
+            monkeypatch.setattr("services.api.main.twilio_outbound_configured", lambda: True)
+            monkeypatch.setattr(
+                "services.api.main.send_outbound_sms",
+                lambda **_kwargs: type(
+                    "FakeResult",
+                    (),
+                    {
+                        "provider": "twilio_sms",
+                        "provider_message_id": "SM-AUTO-1",
+                        "request_payload": {"to": "+15554441212"},
+                        "response_payload": {"status": "queued"},
+                        "status_code": 201,
+                        "to_address": "+15554441212",
+                        "from_address": None,
+                        "messaging_service_sid": "MG123",
+                    },
+                )(),
+            )
+
+            async with session_factory() as session:
+                sent_count = await auto_send_bootstrapped_messages(session, request=None, request_id=None)
+                assert sent_count == 1
+
+            async with session_factory() as session:
+                message = await session.get(Message, 1)
+                assert message is not None
+                assert message.provider_message_id == "SM-AUTO-1"
+                assert message.delivery_status == "queued"
+                assert message.sent_at is not None
+        finally:
             await engine.dispose()
 
     asyncio.run(scenario())

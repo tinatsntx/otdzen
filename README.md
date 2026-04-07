@@ -34,7 +34,8 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
    - For the current production-oriented path, set `OTDZEN_COMMS_PROVIDER=sendgrid`.
    - Keep `MAIL_FROM_EMAIL`, `MAIL_REPLY_TO_EMAIL`, and the legacy `EMAIL_*` aliases aligned on `quotes@otdzen.com`.
    - Configure `SENDGRID_API_KEY` for outbound delivery and the PrivateEmail IMAP credentials for mailbox ingestion and Sent-folder append.
-   - If you want the masked SMS bridge, configure `TWILIO_MASKED_NUMBER_POOL` with one or more OTDZEN-owned numbers and optionally `TWILIO_WEBHOOK_SECRET`.
+  - If you want Twilio SMS or voice, configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `TWILIO_WEBHOOK_BASE_URL`, and keep `TWILIO_VALIDATE_SIGNATURE=true`.
+  - If you want the masked SMS bridge, also configure `TWILIO_MASKED_NUMBER_POOL`. If outbound SMS should use a Twilio Messaging Service, set `TWILIO_MESSAGING_SERVICE_SID`.
 4. Run database migrations:
 
 ```bash
@@ -170,10 +171,84 @@ When IMAP fallback is enabled, the API starts a background polling loop on start
 - Route selection records the chosen contact point and channel per conversation.
 - Webform recipes are stored in `webform_recipes` and can be executed in `playwright` mode or `record_only` mode.
 - Masked SMS uses self-managed number bindings from `TWILIO_MASKED_NUMBER_POOL`; no Twilio Proxy dependency is required.
-- Inbound SMS can capture salesperson email, VIN, and stock number, then automatically bootstrap the email thread back onto the existing conversation.
+- Twilio inbound SMS is now handled on `/twilio/sms/inbound`, with fallback on `/twilio/sms/fallback` and status callbacks on `/twilio/sms/status`.
+- Twilio inbound voice is now handled on `/twilio/voice/inbound`, with fallback on `/twilio/voice/fallback` and call status callbacks on `/twilio/voice/status`.
+- All Twilio webhook routes validate `X-Twilio-Signature` when `TWILIO_VALIDATE_SIGNATURE=true`.
+- Inbound SMS can capture salesperson email, VIN, stock number, and media metadata, then automatically bootstrap the email thread back onto the existing conversation.
+- Outbound SMS prefers `TWILIO_MESSAGING_SERVICE_SID` when present and otherwise falls back to `TWILIO_PHONE_NUMBER`.
 - STOP / opt-out state is stored locally in `sms_bridge_states` and enforced by policy middleware.
 - Dealer live chat now runs a bounded rep-chat intake workflow: it can ask for quote details, salesperson contact info, and preferred email handoff while preserving a transcript and browser artifacts for review.
 - Dealer SMS discovery remains disabled and is not part of the default routing path.
+
+## Twilio Console Setup
+
+Use these exact values in Twilio Console for the production OTDZEN number and messaging service.
+
+Messaging:
+
+- Messaging Service: `OTDZEN Production Messaging`
+- Configure with: `Webhook`
+- A message comes in: `https://api.otdzen.com/twilio/sms/inbound`
+  - method: `POST`
+- Primary handler fails: `https://api.otdzen.com/twilio/sms/fallback`
+  - method: `POST`
+- Status callback: `https://api.otdzen.com/twilio/sms/status`
+  - method: `POST`
+
+Voice:
+
+- A call comes in: `https://api.otdzen.com/twilio/voice/inbound`
+  - method: `POST`
+- Primary handler fails: `https://api.otdzen.com/twilio/voice/fallback`
+  - method: `POST`
+- Call status changes: `https://api.otdzen.com/twilio/voice/status`
+  - method: `POST`
+
+Recommended production env values:
+
+- `TWILIO_WEBHOOK_BASE_URL=https://api.otdzen.com`
+- `TWILIO_VALIDATE_SIGNATURE=true`
+- `TWILIO_PHONE_NUMBER=<your OTDZEN Twilio number>`
+- `TWILIO_MESSAGING_SERVICE_SID=<your OTDZEN Production Messaging SID>`
+
+### A2P readiness
+
+For local U.S. A2P SMS delivery, complete these Twilio console steps before relying on production SMS:
+
+- Register your brand.
+- Register your campaign.
+- Link the campaign to `OTDZEN Production Messaging`.
+- Add the production phone number to the Messaging Service and campaign.
+
+### Local testing
+
+Local curl testing is easiest with signature validation temporarily disabled:
+
+1. Set `TWILIO_VALIDATE_SIGNATURE=false` in your local `.env`.
+2. Start the API on `http://127.0.0.1:8000`.
+3. Run:
+
+```bash
+curl -X POST http://127.0.0.1:8000/twilio/sms/inbound \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "MessageSid=SMLOCAL1" \
+  --data-urlencode "From=+15554441212" \
+  --data-urlencode "To=+15551230001" \
+  --data-urlencode "Body=Dealer reply test"
+```
+
+Voice webhook smoke test:
+
+```bash
+curl -X POST http://127.0.0.1:8000/twilio/voice/inbound \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "CallSid=CALOCAL1" \
+  --data-urlencode "From=+15554441212" \
+  --data-urlencode "To=+15551230001" \
+  --data-urlencode "CallStatus=ringing"
+```
+
+For end-to-end signature validation in local development, expose the API through a public HTTPS URL and point `TWILIO_WEBHOOK_BASE_URL` at that exact URL.
 
 ## Contact Discovery Rollout
 
@@ -234,8 +309,12 @@ Production worker rollout:
 - `POST /api/webhooks/sendgrid/events`
 - `POST /api/webhooks/sendgrid/inbound`
 - `POST /api/webhooks/inbound-email`
-- `POST /api/webhooks/twilio/sms/inbound`
-- `POST /api/webhooks/twilio/sms/status`
+- `POST /twilio/sms/inbound`
+- `POST /twilio/sms/fallback`
+- `POST /twilio/sms/status`
+- `POST /twilio/voice/inbound`
+- `POST /twilio/voice/fallback`
+- `POST /twilio/voice/status`
 - `GET /api/admin/messaging/health`
 - `POST /api/admin/messaging/reprocess-inbound/:messageId`
 
@@ -253,5 +332,6 @@ Focused messaging coverage:
 - DNS / MX / Inbound Parse routing for `reply.otdzen.com`
 - real mailbox credentials for `quotes@otdzen.com` if IMAP fallback is used
 - OTDZEN-owned SMS numbers forwarded into the `TWILIO_MASKED_NUMBER_POOL`
+- Twilio Console setup for the production number, Messaging Service, and A2P registration
 - deployed Playwright browser runtime if live webform submission is enabled
 - production secrets for `OTDZEN_API_INTERNAL_KEY`, `SENDGRID_API_KEY`, and mailbox credentials

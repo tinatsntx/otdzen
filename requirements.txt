@@ -15,3 +15,4 @@ openai
 python-dotenv
 cryptography
 playwright
+twilio

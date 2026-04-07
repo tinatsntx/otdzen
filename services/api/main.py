@@ -11,7 +11,7 @@ import os
 import secrets
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
@@ -138,6 +138,20 @@ from services.messaging.sms_bridge import (
     normalize_sms_phone,
     parse_sms_bridge_entities,
     release_masked_number_binding,
+)
+from services.messaging.twilio_gateway import (
+    messaging_response_xml,
+    public_webhook_url,
+    send_outbound_sms,
+    sms_status_callback_url,
+    twilio_messaging_service_sid,
+    twilio_outbound_configured,
+    twilio_phone_number,
+    twilio_validate_signature,
+    twilio_webhook_base_url,
+    validate_webhook_request,
+    voice_fallback_response_xml,
+    voice_inbound_response_xml,
 )
 from services.messaging.threading import extract_thread_headers, match_conversation_for_inbound
 from services.messaging.templates import (
@@ -673,6 +687,19 @@ def resolve_conversation_email_target(conversation: Conversation, dealer: Dealer
         return email_target
     dealer_email = (dealer.contact_email or "").strip().lower() if dealer is not None else ""
     return dealer_email or None
+
+
+async def resolve_conversation_sms_target(
+    db: AsyncSession,
+    conversation: Conversation,
+) -> str | None:
+    binding = await active_masked_binding_for_conversation(db, conversation.id)
+    if binding is not None and binding.external_number:
+        return normalize_sms_phone(binding.external_number)
+    state = await latest_sms_bridge_state(db, conversation.id)
+    if state is not None and state.dealer_phone:
+        return normalize_sms_phone(state.dealer_phone)
+    return None
 
 
 def require_admin_operator(request: Request) -> tuple[str, str, str]:
@@ -1872,14 +1899,21 @@ async def send_message_via_policy(
     conversation: Conversation,
     dealer: Dealer,
 ) -> dict[str, Any]:
-    target_email = resolve_conversation_email_target(conversation, dealer)
-    if not target_email:
-        raise HTTPException(status_code=400, detail="Dealer contact email is not configured")
+    channel_name = message.channel.value if hasattr(message.channel, "value") else str(message.channel)
+    sms_state = await latest_sms_bridge_state(db, conversation.id) if channel_name == "sms" else None
+    resolved_target = (
+        await resolve_conversation_sms_target(db, conversation)
+        if channel_name == "sms"
+        else resolve_conversation_email_target(conversation, dealer)
+    )
 
     policy_decision = await policy_service.evaluate_outbound_message(
         subject=message.subject,
         body=message.body_text,
-        channel=message.channel.value if hasattr(message.channel, "value") else str(message.channel),
+        channel=channel_name,
+        has_prior_inbound=bool(sms_state and sms_state.last_inbound_at),
+        sms_opted_out=bool(sms_state and sms_state.opt_out_at),
+        sms_handoff_complete=bool(sms_state and sms_state.handoff_completed_at),
     )
     audit_event = await record_request_audit_event(
         db,
@@ -1931,7 +1965,7 @@ async def send_message_via_policy(
                 metadata={
                     "matched_terms": policy_decision.matched_terms,
                     "message_subject": message.subject,
-                    "dealer_email": target_email,
+                    "target": resolved_target,
                 },
             )
             message.policy_status = "approval_required"
@@ -1957,6 +1991,95 @@ async def send_message_via_policy(
                     "gate_id": gate.id,
                 },
             )
+
+    if channel_name == "sms":
+        target_number = resolved_target
+        if not target_number:
+            raise HTTPException(status_code=400, detail="Dealer SMS target is not configured")
+        send_result = send_outbound_sms(
+            to_number=target_number,
+            body_text=message.body_text or "",
+            status_callback_url=sms_status_callback_url(),
+        )
+        outbound_artifact = await persist_blob_artifact(
+            db,
+            filename=f"outbound-sms-{message.id}.json",
+            content_type="application/json",
+            blob_bytes=json.dumps(send_result.request_payload).encode("utf-8"),
+            vehicle_request_id=conversation.vehicle_request_id,
+            conversation_id=conversation.id,
+            uploaded_by_email=request_actor_email(request),
+        )
+        now = datetime.utcnow()
+        message.sent_at = now
+        message.provider = send_result.provider
+        message.provider_message_id = send_result.provider_message_id
+        message.external_message_id = send_result.provider_message_id
+        message.subject = message.subject or "SMS bridge"
+        message.to_address = send_result.to_address
+        message.from_address = send_result.from_address
+        message.external_to = send_result.to_address
+        message.external_from = send_result.from_address
+        message.raw_payload_path = outbound_artifact.id
+        message.raw_payload = {
+            **dict(message.raw_payload or {}),
+            "provider": send_result.provider,
+            "provider_message_id": send_result.provider_message_id,
+            "to_address": send_result.to_address,
+            "from_address": send_result.from_address,
+            "request": send_result.request_payload,
+            "response": send_result.response_payload,
+            "messaging_service_sid": send_result.messaging_service_sid,
+        }
+        message.delivery_status = str(send_result.response_payload.get("status") or "queued").strip().lower()
+        message.parse_status = "not_applicable"
+        message.policy_status = "allowed" if policy_decision.severity == "allow" else policy_decision.severity
+        conversation.state = ConversationState.AWAITING_DEALER
+        conversation.last_message_at = now
+        conversation.preferred_record_channel = ConversationChannel.SMS.value
+        conversation.channel_strategy = "sms_bridge"
+        conversation.masked_number_binding_id = conversation.masked_number_binding_id
+        if send_result.provider_message_id and not conversation.external_thread_key:
+            conversation.external_thread_key = send_result.provider_message_id
+        if sms_state is not None:
+            sms_state.last_outbound_at = now
+        db.add(
+            EmailDeliveryEvent(
+                message_id=message.id,
+                provider=send_result.provider,
+                event_type=message.delivery_status or "queued",
+                provider_event_id=send_result.provider_message_id,
+                occurred_at=now,
+                payload_json=send_result.response_payload,
+            )
+        )
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="message.sent",
+            entity_type="message",
+            entity_id=str(message.id),
+            payload={
+                "conversation_id": message.conversation_id,
+                "provider": send_result.provider,
+                "to_address": send_result.to_address,
+                "provider_message_id": send_result.provider_message_id,
+                "delivery_status": message.delivery_status,
+            },
+        )
+        await db.commit()
+        return {
+            "status": "success",
+            "sent_at": now.isoformat(),
+            "provider_message_id": send_result.provider_message_id,
+            "internet_message_id": None,
+            "provider": send_result.provider,
+            "to_address": send_result.to_address,
+        }
+
+    target_email = resolved_target
+    if not target_email:
+        raise HTTPException(status_code=400, detail="Dealer contact email is not configured")
 
     latest_reference = await latest_thread_reference(db, conversation.id)
     thread_headers = build_outbound_thread_headers(
@@ -2074,6 +2197,7 @@ async def send_message_via_policy(
         "provider_message_id": send_result.provider_message_id,
         "internet_message_id": send_result.internet_message_id,
         "provider": send_result.provider,
+        "to_address": target_email,
     }
 
 
@@ -2752,7 +2876,7 @@ async def auto_send_bootstrapped_messages(
     *,
     request_id: int | None,
 ) -> int:
-    if not email_adapter.is_configured():
+    if not email_adapter.is_configured() and not twilio_outbound_configured():
         return 0
 
     message_query = (
@@ -2775,8 +2899,12 @@ async def auto_send_bootstrapped_messages(
         if conversation is None:
             continue
         dealer = await db.get(Dealer, conversation.dealer_id)
-        target_email = resolve_conversation_email_target(conversation, dealer)
-        if dealer is None or not target_email:
+        channel_name = message.channel.value if hasattr(message.channel, "value") else str(message.channel)
+        if dealer is None:
+            continue
+        if channel_name == "sms" and not twilio_outbound_configured():
+            continue
+        if channel_name != "sms" and not email_adapter.is_configured():
             continue
         try:
             send_result = await send_message_via_policy(
@@ -2835,7 +2963,7 @@ async def auto_send_bootstrapped_messages(
                 "conversation_id": conversation.id,
                 "dealer_id": dealer.id,
                 "dealer_name": dealer.rooftop_name,
-                "to_address": target_email,
+                "to_address": send_result.get("to_address"),
                 "sent_at": send_result["sent_at"],
             },
         )
@@ -5016,16 +5144,6 @@ def legacy_inbound_secret_valid(request: Request) -> bool:
     return secrets.compare_digest(supplied_secret, configured_secret)
 
 
-def masked_sms_secret_valid(request: Request) -> bool:
-    configured_secret = os.getenv("TWILIO_WEBHOOK_SECRET", "").strip()
-    if not configured_secret:
-        return True
-    supplied_secret = request.headers.get("x-otdzen-webhook-secret", "")
-    if not supplied_secret:
-        return False
-    return secrets.compare_digest(supplied_secret, configured_secret)
-
-
 async def request_payload_from_form_or_json(request: Request) -> dict[str, Any]:
     content_type = request.headers.get("content-type", "").lower()
     if "application/json" in content_type:
@@ -5044,6 +5162,84 @@ async def request_payload_from_form_or_json(request: Request) -> dict[str, Any]:
             continue
         payload[str(key)] = str(value)
     return payload
+
+
+def twiml_xml_response(xml_text: str) -> Response:
+    return Response(content=xml_text, media_type="application/xml")
+
+
+def extract_twilio_media(payload: dict[str, Any]) -> list[dict[str, str | None]]:
+    try:
+        media_count = max(int(str(payload.get("NumMedia") or "0").strip() or "0"), 0)
+    except ValueError:
+        media_count = 0
+    media_items: list[dict[str, str | None]] = []
+    for index in range(media_count):
+        media_items.append(
+            {
+                "url": str(payload.get(f"MediaUrl{index}") or "").strip() or None,
+                "content_type": str(payload.get(f"MediaContentType{index}") or "").strip() or None,
+            }
+        )
+    return media_items
+
+
+async def validate_twilio_request_or_403(
+    request: Request,
+    payload: dict[str, Any],
+) -> None:
+    if not validate_webhook_request(request, payload):
+        raise HTTPException(status_code=403, detail="Invalid Twilio signature")
+
+
+async def record_twilio_voice_event(
+    db: AsyncSession,
+    *,
+    request: Request,
+    event_type: str,
+    payload: dict[str, Any],
+) -> tuple[Conversation | None, bool]:
+    call_sid = str(payload.get("CallSid") or "").strip()
+    call_status = str(payload.get("CallStatus") or "").strip().lower() or None
+    from_number = normalize_sms_phone(payload.get("From"))
+    to_number = normalize_sms_phone(payload.get("To"))
+    binding = await active_masked_binding_for_number(db, to_number)
+    conversation = await db.get(Conversation, binding.conversation_id) if binding is not None else None
+
+    if call_sid:
+        existing_result = await db.execute(
+            select(AuditEvent)
+            .where(
+                AuditEvent.entity_type == "twilio_voice_call",
+                AuditEvent.entity_id == call_sid,
+                AuditEvent.event_type == event_type,
+            )
+            .limit(1)
+        )
+        if existing_result.scalar_one_or_none() is not None:
+            return conversation, True
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type=event_type,
+        entity_type="twilio_voice_call",
+        entity_id=call_sid or "unknown",
+        payload={
+            "call_sid": call_sid or None,
+            "call_status": call_status,
+            "from": from_number,
+            "to": to_number,
+            "direction": str(payload.get("Direction") or "").strip() or None,
+            "duration": str(payload.get("CallDuration") or payload.get("Duration") or "").strip() or None,
+            "account_sid": str(payload.get("AccountSid") or "").strip() or None,
+            "conversation_id": conversation.id if conversation is not None else None,
+            "dealer_id": conversation.dealer_id if conversation is not None else None,
+            "request_url": public_webhook_url(request),
+            "payload": payload,
+        },
+    )
+    return conversation, False
 
 
 async def latest_sms_bridge_state(db: AsyncSession, conversation_id: int) -> SmsBridgeState | None:
@@ -5319,36 +5515,56 @@ async def process_inbound_email(
     )
 
 
-@app.post("/api/webhooks/twilio/sms/inbound")
+@app.post("/twilio/sms/inbound")
+@app.post("/api/webhooks/twilio/sms/inbound", include_in_schema=False)
 async def process_twilio_sms_inbound(
     request: Request,
     db: AsyncSession = Depends(get_db),
-) -> dict[str, Any]:
-    if not masked_sms_secret_valid(request):
-        raise HTTPException(status_code=403, detail="Forbidden")
-
+) -> Response:
     raw_body = await request.body()
     payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    message_sid = str(payload.get("MessageSid") or payload.get("SmsSid") or payload.get("message_sid") or "").strip()
+    media_items = extract_twilio_media(payload)
+    if media_items:
+        payload["media"] = media_items
+
     await record_request_audit_event(
         db,
         None,
         event_type="webhook.received",
         entity_type="twilio_sms_inbound_webhook",
         entity_id="twilio_sms",
-        payload={"payload_bytes": len(raw_body)},
+        payload={
+            "payload_bytes": len(raw_body),
+            "message_sid": message_sid or None,
+            "request_url": public_webhook_url(request),
+        },
     )
 
     binding = await active_masked_binding_for_number(db, payload.get("To") or payload.get("to"))
     if binding is None:
+        await record_request_audit_event(
+            db,
+            None,
+            event_type="sms_bridge.unmatched",
+            entity_type="twilio_sms",
+            entity_id=message_sid or "unknown",
+            payload={
+                "from": normalize_sms_phone(payload.get("From") or payload.get("from")),
+                "to": normalize_sms_phone(payload.get("To") or payload.get("to")),
+                "body": str(payload.get("Body") or payload.get("body") or "").strip() or None,
+                "media_count": len(media_items),
+            },
+        )
         await db.commit()
-        return {"status": "unmatched"}
+        return twiml_xml_response(messaging_response_xml())
 
     conversation = await db.get(Conversation, binding.conversation_id)
     if conversation is None:
         await db.commit()
-        return {"status": "unmatched"}
+        return twiml_xml_response(messaging_response_xml())
 
-    message_sid = str(payload.get("MessageSid") or payload.get("SmsSid") or payload.get("message_sid") or "").strip()
     if message_sid:
         duplicate_result = await db.execute(
             select(Message)
@@ -5360,7 +5576,7 @@ async def process_twilio_sms_inbound(
         duplicate = duplicate_result.scalar_one_or_none()
         if duplicate is not None:
             await db.commit()
-            return {"status": "duplicate", "message_id": duplicate.id}
+            return twiml_xml_response(messaging_response_xml())
 
     state = await get_or_create_sms_bridge_state(
         db,
@@ -5371,6 +5587,7 @@ async def process_twilio_sms_inbound(
     from_number = normalize_sms_phone(payload.get("From") or payload.get("from"))
     to_number = normalize_sms_phone(payload.get("To") or payload.get("to"))
     entities = parse_sms_bridge_entities(body_text)
+    entities["media"] = media_items
     now = datetime.utcnow()
 
     binding.external_number = from_number or binding.external_number
@@ -5460,32 +5677,52 @@ async def process_twilio_sms_inbound(
         },
     )
     await db.commit()
-    return {
-        "status": "opted_out" if state.opt_out_at is not None else "processed",
-        "conversation_id": conversation.id,
-        "message_id": message.id,
-        "bootstrapped_email": bootstrapped_email,
-        "draft_message_id": drafted_email.id if drafted_email is not None else None,
-    }
+    return twiml_xml_response(messaging_response_xml())
 
 
-@app.post("/api/webhooks/twilio/sms/status")
+@app.post("/twilio/sms/fallback")
+async def process_twilio_sms_fallback(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    await record_request_audit_event(
+        db,
+        None,
+        event_type="twilio_sms.fallback_invoked",
+        entity_type="twilio_sms",
+        entity_id=str(payload.get("MessageSid") or payload.get("SmsSid") or "unknown"),
+        payload={
+            "from": normalize_sms_phone(payload.get("From") or payload.get("from")),
+            "to": normalize_sms_phone(payload.get("To") or payload.get("to")),
+            "request_url": public_webhook_url(request),
+        },
+    )
+    await db.commit()
+    return twiml_xml_response(messaging_response_xml())
+
+
+@app.post("/twilio/sms/status")
+@app.post("/api/webhooks/twilio/sms/status", include_in_schema=False)
 async def process_twilio_sms_status(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    if not masked_sms_secret_valid(request):
-        raise HTTPException(status_code=403, detail="Forbidden")
-
     raw_body = await request.body()
     payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
     await record_request_audit_event(
         db,
         None,
         event_type="webhook.received",
         entity_type="twilio_sms_status_webhook",
         entity_id="twilio_sms",
-        payload={"payload_bytes": len(raw_body)},
+        payload={
+            "payload_bytes": len(raw_body),
+            "message_sid": str(payload.get("MessageSid") or payload.get("SmsSid") or "").strip() or None,
+            "request_url": public_webhook_url(request),
+        },
     )
 
     message_sid = str(payload.get("MessageSid") or payload.get("SmsSid") or payload.get("message_sid") or "").strip()
@@ -5506,6 +5743,20 @@ async def process_twilio_sms_status(
     if message is None:
         await db.commit()
         return {"status": "unmatched"}
+
+    existing_event_result = await db.execute(
+        select(EmailDeliveryEvent)
+        .where(
+            EmailDeliveryEvent.message_id == message.id,
+            EmailDeliveryEvent.provider == "twilio_sms",
+            EmailDeliveryEvent.event_type == delivery_status,
+            EmailDeliveryEvent.provider_event_id == message_sid,
+        )
+        .limit(1)
+    )
+    if existing_event_result.scalar_one_or_none() is not None:
+        await db.commit()
+        return {"status": "duplicate", "message_id": message.id, "delivery_status": delivery_status}
 
     message.delivery_status = delivery_status
     db.add(
@@ -5528,6 +5779,61 @@ async def process_twilio_sms_status(
     )
     await db.commit()
     return {"status": "processed", "message_id": message.id, "delivery_status": delivery_status}
+
+
+@app.post("/twilio/voice/inbound")
+async def process_twilio_voice_inbound(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    await record_twilio_voice_event(
+        db,
+        request=request,
+        event_type="twilio_voice.inbound",
+        payload=payload,
+    )
+    await db.commit()
+    return twiml_xml_response(voice_inbound_response_xml())
+
+
+@app.post("/twilio/voice/fallback")
+async def process_twilio_voice_fallback(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    await record_twilio_voice_event(
+        db,
+        request=request,
+        event_type="twilio_voice.fallback",
+        payload=payload,
+    )
+    await db.commit()
+    return twiml_xml_response(voice_fallback_response_xml())
+
+
+@app.post("/twilio/voice/status")
+async def process_twilio_voice_status(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    call_status = str(payload.get("CallStatus") or "").strip().lower()
+    call_sid = str(payload.get("CallSid") or "").strip()
+    _, duplicate = await record_twilio_voice_event(
+        db,
+        request=request,
+        event_type=f"twilio_voice.status.{call_status or 'unknown'}",
+        payload=payload,
+    )
+    await db.commit()
+    if duplicate:
+        return {"status": "duplicate", "call_sid": call_sid or None, "call_status": call_status or None}
+    return {"status": "processed", "call_sid": call_sid or None, "call_status": call_status or None}
 
 
 @app.get("/api/admin/messaging/health")
@@ -5572,6 +5878,11 @@ async def get_messaging_health(
     return {
         "provider": email_adapter.provider,
         "outbound_configured": email_adapter.is_configured(),
+        "twilio_outbound_configured": twilio_outbound_configured(),
+        "twilio_signature_validation": twilio_validate_signature(),
+        "twilio_webhook_base_url": twilio_webhook_base_url() or None,
+        "twilio_phone_number": twilio_phone_number() or None,
+        "twilio_messaging_service_sid_configured": bool(twilio_messaging_service_sid()),
         "sendgrid_parse_enabled": email_adapter.parse_enabled,
         "imap_ingest_enabled": email_adapter.imap_enabled,
         "openai_configured": llm_parser_has_api_key(),

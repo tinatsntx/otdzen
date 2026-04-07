@@ -15,11 +15,15 @@ WEBHOOK_PATHS = {
     "/api/webhooks/inbound-email",
     "/api/webhooks/sendgrid/events",
     "/api/webhooks/sendgrid/inbound",
+    "/api/webhooks/twilio/sms/inbound",
+    "/api/webhooks/twilio/sms/status",
 }
 AUTH_API_PATHS = {"/api/auth/login", "/api/auth/register"}
 CATALOG_API_PREFIX = "/api/vehicle-catalog/"
 
 DEFAULT_ALLOWED_ORIGINS = [
+    "https://otdzen.com",
+    "https://www.otdzen.com",
     "https://otdzen.app",
     "https://www.otdzen.app",
     "http://localhost:3000",
@@ -27,6 +31,7 @@ DEFAULT_ALLOWED_ORIGINS = [
 ]
 
 DEFAULT_ALLOWED_HOSTS = [
+    "api.otdzen.com",
     "api.otdzen.app",
     "otdzen-api.onrender.com",
     "localhost",

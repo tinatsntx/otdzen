@@ -31,9 +31,9 @@ services:
       - key: OTDZEN_CATALOG_MODEL
         value: gpt-5-mini
       - key: OTDZEN_ALLOWED_ORIGINS
-        value: https://otdzen.app,https://www.otdzen.app,http://localhost:3000,http://127.0.0.1:3000
+        value: https://otdzen.com,https://www.otdzen.com,https://otdzen.app,https://www.otdzen.app,http://localhost:3000,http://127.0.0.1:3000
       - key: OTDZEN_ALLOWED_HOSTS
-        value: api.otdzen.app,otdzen-api.onrender.com,localhost,127.0.0.1
+        value: api.otdzen.com,api.otdzen.app,otdzen-api.onrender.com,localhost,127.0.0.1
       - key: OTDZEN_RATE_LIMIT_WINDOW_SECONDS
         value: "60"
       - key: OTDZEN_READ_RATE_LIMIT
@@ -124,6 +124,20 @@ services:
         value: "true"
       - key: IMAP_SENT_FOLDER
         value: Sent
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_PHONE_NUMBER
+        sync: false
+      - key: TWILIO_MESSAGING_SERVICE_SID
+        sync: false
+      - key: TWILIO_MASKED_NUMBER_POOL
+        sync: false
+      - key: TWILIO_WEBHOOK_BASE_URL
+        value: https://api.otdzen.com
+      - key: TWILIO_VALIDATE_SIGNATURE
+        value: "true"
       - key: OPENAI_API_KEY
         sync: false
 
@@ -251,6 +265,20 @@ services:
         value: "true"
       - key: IMAP_SENT_FOLDER
         value: Sent
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_PHONE_NUMBER
+        sync: false
+      - key: TWILIO_MESSAGING_SERVICE_SID
+        sync: false
+      - key: TWILIO_MASKED_NUMBER_POOL
+        sync: false
+      - key: TWILIO_WEBHOOK_BASE_URL
+        value: https://api.otdzen.com
+      - key: TWILIO_VALIDATE_SIGNATURE
+        value: "true"
       - key: OPENAI_API_KEY
         sync: false
       - key: IMAP_INGEST_ENABLED

@@ -18,6 +18,7 @@ from services.api.main import (
     run_contact_discovery_queue_iteration,
 )
 from services.messaging.adapter import email_adapter
+from services.messaging.twilio_gateway import twilio_outbound_configured
 from services.messaging.webchat_discovery.controls import (
     contact_discovery_batch_size,
     contact_discovery_chat_first_enabled,
@@ -181,7 +182,7 @@ async def run_worker(*, once: bool = False, max_messages: int = 20) -> None:
             logger.warning("worker.loop_skipped %s", json.dumps({"loop": "imap", "reason": "not_configured"}))
 
     if worker_outbound_retry_enabled():
-        if email_adapter.is_configured():
+        if email_adapter.is_configured() or twilio_outbound_configured():
             enabled_loops.append("outbound_retry")
             if once:
                 outbound_result = await run_outbound_retry_iteration()
@@ -203,7 +204,7 @@ async def run_worker(*, once: bool = False, max_messages: int = 20) -> None:
         else:
             logger.warning(
                 "worker.loop_skipped %s",
-                json.dumps({"loop": "outbound_retry", "reason": "email_not_configured"}),
+                json.dumps({"loop": "outbound_retry", "reason": "no_outbound_provider"}),
             )
 
     if worker_contact_discovery_enabled():
