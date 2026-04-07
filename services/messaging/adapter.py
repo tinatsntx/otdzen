@@ -94,6 +94,14 @@ class OutboundSendResult:
 
 
 @dataclass(frozen=True)
+class SimpleEmailSendResult:
+    provider: str
+    provider_message_id: str | None
+    internet_message_id: str
+    status_code: int
+
+
+@dataclass(frozen=True)
 class ImapEnvelope:
     uid: str
     raw_message: bytes
@@ -261,6 +269,33 @@ class CommsProviderBase:
             return self.default_reply_to
         return self.from_email or None
 
+    def _prepare_simple_message(
+        self,
+        *,
+        to_address: str,
+        subject: str,
+        body_text: str,
+        body_html: str | None,
+        reply_to_email: str | None,
+        reply_to_name: str | None,
+        headers: dict[str, str] | None,
+    ) -> PreparedOutboundMessage:
+        return build_outbound_email_message(
+            provider=self.provider,
+            from_email=self.from_email,
+            from_name=self.from_name,
+            to_address=to_address,
+            subject=subject,
+            body_text=body_text,
+            body_html=body_html,
+            reply_to_email=reply_to_email if reply_to_email is not None else self.default_reply_to,
+            reply_to_name=reply_to_name or self.reply_to_name,
+            in_reply_to=None,
+            references=None,
+            trace_headers=headers or {},
+            message_id_domain=self._reply_domain(),
+        )
+
     async def send_outbound(
         self,
         *,
@@ -275,6 +310,19 @@ class CommsProviderBase:
         in_reply_to: str | None = None,
         references: str | None = None,
     ) -> OutboundSendResult:
+        raise NotImplementedError
+
+    async def send_simple_email(
+        self,
+        *,
+        to_address: str,
+        subject: str,
+        body_text: str,
+        body_html: str | None = None,
+        reply_to_email: str | None = None,
+        reply_to_name: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> SimpleEmailSendResult:
         raise NotImplementedError
 
     def verify_event_signature(self, *, signature: str | None, timestamp: str | None, payload: bytes) -> bool:
@@ -506,6 +554,68 @@ class SendGridProvider(CommsProviderBase):
             payload,
             prepared,
             archive_config,
+        )
+
+    async def send_simple_email(
+        self,
+        *,
+        to_address: str,
+        subject: str,
+        body_text: str,
+        body_html: str | None = None,
+        reply_to_email: str | None = None,
+        reply_to_name: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> SimpleEmailSendResult:
+        if not self.is_configured():
+            raise RuntimeError("SendGrid is not configured for internal email notifications")
+
+        prepared = self._prepare_simple_message(
+            to_address=to_address,
+            subject=subject,
+            body_text=body_text,
+            body_html=body_html,
+            reply_to_email=reply_to_email,
+            reply_to_name=reply_to_name,
+            headers=headers,
+        )
+        archive_config = self.archive_config
+        personalization: dict[str, Any] = {
+            "to": [{"email": to_address}],
+            "subject": subject,
+        }
+        if archive_config.mode == "bcc" and archive_config.bcc_email:
+            personalization["bcc"] = [{"email": archive_config.bcc_email}]
+
+        payload: dict[str, Any] = {
+            "personalizations": [personalization],
+            "from": {"email": self.from_email, "name": self.from_name},
+            "content": [
+                {"type": "text/plain", "value": body_text},
+                {"type": "text/html", "value": prepared.body_html},
+            ],
+            "headers": {
+                "Message-ID": prepared.message_id_header,
+                **(headers or {}),
+            },
+        }
+        if prepared.reply_to_email:
+            payload["reply_to"] = {
+                "email": prepared.reply_to_email,
+                "name": prepared.reply_to_name or self.reply_to_name,
+            }
+
+        result = await asyncio.to_thread(
+            self._send_outbound_sync,
+            payload,
+            prepared,
+            archive_config,
+        )
+        return SimpleEmailSendResult(
+            provider=result.provider,
+            provider_message_id=result.provider_message_id,
+            internet_message_id=result.internet_message_id,
+            status_code=result.status_code,
         )
 
     def _send_outbound_sync(
@@ -760,6 +870,50 @@ class PrivateEmailProvider(CommsProviderBase):
             request_payload,
         )
 
+    async def send_simple_email(
+        self,
+        *,
+        to_address: str,
+        subject: str,
+        body_text: str,
+        body_html: str | None = None,
+        reply_to_email: str | None = None,
+        reply_to_name: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> SimpleEmailSendResult:
+        if not self.is_configured():
+            raise RuntimeError("Private Email SMTP is not configured for internal email notifications")
+
+        prepared = self._prepare_simple_message(
+            to_address=to_address,
+            subject=subject,
+            body_text=body_text,
+            body_html=body_html,
+            reply_to_email=reply_to_email,
+            reply_to_name=reply_to_name,
+            headers=headers,
+        )
+        request_payload = {
+            "smtp_host": self.smtp_host,
+            "smtp_port": self.smtp_port,
+            "reply_to": prepared.reply_to_email,
+            "reply_to_name": prepared.reply_to_name or self.reply_to_name,
+            "headers": headers or {},
+            "to_address": to_address,
+            "subject": subject,
+        }
+        result = await asyncio.to_thread(
+            self._send_outbound_sync,
+            prepared,
+            request_payload,
+        )
+        return SimpleEmailSendResult(
+            provider=result.provider,
+            provider_message_id=result.provider_message_id,
+            internet_message_id=result.internet_message_id,
+            status_code=result.status_code,
+        )
+
     def _send_outbound_sync(
         self,
         prepared: PreparedOutboundMessage,
@@ -876,6 +1030,9 @@ class MessagingAdapter:
 
     async def send_outbound(self, **kwargs: Any) -> OutboundSendResult:
         return await self._active_provider().send_outbound(**kwargs)
+
+    async def send_simple_email(self, **kwargs: Any) -> SimpleEmailSendResult:
+        return await self._active_provider().send_simple_email(**kwargs)
 
     async def poll_inbound(self, *, max_messages: int = 20) -> list[ImapEnvelope]:
         return await self._active_provider().poll_inbound(max_messages=max_messages)

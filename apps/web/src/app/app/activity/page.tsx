@@ -1,4 +1,5 @@
 import { Fingerprint } from "lucide-react";
+import LocalTimestamp from "@/components/LocalTimestamp";
 import { fetchApiJson } from "@/lib/server-api";
 import type { AuditEventRecord } from "@/lib/types";
 import { SectionHeader, StatusChip, Surface } from "@otdzen/ui";
@@ -70,7 +71,9 @@ export default async function ActivityPage() {
                         </p>
                       </div>
                     </div>
-                    <p className="text-sm text-[var(--brand-slate)]">{formatTimestamp(event.created_at)}</p>
+                    <p className="text-sm text-[var(--brand-slate)]">
+                      <LocalTimestamp value={event.created_at} />
+                    </p>
                   </div>
 
                   {Object.keys(event.payload_json ?? {}).length > 0 ? (
@@ -99,22 +102,6 @@ function actorTone(actorType: string) {
     default:
       return "neutral";
   }
-}
-
-function formatTimestamp(value: string | null): string {
-  if (!value) {
-    return "Unknown time";
-  }
-
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.valueOf())) {
-    return value;
-  }
-
-  return parsed.toLocaleString("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
 }
 
 function formatEventLabel(value: string): string {

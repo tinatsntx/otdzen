@@ -27,6 +27,7 @@ const ALLOWED_DELETE_PROXY_PATHS = [
   /^vehicle-requests\/\d+$/,
 ];
 const ALLOWED_GET_PROXY_PATHS = [
+  /^buyers$/,
   /^conversations\/\d+$/,
   /^vehicle-requests\/\d+\/price-plan$/,
   /^vehicle-requests\/\d+\/coverage$/,

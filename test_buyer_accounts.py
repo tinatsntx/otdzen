@@ -1,12 +1,18 @@
 import asyncio
 
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
 
 from packages.db.database import Base
 from packages.db.models import Buyer
 from services.api.buyer_accounts import create_buyer_account, reset_buyer_password
+from services.api.main import app
 from services.api.operator_accounts import verify_operator_password_hash
+from services.api.subscriber_notifications import notify_new_subscriber, subscriber_alert_recipients
+from services.messaging.adapter import SimpleEmailSendResult, email_adapter
+from packages.db.database import get_db
 
 
 def test_reset_buyer_password_updates_hash_when_details_match():
@@ -128,6 +134,130 @@ def test_reset_buyer_password_does_not_require_phone_when_account_has_none():
                 assert buyer is not None
                 assert verify_operator_password_hash("fresh-pass-456", buyer.password_hash) is True
         finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_subscriber_alert_recipients_prefers_explicit_env(monkeypatch):
+    monkeypatch.setenv("OTDZEN_SUBSCRIBER_ALERT_EMAILS", "ops@example.com, admin@example.com ")
+    monkeypatch.setenv(
+        "OTDZEN_OPERATOR_USERS_JSON",
+        """
+        [
+          {
+            "email": "operator@otdzen.app",
+            "name": "Operator",
+            "role": "admin",
+            "password_hash": "example-hash",
+            "active": true
+          }
+        ]
+        """,
+    )
+
+    assert subscriber_alert_recipients() == ["ops@example.com", "admin@example.com"]
+
+
+def test_notify_new_subscriber_sends_internal_email(monkeypatch):
+    captured: dict[str, str | None] = {}
+
+    async def fake_send_simple_email(**kwargs):
+        captured["to_address"] = kwargs["to_address"]
+        captured["subject"] = kwargs["subject"]
+        captured["body_text"] = kwargs["body_text"]
+        return SimpleEmailSendResult(
+            provider="sendgrid",
+            provider_message_id="provider-1",
+            internet_message_id="internet-1",
+            status_code=202,
+        )
+
+    monkeypatch.setenv("OTDZEN_SUBSCRIBER_ALERT_EMAILS", "ops@example.com")
+    monkeypatch.setattr(email_adapter, "is_configured", lambda: True)
+    monkeypatch.setattr(email_adapter, "send_simple_email", fake_send_simple_email)
+
+    buyer = Buyer(
+        id=7,
+        email="newbuyer@example.com",
+        legal_name="New Buyer",
+        home_state="TX",
+        phone="2145550188",
+        subscription_tier="pro",
+    )
+
+    delivered = asyncio.run(notify_new_subscriber(buyer))
+
+    assert delivered == 1
+    assert captured["to_address"] == "ops@example.com"
+    assert captured["subject"] == "New OTDZEN subscriber: New Buyer"
+    assert "Plan tier: pro" in (captured["body_text"] or "")
+
+
+def test_register_buyer_notifies_ops_and_lists_new_buyers(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+        notified: dict[str, str | int | None] = {}
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def fake_notify_new_subscriber(buyer):
+            notified["id"] = buyer.id
+            notified["email"] = buyer.email
+            return 1
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setattr("services.api.main.subscriber_alerts_enabled", lambda: True)
+            monkeypatch.setattr("services.api.main.notify_new_subscriber", fake_notify_new_subscriber)
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+
+            client = TestClient(app, base_url="https://api.otdzen.app")
+            register_response = client.post(
+                "/api/auth/register",
+                headers={"x-otdzen-internal-key": "topsecret"},
+                json={
+                    "email": "newbuyer@example.com",
+                    "legal_name": "New Buyer",
+                    "password": "fresh-pass-123",
+                    "home_state": "TX",
+                    "phone": "214-555-0188",
+                },
+            )
+
+            assert register_response.status_code == 200
+            assert register_response.json()["email"] == "newbuyer@example.com"
+            assert notified == {"id": 1, "email": "newbuyer@example.com"}
+
+            buyers_response = client.get(
+                "/api/buyers",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-operator-email": "admin@example.com",
+                    "x-otdzen-operator-name": "Admin",
+                    "x-otdzen-operator-role": "admin",
+                },
+            )
+
+            assert buyers_response.status_code == 200
+            payload = buyers_response.json()
+            assert len(payload) == 1
+            assert payload[0]["email"] == "newbuyer@example.com"
+            assert payload[0]["active_request_count"] == 0
+            assert payload[0]["subscription_tier"] == "free"
+            assert payload[0]["created_at"] is not None
+        finally:
+            app.dependency_overrides.clear()
             await engine.dispose()
 
     asyncio.run(scenario())

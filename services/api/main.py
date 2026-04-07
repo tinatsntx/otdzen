@@ -97,6 +97,7 @@ from services.api.operator_accounts import (
     serialize_operator_user,
     sync_operator_users_from_env,
 )
+from services.api.subscriber_notifications import notify_new_subscriber, subscriber_alerts_enabled
 from services.api.security import (
     ApiAccessMiddleware,
     RateLimitMiddleware,
@@ -683,6 +684,15 @@ def require_admin_operator(request: Request) -> tuple[str, str, str]:
     return email, name, role
 
 
+def require_operator(request: Request) -> tuple[str, str, str]:
+    role = request.headers.get(OPERATOR_ROLE_HEADER, "").strip().lower()
+    email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
+    name = request.headers.get(OPERATOR_NAME_HEADER, "").strip() or email or "operator"
+    if role not in {"admin", "operator"} or not email:
+        raise HTTPException(status_code=403, detail="Operator access required")
+    return email, name, role
+
+
 async def current_buyer(request: Request, db: AsyncSession) -> Buyer | None:
     raw_id = request.headers.get(BUYER_ID_HEADER, "").strip()
     if raw_id.isdigit():
@@ -719,6 +729,25 @@ async def ensure_request_access(
         raise HTTPException(status_code=404, detail="Request not found")
 
     return vehicle_request
+
+
+async def serialize_buyer_profile(db: AsyncSession, buyer: Buyer) -> dict[str, Any]:
+    payload = serialize_buyer(buyer)
+    active_request_count_result = await db.execute(
+        select(func.count(VehicleRequest.id)).where(
+            VehicleRequest.buyer_id == buyer.id,
+            VehicleRequest.status.notin_([RequestStatus.COMPLETED, RequestStatus.ABANDONED]),
+        )
+    )
+    latest_request_result = await db.execute(
+        select(func.max(VehicleRequest.created_at)).where(VehicleRequest.buyer_id == buyer.id)
+    )
+    latest_request_at = latest_request_result.scalar_one_or_none()
+    payload["active"] = bool(buyer.active)
+    payload["account_status"] = buyer.account_status
+    payload["active_request_count"] = int(active_request_count_result.scalar_one() or 0)
+    payload["latest_request_at"] = latest_request_at.isoformat() if latest_request_at else None
+    return payload
 
 
 async def request_dealers_contacted(db: AsyncSession, request_id: int) -> int:
@@ -2914,6 +2943,8 @@ async def register_buyer(
     )
     await db.commit()
     await db.refresh(buyer)
+    if subscriber_alerts_enabled():
+        await notify_new_subscriber(buyer)
     return serialize_buyer(buyer)
 
 
@@ -2973,6 +3004,19 @@ async def reset_buyer_password_route(
 async def get_buyer_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     buyer = await require_buyer(request, db)
     return serialize_buyer(buyer)
+
+
+@app.get("/api/buyers")
+async def list_buyers(
+    request: Request,
+    limit: int = Query(12, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    require_operator(request)
+    result = await db.execute(
+        select(Buyer).order_by(Buyer.created_at.desc(), Buyer.id.desc()).limit(limit)
+    )
+    return [await serialize_buyer_profile(db, buyer) for buyer in result.scalars().all()]
 
 
 @app.get("/api/dashboard/stats")

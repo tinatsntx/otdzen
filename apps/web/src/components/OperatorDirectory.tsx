@@ -2,24 +2,9 @@
 
 import { useState } from "react";
 import { KeyRound, ShieldCheck, UserPlus, UserRoundX, Users } from "lucide-react";
+import LocalTimestamp from "@/components/LocalTimestamp";
 import { getApiUrl } from "@/lib/api";
 import type { OperatorUserRecord } from "@/lib/types";
-
-function formatTimestamp(value: string | null): string {
-  if (!value) {
-    return "Never";
-  }
-
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.valueOf())) {
-    return value;
-  }
-
-  return parsed.toLocaleString("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
 
 export default function OperatorDirectory({
   initialOperators,
@@ -240,8 +225,8 @@ export default function OperatorDirectory({
                   </div>
                   <p className="mt-2 text-sm text-slate-400">{operator.email}</p>
                   <div className="mt-4 grid gap-3 text-sm text-slate-400 sm:grid-cols-2">
-                    <p>Created: {formatTimestamp(operator.created_at)}</p>
-                    <p>Last login: {formatTimestamp(operator.last_login_at)}</p>
+                    <p>Created: <LocalTimestamp value={operator.created_at} fallback="Never" /></p>
+                    <p>Last login: <LocalTimestamp value={operator.last_login_at} fallback="Never" /></p>
                   </div>
                 </div>
 

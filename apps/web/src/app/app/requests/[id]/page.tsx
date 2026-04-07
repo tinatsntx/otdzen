@@ -1,8 +1,10 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { ArrowLeft, CarFront, ChevronDown, FileStack, Fingerprint, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
 import ArchiveRequestAction from "@/components/ArchiveRequestAction";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
 import ContactDiscoveryAction from "@/components/ContactDiscoveryAction";
+import LocalTimestamp from "@/components/LocalTimestamp";
 import MessageReprocessAction from "@/components/MessageReprocessAction";
 import RequestRecoveryPanel from "@/components/RequestRecoveryPanel";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
@@ -441,7 +443,13 @@ export default async function RequestDetailPage({
                             </p>
                             <p className="whitespace-pre-wrap text-sm">{message.body_text}</p>
                             <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-slate-400">
-                              <span>{message.direction === "outbound" ? formatTimestamp(message.sent_at) : formatTimestamp(message.received_at)}</span>
+                              <span>
+                                {message.direction === "outbound" ? (
+                                  <LocalTimestamp value={message.sent_at} fallback="Unknown time" />
+                                ) : (
+                                  <LocalTimestamp value={message.received_at} fallback="Unknown time" />
+                                )}
+                              </span>
                               {message.delivery_status ? (
                                 <span className={statusBadgeClassName(message.delivery_status, "delivery")}>
                                   {formatDeliveryStatusLabel(message.delivery_status)}
@@ -488,7 +496,9 @@ export default async function RequestDetailPage({
                                 {message.delivery_events.map((event) => (
                                   <div key={event.id} className="flex items-center justify-between gap-3 text-xs text-slate-300">
                                     <span>{formatDeliveryStatusLabel(event.event_type)}</span>
-                                    <span className="text-slate-500">{formatTimestamp(event.occurred_at ?? event.created_at)}</span>
+                                    <span className="text-slate-500">
+                                      <LocalTimestamp value={event.occurred_at ?? event.created_at} fallback="Unknown time" />
+                                    </span>
                                   </div>
                                 ))}
                               </div>
@@ -535,9 +545,9 @@ export default async function RequestDetailPage({
               </div>
 
               <div className="mt-4 space-y-2 text-sm text-slate-400">
-                <p>Last inbound: <span className="text-slate-200">{formatTimestamp(messagingHealth.last_inbound_received_at)}</span></p>
-                <p>Last delivery event: <span className="text-slate-200">{formatTimestamp(messagingHealth.last_delivery_event_at)}</span></p>
-                <p>Last IMAP sync: <span className="text-slate-200">{formatTimestamp(messagingHealth.last_imap_sync_at)}</span></p>
+                <p>Last inbound: <span className="text-slate-200"><LocalTimestamp value={messagingHealth.last_inbound_received_at} fallback="Unknown time" /></span></p>
+                <p>Last delivery event: <span className="text-slate-200"><LocalTimestamp value={messagingHealth.last_delivery_event_at} fallback="Unknown time" /></span></p>
+                <p>Last IMAP sync: <span className="text-slate-200"><LocalTimestamp value={messagingHealth.last_imap_sync_at} fallback="Unknown time" /></span></p>
                 {messagingHealth.imap_ingest_enabled && messagingHealth.imap_poll_seconds ? (
                   <p>IMAP polling cadence: <span className="text-slate-200">{messagingHealth.imap_poll_seconds}s</span></p>
                 ) : null}
@@ -660,7 +670,7 @@ export default async function RequestDetailPage({
                             </p>
                             {entry.contact_discovery_last_attempt_at ? (
                               <p className="mt-1 text-slate-500">
-                                Last attempt {formatTimestamp(entry.contact_discovery_last_attempt_at)}
+                                Last attempt <LocalTimestamp value={entry.contact_discovery_last_attempt_at} fallback="Unknown time" />
                               </p>
                             ) : null}
                             {describeContactDiscoveryProgress(entry) ? (
@@ -670,8 +680,8 @@ export default async function RequestDetailPage({
                         ) : null}
 
                         <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-500">
-                          {entry.latest_sent_at ? <span>Last sent {formatTimestamp(entry.latest_sent_at)}</span> : null}
-                          {entry.last_activity_at ? <span>Last activity {formatTimestamp(entry.last_activity_at)}</span> : null}
+                          {entry.latest_sent_at ? <span>Last sent <LocalTimestamp value={entry.latest_sent_at} fallback="Unknown time" /></span> : null}
+                          {entry.last_activity_at ? <span>Last activity <LocalTimestamp value={entry.last_activity_at} fallback="Unknown time" /></span> : null}
                           {entry.quote_count > 0 ? <span>{entry.quote_count} quote(s)</span> : null}
                         </div>
 
@@ -718,7 +728,9 @@ export default async function RequestDetailPage({
                           {event.actor_label} | {event.entity_type} #{event.entity_id}
                         </p>
                       </div>
-                      <p className="text-xs text-slate-500">{formatTimestamp(event.created_at)}</p>
+                      <p className="text-xs text-slate-500">
+                        <LocalTimestamp value={event.created_at} fallback="Unknown time" />
+                      </p>
                     </div>
                     {Object.keys(event.payload_json ?? {}).length > 0 ? (
                       <pre className="mt-3 overflow-x-auto rounded-2xl border border-white/5 bg-black/20 p-3 text-[11px] leading-6 text-slate-300">
@@ -810,7 +822,7 @@ function PreferenceRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function MetricCard({ label, value }: { label: string; value: string }) {
+function MetricCard({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{label}</p>
@@ -819,7 +831,7 @@ function MetricCard({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function Metric({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{label}</p>
@@ -869,7 +881,9 @@ function StrategyDetailsDisclosure({
         : "Waiting for a basis quote";
   const spreadLabel =
     spreadCents !== null && sampleSize > 0 ? formatMoney(centsToMoney(spreadCents)) : "No quote spread yet";
-  const snapshotTimestamp = formatTimestamp(strategy.benchmark_snapshot.created_at);
+  const snapshotTimestamp = (
+    <LocalTimestamp value={strategy.benchmark_snapshot.created_at} fallback="Unknown time" />
+  );
 
   const rangeLines =
     mode === "quotes"
@@ -1080,20 +1094,6 @@ function formatTrimLabel(model: string, trim: string) {
     return normalizedTrim.slice(normalizedModel.length).trim();
   }
   return normalizedTrim;
-}
-
-function formatTimestamp(value: string | null) {
-  if (!value) {
-    return "Unknown time";
-  }
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.valueOf())) {
-    return value;
-  }
-  return parsed.toLocaleString("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
 }
 
 function formatEventLabel(value: string) {

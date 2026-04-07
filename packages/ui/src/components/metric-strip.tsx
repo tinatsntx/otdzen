@@ -1,18 +1,20 @@
+import type { ReactNode } from "react";
 import { Surface } from "./surface";
 
 export type MetricStripItem = {
   label: string;
-  value: string;
+  value: ReactNode;
   detail?: string;
   emphasis?: "default" | "accent";
+  key?: string;
 };
 
 export function MetricStrip({ items }: { items: MetricStripItem[] }) {
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-      {items.map((item) => (
+      {items.map((item, index) => (
         <Surface
-          key={`${item.label}-${item.value}`}
+          key={item.key ?? `${item.label}-${index}`}
           tone={item.emphasis === "accent" ? "accent" : "default"}
           padding="sm"
           className="h-full"

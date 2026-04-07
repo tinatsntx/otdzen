@@ -304,8 +304,18 @@ export interface BuyerProfile {
   legal_name: string;
   home_state: string | null;
   phone?: string | null;
+  subscription_tier?: string | null;
+  plan_label?: string | null;
+  plan_limits?: {
+    max_active_requests: number;
+    max_dealer_outreach: number;
+  };
   created_at?: string | null;
   last_login_at?: string | null;
+  latest_request_at?: string | null;
+  active_request_count?: number;
+  account_status?: string | null;
+  active?: boolean;
 }
 
 export interface VehicleCatalogOptionsResponse {

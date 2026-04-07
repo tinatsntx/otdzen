@@ -42,6 +42,8 @@ services:
         value: "30"
       - key: OTDZEN_API_INTERNAL_KEY
         sync: false
+      - key: OTDZEN_SUBSCRIBER_ALERT_EMAILS
+        sync: false
       - key: OTDZEN_COMMS_PROVIDER
         value: sendgrid
       - key: OTDZEN_OPERATOR_USERS_JSON

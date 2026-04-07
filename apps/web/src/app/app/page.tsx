@@ -2,12 +2,13 @@ import { cookies } from "next/headers";
 import { Sparkles } from "lucide-react";
 import ApprovalCard from "@/components/ApprovalCard";
 import ArchiveRequestAction from "@/components/ArchiveRequestAction";
+import LocalTimestamp from "@/components/LocalTimestamp";
 import RequestBootstrapAction from "@/components/RequestBootstrapAction";
 import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
-import type { ApprovalRecord, DashboardStats, VehicleRequestSummary } from "@/lib/types";
+import type { ApprovalRecord, BuyerProfile, DashboardStats, VehicleRequestSummary } from "@/lib/types";
 import { ButtonLink, MetricStrip, SectionHeader, StatusChip, Surface } from "@otdzen/ui";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +40,15 @@ async function getApprovals() {
   }
 }
 
+async function getRecentBuyers() {
+  try {
+    return (await fetchApiJson<BuyerProfile[]>("/api/buyers?limit=8")) ?? [];
+  } catch (error) {
+    console.error("Failed to fetch recent buyers:", error);
+    return [];
+  }
+}
+
 export default async function DashboardPage() {
   const cookieStore = await cookies();
   const operatorSession = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
@@ -51,9 +61,18 @@ export default async function DashboardPage() {
   };
   const requests = await getRequests();
   const approvals = await getApprovals();
+  const recentBuyers = operatorSession ? await getRecentBuyers() : [];
 
   if (operatorSession) {
-    return <OperatorDashboard stats={stats} requests={requests} approvals={approvals} buyerSessionPresent={Boolean(buyerSession)} />;
+    return (
+      <OperatorDashboard
+        stats={stats}
+        requests={requests}
+        approvals={approvals}
+        buyerSessionPresent={Boolean(buyerSession)}
+        recentBuyers={recentBuyers}
+      />
+    );
   }
 
   return <BuyerDashboard stats={stats} requests={requests} approvals={approvals} buyerName={buyerSession?.legalName ?? null} />;
@@ -255,13 +274,21 @@ function OperatorDashboard({
   requests,
   approvals,
   buyerSessionPresent,
+  recentBuyers,
 }: {
   stats: DashboardStats;
   requests: VehicleRequestSummary[];
   approvals: ApprovalRecord[];
   buyerSessionPresent: boolean;
+  recentBuyers: BuyerProfile[];
 }) {
   const featuredRequest = requests[0] ?? null;
+  const latestActivityValue =
+    !stats.last_activity || stats.last_activity === "No activity yet" || stats.last_activity === "N/A" ? (
+      stats.last_activity
+    ) : (
+      <LocalTimestamp value={stats.last_activity} fallback="No activity yet" />
+    );
 
   return (
     <div className="space-y-6">
@@ -286,8 +313,9 @@ function OperatorDashboard({
           },
           {
             label: "Latest activity",
-            value: stats.last_activity,
+            value: latestActivityValue,
             detail: buyerSessionPresent ? "Buyer cookies are present in this browser." : "Operator mode is fully active.",
+            key: "latest-activity",
           },
         ]}
       />
@@ -358,27 +386,74 @@ function OperatorDashboard({
         </Surface>
       </div>
 
-      <Surface tone="default" padding="lg">
-        <SectionHeader
-          eyebrow="Requests"
-          title="Live requests"
-          description="Coverage gaps, status, and the current best clean OTD stay readable at a glance."
-          actions={
-            <ButtonLink href="/app/dealers" tone="secondary" size="sm">
-              Dealer registry
-            </ButtonLink>
-          }
-        />
-        <div className="mt-8 space-y-4">
-          {requests.length === 0 ? (
-            <div className="rounded-[1.4rem] border border-dashed border-[var(--border-soft)] bg-[var(--surface-muted)] px-5 py-6 text-sm leading-7 text-[var(--brand-slate)]">
-              No active requests found.
-            </div>
-          ) : (
-            requests.map((request) => <RequestCard key={request.id} request={request} operatorMode />)
-          )}
-        </div>
-      </Surface>
+      <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
+        <Surface tone="default" padding="lg">
+          <SectionHeader
+            eyebrow="Requests"
+            title="Live requests"
+            description="Coverage gaps, status, and the current best clean OTD stay readable at a glance."
+            actions={
+              <ButtonLink href="/app/dealers" tone="secondary" size="sm">
+                Dealer registry
+              </ButtonLink>
+            }
+          />
+          <div className="mt-8 space-y-4">
+            {requests.length === 0 ? (
+              <div className="rounded-[1.4rem] border border-dashed border-[var(--border-soft)] bg-[var(--surface-muted)] px-5 py-6 text-sm leading-7 text-[var(--brand-slate)]">
+                No active requests found.
+              </div>
+            ) : (
+              requests.map((request) => <RequestCard key={request.id} request={request} operatorMode />)
+            )}
+          </div>
+        </Surface>
+
+        <Surface tone="default" padding="lg">
+          <SectionHeader
+            eyebrow="Clients"
+            title="Newest subscribers"
+            description="New buyer accounts land here as soon as registration completes."
+          />
+          <div className="mt-8 space-y-4">
+            {recentBuyers.length === 0 ? (
+              <div className="rounded-[1.4rem] border border-dashed border-[var(--border-soft)] bg-[var(--surface-muted)] px-5 py-6 text-sm leading-7 text-[var(--brand-slate)]">
+                No subscriber accounts are visible yet.
+              </div>
+            ) : (
+              recentBuyers.map((buyer) => (
+                <article key={buyer.id} className="rounded-[1.35rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] px-5 py-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-lg font-semibold text-[var(--brand-navy)]">{buyer.legal_name}</h3>
+                      <p className="mt-1 text-sm text-[var(--brand-slate)]">{buyer.email}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <StatusChip tone="info">{buyer.plan_label ?? buyer.subscription_tier ?? "buyer"}</StatusChip>
+                      <StatusChip tone={buyer.active === false ? "warning" : "success"}>
+                        {buyer.active === false ? "inactive" : "active"}
+                      </StatusChip>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid gap-3 text-sm text-[var(--brand-slate)] sm:grid-cols-2">
+                    <p>Joined: <LocalTimestamp value={buyer.created_at ?? null} fallback="Unknown time" /></p>
+                    <p>Last login: <LocalTimestamp value={buyer.last_login_at ?? null} fallback="Never" /></p>
+                    <p>Home state: {buyer.home_state ?? "Unknown"}</p>
+                    <p>Active requests: {buyer.active_request_count ?? 0}</p>
+                  </div>
+
+                  {buyer.latest_request_at ? (
+                    <p className="mt-3 text-sm text-[var(--brand-slate)]">
+                      Latest request opened <LocalTimestamp value={buyer.latest_request_at} fallback="Unknown time" />
+                    </p>
+                  ) : null}
+                </article>
+              ))
+            )}
+          </div>
+        </Surface>
+      </div>
     </div>
   );
 }
