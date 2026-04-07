@@ -101,12 +101,12 @@ def test_choose_best_email_rejects_privacy_only_addresses():
 
 
 def test_failed_chromium_install_can_retry(monkeypatch):
-    attempts: list[str] = []
+    attempts: list[list[str]] = []
 
     def fake_run(*args, **kwargs):
-        attempts.append("run")
+        attempts.append(list(args[0]))
         if len(attempts) == 1:
-            raise subprocess.CalledProcessError(1, ["playwright", "install", "chromium"])
+            raise subprocess.CalledProcessError(1, args[0])
         return None
 
     monkeypatch.setattr(discovery_runner.subprocess, "run", fake_run)
@@ -114,17 +114,16 @@ def test_failed_chromium_install_can_retry(monkeypatch):
     monkeypatch.setenv("OTDZEN_PLAYWRIGHT_AUTO_INSTALL", "true")
 
     try:
-        try:
-            discovery_runner._install_chromium_browser()
-        except subprocess.CalledProcessError:
-            pass
-
-        assert discovery_runner._browser_install_attempted is False
-
         discovery_runner._install_chromium_browser()
 
-        assert attempts == ["run", "run"]
+        assert attempts == [
+            [discovery_runner.sys.executable, "-m", "playwright", "install", "chromium-headless-shell"],
+            [discovery_runner.sys.executable, "-m", "playwright", "install", "chromium"],
+        ]
         assert discovery_runner._browser_install_attempted is True
+
+        discovery_runner._install_chromium_browser()
+        assert len(attempts) == 2
     finally:
         monkeypatch.setattr(discovery_runner, "_browser_install_attempted", False)
 

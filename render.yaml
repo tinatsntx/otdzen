@@ -71,7 +71,7 @@ services:
       - key: OTDZEN_CONTACT_DISCOVERY_BATCH_SIZE
         value: "2"
       - key: OTDZEN_PLAYWRIGHT_AUTO_INSTALL
-        value: "false"
+        value: "true"
       - key: OTDZEN_SMTP_HOST
         sync: false
       - key: OTDZEN_SMTP_PORT
@@ -160,7 +160,7 @@ services:
       - key: OTDZEN_WORKER_ENABLE_CONTACT_DISCOVERY
         value: "true"
       - key: OTDZEN_PLAYWRIGHT_AUTO_INSTALL
-        value: "false"
+        value: "true"
       - key: OTDZEN_CONTACT_DISCOVERY_KILL_SWITCH
         value: "false"
       - key: OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST

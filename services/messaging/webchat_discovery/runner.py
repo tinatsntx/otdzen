@@ -238,18 +238,27 @@ def _install_chromium_browser() -> None:
         if _browser_install_attempted:
             return
         logger.info("contact_discovery.chromium_install_started")
-        try:
-            subprocess.run(
-                [sys.executable, "-m", "playwright", "install", "chromium"],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-        except Exception:
-            logger.warning("contact_discovery.chromium_install_failed", exc_info=True)
-            raise
-        _browser_install_attempted = True
-        logger.info("contact_discovery.chromium_install_completed")
+        install_errors: list[Exception] = []
+        for browser_name in ("chromium-headless-shell", "chromium"):
+            try:
+                subprocess.run(
+                    [sys.executable, "-m", "playwright", "install", browser_name],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                _browser_install_attempted = True
+                logger.info("contact_discovery.chromium_install_completed")
+                return
+            except Exception as exc:
+                install_errors.append(exc)
+                logger.warning(
+                    "contact_discovery.chromium_install_failed",
+                    extra={"browser_name": browser_name},
+                    exc_info=True,
+                )
+        if install_errors:
+            raise install_errors[-1]
 
 
 async def _launch_chromium_browser(playwright: Any) -> Any:
