@@ -314,14 +314,17 @@ def _launch_failure_requires_browser_install(exc: Exception) -> bool:
 def _install_chromium_browser(*, force: bool = False) -> None:
     global _browser_install_attempted
 
-    if _browser_install_attempted or (not force and not _playwright_auto_install_enabled()):
+    if _browser_install_attempted and not force:
+        return
+    if not force and not _playwright_auto_install_enabled():
         return
 
     with _browser_install_lock:
-        if _browser_install_attempted:
+        if _browser_install_attempted and not force:
             return
         logger.info("contact_discovery.chromium_install_started")
         install_errors: list[Exception] = []
+        install_succeeded = False
         for browser_name in ("chromium-headless-shell", "chromium"):
             try:
                 subprocess.run(
@@ -330,9 +333,7 @@ def _install_chromium_browser(*, force: bool = False) -> None:
                     capture_output=True,
                     text=True,
                 )
-                _browser_install_attempted = True
-                logger.info("contact_discovery.chromium_install_completed")
-                return
+                install_succeeded = True
             except Exception as exc:
                 install_errors.append(exc)
                 logger.warning(
@@ -340,6 +341,10 @@ def _install_chromium_browser(*, force: bool = False) -> None:
                     extra={"browser_name": browser_name},
                     exc_info=True,
                 )
+        if install_succeeded:
+            _browser_install_attempted = True
+            logger.info("contact_discovery.chromium_install_completed")
+            return
         if install_errors:
             raise install_errors[-1]
 
@@ -437,9 +442,17 @@ def _chat_navigation_candidates(entry_url: str, current_url: str | None) -> list
         return []
 
     parsed_current = urlparse(current)
-    scheme = parsed_current.scheme or urlparse(entry_url).scheme or "https"
+    parsed_entry = urlparse(entry_url)
+    entry_scheme = (parsed_entry.scheme or "").lower()
+    current_scheme = (parsed_current.scheme or "").lower()
+    preferred_scheme = "https" if "https" in {entry_scheme, current_scheme} else current_scheme or entry_scheme or "https"
     hosts = _chat_host_candidates(current, entry_url)
     candidates: list[str] = []
+    recovery_schemes: list[str] = []
+
+    for scheme_candidate in (preferred_scheme, current_scheme, entry_scheme):
+        if scheme_candidate and scheme_candidate not in recovery_schemes:
+            recovery_schemes.append(scheme_candidate)
 
     def add(url: str) -> None:
         canonical = _canonical_chat_url(url)
@@ -448,18 +461,98 @@ def _chat_navigation_candidates(entry_url: str, current_url: str | None) -> list
 
     add(current)
     if not any(_is_local_chat_host(host) for host in hosts):
-        for host in hosts:
-            add(f"{scheme}://{host}/")
+        for scheme in recovery_schemes:
+            for host in hosts:
+                add(f"{scheme}://{host}/")
 
     current_path = (parsed_current.path or "/").strip() or "/"
     if (current_path != "/" or _looks_like_chat_hostile_path(current)) and not any(
         _is_local_chat_host(host) for host in hosts
     ):
         for path in CHAT_RECOVERY_PATHS[1:]:
-            for host in hosts:
-                add(f"{scheme}://{host}{path}")
+            for scheme in recovery_schemes:
+                for host in hosts:
+                    add(f"{scheme}://{host}{path}")
 
     return candidates
+
+
+async def _locator_has_chat_semantics(locator: Any, *, mode: str) -> bool:
+    try:
+        return bool(
+            await locator.evaluate(
+                """
+                (element, mode) => {
+                  const lower = (value) => (value || '').toString().toLowerCase();
+                  const tokens = (node) => {
+                    if (!node || !(node instanceof Element)) {
+                      return '';
+                    }
+                    return [
+                      node.tagName,
+                      node.id,
+                      node.className,
+                      node.getAttribute('role'),
+                      node.getAttribute('type'),
+                      node.getAttribute('name'),
+                      node.getAttribute('title'),
+                      node.getAttribute('placeholder'),
+                      node.getAttribute('aria-label'),
+                      node.getAttribute('aria-labelledby'),
+                      node.getAttribute('data-testid'),
+                    ]
+                      .map(lower)
+                      .join(' ');
+                  };
+
+                  const direct = tokens(element);
+                  const text = lower(element.innerText || element.textContent || '');
+                  const lineage = [];
+                  let current = element;
+                  for (let depth = 0; current && depth < 5; depth += 1, current = current.parentElement) {
+                    lineage.push(tokens(current));
+                  }
+                  const semantic = lineage.join(' ');
+
+                  const hasAny = (haystack, values) => values.some((value) => haystack.includes(value));
+                  const chatHints = ['chat', 'message', 'conversation', 'communicator', 'gubagoo', 'gg-', 'sales inquiry', 'text us'];
+                  const badFieldHints = ['address', 'search', 'inventory', 'zip', 'city', 'state', 'year', 'model', 'make'];
+
+                  if (mode === 'message') {
+                    const tag = lower(element.tagName);
+                    const contentEditable = lower(element.getAttribute('contenteditable'));
+                    const hasChatContext = hasAny(`${semantic} ${text}`, chatHints);
+                    const hasMessageIntent = hasAny(`${direct} ${text}`, ['message', 'type your message', 'reply', 'chat']);
+                    const hasBadFieldIntent = hasAny(`${direct} ${text}`, badFieldHints);
+                    if (hasBadFieldIntent) {
+                      return false;
+                    }
+                    if (tag === 'textarea' || contentEditable === 'true') {
+                      return hasMessageIntent || hasChatContext;
+                    }
+                    if (tag === 'input') {
+                      return hasMessageIntent && hasChatContext;
+                    }
+                    return false;
+                  }
+
+                  if (mode === 'send') {
+                    const hasSendIntent = hasAny(`${direct} ${text}`, ['send', 'send message', 'submit chat', 'start chat', 'continue']);
+                    const hasChatContext = hasAny(`${semantic} ${text}`, chatHints);
+                    if (text.includes('search')) {
+                      return false;
+                    }
+                    return hasSendIntent && (hasChatContext || text.includes('send'));
+                  }
+
+                  return true;
+                }
+                """,
+                mode,
+            )
+        )
+    except Exception:
+        return False
 
 
 async def _goto_with_scheme_fallback(page: Any, url: str) -> str:
@@ -853,6 +946,7 @@ async def _shadow_root_html(context: Any) -> str:
 
 
 async def _visible_locator(context: Any, selectors: tuple[str, ...]):
+    shadow_mode = _shadow_mode_for_selectors(selectors)
     for selector in selectors:
         try:
             locator = context.locator(selector)
@@ -862,11 +956,13 @@ async def _visible_locator(context: Any, selectors: tuple[str, ...]):
         for index in range(min(count, 6)):
             candidate = locator.nth(index)
             try:
-                if await candidate.is_visible():
-                    return candidate
+                if not await candidate.is_visible():
+                    continue
             except Exception:
                 continue
-    shadow_mode = _shadow_mode_for_selectors(selectors)
+            if shadow_mode in {"message", "send"} and not await _locator_has_chat_semantics(candidate, mode=shadow_mode):
+                continue
+            return candidate
     if shadow_mode is not None:
         shadow_candidate = await _visible_shadow_element(context, mode=shadow_mode)
         if shadow_candidate is not None:
@@ -1093,26 +1189,78 @@ async def _visible_shadow_element(context: Any, *, mode: str):
                     hasChatSemantic
                   );
                 },
+                messageOrSendContext: (element, kind) => {
+                  const lower = (value) => (value || '').toString().toLowerCase();
+                  const tokens = (node) => {
+                    if (!node || !(node instanceof Element)) {
+                      return '';
+                    }
+                    return [
+                      node.tagName,
+                      node.id,
+                      node.className,
+                      node.getAttribute('role'),
+                      node.getAttribute('type'),
+                      node.getAttribute('name'),
+                      node.getAttribute('title'),
+                      node.getAttribute('placeholder'),
+                      node.getAttribute('aria-label'),
+                      node.getAttribute('aria-labelledby'),
+                      node.getAttribute('data-testid'),
+                    ]
+                      .map(lower)
+                      .join(' ');
+                  };
+                  const direct = tokens(element);
+                  const text = lower(element.innerText || element.textContent || '');
+                  const lineage = [];
+                  let current = element;
+                  for (let depth = 0; current && depth < 5; depth += 1, current = current.parentElement) {
+                    lineage.push(tokens(current));
+                  }
+                  const semantic = lineage.join(' ');
+                  const hasAny = (haystack, values) => values.some((value) => haystack.includes(value));
+                  const chatHints = ['chat', 'message', 'conversation', 'communicator', 'gubagoo', 'gg-', 'sales inquiry', 'text us'];
+                  const badFieldHints = ['address', 'search', 'inventory', 'zip', 'city', 'state', 'year', 'model', 'make'];
+                  if (kind === 'message') {
+                    const tag = lower(element.tagName);
+                    const type = lower(element.getAttribute('type'));
+                    const contentEditable = lower(element.getAttribute('contenteditable'));
+                    const hasChatContext = hasAny(`${semantic} ${text}`, chatHints);
+                    const hasMessageIntent = hasAny(`${direct} ${text}`, ['message', 'type your message', 'reply', 'chat']);
+                    const hasBadFieldIntent = hasAny(`${direct} ${text}`, badFieldHints);
+                    if (hasBadFieldIntent) {
+                      return false;
+                    }
+                    return (
+                      tag === 'textarea' ||
+                      contentEditable === 'true' ||
+                      (tag === 'input' && type === 'text')
+                    ) && (hasMessageIntent || hasChatContext) && !(tag === 'input' && !hasMessageIntent);
+                  }
+                  if (kind === 'send') {
+                    const hasSendIntent = hasAny(`${direct} ${text}`, ['send', 'send message', 'submit chat', 'start chat', 'continue']);
+                    const hasChatContext = hasAny(`${semantic} ${text}`, chatHints);
+                    return !text.includes('search') && hasSendIntent && (hasChatContext || text.includes('send'));
+                  }
+                  return false;
+                },
                 message: (element) => {
                   const tag = element.tagName.toLowerCase();
                   const type = (element.getAttribute('type') || '').toLowerCase();
-                  const placeholder = (element.getAttribute('placeholder') || '').toLowerCase();
-                  const aria = (element.getAttribute('aria-label') || '').toLowerCase();
                   return (
-                    tag === 'textarea' ||
-                    element.getAttribute('contenteditable') === 'true' ||
-                    (tag === 'input' && (type === 'text' || placeholder.includes('message') || aria.includes('message'))) ||
-                    placeholder.includes('type your message') ||
-                    aria.includes('message')
+                    (
+                      tag === 'textarea' ||
+                      element.getAttribute('contenteditable') === 'true' ||
+                      (tag === 'input' && type === 'text')
+                    ) &&
+                    matches.messageOrSendContext(element, 'message')
                   );
                 },
                 send: (element) => {
-                  const text = (element.innerText || element.textContent || '').trim().toLowerCase();
-                  const aria = (element.getAttribute('aria-label') || '').toLowerCase();
-                  const type = (element.getAttribute('type') || '').toLowerCase();
                   return (
                     ['button', 'input'].includes(element.tagName.toLowerCase()) &&
-                    (text.includes('send') || aria.includes('send') || type === 'submit')
+                    matches.messageOrSendContext(element, 'send')
                   );
                 },
                 name: (element) => {

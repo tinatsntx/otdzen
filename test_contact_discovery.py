@@ -125,6 +125,9 @@ def test_failed_chromium_install_can_retry(monkeypatch):
 
         discovery_runner._install_chromium_browser()
         assert len(attempts) == 2
+
+        discovery_runner._install_chromium_browser(force=True)
+        assert len(attempts) == 4
     finally:
         monkeypatch.setattr(discovery_runner, "_browser_install_attempted", False)
 
@@ -146,6 +149,17 @@ def test_chat_navigation_candidates_recover_from_clicklane_redirect():
     assert "https://www.parkplacelexusplano.com/" in candidates
     assert "https://parkplacelexusplano.com/" in candidates
     assert "https://www.parkplacelexusplano.com/contact-us" in candidates
+
+
+def test_chat_navigation_candidates_preserve_https_recovery_after_http_fallback():
+    candidates = discovery_runner._chat_navigation_candidates(
+        "https://parkplacelexusgrapevine.com",
+        "http://www.parkplacelexusgrapevine.com/",
+    )
+
+    assert candidates[0] == "http://www.parkplacelexusgrapevine.com/"
+    assert "https://www.parkplacelexusgrapevine.com/" in candidates
+    assert "https://parkplacelexusgrapevine.com/" in candidates
 
 
 def test_playwright_auto_install_defaults_to_disabled(monkeypatch):
