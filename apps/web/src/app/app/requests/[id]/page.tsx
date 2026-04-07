@@ -288,7 +288,7 @@ export default async function RequestDetailPage({
             </div>
           </div>
 
-          <StrategyDetailsDisclosure strategy={strategy} compareTable={compareTable} request={request} />
+          <StrategyDetailsDisclosure strategy={strategy} compareTable={compareTable} request={request} pricePlan={pricePlan} />
         </section>
       ) : null}
 
@@ -844,13 +844,17 @@ function StrategyDetailsDisclosure({
   strategy,
   compareTable,
   request,
+  pricePlan,
 }: {
   strategy: StrategyResponse;
   compareTable: CompareBoardRow[];
   request: VehicleRequestSummary;
+  pricePlan: RequestPricePlanResponse | null;
 }) {
   const sampleSize = strategy.benchmark_snapshot.sample_size;
   const summary = strategy.benchmark_snapshot.summary_json ?? {};
+  const targetSnapshot = pricePlan?.target_price_snapshot ?? null;
+  const statePricing = pricePlan?.state_pricing ?? null;
   const spreadCents = summaryNumber(summary, "spread_cents");
   const suspiciousQuoteCount = summaryNumber(summary, "suspicious_quote_count") ?? 0;
   const medianMinusBestCents = summaryNumber(summary, "median_minus_best_cents");
@@ -884,6 +888,50 @@ function StrategyDetailsDisclosure({
   const snapshotTimestamp = (
     <LocalTimestamp value={strategy.benchmark_snapshot.created_at} fallback="Unknown time" />
   );
+  const feeLowTotal = resolveFeeStackTotal(targetSnapshot, statePricing, "low");
+  const feeHighTotal = resolveFeeStackTotal(targetSnapshot, statePricing, "high");
+  const addonsTotal = targetSnapshot?.buyer_accepted_addons ?? 0;
+  const msrpBasis = resolveMsrpBasis(pricePlan);
+  const msrpBasisLabel = resolveMsrpBasisLabel(pricePlan);
+  const quoteAnchorSellingPrice =
+    targetSnapshot?.target_selling_price !== null && targetSnapshot?.target_selling_price !== undefined
+      ? targetSnapshot.target_selling_price + (targetSnapshot.conditional_incentives_total ?? 0)
+      : null;
+  const explicitDiscountAssumption =
+    targetSnapshot &&
+    targetSnapshot.target_mode !== "buyer_defined" &&
+    targetSnapshot.target_mode !== "quote_evidence_driven" &&
+    msrpBasis !== null &&
+    targetSnapshot.target_selling_price !== null &&
+    targetSnapshot.target_selling_price !== undefined
+      ? Math.max(msrpBasis - (targetSnapshot.verified_oem_incentives_total ?? 0) - targetSnapshot.target_selling_price, 0)
+      : null;
+  const pricingModeLabel = targetSnapshot?.pricing_mode ? formatMachineLabel(targetSnapshot.pricing_mode) : "Not resolved";
+  const targetModeLabel = targetSnapshot?.target_mode ? formatMachineLabel(targetSnapshot.target_mode) : "Not resolved";
+  const pricingConfidenceLabel = targetSnapshot?.confidence ? formatMachineLabel(targetSnapshot.confidence) : "Not resolved";
+  const targetOtdLines = buildTargetOtdCalculationLines({
+    request,
+    targetSnapshot,
+    feeLowTotal,
+    feeHighTotal,
+    addonsTotal,
+    msrpBasis,
+    msrpBasisLabel,
+    quoteAnchorSellingPrice,
+    explicitDiscountAssumption,
+  });
+  const feeComponentLines = buildFeeComponentLines({
+    targetSnapshot,
+    statePricing,
+    feeLowTotal,
+    feeHighTotal,
+    addonsTotal,
+  });
+  const pricingModelLines = buildPricingModelLines({
+    pricePlan,
+    targetSnapshot,
+    statePricing,
+  });
 
   const rangeLines =
     mode === "quotes"
@@ -946,6 +994,23 @@ function StrategyDetailsDisclosure({
           <MetricCard label="Snapshot" value={snapshotTimestamp} />
         </div>
 
+        {targetSnapshot ? (
+          <>
+            <div className="mt-4 grid gap-3 md:grid-cols-4">
+              <MetricCard label="Pricing mode" value={pricingModeLabel} />
+              <MetricCard label="Target mode" value={targetModeLabel} />
+              <MetricCard label="Pricing confidence" value={pricingConfidenceLabel} />
+              <MetricCard label="Formula version" value={targetSnapshot.formula_version || "Not resolved"} />
+            </div>
+
+            <div className="mt-4 grid gap-4 lg:grid-cols-3">
+              <StrategyDetailCard title="Target OTD build" lines={targetOtdLines} />
+              <StrategyDetailCard title="Fee stack components" lines={feeComponentLines} />
+              <StrategyDetailCard title="Pricing model notes" lines={pricingModelLines} />
+            </div>
+          </>
+        ) : null}
+
         <div className="mt-4 grid gap-4 lg:grid-cols-3">
           <StrategyDetailCard title="Range construction" lines={rangeLines} />
           <StrategyDetailCard title="Threshold guardrails" lines={thresholdLines} />
@@ -1007,6 +1072,228 @@ function StrategyFact({ label, value, note }: { label: string; value: string; no
       <p className="mt-2 text-sm leading-6 text-slate-400">{note}</p>
     </div>
   );
+}
+
+function buildTargetOtdCalculationLines({
+  request,
+  targetSnapshot,
+  feeLowTotal,
+  feeHighTotal,
+  addonsTotal,
+  msrpBasis,
+  msrpBasisLabel,
+  quoteAnchorSellingPrice,
+  explicitDiscountAssumption,
+}: {
+  request: VehicleRequestSummary;
+  targetSnapshot: RequestPricePlanResponse["target_price_snapshot"];
+  feeLowTotal: number | null;
+  feeHighTotal: number | null;
+  addonsTotal: number;
+  msrpBasis: number | null;
+  msrpBasisLabel: string;
+  quoteAnchorSellingPrice: number | null;
+  explicitDiscountAssumption: number | null;
+}) {
+  if (!targetSnapshot) {
+    return ["Target OTD math is not available yet."];
+  }
+
+  const lines: string[] = [];
+  const targetSellingPrice = targetSnapshot.target_selling_price;
+  const targetMode = targetSnapshot.target_mode;
+
+  if (targetMode === "buyer_defined") {
+    lines.push(`Buyer target OTD input: ${formatMoney(request.target_otd)}.`);
+    if (targetSellingPrice !== null && targetSellingPrice !== undefined && feeHighTotal !== null) {
+      lines.push(
+        `Backed-out selling target: ${formatMoney(request.target_otd)} - ${formatMoney(feeHighTotal)} - ${formatMoney(addonsTotal)} = ${formatMoney(targetSellingPrice)}.`,
+      );
+    } else {
+      lines.push("The target selling price cannot be backed out until the conservative fee stack is resolved.");
+    }
+  } else if (targetMode === "quote_evidence_driven") {
+    if (quoteAnchorSellingPrice !== null) {
+      lines.push(`Comparable quote selling anchor: ${formatMoney(quoteAnchorSellingPrice)}.`);
+    }
+    lines.push(`Conditional incentives removed from that anchor: ${formatMoney(targetSnapshot.conditional_incentives_total ?? 0)}.`);
+    if (targetSellingPrice !== null && targetSellingPrice !== undefined) {
+      lines.push(`Resulting target selling price: ${formatMoney(targetSellingPrice)}.`);
+    }
+  } else {
+    if (msrpBasis !== null) {
+      lines.push(`${msrpBasisLabel}: ${formatMoney(msrpBasis)}.`);
+    }
+    lines.push(`Verified OEM incentives removed: ${formatMoney(targetSnapshot.verified_oem_incentives_total ?? 0)}.`);
+    if (explicitDiscountAssumption !== null && explicitDiscountAssumption > 0) {
+      lines.push(`Explicit discount assumption removed: ${formatMoney(explicitDiscountAssumption)}.`);
+    }
+    if (targetSellingPrice !== null && targetSellingPrice !== undefined) {
+      lines.push(`Resulting target selling price: ${formatMoney(targetSellingPrice)}.`);
+    }
+  }
+
+  if (targetSellingPrice !== null && targetSellingPrice !== undefined && feeLowTotal !== null && targetSnapshot.target_otd_low !== null) {
+    lines.push(
+      `Low-case OTD: ${formatMoney(targetSellingPrice)} + ${formatMoney(feeLowTotal)} + ${formatMoney(addonsTotal)} = ${formatMoney(targetSnapshot.target_otd_low)}.`,
+    );
+  }
+  if (
+    targetSellingPrice !== null &&
+    targetSellingPrice !== undefined &&
+    feeHighTotal !== null &&
+    targetSnapshot.target_otd_high !== null &&
+    (targetSnapshot.target_otd_low !== targetSnapshot.target_otd_high || feeLowTotal !== feeHighTotal)
+  ) {
+    lines.push(
+      `High-case OTD: ${formatMoney(targetSellingPrice)} + ${formatMoney(feeHighTotal)} + ${formatMoney(addonsTotal)} = ${formatMoney(targetSnapshot.target_otd_high)}.`,
+    );
+  }
+  if (targetSnapshot.target_otd !== null) {
+    lines.push(`Single-point target OTD currently in force: ${formatMoney(targetSnapshot.target_otd)}.`);
+  } else if (targetSnapshot.target_otd_low !== null && targetSnapshot.target_otd_high !== null) {
+    lines.push(`Current target OTD band: ${formatMoney(targetSnapshot.target_otd_low)} to ${formatMoney(targetSnapshot.target_otd_high)}.`);
+  }
+
+  return lines;
+}
+
+function buildFeeComponentLines({
+  targetSnapshot,
+  statePricing,
+  feeLowTotal,
+  feeHighTotal,
+  addonsTotal,
+}: {
+  targetSnapshot: RequestPricePlanResponse["target_price_snapshot"];
+  statePricing: RequestPricePlanResponse["state_pricing"];
+  feeLowTotal: number | null;
+  feeHighTotal: number | null;
+  addonsTotal: number;
+}) {
+  if (!targetSnapshot && !statePricing) {
+    return ["Fee stack details are not available yet."];
+  }
+
+  const lines: string[] = [];
+  if (feeLowTotal !== null) {
+    lines.push(`Low fee stack total: ${formatMoney(feeLowTotal)}.`);
+  }
+  if (feeHighTotal !== null && feeHighTotal !== feeLowTotal) {
+    lines.push(`High fee stack total: ${formatMoney(feeHighTotal)}.`);
+  }
+
+  const components: Array<[string, number | null | undefined]> = [
+    ["Doc fee assumption", targetSnapshot?.dealer_doc_fee_assumed ?? statePricing?.dealer_doc_fee_assumed],
+    ["Title fee", targetSnapshot?.title_fee ?? statePricing?.title_fee],
+    ["Registration fee", targetSnapshot?.registration_fee ?? statePricing?.registration_fee],
+    ["State tax", targetSnapshot?.state_tax ?? statePricing?.state_tax],
+    ["Local tax", targetSnapshot?.local_tax ?? statePricing?.local_tax],
+    ["Mandatory non-tax fees", targetSnapshot?.mandatory_non_tax_fees ?? statePricing?.mandatory_non_tax_fees],
+  ];
+
+  for (const [label, value] of components) {
+    if (value !== null && value !== undefined) {
+      lines.push(`${label}: ${formatMoney(value)}.`);
+    }
+  }
+
+  lines.push(`Buyer-accepted add-ons: ${formatMoney(addonsTotal)}.`);
+
+  if (statePricing?.missing_location_precision) {
+    lines.push("Location precision is still missing, so the fee stack remains a low/high range instead of a single exact total.");
+  }
+  if (targetSnapshot?.missing_inputs_json && targetSnapshot.missing_inputs_json.length > 0) {
+    lines.push(`Still missing pricing inputs: ${targetSnapshot.missing_inputs_json.join(", ")}.`);
+  }
+
+  return lines;
+}
+
+function buildPricingModelLines({
+  pricePlan,
+  targetSnapshot,
+  statePricing,
+}: {
+  pricePlan: RequestPricePlanResponse | null;
+  targetSnapshot: RequestPricePlanResponse["target_price_snapshot"];
+  statePricing: RequestPricePlanResponse["state_pricing"];
+}) {
+  const lines = dedupeLines([
+    ...(pricePlan?.explanation ?? []),
+    ...(statePricing?.explanation ?? []),
+  ]);
+
+  if (targetSnapshot?.missing_inputs_json?.length) {
+    lines.push(`Missing inputs still in play: ${targetSnapshot.missing_inputs_json.join(", ")}.`);
+  }
+
+  return lines.length > 0 ? lines : ["No additional pricing-model notes are available yet."];
+}
+
+function resolveMsrpBasis(pricePlan: RequestPricePlanResponse | null) {
+  return (
+    pricePlan?.msrp_resolution?.monroney_total_price ??
+    pricePlan?.msrp_resolution?.displayed_dealer_msrp ??
+    pricePlan?.msrp_resolution?.credit_program_msrp ??
+    pricePlan?.msrp_resolution?.base_msrp ??
+    null
+  );
+}
+
+function resolveMsrpBasisLabel(pricePlan: RequestPricePlanResponse | null) {
+  if (pricePlan?.msrp_resolution?.monroney_total_price !== null && pricePlan?.msrp_resolution?.monroney_total_price !== undefined) {
+    return "Monroney sticker total";
+  }
+  if (pricePlan?.msrp_resolution?.displayed_dealer_msrp !== null && pricePlan?.msrp_resolution?.displayed_dealer_msrp !== undefined) {
+    return "Displayed dealer MSRP";
+  }
+  if (pricePlan?.msrp_resolution?.credit_program_msrp !== null && pricePlan?.msrp_resolution?.credit_program_msrp !== undefined) {
+    return "Credit-program MSRP";
+  }
+  if (pricePlan?.msrp_resolution?.base_msrp !== null && pricePlan?.msrp_resolution?.base_msrp !== undefined) {
+    return "Base MSRP";
+  }
+  return "MSRP basis";
+}
+
+function resolveFeeStackTotal(
+  targetSnapshot: RequestPricePlanResponse["target_price_snapshot"],
+  statePricing: RequestPricePlanResponse["state_pricing"],
+  bound: "low" | "high",
+) {
+  const stateTotal = bound === "low" ? statePricing?.fees_low_total : statePricing?.fees_high_total;
+  if (stateTotal !== null && stateTotal !== undefined) {
+    return stateTotal;
+  }
+
+  if (!targetSnapshot) {
+    return null;
+  }
+
+  const parts = [
+    targetSnapshot.dealer_doc_fee_assumed,
+    targetSnapshot.title_fee,
+    targetSnapshot.registration_fee,
+    targetSnapshot.state_tax,
+    targetSnapshot.local_tax,
+    targetSnapshot.mandatory_non_tax_fees,
+  ];
+  const knownParts = parts.filter((value): value is number => value !== null && value !== undefined);
+  return knownParts.length > 0 ? knownParts.reduce((sum, value) => sum + value, 0) : null;
+}
+
+function dedupeLines(lines: string[]) {
+  return lines.filter((line, index) => lines.indexOf(line) === index);
+}
+
+function formatMachineLabel(value: string) {
+  return value
+    .replace(/_/g, " ")
+    .split(" ")
+    .filter(Boolean)
+    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+    .join(" ");
 }
 
 function formatMoney(value: number | null | undefined) {

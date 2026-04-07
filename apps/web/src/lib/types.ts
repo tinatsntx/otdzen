@@ -369,9 +369,12 @@ export interface RequestPricePlanResponse {
   vehicle_request_id: number;
   msrp_resolution: {
     base_msrp: number | null;
+    factory_options_total?: number | null;
+    destination_charge?: number | null;
     monroney_total_price: number | null;
     displayed_dealer_msrp: number | null;
     credit_program_msrp: number | null;
+    source_type?: string;
     confidence: string;
   } | null;
   vehicle_identity_snapshot: {
@@ -381,8 +384,38 @@ export interface RequestPricePlanResponse {
     confidence: string;
   } | null;
   target_price_snapshot: {
+    pricing_mode: string;
+    target_mode: string;
+    target_selling_price: number | null;
     target_otd: number | null;
     target_otd_low: number | null;
     target_otd_high: number | null;
+    verified_oem_incentives_total: number | null;
+    conditional_incentives_total: number | null;
+    dealer_doc_fee_assumed: number | null;
+    title_fee: number | null;
+    registration_fee: number | null;
+    state_tax: number | null;
+    local_tax: number | null;
+    mandatory_non_tax_fees: number | null;
+    buyer_accepted_addons: number | null;
+    formula_version: string;
+    confidence: string;
+    missing_inputs_json: string[];
   } | null;
+  state_pricing: {
+    state_code: string;
+    title_fee: number | null;
+    registration_fee: number | null;
+    state_tax: number | null;
+    local_tax: number | null;
+    mandatory_non_tax_fees: number | null;
+    dealer_doc_fee_assumed: number | null;
+    fees_low_total: number | null;
+    fees_high_total: number | null;
+    missing_inputs: string[];
+    missing_location_precision: boolean;
+    explanation: string[];
+  } | null;
+  explanation: string[];
 }
