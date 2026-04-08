@@ -1,8 +1,20 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
 import CompareBoard from "@/components/CompareBoard";
 import { fetchApiJson } from "@/lib/server-api";
-import type { CompareBoardRow } from "@/lib/types";
+import type { CompareBoardRow, VehicleRequestSummary } from "@/lib/types";
+import { SectionHeader, Surface } from "@otdzen/ui";
 
 export const dynamic = "force-dynamic";
+
+async function getRequests() {
+  try {
+    return (await fetchApiJson<VehicleRequestSummary[]>("/api/vehicle-requests")) ?? [];
+  } catch (error) {
+    console.error("Failed to fetch requests for compare board:", error);
+    return [];
+  }
+}
 
 async function getCompareBoard() {
   try {
@@ -13,8 +25,103 @@ async function getCompareBoard() {
   }
 }
 
-export default async function CompareTablePage() {
-  const rows = await getCompareBoard();
+async function getRequestCompareBoard(requestId: number) {
+  try {
+    return (await fetchApiJson<CompareBoardRow[]>(`/api/vehicle-requests/${requestId}/compare-table`)) ?? [];
+  } catch (error) {
+    console.error(`Failed to fetch compare board for request ${requestId}:`, error);
+    return [];
+  }
+}
 
-  return <CompareBoard rows={rows} />;
+export default async function CompareTablePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ request_id?: string; scope?: string }>;
+}) {
+  const params = await searchParams;
+  const requests = await getRequests();
+  const showAllRequests = params.scope === "queue";
+  const requestedId = Number(params.request_id);
+  const selectedRequest =
+    !showAllRequests && requests.length > 0
+      ? requests.find((request) => request.id === requestedId) ?? requests[0]
+      : null;
+  const rows =
+    showAllRequests || selectedRequest === null
+      ? await getCompareBoard()
+      : await getRequestCompareBoard(selectedRequest.id);
+
+  return (
+    <div className="space-y-6">
+      <Surface tone="default" padding="lg">
+        <SectionHeader
+          eyebrow="Compare"
+          title={showAllRequests ? "All live request quotes" : selectedRequest ? requestTitle(selectedRequest) : "No request selected"}
+          description={
+            showAllRequests
+              ? "Queue-wide compare remains available, but request-scoped compare is the default so unrelated quotes never crowd the flagship board."
+              : selectedRequest
+                ? "This board is pinned to the selected request so clean OTD ranking stays trustworthy and easy to scan."
+                : "Create a request or upload a quote to populate the compare board."
+          }
+        />
+
+        {requests.length > 0 ? (
+          <div className="mt-6 flex flex-wrap gap-2">
+            <CompareScopeLink href="/app/compare" active={!showAllRequests && selectedRequest?.id === requests[0]?.id}>
+              Latest request
+            </CompareScopeLink>
+            {requests.map((request) => (
+              <CompareScopeLink
+                key={request.id}
+                href={`/app/compare?request_id=${request.id}`}
+                active={!showAllRequests && selectedRequest?.id === request.id}
+              >
+                {requestTitle(request)}
+              </CompareScopeLink>
+            ))}
+            <CompareScopeLink href="/app/compare?scope=queue" active={showAllRequests}>
+              All live requests
+            </CompareScopeLink>
+          </div>
+        ) : null}
+      </Surface>
+
+      <CompareBoard rows={rows} />
+    </div>
+  );
+}
+
+function CompareScopeLink({
+  href,
+  active,
+  children,
+}: {
+  href: string;
+  active: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className={`inline-flex rounded-full border px-4 py-2 text-sm font-medium transition ${
+        active
+          ? "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]"
+          : "border-[var(--border-soft)] bg-white text-[var(--brand-slate)] hover:border-[var(--brand-teal)]/20 hover:text-[var(--brand-navy)]"
+      }`}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function requestTitle(request: VehicleRequestSummary) {
+  const trim = request.trim.trim();
+  const model = request.model.trim();
+  const normalizedTrim =
+    trim && model && trim.toLowerCase().startsWith(`${model.toLowerCase()} `)
+      ? trim.slice(model.length).trim()
+      : trim;
+  return [request.year_range ?? "New", request.make, request.model, normalizedTrim].filter(Boolean).join(" ");
 }

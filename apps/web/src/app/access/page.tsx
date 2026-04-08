@@ -75,6 +75,7 @@ export default async function AccessPage({
                   type="password"
                   required
                   autoFocus
+                  autoComplete="current-password"
                   className={inputClassName}
                 />
               </Field>

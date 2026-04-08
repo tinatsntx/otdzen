@@ -659,6 +659,11 @@ async def persist_blob_artifact(
 
 async def serialize_conversation(db: AsyncSession, conversation: Conversation) -> dict[str, Any]:
     dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+    contact_target = (
+        await resolve_conversation_sms_target(db, conversation)
+        if conversation.channel == ConversationChannel.SMS
+        else resolve_conversation_email_target(conversation, dealer)
+    )
     message_result = await db.execute(
         select(Message).where(Message.conversation_id == conversation.id).order_by(Message.id.asc())
     )
@@ -675,6 +680,7 @@ async def serialize_conversation(db: AsyncSession, conversation: Conversation) -
         "preferred_record_channel": conversation.preferred_record_channel,
         "masked_number_binding_id": conversation.masked_number_binding_id,
         "route_strategy_id": conversation.route_strategy_id,
+        "contact_target": contact_target,
         "last_message_at": conversation.last_message_at.isoformat() if conversation.last_message_at else None,
         "dealer": serialize_dealer(dealer) if dealer else None,
         "messages": [await serialize_message(db, message) for message in message_result.scalars().all()],

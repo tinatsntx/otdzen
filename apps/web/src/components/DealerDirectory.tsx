@@ -25,6 +25,8 @@ export default function DealerDirectory({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [busyDealerId, setBusyDealerId] = useState<number | null>(null);
+  const liveDealers = dealers.filter((dealer) => !isInternalDealerRecord(dealer));
+  const internalDealers = dealers.filter((dealer) => isInternalDealerRecord(dealer));
 
   async function createDealer(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -126,7 +128,7 @@ export default function DealerDirectory({
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">
               Dealer registry
             </p>
-            <h2 className="text-2xl font-semibold text-white">Add dealer contact</h2>
+            <h2 className="text-2xl font-semibold text-white">Add fallback dealer route</h2>
           </div>
         </div>
 
@@ -188,7 +190,7 @@ export default function DealerDirectory({
               required={false}
             />
             <Field
-              label="Contact email"
+              label="Fallback email"
               type="email"
               value={createForm.contact_email}
               onChange={(value) => setCreateForm((current) => ({ ...current, contact_email: value }))}
@@ -231,65 +233,61 @@ export default function DealerDirectory({
           </div>
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">
-              Live roster
+              Routing roster
             </p>
-            <h2 className="text-2xl font-semibold text-white">Managed dealer channels</h2>
+            <h2 className="text-2xl font-semibold text-white">Live dealer routing</h2>
           </div>
         </div>
 
         <div className="space-y-4">
+          <div className="flex flex-wrap gap-2 text-xs uppercase tracking-[0.16em] text-slate-400">
+            <span className="rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1 text-emerald-200">
+              {liveDealers.length} live rooftops
+            </span>
+            {internalDealers.length > 0 ? (
+              <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-slate-300">
+                {internalDealers.length} internal QA record{internalDealers.length === 1 ? "" : "s"}
+              </span>
+            ) : null}
+          </div>
+
           {dealers.length === 0 ? (
             <div className="rounded-[1.4rem] border border-white/10 bg-black/20 p-6 text-sm text-slate-400">
-              No dealer contacts yet. Add active email endpoints here so sourcing can bootstrap real conversations.
+              No dealer routes yet. Add a live rooftop here so website-first sourcing has a domain and a fallback contact route.
             </div>
           ) : (
-            dealers.map((dealer) => (
-              <article
-                key={dealer.id}
-                className="rounded-[1.4rem] border border-white/10 bg-black/20 p-5"
-              >
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <h3 className="text-lg font-semibold text-white">{dealer.rooftop_name}</h3>
-                      <span
-                        className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] ${
-                          dealer.active
-                            ? "border-emerald-300/25 bg-emerald-300/10 text-emerald-200"
-                            : "border-rose-400/25 bg-rose-400/10 text-rose-200"
-                        }`}
-                      >
-                        {dealer.active ? "Active" : "Paused"}
-                      </span>
-                      <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">
-                        {dealer.franchise_brand}
-                      </span>
-                    </div>
-                    <p className="mt-2 text-sm text-slate-400">
-                      {dealer.group_name} | {dealer.city}, {dealer.state}
-                    </p>
-                    <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-slate-300">
-                      <span className="inline-flex items-center gap-2">
-                        <Mail className="h-4 w-4 text-sky-300" />
-                        {dealer.contact_email || "Missing contact email"}
-                      </span>
-                      <span>Score {(dealer.response_score * 100).toFixed(0)}%</span>
-                      <span>{dealer.primary_domain}</span>
-                    </div>
-                  </div>
+            <>
+              {liveDealers.map((dealer) => (
+                <DealerCard
+                  key={dealer.id}
+                  dealer={dealer}
+                  busy={busyDealerId === dealer.id}
+                  onToggle={() => updateStatus(dealer.id, !dealer.active)}
+                />
+              ))}
 
-                  <button
-                    type="button"
-                    disabled={busyDealerId === dealer.id}
-                    onClick={() => updateStatus(dealer.id, !dealer.active)}
-                    className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10 disabled:opacity-50"
-                  >
-                    <UserRoundX className="h-4 w-4 text-amber-300" />
-                    {dealer.active ? "Pause sourcing" : "Re-enable"}
-                  </button>
-                </div>
-              </article>
-            ))
+              {internalDealers.length > 0 ? (
+                <details className="rounded-[1.4rem] border border-white/10 bg-black/20 p-5">
+                  <summary className="cursor-pointer text-sm font-semibold uppercase tracking-[0.16em] text-slate-300">
+                    Internal QA dealer records
+                  </summary>
+                  <p className="mt-3 text-sm leading-7 text-slate-400">
+                    Synthetic, test, and QA rooftops stay available for verification, but they are separated from the live roster by default.
+                  </p>
+                  <div className="mt-4 space-y-4">
+                    {internalDealers.map((dealer) => (
+                      <DealerCard
+                        key={dealer.id}
+                        dealer={dealer}
+                        busy={busyDealerId === dealer.id}
+                        onToggle={() => updateStatus(dealer.id, !dealer.active)}
+                        internal
+                      />
+                    ))}
+                  </div>
+                </details>
+              ) : null}
+            </>
           )}
         </div>
       </section>
@@ -338,3 +336,77 @@ function Field({
 
 const inputClassName =
   "w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]";
+
+function DealerCard({
+  dealer,
+  busy,
+  onToggle,
+  internal = false,
+}: {
+  dealer: DealerRecord;
+  busy: boolean;
+  onToggle: () => void;
+  internal?: boolean;
+}) {
+  return (
+    <article className="rounded-[1.4rem] border border-white/10 bg-black/20 p-5">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h3 className="text-lg font-semibold text-white">{dealer.rooftop_name}</h3>
+            <span
+              className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] ${
+                dealer.active
+                  ? "border-emerald-300/25 bg-emerald-300/10 text-emerald-200"
+                  : "border-rose-400/25 bg-rose-400/10 text-rose-200"
+              }`}
+            >
+              {dealer.active ? "Active" : "Paused"}
+            </span>
+            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">
+              {dealer.franchise_brand}
+            </span>
+            {internal ? (
+              <span className="rounded-full border border-amber-300/20 bg-amber-300/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-amber-100">
+                Internal QA
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-2 text-sm text-slate-400">
+            {dealer.group_name} | {dealer.city}, {dealer.state}
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-slate-300">
+            <span className="inline-flex items-center gap-2">
+              <Mail className="h-4 w-4 text-sky-300" />
+              {dealer.contact_email ? `Fallback email ${dealer.contact_email}` : "No fallback email on file"}
+            </span>
+            <span>Website {dealer.primary_domain}</span>
+            <span>Score {(dealer.response_score * 100).toFixed(0)}%</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onToggle}
+          className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10 disabled:opacity-50"
+        >
+          <UserRoundX className="h-4 w-4 text-amber-300" />
+          {dealer.active ? "Pause sourcing" : "Re-enable"}
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function isInternalDealerRecord(dealer: DealerRecord) {
+  const haystack = [
+    dealer.rooftop_name,
+    dealer.group_name,
+    dealer.primary_domain,
+    dealer.contact_email ?? "",
+  ]
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes("otdzen") || haystack.includes("synthetic") || haystack.includes("codex verification") || haystack.includes(" test ");
+}

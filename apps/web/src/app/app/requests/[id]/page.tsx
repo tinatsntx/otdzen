@@ -7,6 +7,7 @@ import ContactDiscoveryAction from "@/components/ContactDiscoveryAction";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import MessageReprocessAction from "@/components/MessageReprocessAction";
 import RequestRecoveryPanel from "@/components/RequestRecoveryPanel";
+import { buildAuditKeyFacts, formatAuditEventLabel, isLowSignalAuditEvent, summarizeAuditEvent } from "@/lib/audit-events";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
 import type {
@@ -146,6 +147,8 @@ export default async function RequestDetailPage({
   const resolvedMsrpNote = describeDisplayedMsrp(pricePlan, coverage, request, resolvedMsrp);
   const requestIdentity = pricePlan?.vehicle_identity_snapshot;
   const targetSnapshot = pricePlan?.target_price_snapshot;
+  const visibleActivity = activity.filter((event) => !isLowSignalAuditEvent(event.event_type));
+  const hiddenActivityCount = activity.length - visibleActivity.length;
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000 sm:space-y-8">
@@ -379,8 +382,22 @@ export default async function RequestDetailPage({
                         </h4>
                         <span className="break-words text-sm text-slate-500">
                           {conversation.dealer?.city}, {conversation.dealer?.state}
-                          {conversation.dealer?.contact_email ? ` | ${conversation.dealer.contact_email}` : ""}
                         </span>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <span className={threadMetaBadgeClassName("channel")}>
+                            {formatConversationChannelLabel(conversation.channel)}
+                          </span>
+                          {conversation.channel_strategy ? (
+                            <span className={threadMetaBadgeClassName("strategy")}>
+                              {formatConversationStrategyLabel(conversation.channel_strategy)}
+                            </span>
+                          ) : null}
+                          {resolveConversationTarget(conversation) ? (
+                            <span className={threadMetaBadgeClassName("target")}>
+                              {formatConversationTargetLabel(conversation.channel, resolveConversationTarget(conversation)!)}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
                       <div className="text-left sm:text-right">
                         {latestQuote ? (
@@ -613,8 +630,8 @@ export default async function RequestDetailPage({
                             </p>
                             <p className="mt-1 text-xs text-slate-500">
                               {entry.contact_email_available
-                                ? entry.dealer.contact_email || "Direct email on file"
-                                : "No direct sales email on file yet"}
+                                ? `Stored fallback email ${entry.dealer.contact_email || "on file"}`
+                                : "No fallback email on file yet"}
                             </p>
                           </div>
                           <span className={coverageStatusClassName(entry.outreach_status)}>
@@ -661,13 +678,19 @@ export default async function RequestDetailPage({
                           entry.outreach_status.startsWith("contact_discovery_")) ? (
                           <div className="mt-3 rounded-2xl border border-white/10 bg-black/20 px-3 py-3 text-xs leading-6 text-slate-300">
                             <p className="font-semibold uppercase tracking-[0.14em] text-slate-400">Website contact discovery</p>
-                            <p className="mt-2">
-                              Status: {formatContactDiscoveryStatusLabel(
-                                entry.contact_discovery_status ??
-                                  (entry.outreach_status === "contact_discovery_queued" ? "queued" : null),
-                              )}
-                              {entry.contact_discovery_attempt_count > 0 ? ` | Attempts ${entry.contact_discovery_attempt_count}` : ""}
-                            </p>
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              <span className={threadMetaBadgeClassName("strategy")}>
+                                {formatContactDiscoveryStatusLabel(
+                                  entry.contact_discovery_status ??
+                                    (entry.outreach_status === "contact_discovery_queued" ? "queued" : null),
+                                )}
+                              </span>
+                              {entry.contact_discovery_attempt_count > 0 ? (
+                                <span className={threadMetaBadgeClassName("target")}>
+                                  {entry.contact_discovery_attempt_count} attempt{entry.contact_discovery_attempt_count === 1 ? "" : "s"}
+                                </span>
+                              ) : null}
+                            </div>
                             {entry.contact_discovery_last_attempt_at ? (
                               <p className="mt-1 text-slate-500">
                                 Last attempt <LocalTimestamp value={entry.contact_discovery_last_attempt_at} fallback="Unknown time" />
@@ -713,17 +736,27 @@ export default async function RequestDetailPage({
               </div>
             </div>
 
-            {activity.length === 0 ? (
+            {hiddenActivityCount > 0 ? (
+              <div className="mb-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-400">
+                Hidden {hiddenActivityCount} low-signal system event{hiddenActivityCount === 1 ? "" : "s"} so the request timeline stays readable.
+              </div>
+            ) : null}
+
+            {visibleActivity.length === 0 ? (
               <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-slate-500">
                 No request activity has been recorded yet.
               </div>
             ) : (
               <div className="space-y-3">
-                {activity.slice(0, 10).map((event) => (
+                {visibleActivity.slice(0, 10).map((event) => {
+                  const summary = summarizeAuditEvent(event);
+                  const keyFacts = buildAuditKeyFacts(event);
+
+                  return (
                   <article key={event.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
-                        <p className="text-sm font-semibold text-white">{formatEventLabel(event.event_type)}</p>
+                        <p className="text-sm font-semibold text-white">{formatAuditEventLabel(event.event_type)}</p>
                         <p className="mt-1 text-xs text-slate-400">
                           {event.actor_label} | {event.entity_type} #{event.entity_id}
                         </p>
@@ -732,13 +765,31 @@ export default async function RequestDetailPage({
                         <LocalTimestamp value={event.created_at} fallback="Unknown time" />
                       </p>
                     </div>
+                    {summary ? <p className="mt-3 text-sm leading-7 text-slate-300">{summary}</p> : null}
+                    {keyFacts.length > 0 ? (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {keyFacts.map((fact) => (
+                          <span
+                            key={fact}
+                            className="rounded-full border border-white/10 bg-black/20 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.12em] text-slate-300"
+                          >
+                            {fact}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
                     {Object.keys(event.payload_json ?? {}).length > 0 ? (
-                      <pre className="mt-3 overflow-x-auto rounded-2xl border border-white/5 bg-black/20 p-3 text-[11px] leading-6 text-slate-300">
-                        {JSON.stringify(event.payload_json, null, 2)}
-                      </pre>
+                      <details className="mt-3 rounded-2xl border border-white/5 bg-black/20 p-3 text-[11px] leading-6 text-slate-300">
+                        <summary className="cursor-pointer text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
+                          Technical payload
+                        </summary>
+                        <pre className="mt-3 overflow-x-auto">
+                          {JSON.stringify(event.payload_json, null, 2)}
+                        </pre>
+                      </details>
                     ) : null}
                   </article>
-                ))}
+                )})}
               </div>
             )}
           </section>
@@ -1383,8 +1434,42 @@ function formatTrimLabel(model: string, trim: string) {
   return normalizedTrim;
 }
 
-function formatEventLabel(value: string) {
-  return value.replace(/\./g, " | ").replace(/_/g, " ");
+function resolveConversationTarget(conversation: ConversationRecord) {
+  return conversation.contact_target ?? conversation.dealer_email ?? null;
+}
+
+function formatConversationChannelLabel(value: string) {
+  const labels: Record<string, string> = {
+    email: "Email thread",
+    sms: "SMS thread",
+    webform: "Website form",
+  };
+  return labels[value] ?? value.replace(/_/g, " ");
+}
+
+function formatConversationStrategyLabel(value: string) {
+  const labels: Record<string, string> = {
+    sms_bridge: "Website-first → SMS fallback",
+    email: "Stored email route",
+    sms: "Dealer SMS route",
+    webform: "Website form route",
+    best_available: "Best available route",
+  };
+  return labels[value] ?? value.replace(/_/g, " ");
+}
+
+function formatConversationTargetLabel(channel: string, target: string) {
+  return `${channel === "sms" ? "Dealer phone" : "Target"}: ${target}`;
+}
+
+function threadMetaBadgeClassName(kind: "channel" | "strategy" | "target") {
+  const base = "inline-flex rounded-full border px-3 py-1 text-[11px] font-medium uppercase tracking-[0.12em]";
+  const palette: Record<string, string> = {
+    channel: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
+    strategy: "border-sky-300/20 bg-sky-300/10 text-sky-100",
+    target: "border-white/10 bg-black/20 text-slate-300",
+  };
+  return `${base} ${palette[kind]}`;
 }
 
 function formatCoverageStatusLabel(value: string) {

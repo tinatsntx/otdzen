@@ -176,6 +176,12 @@ export interface ConversationRecord {
   state: string;
   channel: string;
   subject_line?: string | null;
+  dealer_email?: string | null;
+  channel_strategy?: string | null;
+  preferred_record_channel?: string | null;
+  masked_number_binding_id?: number | null;
+  route_strategy_id?: number | null;
+  contact_target?: string | null;
   last_message_at?: string | null;
   dealer: DealerRecord | null;
   messages: MessageRecord[];

@@ -169,7 +169,10 @@ function BuyerDashboard({
                     : "The compare board is the fastest way to verify which quote is actually winning on clean OTD."}
                 </p>
                 <div className="mt-6 flex flex-wrap gap-3">
-                  <ButtonLink href={approvals.length > 0 ? "/app/activity" : "/app/compare"} size="sm">
+                  <ButtonLink
+                    href={approvals.length > 0 ? "/app/activity" : `/app/compare?request_id=${featuredRequest.id}`}
+                    size="sm"
+                  >
                     {approvals.length > 0 ? "Review approvals" : "Open compare"}
                   </ButtonLink>
                   <ButtonLink href={`/app/requests/${featuredRequest.id}`} tone="secondary" size="sm">
@@ -249,9 +252,9 @@ function BuyerDashboard({
             <TimelineItem
               title="Quotes normalized"
               body={
-                stats.quotes_received > 0
-                  ? `${stats.quotes_received} quote${stats.quotes_received === 1 ? "" : "s"} processed into clean OTD structure.`
-                  : "No normalized quotes have arrived yet."
+                featuredRequest?.best_clean_otd
+                  ? `Comparable pricing is now on the board for this request, with the best clean OTD at ${formatMoney(featuredRequest.best_clean_otd)}.`
+                  : "No normalized quotes have arrived for this request yet."
               }
             />
             <TimelineItem
@@ -490,7 +493,7 @@ function RequestCard({
           </ButtonLink>
           <ArchiveRequestAction requestId={request.id} compact />
           {!operatorMode ? (
-            <ButtonLink href="/app/compare" size="sm">
+            <ButtonLink href={`/app/compare?request_id=${request.id}`} size="sm">
               Compare
             </ButtonLink>
           ) : null}
@@ -518,7 +521,7 @@ function RequestCard({
       {request.retry_sourcing_available ? (
         <div className="mt-6 rounded-[1.25rem] border border-[rgba(217,119,6,0.18)] bg-[rgba(245,158,11,0.12)] px-4 py-4 text-sm leading-7 text-[#92400e]">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <p>Matching dealer contacts are available now. Retry sourcing to restart outreach.</p>
+            <p>Stored dealer routes are available now. Restart sourcing to continue outreach.</p>
             <RequestBootstrapAction requestId={request.id} compact />
           </div>
         </div>

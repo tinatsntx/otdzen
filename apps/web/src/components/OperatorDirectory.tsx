@@ -142,6 +142,7 @@ export default function OperatorDirectory({
             value={createForm.name}
             onChange={(value) => setCreateForm((current) => ({ ...current, name: value }))}
             placeholder="Morgan Operator"
+            autoComplete="name"
           />
           <Field
             label="Email"
@@ -149,6 +150,7 @@ export default function OperatorDirectory({
             value={createForm.email}
             onChange={(value) => setCreateForm((current) => ({ ...current, email: value }))}
             placeholder="operator@otdzen.app"
+            autoComplete="username"
           />
           <Field
             label="Temporary password"
@@ -156,6 +158,7 @@ export default function OperatorDirectory({
             value={createForm.password}
             onChange={(value) => setCreateForm((current) => ({ ...current, password: value }))}
             placeholder="Create a temporary password"
+            autoComplete="new-password"
           />
 
           <div className="space-y-2">
@@ -262,6 +265,7 @@ export default function OperatorDirectory({
                       value={rotatePassword}
                       onChange={(e) => setRotatePassword(e.target.value)}
                       placeholder="Enter a new temporary password"
+                      autoComplete="new-password"
                       className={inputClassName}
                     />
                     <button
@@ -290,12 +294,14 @@ function Field({
   onChange,
   placeholder,
   type = "text",
+  autoComplete,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
   type?: string;
+  autoComplete?: string;
 }) {
   return (
     <div className="space-y-2">
@@ -306,6 +312,7 @@ function Field({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
+        autoComplete={autoComplete}
         className={inputClassName}
       />
     </div>

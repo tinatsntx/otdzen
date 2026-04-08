@@ -122,21 +122,21 @@ export default async function AuthPage({
                   </p>
                 </div>
                 <Field label="Full name">
-                  <input name="legal_name" required autoFocus className={inputClassName} />
+                  <input name="legal_name" required autoFocus autoComplete="name" className={inputClassName} />
                 </Field>
                 <Field label="Email">
-                  <input name="email" type="email" required className={inputClassName} />
+                  <input name="email" type="email" required autoComplete="email" className={inputClassName} />
                 </Field>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Home state">
-                    <input name="home_state" required maxLength={2} className={inputClassName} />
+                    <input name="home_state" required maxLength={2} autoComplete="address-level1" className={inputClassName} />
                   </Field>
                   <Field label="Phone (optional)">
-                    <input name="phone" className={inputClassName} />
+                    <input name="phone" autoComplete="tel" className={inputClassName} />
                   </Field>
                 </div>
                 <Field label="Password">
-                  <input name="password" type="password" required minLength={8} className={inputClassName} />
+                  <input name="password" type="password" required minLength={8} autoComplete="new-password" className={inputClassName} />
                 </Field>
                 {turnstileSiteKey ? (
                   <div className="space-y-2">
@@ -167,21 +167,21 @@ export default async function AuthPage({
                   </p>
                 </div>
                 <Field label="Email">
-                  <input name="email" type="email" required autoFocus className={inputClassName} />
+                  <input name="email" type="email" required autoFocus autoComplete="email" className={inputClassName} />
                 </Field>
                 <Field label="Full name on account">
-                  <input name="legal_name" required className={inputClassName} />
+                  <input name="legal_name" required autoComplete="name" className={inputClassName} />
                 </Field>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Home state">
-                    <input name="home_state" required maxLength={2} className={inputClassName} />
+                    <input name="home_state" required maxLength={2} autoComplete="address-level1" className={inputClassName} />
                   </Field>
                   <Field label="Phone on file (if added)">
-                    <input name="phone" className={inputClassName} />
+                    <input name="phone" autoComplete="tel" className={inputClassName} />
                   </Field>
                 </div>
                 <Field label="New password">
-                  <input name="password" type="password" required minLength={8} className={inputClassName} />
+                  <input name="password" type="password" required minLength={8} autoComplete="new-password" className={inputClassName} />
                 </Field>
                 <PrimaryButton type="submit" fullWidth>
                   Reset password
@@ -251,7 +251,7 @@ function authErrorMessage(errorCode?: BuyerAuthErrorCode): string | null {
     case "recovery":
       return "We could not verify those buyer recovery details.";
     case "invalid":
-      return "The credentials were not accepted or the account already exists.";
+      return "The buyer credentials were not accepted or the account already exists. Staff and admin accounts use internal access instead of buyer sign-in.";
     default:
       return null;
   }
