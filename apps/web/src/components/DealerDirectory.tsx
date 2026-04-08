@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Mail, Store, UserPlus, UserRoundX } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
+import { isInternalDealerRecord } from "@/lib/internal-records";
 import type { DealerRecord } from "@/lib/types";
 
 export default function DealerDirectory({
@@ -397,16 +398,4 @@ function DealerCard({
       </div>
     </article>
   );
-}
-
-function isInternalDealerRecord(dealer: DealerRecord) {
-  const haystack = [
-    dealer.rooftop_name,
-    dealer.group_name,
-    dealer.primary_domain,
-    dealer.contact_email ?? "",
-  ]
-    .join(" ")
-    .toLowerCase();
-  return haystack.includes("otdzen") || haystack.includes("synthetic") || haystack.includes("codex verification") || haystack.includes(" test ");
 }

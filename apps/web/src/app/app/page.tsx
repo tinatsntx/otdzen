@@ -5,6 +5,7 @@ import ArchiveRequestAction from "@/components/ArchiveRequestAction";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import RequestBootstrapAction from "@/components/RequestBootstrapAction";
 import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
+import { isInternalBuyerRecord } from "@/lib/internal-records";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
@@ -62,6 +63,7 @@ export default async function DashboardPage() {
   const requests = await getRequests();
   const approvals = await getApprovals();
   const recentBuyers = operatorSession ? await getRecentBuyers() : [];
+  const visibleRecentBuyers = recentBuyers.filter((buyer) => !isInternalBuyerRecord(buyer));
 
   if (operatorSession) {
     return (
@@ -70,7 +72,8 @@ export default async function DashboardPage() {
         requests={requests}
         approvals={approvals}
         buyerSessionPresent={Boolean(buyerSession)}
-        recentBuyers={recentBuyers}
+        recentBuyers={visibleRecentBuyers}
+        hiddenRecentBuyerCount={recentBuyers.length - visibleRecentBuyers.length}
       />
     );
   }
@@ -278,12 +281,14 @@ function OperatorDashboard({
   approvals,
   buyerSessionPresent,
   recentBuyers,
+  hiddenRecentBuyerCount,
 }: {
   stats: DashboardStats;
   requests: VehicleRequestSummary[];
   approvals: ApprovalRecord[];
   buyerSessionPresent: boolean;
   recentBuyers: BuyerProfile[];
+  hiddenRecentBuyerCount: number;
 }) {
   const featuredRequest = requests[0] ?? null;
   const latestActivityValue =
@@ -418,6 +423,11 @@ function OperatorDashboard({
             title="Newest subscribers"
             description="New buyer accounts land here as soon as registration completes."
           />
+          {hiddenRecentBuyerCount > 0 ? (
+            <div className="mt-6 rounded-[1.25rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] px-4 py-4 text-sm leading-7 text-[var(--brand-slate)]">
+              Hidden {hiddenRecentBuyerCount} internal or demo account{hiddenRecentBuyerCount === 1 ? "" : "s"} from the subscriber list.
+            </div>
+          ) : null}
           <div className="mt-8 space-y-4">
             {recentBuyers.length === 0 ? (
               <div className="rounded-[1.4rem] border border-dashed border-[var(--border-soft)] bg-[var(--surface-muted)] px-5 py-6 text-sm leading-7 text-[var(--brand-slate)]">

@@ -8,6 +8,7 @@ import LocalTimestamp from "@/components/LocalTimestamp";
 import MessageReprocessAction from "@/components/MessageReprocessAction";
 import RequestRecoveryPanel from "@/components/RequestRecoveryPanel";
 import { buildAuditKeyFacts, formatAuditEventLabel, isLowSignalAuditEvent, summarizeAuditEvent } from "@/lib/audit-events";
+import { isInternalDealerRecord } from "@/lib/internal-records";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
 import type {
@@ -149,6 +150,27 @@ export default async function RequestDetailPage({
   const targetSnapshot = pricePlan?.target_price_snapshot;
   const visibleActivity = activity.filter((event) => !isLowSignalAuditEvent(event.event_type));
   const hiddenActivityCount = activity.length - visibleActivity.length;
+  const visibleConversations = conversations.filter((conversation) => !isInternalConversationRecord(conversation));
+  const hiddenConversationCount = conversations.length - visibleConversations.length;
+  const visibleCoverageDealers = (coverage?.dealers ?? []).filter((entry) => !isInternalDealerRecord(entry.dealer));
+  const hiddenCoverageDealerCount = coverage ? coverage.dealers.length - visibleCoverageDealers.length : 0;
+  const duplicateConversationNames = duplicateConversationNameSet(visibleConversations);
+  const visibleCoverageDirectEmailReady = visibleCoverageDealers.filter((entry) => entry.contact_email_available).length;
+  const visibleCoveragePreferredMarket = visibleCoverageDealers.filter((entry) => entry.within_search_area).length;
+  const visibleCoverageExactInventory = visibleCoverageDealers.filter(
+    (entry) => entry.inventory_match_count > 0 || entry.inventory_units.length > 0,
+  ).length;
+  const visibleCoverageThreadsStarted = visibleCoverageDealers.filter((entry) => entry.conversation_id !== null).length;
+  const visibleCoverageQueued = visibleCoverageDealers.filter(
+    (entry) => entry.outreach_status === "contact_discovery_queued" || entry.contact_discovery_status === "queued",
+  ).length;
+  const visibleCoverageAttemptTotal = visibleCoverageDealers.reduce(
+    (total, entry) => total + entry.contact_discovery_attempt_count,
+    0,
+  );
+  const visibleCoverageSuccesses = visibleCoverageDealers.filter((entry) =>
+    ["bootstrapped", "completed", "engaged", "discovered_only"].includes(entry.contact_discovery_status ?? ""),
+  ).length;
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000 sm:space-y-8">
@@ -360,7 +382,13 @@ export default async function RequestDetailPage({
               Dealer threads
             </h2>
 
-            {conversations.length === 0 ? (
+            {hiddenConversationCount > 0 ? (
+              <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-400">
+                Hidden {hiddenConversationCount} internal QA thread{hiddenConversationCount === 1 ? "" : "s"} from the live request view.
+              </div>
+            ) : null}
+
+            {visibleConversations.length === 0 ? (
               <div className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.78)] p-8 text-center backdrop-blur-sm">
                 <p className="text-slate-300">No dealer threads yet.</p>
                 <p className="mt-2 text-sm text-slate-500">
@@ -368,8 +396,10 @@ export default async function RequestDetailPage({
                 </p>
               </div>
             ) : (
-              conversations.map((conversation) => {
+              visibleConversations.map((conversation) => {
                 const latestQuote = conversation.quotes[0] ?? null;
+                const target = resolveConversationTarget(conversation);
+                const duplicateName = duplicateConversationNames.has(conversation.dealer?.rooftop_name || "");
                 return (
                   <div
                     key={conversation.id}
@@ -378,11 +408,17 @@ export default async function RequestDetailPage({
                     <div className="flex flex-col gap-3 border-b border-white/5 bg-white/[0.02] p-4 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex flex-col">
                         <h4 className="text-lg font-semibold text-white">
-                          {conversation.dealer?.rooftop_name || "Unknown Dealer"}
+                          {formatConversationHeading(conversation, duplicateName)}
                         </h4>
                         <span className="break-words text-sm text-slate-500">
                           {conversation.dealer?.city}, {conversation.dealer?.state}
+                          {conversation.dealer?.primary_domain ? ` • ${conversation.dealer.primary_domain}` : ""}
                         </span>
+                        {duplicateName && target ? (
+                          <span className="mt-2 text-xs font-medium uppercase tracking-[0.14em] text-slate-400">
+                            Alternate route for the same rooftop
+                          </span>
+                        ) : null}
                         <div className="mt-2 flex flex-wrap gap-2">
                           <span className={threadMetaBadgeClassName("channel")}>
                             {formatConversationChannelLabel(conversation.channel)}
@@ -392,9 +428,9 @@ export default async function RequestDetailPage({
                               {formatConversationStrategyLabel(conversation.channel_strategy)}
                             </span>
                           ) : null}
-                          {resolveConversationTarget(conversation) ? (
+                          {target ? (
                             <span className={threadMetaBadgeClassName("target")}>
-                              {formatConversationTargetLabel(conversation.channel, resolveConversationTarget(conversation)!)}
+                              {formatConversationTargetLabel(conversation.channel, target)}
                             </span>
                           ) : null}
                         </div>
@@ -588,17 +624,23 @@ export default async function RequestDetailPage({
             {coverage ? (
               <>
                 <div className="grid grid-cols-2 gap-3">
-                  <Metric label="Matching dealers" value={coverage.total_matching_dealers.toString()} />
-                  <Metric label="Direct email ready" value={coverage.eligible_email_dealers.toString()} />
-                  <Metric label="Missing direct email" value={coverage.dealers_missing_email.toString()} />
-                  <Metric label="In preferred market" value={coverage.in_search_area_dealers.toString()} />
-                  <Metric label="Exact inventory" value={coverage.exact_inventory_dealers.toString()} />
-                  <Metric label="Threads started" value={coverage.dealers_contacted.toString()} />
-                  <Metric label="Website checks queued" value={coverage.contact_discovery_queued.toString()} />
-                  <Metric label="Website checks started" value={coverage.contact_discovery_attempts_started.toString()} />
-                  <Metric label="Website checks succeeded" value={coverage.contact_discovery_successes.toString()} />
+                  <Metric label="Matching dealers" value={visibleCoverageDealers.length.toString()} />
+                  <Metric label="Direct email ready" value={visibleCoverageDirectEmailReady.toString()} />
+                  <Metric label="Missing direct email" value={(visibleCoverageDealers.length - visibleCoverageDirectEmailReady).toString()} />
+                  <Metric label="In preferred market" value={visibleCoveragePreferredMarket.toString()} />
+                  <Metric label="Exact inventory" value={visibleCoverageExactInventory.toString()} />
+                  <Metric label="Threads started" value={visibleCoverageThreadsStarted.toString()} />
+                  <Metric label="Website checks queued" value={visibleCoverageQueued.toString()} />
+                  <Metric label="Website checks started" value={visibleCoverageAttemptTotal.toString()} />
+                  <Metric label="Website checks succeeded" value={visibleCoverageSuccesses.toString()} />
                   <Metric label="Remaining plan slots" value={coverage.remaining_outreach_slots.toString()} />
                 </div>
+
+                {hiddenCoverageDealerCount > 0 ? (
+                  <p className="mt-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-400">
+                    Hidden {hiddenCoverageDealerCount} internal QA dealer route{hiddenCoverageDealerCount === 1 ? "" : "s"} from live coverage.
+                  </p>
+                ) : null}
 
                 {coverage.search_expanded ? (
                   <p className="mt-4 rounded-2xl border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-sm text-amber-100">
@@ -613,12 +655,12 @@ export default async function RequestDetailPage({
                 ) : null}
 
                 <div className="mt-4 space-y-3">
-                  {coverage.dealers.length === 0 ? (
+                  {visibleCoverageDealers.length === 0 ? (
                     <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-slate-500">
                       No eligible dealer coverage is available for this request yet.
                     </div>
                   ) : (
-                    coverage.dealers.map((entry) => (
+                    visibleCoverageDealers.map((entry) => (
                       <article key={entry.dealer.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
                         <div className="flex items-start justify-between gap-3">
                           <div>
@@ -1436,6 +1478,38 @@ function formatTrimLabel(model: string, trim: string) {
 
 function resolveConversationTarget(conversation: ConversationRecord) {
   return conversation.contact_target ?? conversation.dealer_email ?? null;
+}
+
+function formatConversationHeading(conversation: ConversationRecord, duplicateRooftop: boolean) {
+  const rooftopName = conversation.dealer?.rooftop_name || "Unknown Dealer";
+  const target = resolveConversationTarget(conversation);
+
+  if (duplicateRooftop && target) {
+    return `${rooftopName} · ${target}`;
+  }
+
+  return rooftopName;
+}
+
+function duplicateConversationNameSet(conversations: ConversationRecord[]) {
+  const counts = new Map<string, number>();
+  for (const conversation of conversations) {
+    const rooftopName = (conversation.dealer?.rooftop_name || "").trim();
+    if (!rooftopName) {
+      continue;
+    }
+    counts.set(rooftopName, (counts.get(rooftopName) ?? 0) + 1);
+  }
+
+  return new Set(Array.from(counts.entries()).filter(([, count]) => count > 1).map(([name]) => name));
+}
+
+function isInternalConversationRecord(conversation: ConversationRecord) {
+  const dealer = conversation.dealer;
+  if (!dealer) {
+    return false;
+  }
+  return isInternalDealerRecord(dealer);
 }
 
 function formatConversationChannelLabel(value: string) {

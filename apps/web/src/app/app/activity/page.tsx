@@ -11,10 +11,10 @@ export const dynamic = "force-dynamic";
 
 async function getAuditEvents(limit: number) {
   try {
-    return (await fetchApiJson<AuditEventRecord[]>(`/api/audit-events?limit=${limit}`)) ?? [];
+    return await fetchApiJson<AuditEventRecord[]>(`/api/audit-events?limit=${limit}`);
   } catch (error) {
     console.error("Failed to fetch audit events:", error);
-    return [];
+    return null;
   }
 }
 
@@ -25,9 +25,10 @@ export default async function ActivityPage({
 }) {
   const params = await searchParams;
   const showAll = params.show === "all";
-  const events = await getAuditEvents(showAll ? 120 : 120);
-  const filteredEvents = showAll ? events : events.filter((event) => !isLowSignalAuditEvent(event.event_type));
-  const hiddenCount = showAll ? 0 : events.length - filteredEvents.length;
+  const events = await getAuditEvents(showAll ? 100 : 80);
+  const filteredEvents = events === null ? null : showAll ? events : events.filter((event) => !isLowSignalAuditEvent(event.event_type));
+  const visibleEvents = filteredEvents ?? [];
+  const hiddenCount = showAll || events === null ? 0 : events.length - visibleEvents.length;
 
   return (
     <div className="space-y-6">
@@ -73,13 +74,25 @@ export default async function ActivityPage({
           </div>
         ) : null}
 
-        {filteredEvents.length === 0 ? (
+        {events === null ? (
+          <div className="mt-8 rounded-[1.5rem] border border-dashed border-[var(--border-soft)] bg-[var(--surface-muted)] px-6 py-10 text-sm leading-7 text-[var(--brand-slate)]">
+            Recent audit activity could not be loaded right now. Request-level timelines remain available while the global feed recovers.
+          </div>
+        ) : visibleEvents.length === 0 && hiddenCount > 0 ? (
+          <div className="mt-8 rounded-[1.5rem] border border-dashed border-[var(--border-soft)] bg-[var(--surface-muted)] px-6 py-10 text-sm leading-7 text-[var(--brand-slate)]">
+            Only low-signal technical events are present in the current audit window. Open{" "}
+            <Link href="/app/activity?show=all" className="font-medium text-[var(--brand-teal)] hover:underline">
+              technical events
+            </Link>{" "}
+            to inspect heartbeat and worker diagnostics directly.
+          </div>
+        ) : visibleEvents.length === 0 ? (
           <div className="mt-8 rounded-[1.5rem] border border-dashed border-[var(--border-soft)] bg-[var(--surface-muted)] px-6 py-10 text-sm leading-7 text-[var(--brand-slate)]">
             No activity has been recorded yet.
           </div>
         ) : (
           <div className="mt-8 space-y-4">
-            {filteredEvents.map((event, index) => {
+            {visibleEvents.map((event, index) => {
               const summary = summarizeAuditEvent(event);
               const keyFacts = buildAuditKeyFacts(event);
 
@@ -89,7 +102,7 @@ export default async function ActivityPage({
                     <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--brand-teal)] shadow-[0_10px_18px_rgba(15,23,42,0.06)]">
                       <Fingerprint className="h-4 w-4" />
                     </div>
-                    {index < filteredEvents.length - 1 ? <div className="mt-3 h-full w-px bg-[var(--border-soft)]" /> : null}
+                    {index < visibleEvents.length - 1 ? <div className="mt-3 h-full w-px bg-[var(--border-soft)]" /> : null}
                   </div>
                   <Surface tone="muted" padding="md" className="rounded-[1.5rem]">
                     <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
