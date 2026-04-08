@@ -152,6 +152,15 @@ export default async function RequestDetailPage({
   const hiddenActivityCount = activity.length - visibleActivity.length;
   const visibleConversations = conversations.filter((conversation) => !isInternalConversationRecord(conversation));
   const hiddenConversationCount = conversations.length - visibleConversations.length;
+  const hiddenConversationIds = new Set(
+    conversations
+      .filter((conversation) => isInternalConversationRecord(conversation))
+      .map((conversation) => conversation.id),
+  );
+  const visibleArtifacts = artifacts.filter(
+    (artifact) => artifact.conversation_id === null || !hiddenConversationIds.has(artifact.conversation_id),
+  );
+  const hiddenArtifactCount = artifacts.length - visibleArtifacts.length;
   const visibleCoverageDealers = (coverage?.dealers ?? []).filter((entry) => !isInternalDealerRecord(entry.dealer));
   const hiddenCoverageDealerCount = coverage ? coverage.dealers.length - visibleCoverageDealers.length : 0;
   const duplicateConversationNames = duplicateConversationNameSet(visibleConversations);
@@ -571,7 +580,12 @@ export default async function RequestDetailPage({
             )}
           </section>
 
-          <ArtifactSection requestId={request.id} conversations={conversations} artifacts={artifacts} />
+          <ArtifactSection
+            requestId={request.id}
+            conversations={visibleConversations}
+            artifacts={visibleArtifacts}
+            hiddenArtifactCount={hiddenArtifactCount}
+          />
         </div>
 
         <div className="space-y-6">
@@ -846,10 +860,12 @@ function ArtifactSection({
   requestId,
   conversations,
   artifacts,
+  hiddenArtifactCount,
 }: {
   requestId: number;
   conversations: ConversationRecord[];
   artifacts: ArtifactRecord[];
+  hiddenArtifactCount: number;
 }) {
   return (
     <section className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5">
@@ -868,6 +884,11 @@ function ArtifactSection({
       <ArtifactUploadPanel requestId={requestId} conversations={conversations} />
 
       <div className="mt-5 space-y-3">
+        {hiddenArtifactCount > 0 ? (
+          <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-400">
+            Hidden {hiddenArtifactCount} internal QA artifact{hiddenArtifactCount === 1 ? "" : "s"} from the live request view.
+          </div>
+        ) : null}
         {artifacts.length === 0 ? (
           <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-slate-500">
             No uploaded artifacts yet.

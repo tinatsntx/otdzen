@@ -90,6 +90,7 @@ from services.api.buyer_accounts import (
     reset_buyer_password,
     serialize_buyer,
 )
+from services.api.internal_records import is_internal_buyer_record, is_internal_dealer_record
 from services.api.operator_accounts import (
     authenticate_operator_user,
     hash_operator_password,
@@ -785,20 +786,45 @@ async def serialize_buyer_profile(db: AsyncSession, buyer: Buyer) -> dict[str, A
     return payload
 
 
-async def request_dealers_contacted(db: AsyncSession, request_id: int) -> int:
-    count_result = await db.execute(
-        select(func.count(Conversation.id)).where(Conversation.vehicle_request_id == request_id)
-    )
-    return int(count_result.scalar_one() or 0)
+def has_operator_session(request: Request) -> bool:
+    return bool(normalize_operator_email(request.headers.get(OPERATOR_EMAIL_HEADER, "")))
 
 
-async def load_request_quote_contexts(db: AsyncSession, request_id: int) -> list[QuoteContext]:
+async def load_request_conversation_pairs(
+    db: AsyncSession,
+    request_id: int,
+    *,
+    exclude_internal_dealers: bool = False,
+) -> list[tuple[Conversation, Dealer | None]]:
     conversation_result = await db.execute(
         select(Conversation).where(Conversation.vehicle_request_id == request_id).order_by(Conversation.id.asc())
     )
+    pairs: list[tuple[Conversation, Dealer | None]] = []
+    for conversation in conversation_result.scalars().all():
+        dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+        if exclude_internal_dealers and is_internal_dealer_record(dealer):
+            continue
+        pairs.append((conversation, dealer))
+    return pairs
+
+
+async def request_dealers_contacted(db: AsyncSession, request_id: int) -> int:
+    return len(await load_request_conversation_pairs(db, request_id, exclude_internal_dealers=True))
+
+
+async def load_request_quote_contexts(
+    db: AsyncSession,
+    request_id: int,
+    *,
+    exclude_internal_dealers: bool = False,
+) -> list[QuoteContext]:
     contexts: list[QuoteContext] = []
 
-    for conversation in conversation_result.scalars().all():
+    for conversation, dealer in await load_request_conversation_pairs(
+        db,
+        request_id,
+        exclude_internal_dealers=exclude_internal_dealers,
+    ):
         quote_result = await db.execute(
             select(Quote)
             .where(
@@ -814,7 +840,6 @@ async def load_request_quote_contexts(db: AsyncSession, request_id: int) -> list
 
         fee_result = await db.execute(select(FeeLine).where(FeeLine.quote_id == quote.id).order_by(FeeLine.id.asc()))
         fees = fee_result.scalars().all()
-        dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
         contexts.append(
             QuoteContext(
                 conversation=conversation,
@@ -829,14 +854,14 @@ async def load_request_quote_contexts(db: AsyncSession, request_id: int) -> list
 
 
 async def request_best_otd(db: AsyncSession, request_id: int) -> float | None:
-    contexts = await load_request_quote_contexts(db, request_id)
+    contexts = await load_request_quote_contexts(db, request_id, exclude_internal_dealers=True)
     if not contexts:
         return None
     return min(context.quote.out_the_door_total for context in contexts if context.quote.out_the_door_total is not None)
 
 
 async def request_best_clean_otd(db: AsyncSession, request_id: int) -> float | None:
-    contexts = await load_request_quote_contexts(db, request_id)
+    contexts = await load_request_quote_contexts(db, request_id, exclude_internal_dealers=True)
     if not contexts:
         return None
     best_cents = min(context.financials.clean_otd_cents for context in contexts)
@@ -987,6 +1012,7 @@ async def serialize_vehicle_request_summary(
     vehicle_request: VehicleRequest,
 ) -> dict[str, Any]:
     serialized_request = serialize_model(vehicle_request)
+    buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
     dealers_contacted = await request_dealers_contacted(db, vehicle_request.id)
     effective_status, purchase_state, status_note, coverage = await summarize_request_status(
         db,
@@ -999,6 +1025,7 @@ async def serialize_vehicle_request_summary(
     serialized_request["search_city"] = normalize_market_city(vehicle_request.search_city)
     serialized_request["status_note"] = status_note
     serialized_request["dealers_contacted"] = dealers_contacted
+    serialized_request["internal_record"] = is_internal_buyer_record(buyer)
     serialized_request["retry_sourcing_available"] = (
         effective_status == RequestStatus.SOURCING
         and dealers_contacted == 0
@@ -1417,7 +1444,7 @@ async def build_compare_rows(
     db: AsyncSession,
     vehicle_request: VehicleRequest,
 ) -> list[dict[str, Any]]:
-    contexts = await load_request_quote_contexts(db, vehicle_request.id)
+    contexts = await load_request_quote_contexts(db, vehicle_request.id, exclude_internal_dealers=True)
     rows: list[dict[str, Any]] = []
 
     for context in contexts:
@@ -1462,7 +1489,7 @@ async def get_or_create_benchmark_snapshot(
     db: AsyncSession,
     vehicle_request: VehicleRequest,
 ) -> tuple[BenchmarkSnapshot, BenchmarkSnapshotValues, list[QuoteContext], bool]:
-    contexts = await load_request_quote_contexts(db, vehicle_request.id)
+    contexts = await load_request_quote_contexts(db, vehicle_request.id, exclude_internal_dealers=True)
     candidates = [
         DealCandidate(
             quote_id=context.quote.id,
@@ -3204,23 +3231,38 @@ async def list_buyers(
 @app.get("/api/dashboard/stats")
 async def get_dashboard_stats(request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     buyer = await current_buyer(request, db)
-
-    request_query = select(func.count(VehicleRequest.id))
     approvals_query = select(func.count(ApprovalGate.id)).where(ApprovalGate.status == GateStatus.PENDING)
-    quotes_query = select(func.count(Quote.id))
+    active_request_query = select(VehicleRequest).where(
+        VehicleRequest.status.notin_([RequestStatus.COMPLETED, RequestStatus.ABANDONED])
+    )
     if buyer is not None:
-        request_query = request_query.where(VehicleRequest.buyer_id == buyer.id)
+        active_request_query = active_request_query.where(VehicleRequest.buyer_id == buyer.id)
         approvals_query = approvals_query.where(ApprovalGate.buyer_id == buyer.id)
-        conversation_ids = (
-            select(Conversation.id)
-            .join(VehicleRequest, VehicleRequest.id == Conversation.vehicle_request_id)
-            .where(VehicleRequest.buyer_id == buyer.id)
-        )
-        quotes_query = quotes_query.where(Quote.conversation_id.in_(conversation_ids))
+    active_request_query = active_request_query.order_by(VehicleRequest.updated_at.desc(), VehicleRequest.id.desc())
 
-    active_requests = int((await db.execute(request_query)).scalar_one() or 0)
+    active_request_result = await db.execute(active_request_query)
+    active_requests_list = active_request_result.scalars().all()
+    if buyer is None and has_operator_session(request):
+        filtered_requests: list[VehicleRequest] = []
+        for vehicle_request in active_requests_list:
+            buyer_record = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+            if is_internal_buyer_record(buyer_record):
+                continue
+            filtered_requests.append(vehicle_request)
+        active_requests_list = filtered_requests
+
+    active_requests = len(active_requests_list)
     pending_approvals = int((await db.execute(approvals_query)).scalar_one() or 0)
-    quotes_received = int((await db.execute(quotes_query)).scalar_one() or 0)
+    if active_requests_list:
+        active_request_ids = [vehicle_request.id for vehicle_request in active_requests_list]
+        quote_count_query = select(func.count(Quote.id)).where(
+            Quote.conversation_id.in_(
+                select(Conversation.id).where(Conversation.vehicle_request_id.in_(active_request_ids))
+            )
+        )
+        quotes_received = int((await db.execute(quote_count_query)).scalar_one() or 0)
+    else:
+        quotes_received = 0
 
     latest_audit_query = select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(1)
     if buyer is not None:
@@ -4951,13 +4993,22 @@ async def bootstrap_conversation_email_handoff(
 @app.get("/api/compare-board")
 async def get_compare_board(request: Request, db: AsyncSession = Depends(get_db)) -> list[dict[str, Any]]:
     buyer = await current_buyer(request, db)
-    request_query = select(VehicleRequest).order_by(VehicleRequest.updated_at.desc(), VehicleRequest.id.desc())
+    operator_session = buyer is None and has_operator_session(request)
+    request_query = (
+        select(VehicleRequest)
+        .where(VehicleRequest.status.notin_([RequestStatus.COMPLETED, RequestStatus.ABANDONED]))
+        .order_by(VehicleRequest.updated_at.desc(), VehicleRequest.id.desc())
+    )
     if buyer is not None:
         request_query = request_query.where(VehicleRequest.buyer_id == buyer.id)
 
     request_result = await db.execute(request_query)
     rows: list[dict[str, Any]] = []
     for vehicle_request in request_result.scalars().all():
+        if operator_session:
+            buyer_record = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+            if is_internal_buyer_record(buyer_record):
+                continue
         rows.extend(await build_compare_rows(db, vehicle_request))
     rows.sort(key=lambda row: row["clean_otd"] or float("inf"))
     if rows:

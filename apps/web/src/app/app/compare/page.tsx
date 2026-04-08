@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import CompareBoard from "@/components/CompareBoard";
+import { isInternalRequestRecord } from "@/lib/internal-records";
 import { fetchApiJson } from "@/lib/server-api";
 import type { CompareBoardRow, VehicleRequestSummary } from "@/lib/types";
 import { SectionHeader, Surface } from "@otdzen/ui";
@@ -41,11 +42,13 @@ export default async function CompareTablePage({
 }) {
   const params = await searchParams;
   const requests = await getRequests();
+  const visibleRequests = requests.filter((request) => !isInternalRequestRecord(request));
+  const hiddenRequestCount = requests.length - visibleRequests.length;
   const showAllRequests = params.scope === "queue";
   const requestedId = Number(params.request_id);
   const selectedRequest =
-    !showAllRequests && requests.length > 0
-      ? requests.find((request) => request.id === requestedId) ?? requests[0]
+    !showAllRequests && visibleRequests.length > 0
+      ? visibleRequests.find((request) => request.id === requestedId) ?? visibleRequests[0]
       : null;
   const rows =
     showAllRequests || selectedRequest === null
@@ -67,12 +70,18 @@ export default async function CompareTablePage({
           }
         />
 
-        {requests.length > 0 ? (
+        {hiddenRequestCount > 0 ? (
+          <div className="mt-6 rounded-[1.25rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] px-4 py-4 text-sm leading-7 text-[var(--brand-slate)]">
+            Hidden {hiddenRequestCount} internal QA request{hiddenRequestCount === 1 ? "" : "s"} from the compare picker.
+          </div>
+        ) : null}
+
+        {visibleRequests.length > 0 ? (
           <div className="mt-6 flex flex-wrap gap-2">
-            <CompareScopeLink href="/app/compare" active={!showAllRequests && selectedRequest?.id === requests[0]?.id}>
+            <CompareScopeLink href="/app/compare" active={!showAllRequests && selectedRequest?.id === visibleRequests[0]?.id}>
               Latest request
             </CompareScopeLink>
-            {requests.map((request) => (
+            {visibleRequests.map((request) => (
               <CompareScopeLink
                 key={request.id}
                 href={`/app/compare?request_id=${request.id}`}

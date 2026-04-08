@@ -32,6 +32,7 @@ export interface VehicleRequestSummary {
   best_clean_otd: number | null;
   auto_sent_threads?: number;
   retry_sourcing_available?: boolean;
+  internal_record?: boolean;
 }
 
 export interface ApprovalRecord {

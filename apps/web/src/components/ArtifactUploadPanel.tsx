@@ -14,6 +14,17 @@ export default function ArtifactUploadPanel({
   conversations: ConversationRecord[];
 }) {
   const router = useRouter();
+  const duplicateRooftopNames = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const conversation of conversations) {
+      const rooftopName = (conversation.dealer?.rooftop_name ?? "").trim();
+      if (!rooftopName) {
+        continue;
+      }
+      counts.set(rooftopName, (counts.get(rooftopName) ?? 0) + 1);
+    }
+    return new Set(Array.from(counts.entries()).filter(([, count]) => count > 1).map(([name]) => name));
+  }, [conversations]);
   const defaultConversationId = useMemo(() => {
     const firstConversation = conversations[0];
     return firstConversation ? String(firstConversation.id) : "";
@@ -83,7 +94,7 @@ export default function ArtifactUploadPanel({
           <option value="">Request-level artifact only</option>
           {conversations.map((conversation) => (
             <option key={conversation.id} value={conversation.id}>
-              {conversation.dealer?.rooftop_name ?? `Conversation ${conversation.id}`}
+              {formatConversationOptionLabel(conversation, duplicateRooftopNames)}
             </option>
           ))}
         </select>
@@ -133,3 +144,12 @@ export default function ArtifactUploadPanel({
 
 const inputClassName =
   "w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition file:mr-3 file:rounded-full file:border-0 file:bg-[var(--brand-teal)]/20 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]";
+
+function formatConversationOptionLabel(conversation: ConversationRecord, duplicateRooftopNames: Set<string>) {
+  const rooftopName = conversation.dealer?.rooftop_name ?? `Conversation ${conversation.id}`;
+  if (!duplicateRooftopNames.has(rooftopName)) {
+    return rooftopName;
+  }
+  const target = conversation.contact_target ?? conversation.dealer_email ?? null;
+  return target ? `${rooftopName} | ${target}` : rooftopName;
+}

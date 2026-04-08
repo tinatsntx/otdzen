@@ -5,7 +5,7 @@ import ArchiveRequestAction from "@/components/ArchiveRequestAction";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import RequestBootstrapAction from "@/components/RequestBootstrapAction";
 import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
-import { isInternalBuyerRecord } from "@/lib/internal-records";
+import { isInternalBuyerRecord, isInternalRequestRecord } from "@/lib/internal-records";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
@@ -64,16 +64,18 @@ export default async function DashboardPage() {
   const approvals = await getApprovals();
   const recentBuyers = operatorSession ? await getRecentBuyers() : [];
   const visibleRecentBuyers = recentBuyers.filter((buyer) => !isInternalBuyerRecord(buyer));
+  const visibleOperatorRequests = requests.filter((request) => !isInternalRequestRecord(request));
 
   if (operatorSession) {
     return (
       <OperatorDashboard
         stats={stats}
-        requests={requests}
+        requests={visibleOperatorRequests}
         approvals={approvals}
         buyerSessionPresent={Boolean(buyerSession)}
         recentBuyers={visibleRecentBuyers}
         hiddenRecentBuyerCount={recentBuyers.length - visibleRecentBuyers.length}
+        hiddenRequestCount={requests.length - visibleOperatorRequests.length}
       />
     );
   }
@@ -282,6 +284,7 @@ function OperatorDashboard({
   buyerSessionPresent,
   recentBuyers,
   hiddenRecentBuyerCount,
+  hiddenRequestCount,
 }: {
   stats: DashboardStats;
   requests: VehicleRequestSummary[];
@@ -289,6 +292,7 @@ function OperatorDashboard({
   buyerSessionPresent: boolean;
   recentBuyers: BuyerProfile[];
   hiddenRecentBuyerCount: number;
+  hiddenRequestCount: number;
 }) {
   const featuredRequest = requests[0] ?? null;
   const latestActivityValue =
@@ -407,6 +411,11 @@ function OperatorDashboard({
             }
           />
           <div className="mt-8 space-y-4">
+            {hiddenRequestCount > 0 ? (
+              <div className="rounded-[1.25rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] px-4 py-4 text-sm leading-7 text-[var(--brand-slate)]">
+                Hidden {hiddenRequestCount} internal QA request{hiddenRequestCount === 1 ? "" : "s"} from the live queue.
+              </div>
+            ) : null}
             {requests.length === 0 ? (
               <div className="rounded-[1.4rem] border border-dashed border-[var(--border-soft)] bg-[var(--surface-muted)] px-5 py-6 text-sm leading-7 text-[var(--brand-slate)]">
                 No active requests found.

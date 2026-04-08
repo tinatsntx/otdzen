@@ -1,7 +1,8 @@
-import type { BuyerProfile, DealerRecord } from "@/lib/types";
+import type { BuyerProfile, DealerRecord, VehicleRequestSummary } from "@/lib/types";
 
 type DealerLike = Pick<DealerRecord, "rooftop_name" | "group_name" | "primary_domain" | "contact_email">;
 type BuyerLike = Pick<BuyerProfile, "email" | "legal_name">;
+type RequestLike = Pick<VehicleRequestSummary, "make" | "model" | "trim" | "internal_record">;
 
 export function isInternalDealerRecord(record: DealerLike): boolean {
   const haystack = [record.rooftop_name, record.group_name, record.primary_domain, record.contact_email ?? ""]
@@ -28,4 +29,12 @@ export function isInternalBuyerRecord(record: BuyerLike): boolean {
     legalName.includes("demo buyer") ||
     legalName.includes("codex verification")
   );
+}
+
+export function isInternalRequestRecord(record: RequestLike): boolean {
+  if (record.internal_record) {
+    return true;
+  }
+  const haystack = [record.make, record.model, record.trim].join(" ").toLowerCase();
+  return haystack.includes("codex verification") || haystack.includes("synthetic");
 }
