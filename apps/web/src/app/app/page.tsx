@@ -142,7 +142,7 @@ function BuyerDashboard({
                   Best offer summary
                 </p>
                 <h2 className="mt-3 text-2xl font-semibold text-[var(--brand-navy)]">
-                  {featuredRequest.year_range ?? "New"} {featuredRequest.make} {featuredRequest.model} {featuredRequest.trim}
+                  {formatVehicleRequestLabel(featuredRequest)}
                 </h2>
                 <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">
                   {formatRequestSearchArea(featuredRequest) ?? "Search area not set"} • {featuredRequest.finance_mode}
@@ -252,7 +252,7 @@ function BuyerDashboard({
           <div className="mt-8 space-y-4">
             <TimelineItem
               title="Request created"
-              body={featuredRequest ? `${featuredRequest.make} ${featuredRequest.model} ${featuredRequest.trim}` : "Start a request to open the workflow."}
+              body={featuredRequest ? formatVehicleRequestLabel(featuredRequest) : "Start a request to open the workflow."}
             />
             <TimelineItem
               title="Quotes normalized"
@@ -345,9 +345,7 @@ function OperatorDashboard({
                 Queue summary
               </p>
               <h2 className="mt-3 text-2xl font-semibold text-[var(--brand-navy)]">
-                {featuredRequest
-                  ? `${featuredRequest.make} ${featuredRequest.model} ${featuredRequest.trim}`
-                  : "No active request in queue"}
+                {featuredRequest ? formatVehicleRequestLabel(featuredRequest) : "No active request in queue"}
               </h2>
               <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">
                 {featuredRequest
