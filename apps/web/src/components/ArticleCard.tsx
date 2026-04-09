@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ArrowRight, Clock3 } from "lucide-react";
+import { ArrowRight, Clock3, Sparkles } from "lucide-react";
+import { getArticleToolSummary } from "@/lib/article-tools";
 import type { ArticleSummary } from "@/lib/articles";
 import { cn } from "@/lib/utils";
 import { Surface } from "@otdzen/ui";
@@ -13,6 +14,8 @@ export function ArticleCard({
   className?: string;
   featured?: boolean;
 }) {
+  const tool = getArticleToolSummary(article.slug);
+
   return (
     <Link
       href={`/articles/${article.slug}`}
@@ -28,6 +31,12 @@ export function ArticleCard({
             <span className="rounded-full border border-[var(--border-soft)] bg-white/80 px-3 py-1 text-[var(--brand-navy)]">
               {article.category}
             </span>
+            {tool ? (
+              <span className="inline-flex items-center gap-2 rounded-full border border-[rgba(18,181,203,0.18)] bg-[rgba(18,181,203,0.08)] px-3 py-1 text-[var(--brand-teal)]">
+                <Sparkles className="h-3.5 w-3.5" />
+                {tool.badge}
+              </span>
+            ) : null}
             <span className="inline-flex items-center gap-2">
               <Clock3 className="h-3.5 w-3.5 text-[var(--brand-teal)]" />
               {article.readingTimeMinutes} min read
@@ -57,7 +66,7 @@ export function ArticleCard({
           </div>
 
           <div className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--brand-navy)] transition group-hover:text-[var(--brand-teal)]">
-            Read article
+            {tool ? "Open article + tool" : "Read article"}
             <ArrowRight className="h-4 w-4" />
           </div>
         </div>

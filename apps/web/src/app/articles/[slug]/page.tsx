@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight, Clock3, FileStack, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Clock3, FileStack, ShieldCheck, Sparkles } from "lucide-react";
 import { ArticleCard } from "@/components/ArticleCard";
+import ArticleInteractiveTool from "@/components/ArticleInteractiveTool";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
+import { getArticleToolSummary } from "@/lib/article-tools";
 import {
   getAllArticleSummaries,
   getArticleBySlug,
@@ -56,6 +58,7 @@ export default async function ArticleDetailPage({
   }
 
   const relatedArticles = await getRelatedArticleSummaries(article);
+  const tool = getArticleToolSummary(article.slug);
 
   return (
     <div className="pb-16">
@@ -112,6 +115,8 @@ export default async function ArticleDetailPage({
           <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22rem] xl:gap-10">
             <Surface tone="default" padding="lg" className="overflow-hidden lg:order-1">
               <div className="space-y-8">
+                {tool ? <ArticleInteractiveTool slug={article.slug} /> : null}
+
                 <MarkdownContent className="space-y-7" content={article.body} />
 
                 {article.ctaLabel ? (
@@ -124,12 +129,14 @@ export default async function ArticleDetailPage({
                         {article.ctaLabel}
                       </h2>
                       <p className="max-w-2xl text-sm leading-7 text-[var(--brand-slate)] sm:text-base">
-                        The original draft referenced a downloadable worksheet or checklist. For now,
-                        use OTDZEN to bring the same buyer-side discipline into a real quote review or
-                        live negotiation workflow.
+                        {tool
+                          ? "Use the companion tool above to work through the decision in real numbers, then move the real quote or deal into OTDZEN when it is worth chasing."
+                          : "Use OTDZEN to bring the same buyer-side discipline into a real quote review or live negotiation workflow."}
                       </p>
                       <div className="flex flex-wrap items-center gap-3">
-                        <ButtonLink href="/auth?next=/app/requests/new">Upload a quote</ButtonLink>
+                        <ButtonLink href={tool ? "#article-tool" : "/auth?next=/app/requests/new"}>
+                          {tool ? tool.cta : "Upload a quote"}
+                        </ButtonLink>
                         <ButtonLink href="/articles" tone="secondary">
                           Browse more articles
                         </ButtonLink>
@@ -161,6 +168,30 @@ export default async function ArticleDetailPage({
                       </a>
                     ))}
                   </nav>
+                </Surface>
+              ) : null}
+
+              {tool ? (
+                <Surface tone="accent" padding="md">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+                    Interactive companion
+                  </p>
+                  <div className="mt-4 flex items-start gap-3">
+                    <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-[var(--brand-teal)]" />
+                    <div>
+                      <p className="text-sm font-semibold text-[var(--brand-navy)]">{tool.title}</p>
+                      <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">
+                        {tool.teaser}
+                      </p>
+                      <a
+                        href="#article-tool"
+                        className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-[var(--brand-navy)] transition hover:text-[var(--brand-teal)]"
+                      >
+                        {tool.cta}
+                        <ArrowRight className="h-4 w-4" />
+                      </a>
+                    </div>
+                  </div>
                 </Surface>
               ) : null}
 

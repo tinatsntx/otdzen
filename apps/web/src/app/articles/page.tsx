@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, BookOpenText, Clock3, Library, ShieldCheck } from "lucide-react";
+import { ArrowRight, BookOpenText, Calculator, Clock3, Library, ShieldCheck } from "lucide-react";
 import { ArticleCard } from "@/components/ArticleCard";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
+import { getArticleToolCount } from "@/lib/article-tools";
 import { getAllArticleSummaries } from "@/lib/articles";
 import { ButtonLink, SectionHeader, StatusChip, Surface } from "@otdzen/ui";
 
@@ -18,6 +19,7 @@ export default async function ArticlesIndexPage() {
   const featuredArticle = articles[0] ?? null;
   const remainingArticles = featuredArticle ? articles.slice(1) : [];
   const categoryCount = new Set(articles.map((article) => article.category)).size;
+  const toolCount = getArticleToolCount(articles.map((article) => article.slug));
   const totalReadingMinutes = articles.reduce(
     (total, article) => total + article.readingTimeMinutes,
     0,
@@ -41,7 +43,8 @@ export default async function ArticlesIndexPage() {
                 </h1>
                 <p className="max-w-3xl text-lg leading-8 text-[var(--brand-slate)] sm:text-xl">
                   These articles are written the same way OTDZEN is built: start with the number
-                  that matters, surface hidden friction early, and keep the next step obvious.
+                  that matters, surface hidden friction early, and pair the guide with a working
+                  calculator, checklist, or planning tool.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -54,9 +57,10 @@ export default async function ArticlesIndexPage() {
               </div>
             </div>
 
-            <Surface tone="accent" padding="lg" className="grid gap-4 sm:grid-cols-3 lg:grid-cols-1">
+            <Surface tone="accent" padding="lg" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
               <StatCard icon={<Library className="h-5 w-5" />} label="Published guides" value={String(articles.length)} />
               <StatCard icon={<BookOpenText className="h-5 w-5" />} label="Core categories" value={String(categoryCount)} />
+              <StatCard icon={<Calculator className="h-5 w-5" />} label="Interactive tools" value={String(toolCount)} />
               <StatCard icon={<Clock3 className="h-5 w-5" />} label="Combined reading time" value={`${totalReadingMinutes} min`} />
             </Surface>
           </div>
@@ -85,6 +89,10 @@ export default async function ArticlesIndexPage() {
                   <p>
                     Learn how to request clean pricing, spot finance-office pressure, inspect used
                     cars with discipline, and decide whether new or used fits your real budget.
+                  </p>
+                  <p>
+                    Each guide now includes a companion mini app so the article turns into a usable
+                    decision aid instead of just another browser tab.
                   </p>
                   <p>
                     Then use OTDZEN to bring the same standards into the actual negotiation.
