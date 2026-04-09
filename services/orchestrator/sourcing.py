@@ -28,12 +28,14 @@ from packages.db.models import (
     Conversation,
     Dealer,
     DealerContactPoint,
+    DealerEventTag,
     InventoryUnit,
     Message,
     Quote,
     VehicleRequest,
 )
 from services.billing.membership import get_buyer_membership_plan
+from services.messaging.dealer_tags import dealer_tag_definition
 from services.messaging.sms_bridge import allocate_masked_number_binding, normalize_sms_phone, sms_bridge_outbound_available
 from services.messaging.webchat_discovery.controls import (
     contact_discovery_chat_first_enabled,
@@ -317,6 +319,10 @@ async def build_request_dealer_coverage(
             fresh_only=False,
         )
     )
+    dealer_truth_penalties = await _load_dealer_truth_penalties(
+        db,
+        dealer_ids=[dealer.id for dealer in search_pool],
+    )
 
     def rank_key(dealer: Dealer) -> tuple[int, int, float, float, float, int]:
         distance = dealer_distance_miles(request, summary.preferred_state, dealer)
@@ -327,13 +333,14 @@ async def build_request_dealer_coverage(
             if best_unit is not None and best_unit.advertised_price is not None
             else (best_unit.msrp if best_unit is not None and best_unit.msrp is not None else float("inf"))
         )
+        adjusted_response_score = float(dealer.response_score or 0.0) - dealer_truth_penalties.get(dealer.id, 0.0)
         return (
             0 if dealer_within_search_area(request, summary.preferred_state, dealer) else 1,
             0 if normalize_us_state_code(dealer.state) == summary.preferred_state else 1,
             0 if units else 1,
             best_price,
             distance if distance is not None else float("inf"),
-            -float(dealer.response_score or 0.0),
+            -adjusted_response_score,
             dealer.id,
         )
 
@@ -352,6 +359,42 @@ async def build_request_dealer_coverage(
         search_expanded=search_expanded,
         entries=ranked_entries,
     )
+
+
+async def _load_dealer_truth_penalties(
+    db: AsyncSession,
+    *,
+    dealer_ids: list[int],
+) -> dict[int, float]:
+    if not dealer_ids:
+        return {}
+
+    result = await db.execute(
+        select(Conversation.dealer_id, DealerEventTag.tag, func.count(DealerEventTag.id))
+        .join(Conversation, Conversation.id == DealerEventTag.conversation_id)
+        .where(Conversation.dealer_id.in_(dealer_ids))
+        .group_by(Conversation.dealer_id, DealerEventTag.tag)
+    )
+    category_weights = {
+        "add_on_pressure": 0.08,
+        "quote_quality": 0.06,
+        "friction": 0.05,
+        "routing": 0.04,
+        "qualification": 0.04,
+        "identity": 0.03,
+    }
+    penalties: dict[int, float] = {}
+    for dealer_id, tag_id, raw_count in result.all():
+        if dealer_id is None or not tag_id:
+            continue
+        definition = dealer_tag_definition(tag_id)
+        weight = category_weights.get(definition.category if definition else "", 0.025)
+        count = max(int(raw_count or 0), 1)
+        penalties[int(dealer_id)] = min(
+            penalties.get(int(dealer_id), 0.0) + (weight * min(count, 3)),
+            0.25,
+        )
+    return penalties
 
 
 async def _load_latest_contact_discovery_attempts(

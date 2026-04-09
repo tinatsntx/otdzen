@@ -9,7 +9,7 @@ import { isInternalBuyerRecord, isInternalRequestRecord } from "@/lib/internal-r
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
-import type { ApprovalRecord, BuyerProfile, DashboardStats, VehicleRequestSummary } from "@/lib/types";
+import type { ApprovalRecord, BuyerProfile, DashboardStats, StrategyResponse, VehicleRequestSummary } from "@/lib/types";
 import { ButtonLink, MetricStrip, SectionHeader, StatusChip, Surface } from "@otdzen/ui";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +41,18 @@ async function getApprovals() {
   }
 }
 
+async function getRequestStrategy(requestId: number | null) {
+  if (!requestId) {
+    return null;
+  }
+  try {
+    return await fetchApiJson<StrategyResponse>(`/api/vehicle-requests/${requestId}/strategy`);
+  } catch (error) {
+    console.error("Failed to fetch request strategy:", error);
+    return null;
+  }
+}
+
 async function getRecentBuyers() {
   try {
     return (await fetchApiJson<BuyerProfile[]>("/api/buyers?limit=8")) ?? [];
@@ -62,6 +74,7 @@ export default async function DashboardPage() {
   };
   const requests = await getRequests();
   const approvals = await getApprovals();
+  const featuredRequestStrategy = !operatorSession && requests[0] ? await getRequestStrategy(requests[0].id) : null;
   const recentBuyers = operatorSession ? await getRecentBuyers() : [];
   const visibleRecentBuyers = recentBuyers.filter((buyer) => !isInternalBuyerRecord(buyer));
   const visibleOperatorRequests = requests.filter((request) => !isInternalRequestRecord(request));
@@ -80,7 +93,15 @@ export default async function DashboardPage() {
     );
   }
 
-  return <BuyerDashboard stats={stats} requests={requests} approvals={approvals} buyerName={buyerSession?.legalName ?? null} />;
+  return (
+    <BuyerDashboard
+      stats={stats}
+      requests={requests}
+      approvals={approvals}
+      buyerName={buyerSession?.legalName ?? null}
+      featuredStrategy={featuredRequestStrategy}
+    />
+  );
 }
 
 function BuyerDashboard({
@@ -88,11 +109,13 @@ function BuyerDashboard({
   requests,
   approvals,
   buyerName,
+  featuredStrategy,
 }: {
   stats: DashboardStats;
   requests: VehicleRequestSummary[];
   approvals: ApprovalRecord[];
   buyerName: string | null;
+  featuredStrategy: StrategyResponse | null;
 }) {
   const featuredRequest = requests[0] ?? null;
 
@@ -147,11 +170,21 @@ function BuyerDashboard({
                 <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">
                   {formatRequestSearchArea(featuredRequest) ?? "Search area not set"} • {featuredRequest.finance_mode}
                 </p>
-                <div className="mt-6 grid gap-3 sm:grid-cols-2">
+                <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   <MetricCard
                     label="Target OTD"
                     value={formatMoney(featuredRequest.target_otd)}
                     detail="The threshold your request is anchored around."
+                  />
+                  <MetricCard
+                    label="Walk-away"
+                    value={featuredStrategy ? formatMoney(featuredStrategy.walk_away_threshold) : formatMoney(featuredRequest.walk_away_otd)}
+                    detail="The ceiling where the deal stops being worth it."
+                  />
+                  <MetricCard
+                    label="Next counter"
+                    value={featuredStrategy ? formatMoney(featuredStrategy.recommended_next_counter) : "Pending"}
+                    detail="The next deterministic move, not a gut-feel number."
                   />
                   <MetricCard
                     label="Best clean offer"

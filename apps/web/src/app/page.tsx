@@ -23,16 +23,17 @@ import {
 } from "@otdzen/ui";
 
 const proofBullets = [
+  "Run a real quote teardown before you create a buyer account",
   "Compare dealers on the number that matters: total OTD",
   "See fee flags before you ever step into the finance office",
-  "Approve only the moments that involve money, credit, or signature",
+  "Approve only the moments that involve money, credit, paperwork, or signature",
 ];
 
 const workflowSteps = [
   {
     step: "01",
-    title: "Upload or start a request",
-    body: "Tell OTDZEN the exact vehicle, your target OTD, and whether you are bringing a quote or starting from scratch.",
+    title: "Audit a real quote first",
+    body: "Paste the dealer email or upload the screenshot, PDF, or forwarded message to see whether the written OTD is actually clean.",
   },
   {
     step: "02",
@@ -77,18 +78,18 @@ const trustModules = [
 const pricingTiers = [
   {
     name: "Free quote audit",
-    detail: "Upload an existing quote and see whether the OTD number is actually clean.",
+    detail: "Live now. Upload a written quote or screenshot and get the clean OTD, fee flags, and a reply you can send back.",
     price: "$0",
   },
   {
-    name: "Core",
-    detail: "Structured request intake, clean OTD compare, fee flags, and buyer approvals.",
-    price: "Buyer-paid workspace",
+    name: "Buyer workspace",
+    detail: "Structured dealer threads, clean OTD compare, approvals, and close-stage paperwork review. Launch pricing is being finalized now.",
+    price: "Pricing pending final approval",
   },
   {
     name: "Autopilot Buy",
-    detail: "Dealer sourcing and AI-led digital negotiation with the same approval boundaries intact.",
-    price: "Hands-on negotiation",
+    detail: "Dealer sourcing and AI-led digital negotiation with the same approval boundaries intact. Founder-rollout pricing is not public yet.",
+    price: "Founder rollout",
   },
 ];
 
@@ -114,7 +115,7 @@ export default async function LandingPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <ButtonLink href="/auth?next=/app/requests/new" size="lg">
+              <ButtonLink href="/audit" size="lg">
                 Upload my quote
               </ButtonLink>
               <ButtonLink href="/auth?next=/app/requests/new" tone="secondary" size="lg">
@@ -265,6 +266,11 @@ export default async function LandingPage() {
               className="min-h-full"
             />
           </div>
+          <div className="mt-6">
+            <ButtonLink href="/trust" tone="secondary" size="sm">
+              Open Trust Center
+            </ButtonLink>
+          </div>
         </section>
 
         <section id="product" className="mx-auto max-w-[80rem] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
@@ -370,8 +376,8 @@ export default async function LandingPage() {
         <section id="pricing" className="mx-auto max-w-[80rem] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
           <SectionHeader
             eyebrow="Pricing"
-            title="Simple entry points, clear buyer value."
-            description="Keep the choices software-like: audit a quote, use the core buyer workspace, or let Autopilot run the dealer negotiation loop."
+            title="Start with a free audit. Decide on the paid workflow after the quote is worth chasing."
+            description="The free audit is public today. Workspace and Autopilot pricing are structurally ready for launch, but the final paid numbers are still under approval."
           />
           <div className="mt-10 grid gap-5 lg:grid-cols-3">
             {pricingTiers.map((tier, index) => (

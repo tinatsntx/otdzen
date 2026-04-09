@@ -30,7 +30,7 @@ from services.policy.middleware import policy_service
 
 
 def _client() -> TestClient:
-    return TestClient(app, base_url="https://api.otdzen.com")
+    return TestClient(app, base_url="https://api.otdzen.app")
 
 
 def _twilio_headers(
@@ -38,7 +38,7 @@ def _twilio_headers(
     payload: dict[str, str],
     *,
     auth_token: str = "twilio-auth-token",
-    base_url: str = "https://api.otdzen.com",
+    base_url: str = "https://api.otdzen.app",
 ) -> dict[str, str]:
     validator = RequestValidator(auth_token)
     signature = validator.compute_signature(f"{base_url}{path}", payload)
@@ -228,7 +228,7 @@ def test_twilio_inbound_sms_bootstraps_email_handoff(monkeypatch):
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
             monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
-            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.com")
+            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.app")
             client = _client()
             payload = {
                 "From": "+1 (555) 444-1212",
@@ -313,7 +313,7 @@ def test_twilio_status_callback_updates_sms_delivery(monkeypatch):
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
             monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
-            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.com")
+            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.app")
             client = _client()
             payload = {"MessageSid": "SM-STATUS-1", "SmsStatus": "delivered"}
             response = client.post(
@@ -341,7 +341,7 @@ def test_twilio_status_callback_updates_sms_delivery(monkeypatch):
 def test_twilio_inbound_sms_rejects_invalid_signature(monkeypatch):
     monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
     monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
-    monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.com")
+    monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.app")
     client = _client()
     response = client.post(
         "/twilio/sms/inbound",
@@ -371,7 +371,7 @@ def test_twilio_voice_routes_return_twiml_and_log_status(monkeypatch):
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
             monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
-            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.com")
+            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.app")
             client = _client()
 
             inbound_payload = {
@@ -474,7 +474,7 @@ def test_twilio_outbound_sms_prefers_messaging_service(monkeypatch):
     result = send_outbound_sms(
         to_number="+15554441212",
         body_text="Reply with your quote.",
-        status_callback_url="https://api.otdzen.com/twilio/sms/status",
+        status_callback_url="https://api.otdzen.app/twilio/sms/status",
     )
 
     assert captured["messaging_service_sid"] == "MG123"
@@ -534,7 +534,7 @@ def test_auto_send_bootstrapped_messages_supports_sms(monkeypatch):
             monkeypatch.setenv("TWILIO_ACCOUNT_SID", "AC123")
             monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
             monkeypatch.setenv("TWILIO_MESSAGING_SERVICE_SID", "MG123")
-            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.com")
+            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.app")
             monkeypatch.setattr("services.api.main.twilio_outbound_configured", lambda: True)
             monkeypatch.setattr(
                 "services.api.main.send_outbound_sms",

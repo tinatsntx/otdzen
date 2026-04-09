@@ -62,8 +62,10 @@ from packages.schemas.core import (
     BuyerLoginRequest,
     BuyerPasswordResetRequest,
     BuyerRegisterRequest,
+    ClosingAuditOut,
     ContactDiscoveryRunRequest,
     MaskedNumberAllocateRequest,
+    PublicQuoteAuditOut,
     RouteStrategySelectRequest,
     ComputeTargetPriceRequest,
     ComputeTargetPriceResponse,
@@ -120,7 +122,13 @@ from services.ingest.parser import (
     llm_parser_requested,
     parse_quote_text,
 )
+from services.ingest.public_audit import build_public_quote_audit
 from services.ingest.persistence import persist_quote_parse
+from services.ingest.quote_review import (
+    determine_missing_quote_items,
+    message_needs_clarification,
+    request_vehicle_label,
+)
 from services.messaging.adapter import email_adapter
 from services.messaging.dealer_tags import (
     dealer_tag_definition,
@@ -200,6 +208,7 @@ from services.messaging.webchat_discovery.models import (
     CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT,
 )
 from services.messaging.webforms import build_webform_submission_payload, execute_webform_recipe
+from services.closing.audit import audit_closing_terms, closing_audit_from_payload
 from services.orchestrator.counter import evaluate_quote_and_draft_counter
 from services.orchestrator.sourcing import (
     bootstrap_pending_requests_for_dealer,
@@ -449,6 +458,19 @@ def serialize_dealer_event_tag(tag: DealerEventTag) -> dict[str, Any]:
     return payload
 
 
+def format_money_value(value: float | None) -> str | None:
+    if value is None:
+        return None
+    return f"${value:,.2f}"
+
+
+def serialize_closing_audit_event(event: AuditEvent) -> dict[str, Any]:
+    payload = dict(event.payload_json or {})
+    payload.setdefault("id", f"closing-audit-{event.id}")
+    payload.setdefault("created_at", event.created_at.isoformat() if event.created_at else None)
+    return closing_audit_from_payload(payload).model_dump()
+
+
 def serialize_dealer_contact_point(point: DealerContactPoint) -> dict[str, Any]:
     payload = serialize_model(point)
     if payload.get("metadata_json") is None:
@@ -635,11 +657,13 @@ async def persist_blob_artifact(
     vehicle_request_id: int | None,
     conversation_id: int | None,
     uploaded_by_email: str | None,
+    enable_image_ocr: bool = False,
 ) -> Artifact:
     prepared = prepare_artifact(
         filename=filename,
         content_type=content_type,
         blob_bytes=blob_bytes,
+        enable_image_ocr=enable_image_ocr,
     )
     artifact = Artifact(
         id=prepared.artifact_id,
@@ -656,6 +680,54 @@ async def persist_blob_artifact(
     db.add(artifact)
     await db.flush()
     return artifact
+
+
+async def list_closing_audit_events_for_request(
+    db: AsyncSession,
+    *,
+    request_id: int,
+) -> list[dict[str, Any]]:
+    result = await db.execute(
+        select(AuditEvent)
+        .where(
+            AuditEvent.entity_type == "vehicle_request",
+            AuditEvent.entity_id == str(request_id),
+            AuditEvent.event_type == "closing_audit.completed",
+        )
+        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+    )
+    return [serialize_closing_audit_event(event) for event in result.scalars().all()]
+
+
+async def latest_quote_for_conversation(db: AsyncSession, conversation_id: int) -> Quote | None:
+    result = await db.execute(
+        select(Quote)
+        .where(Quote.conversation_id == conversation_id)
+        .order_by(Quote.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def persist_manual_dealer_tag(
+    db: AsyncSession,
+    *,
+    conversation_id: int,
+    quote_id: int | None,
+    tag_id: str,
+    evidence_ref: str,
+    confidence: float = 1.0,
+) -> DealerEventTag:
+    tag = DealerEventTag(
+        conversation_id=conversation_id,
+        quote_id=quote_id,
+        tag=tag_id,
+        confidence=confidence,
+        evidence_ref=evidence_ref[:255],
+    )
+    db.add(tag)
+    await db.flush()
+    return tag
 
 
 async def serialize_conversation(db: AsyncSession, conversation: Conversation) -> dict[str, Any]:
@@ -1648,39 +1720,6 @@ def build_parse_source_text(
             parts.append(f"Attachment {artifact.filename}\n{artifact.extracted_text}")
 
     return "\n\n".join(part.strip() for part in parts if part and part.strip())
-
-
-def message_needs_clarification(parsed: QuoteParseResult | None) -> bool:
-    if parsed is None:
-        return False
-    return parsed.is_ambiguous or parsed.parse_confidence < 0.75
-
-
-def request_vehicle_label(vehicle_request: VehicleRequest | None) -> str:
-    if vehicle_request is None:
-        return "dealer quote"
-    return " ".join(
-        part for part in [vehicle_request.year_range, vehicle_request.make, vehicle_request.model, vehicle_request.trim] if part
-    )
-
-
-def determine_missing_quote_items(parsed: QuoteParseResult | None, raw_text: str) -> list[str]:
-    missing: list[str] = []
-    lowered = raw_text.lower()
-    if parsed is None or parsed.vehicle_price is None:
-        missing.append("selling price")
-    if parsed is None or parsed.out_the_door_total <= 0:
-        missing.append("total out-the-door")
-
-    fee_types = {fee.type.value if hasattr(fee.type, "value") else str(fee.type) for fee in parsed.fees} if parsed else set()
-    if "doc" not in fee_types:
-        missing.append("doc fee")
-    if "tax" not in fee_types or "registration" not in fee_types:
-        missing.append("tax and registration")
-    if "vin" not in lowered and "stock" not in lowered:
-        missing.append("VIN or stock number")
-    return missing[:4] or ["fees and conditions"]
-
 
 async def conversation_has_pending_outbound_message(db: AsyncSession, conversation_id: int) -> bool:
     result = await db.execute(
@@ -3534,6 +3573,161 @@ async def list_request_artifacts(
     return [await serialize_artifact(db, artifact) for artifact in artifact_result.scalars().all()]
 
 
+@app.get("/api/vehicle-requests/{request_id}/closing-audits")
+async def list_request_closing_audits(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    await ensure_request_access(db, request, request_id)
+    return await list_closing_audit_events_for_request(db, request_id=request_id)
+
+
+@app.post("/api/vehicle-requests/{request_id}/closing-audits", response_model=ClosingAuditOut)
+async def create_request_closing_audit(
+    request_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    conversation_id: int | None = Form(default=None),
+    expected_total_due: float | None = Form(default=None),
+    expected_monthly_payment: float | None = Form(default=None),
+    expected_apr_percent: float | None = Form(default=None),
+    expected_term_months: int | None = Form(default=None),
+    expected_down_payment: float | None = Form(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> ClosingAuditOut:
+    vehicle_request = await ensure_request_access(db, request, request_id)
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+    if len(file_bytes) > artifact_size_limit_bytes():
+        raise HTTPException(status_code=413, detail="Artifact exceeds configured size limit")
+
+    conversation: Conversation | None = None
+    if conversation_id is not None:
+        conversation = await db.get(Conversation, conversation_id)
+        if conversation is None or conversation.vehicle_request_id != request_id:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+
+    actor_email = request_actor_email(request)
+    artifact = await persist_blob_artifact(
+        db,
+        filename=file.filename or "closing-document.bin",
+        content_type=file.content_type,
+        blob_bytes=file_bytes,
+        vehicle_request_id=request_id,
+        conversation_id=conversation_id,
+        uploaded_by_email=actor_email,
+        enable_image_ocr=True,
+    )
+    if not artifact.extracted_text:
+        raise HTTPException(
+            status_code=400,
+            detail="Could not read usable text from the uploaded closing document.",
+        )
+
+    latest_quote: Quote | None = None
+    if conversation is not None:
+        latest_quote = await latest_quote_for_conversation(db, conversation.id)
+    else:
+        latest_quote_result = await db.execute(
+            select(Quote)
+            .join(Conversation, Conversation.id == Quote.conversation_id)
+            .where(Conversation.vehicle_request_id == request_id)
+            .order_by(Quote.id.desc())
+            .limit(1)
+        )
+        latest_quote = latest_quote_result.scalar_one_or_none()
+
+    computation = await audit_closing_terms(
+        vehicle_request=vehicle_request,
+        raw_text=artifact.extracted_text,
+        latest_quote=latest_quote,
+        expected_total_due=expected_total_due,
+        expected_monthly_payment=expected_monthly_payment,
+        expected_apr_percent=expected_apr_percent,
+        expected_term_months=expected_term_months,
+        expected_down_payment=expected_down_payment,
+    )
+
+    approval_gate: ApprovalGate | None = None
+    if computation.material_drift:
+        approval_gate = ApprovalGate(
+            buyer_id=vehicle_request.buyer_id,
+            conversation_id=conversation.id if conversation is not None else None,
+            gate_type=GateType.CONTRACT,
+            summary="Closing paperwork drift detected before signature",
+            metadata_json={
+                "request_id": request_id,
+                "artifact_id": artifact.id,
+                "filename": artifact.filename,
+                "drift_items": [item.model_dump() for item in computation.drift_items],
+            },
+            status=GateStatus.PENDING,
+        )
+        db.add(approval_gate)
+        vehicle_request.status = RequestStatus.BUYER_APPROVAL_NEEDED
+        await db.flush()
+
+    if conversation is not None:
+        if computation.material_drift:
+            await persist_manual_dealer_tag(
+                db,
+                conversation_id=conversation.id,
+                quote_id=latest_quote.id if latest_quote is not None else None,
+                tag_id="closing_drift_detected",
+                evidence_ref=artifact.filename,
+            )
+        if any(item.label == "Dealer add-ons present at close" for item in computation.drift_items):
+            await persist_manual_dealer_tag(
+                db,
+                conversation_id=conversation.id,
+                quote_id=latest_quote.id if latest_quote is not None else None,
+                tag_id="closing_add_on_insertion",
+                evidence_ref=artifact.filename,
+            )
+        if any(item.label == "Finance terms on cash deal" for item in computation.drift_items):
+            await persist_manual_dealer_tag(
+                db,
+                conversation_id=conversation.id,
+                quote_id=latest_quote.id if latest_quote is not None else None,
+                tag_id="cash_buyer_finance_switch",
+                evidence_ref=artifact.filename,
+            )
+
+    response_payload = {
+        "id": artifact.id,
+        "request_id": request_id,
+        "conversation_id": conversation.id if conversation is not None else None,
+        "quote_id": latest_quote.id if latest_quote is not None else None,
+        "artifact_id": artifact.id,
+        "filename": artifact.filename,
+        "uploaded_by_email": actor_email,
+        "created_at": artifact.created_at.isoformat() if artifact.created_at else datetime.utcnow().isoformat(),
+        "summary": computation.summary,
+        "recommended_action": computation.recommended_action,
+        "material_drift": computation.material_drift,
+        "approval_gate_id": approval_gate.id if approval_gate is not None else None,
+        "latest_quote_clean_otd": (
+            latest_quote.clean_out_the_door_total if latest_quote is not None else None
+        ),
+        "extracted_text_preview": artifact.extracted_text[:2500],
+        "detected_terms": computation.detected_terms,
+        "drift_items": [item.model_dump() for item in computation.drift_items],
+    }
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="closing_audit.completed",
+        entity_type="vehicle_request",
+        entity_id=str(request_id),
+        payload=response_payload,
+    )
+    await db.commit()
+    return ClosingAuditOut.model_validate(response_payload)
+
+
 @app.get("/api/vehicle-requests/{request_id}/compare-table")
 async def get_request_compare_table(
     request_id: int,
@@ -5122,6 +5316,51 @@ async def upload_artifact(
 @app.post("/api/quotes/parse", response_model=QuoteParseResult)
 async def parse_quote(req: ParseRequest) -> QuoteParseResult:
     return await parse_quote_text(req.raw_text)
+
+
+@app.post("/api/public/quote-audit", response_model=PublicQuoteAuditOut)
+async def public_quote_audit(
+    raw_text: str | None = Form(default=None),
+    vehicle_hint: str | None = Form(default=None),
+    file: UploadFile | None = File(default=None),
+) -> PublicQuoteAuditOut:
+    extracted_parts: list[str] = []
+    source_kind = "text"
+    source_filename: str | None = None
+
+    if file is not None:
+        file_bytes = await file.read()
+        if not file_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty")
+        if len(file_bytes) > artifact_size_limit_bytes():
+            raise HTTPException(status_code=413, detail="Artifact exceeds configured size limit")
+        prepared = prepare_artifact(
+            filename=file.filename or "quote-upload.bin",
+            content_type=file.content_type,
+            blob_bytes=file_bytes,
+            enable_image_ocr=True,
+        )
+        source_filename = prepared.filename
+        source_kind = prepared.content_type or "file"
+        if prepared.extracted_text:
+            extracted_parts.append(prepared.extracted_text)
+
+    if raw_text and raw_text.strip():
+        extracted_parts.append(raw_text.strip())
+
+    combined_text = "\n\n".join(part.strip() for part in extracted_parts if part and part.strip())
+    if not combined_text:
+        raise HTTPException(
+            status_code=400,
+            detail="Paste quote text or upload a PDF, screenshot, EML, HTML, or text file.",
+        )
+
+    return await build_public_quote_audit(
+        raw_text=combined_text,
+        source_kind=source_kind,
+        source_filename=source_filename,
+        vehicle_hint=vehicle_hint,
+    )
 
 
 @app.post("/api/operator-auth/login")

@@ -4,6 +4,7 @@ import hashlib
 import os
 import re
 import uuid
+from base64 import b64encode
 from dataclasses import dataclass
 from email import policy
 from email.parser import BytesParser
@@ -15,6 +16,7 @@ from pypdf import PdfReader
 
 DEFAULT_MAX_ARTIFACT_SIZE_BYTES = 10 * 1024 * 1024
 MAX_EXTRACTED_TEXT_LENGTH = 50_000
+IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
 
 
 @dataclass
@@ -45,7 +47,13 @@ def build_artifact_id() -> str:
     return f"artifact_{uuid.uuid4().hex}"
 
 
-def prepare_artifact(*, filename: str, content_type: str | None, blob_bytes: bytes) -> PreparedArtifact:
+def prepare_artifact(
+    *,
+    filename: str,
+    content_type: str | None,
+    blob_bytes: bytes,
+    enable_image_ocr: bool = False,
+) -> PreparedArtifact:
     normalized_filename = filename.strip() or "upload.bin"
     normalized_content_type = (content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
     normalized_content_type = normalized_content_type or "application/octet-stream"
@@ -54,6 +62,7 @@ def prepare_artifact(*, filename: str, content_type: str | None, blob_bytes: byt
         filename=normalized_filename,
         content_type=normalized_content_type,
         blob_bytes=blob_bytes,
+        enable_image_ocr=enable_image_ocr,
     )
 
     return PreparedArtifact(
@@ -67,7 +76,13 @@ def prepare_artifact(*, filename: str, content_type: str | None, blob_bytes: byt
     )
 
 
-def extract_text_from_artifact(*, filename: str, content_type: str, blob_bytes: bytes) -> str | None:
+def extract_text_from_artifact(
+    *,
+    filename: str,
+    content_type: str,
+    blob_bytes: bytes,
+    enable_image_ocr: bool = False,
+) -> str | None:
     text: str | None = None
     extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
 
@@ -79,6 +94,8 @@ def extract_text_from_artifact(*, filename: str, content_type: str, blob_bytes: 
         text = _html_to_text(_decode_text_bytes(blob_bytes))
     elif content_type.startswith("text/") or extension in {"txt", "csv", "md", "log"}:
         text = _decode_text_bytes(blob_bytes)
+    elif enable_image_ocr and (content_type.startswith("image/") or extension in IMAGE_EXTENSIONS):
+        text = _extract_image_text(blob_bytes, content_type=content_type)
     else:
         text = _decode_text_bytes(blob_bytes, allow_binary_fallback=False)
 
@@ -168,6 +185,56 @@ def _decode_text_bytes(blob_bytes: bytes, *, allow_binary_fallback: bool = True)
         return decoded
 
     return None
+
+
+def image_ocr_model() -> str:
+    return os.getenv("OTDZEN_VISION_MODEL", "gpt-5-mini").strip() or "gpt-5-mini"
+
+
+def image_ocr_available() -> bool:
+    return bool(os.getenv("OPENAI_API_KEY", "").strip())
+
+
+def _extract_image_text(blob_bytes: bytes, *, content_type: str) -> str | None:
+    if not image_ocr_available():
+        return None
+
+    try:
+        from openai import OpenAI
+    except Exception:
+        return None
+
+    encoded = b64encode(blob_bytes).decode("ascii")
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "").strip())
+    response = client.chat.completions.create(
+        model=image_ocr_model(),
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "Extract only the readable pricing-relevant text from this vehicle quote or closing document image. "
+                    "Preserve line breaks when possible. Do not summarize. If nothing readable is present, reply with UNREADABLE."
+                ),
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Extract the text from this document image."},
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:{content_type};base64,{encoded}",
+                            "detail": "high",
+                        },
+                    },
+                ],
+            },
+        ],
+    )
+    message = response.choices[0].message.content if response.choices else None
+    if not message or message.strip().upper() == "UNREADABLE":
+        return None
+    return message
 
 
 def _html_to_text(value: str | None) -> str:

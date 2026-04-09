@@ -1,0 +1,256 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { FileWarning, Loader2, ShieldCheck } from "lucide-react";
+import { getApiUrl } from "@/lib/api";
+import type { ClosingAuditRecord, ConversationRecord } from "@/lib/types";
+
+export default function ClosingAuditPanel({
+  requestId,
+  conversations,
+  audits,
+}: {
+  requestId: number;
+  conversations: ConversationRecord[];
+  audits: ClosingAuditRecord[];
+}) {
+  const router = useRouter();
+  const [conversationId, setConversationId] = useState<string>(conversations[0] ? String(conversations[0].id) : "");
+  const [expectedTotalDue, setExpectedTotalDue] = useState("");
+  const [expectedMonthlyPayment, setExpectedMonthlyPayment] = useState("");
+  const [expectedAprPercent, setExpectedAprPercent] = useState("");
+  const [expectedTermMonths, setExpectedTermMonths] = useState("");
+  const [expectedDownPayment, setExpectedDownPayment] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  async function uploadClosingAudit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!file) {
+      setStatusMessage("Choose the closing paperwork before uploading.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setStatusMessage(null);
+
+    try {
+      const formData = new FormData();
+      formData.set("file", file);
+      if (conversationId) {
+        formData.set("conversation_id", conversationId);
+      }
+      if (expectedTotalDue.trim()) {
+        formData.set("expected_total_due", expectedTotalDue.trim());
+      }
+      if (expectedMonthlyPayment.trim()) {
+        formData.set("expected_monthly_payment", expectedMonthlyPayment.trim());
+      }
+      if (expectedAprPercent.trim()) {
+        formData.set("expected_apr_percent", expectedAprPercent.trim());
+      }
+      if (expectedTermMonths.trim()) {
+        formData.set("expected_term_months", expectedTermMonths.trim());
+      }
+      if (expectedDownPayment.trim()) {
+        formData.set("expected_down_payment", expectedDownPayment.trim());
+      }
+
+      const response = await fetch(getApiUrl(`/api/vehicle-requests/${requestId}/closing-audits`), {
+        method: "POST",
+        body: formData,
+      });
+      const payload = (await response.json().catch(() => null)) as { detail?: string; summary?: string } | null;
+      if (!response.ok) {
+        setStatusMessage(payload?.detail ?? "Closing audit failed.");
+        return;
+      }
+
+      setStatusMessage(payload?.summary ?? "Closing paperwork reviewed.");
+      setFile(null);
+      router.refresh();
+    } catch (error) {
+      console.error(error);
+      setStatusMessage("Closing audit failed.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-4 backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6">
+      <div className="mb-5 flex items-center gap-3">
+        <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
+          <FileWarning className="h-5 w-5" />
+        </div>
+        <div>
+          <h2 className="text-xl font-semibold text-white sm:text-2xl">Closing shield</h2>
+          <p className="text-sm text-slate-400">
+            Upload the buyer worksheet, purchase order, or finance paperwork before signature.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-[0.95fr_1.05fr]">
+        <form onSubmit={uploadClosingAudit} className="space-y-4 rounded-[1.35rem] border border-white/10 bg-white/5 p-4">
+          <label className="block space-y-2">
+            <span className="text-sm font-medium text-slate-200">Compare against dealer thread</span>
+            <select
+              value={conversationId}
+              onChange={(event) => setConversationId(event.target.value)}
+              className={inputClassName}
+            >
+              <option value="">Best available request quote</option>
+              {conversations.map((conversation) => (
+                <option key={conversation.id} value={conversation.id}>
+                  {conversation.dealer?.rooftop_name ?? `Conversation ${conversation.id}`}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <InputField label="Expected total due" value={expectedTotalDue} onChange={setExpectedTotalDue} />
+            <InputField label="Expected monthly payment" value={expectedMonthlyPayment} onChange={setExpectedMonthlyPayment} />
+            <InputField label="Expected APR %" value={expectedAprPercent} onChange={setExpectedAprPercent} />
+            <InputField label="Expected term months" value={expectedTermMonths} onChange={setExpectedTermMonths} />
+          </div>
+          <InputField label="Expected down payment" value={expectedDownPayment} onChange={setExpectedDownPayment} />
+
+          <label className="block space-y-2">
+            <span className="text-sm font-medium text-slate-200">Closing document</span>
+            <input
+              type="file"
+              required
+              accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.html,.htm,.eml,text/plain,text/html,application/pdf,message/rfc822,image/png,image/jpeg,image/webp"
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              className={inputClassName}
+            />
+            <p className="text-xs leading-6 text-slate-400">
+              Upload the buyer worksheet, purchase order, menu, finance sheet, or screenshot.
+            </p>
+          </label>
+
+          {statusMessage ? (
+            <div className="rounded-[1.1rem] border border-white/10 bg-black/20 px-4 py-3 text-sm text-slate-200">
+              {statusMessage}
+            </div>
+          ) : null}
+
+          <button
+            type="submit"
+            disabled={isSubmitting || !file}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-[1.15rem] border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/15 px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--brand-teal)]/20 disabled:opacity-50"
+          >
+            {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            {isSubmitting ? "Reviewing paperwork..." : "Run closing audit"}
+          </button>
+        </form>
+
+        <div className="space-y-4">
+          {audits.length === 0 ? (
+            <div className="rounded-[1.35rem] border border-white/10 bg-white/5 px-4 py-5 text-sm leading-7 text-slate-300">
+              No closing paperwork has been reviewed yet. Upload the dealer worksheet or purchase order here before any signature step.
+            </div>
+          ) : (
+            audits.map((audit) => (
+              <article key={audit.id} className="rounded-[1.35rem] border border-white/10 bg-white/5 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-lg font-semibold text-white">{audit.filename ?? "Closing review"}</h3>
+                    <p className="mt-1 text-sm text-slate-400">{audit.summary}</p>
+                  </div>
+                  <span className={audit.material_drift ? dangerBadgeClassName : safeBadgeClassName}>
+                    {audit.material_drift ? "Approval required" : "No material drift"}
+                  </span>
+                </div>
+
+                <div className="mt-4 grid gap-3 text-sm text-slate-300 sm:grid-cols-2">
+                  <p>Uploaded: {formatLocalTime(audit.created_at)}</p>
+                  <p>Latest clean OTD baseline: {formatMoney(audit.latest_quote_clean_otd)}</p>
+                </div>
+
+                <div className="mt-4 space-y-3">
+                  {audit.drift_items.length > 0 ? (
+                    audit.drift_items.map((item) => (
+                      <div key={`${audit.id}-${item.label}`} className="rounded-[1rem] border border-white/10 bg-black/20 px-4 py-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <p className="text-sm font-semibold text-white">{item.label}</p>
+                          <span className={item.severity === "block" ? dangerBadgeClassName : warnBadgeClassName}>
+                            {item.severity}
+                          </span>
+                        </div>
+                        <p className="mt-2 text-sm leading-7 text-slate-300">{item.explanation}</p>
+                        {(item.expected_value || item.observed_value || item.delta_value) ? (
+                          <div className="mt-3 grid gap-2 text-xs uppercase tracking-[0.14em] text-slate-400 sm:grid-cols-3">
+                            <span>Expected: {item.expected_value ?? "--"}</span>
+                            <span>Observed: {item.observed_value ?? "--"}</span>
+                            <span>Delta: {item.delta_value ?? "--"}</span>
+                          </div>
+                        ) : null}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="rounded-[1rem] border border-white/10 bg-black/20 px-4 py-3 text-sm text-slate-300">
+                      {audit.recommended_action}
+                    </div>
+                  )}
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function InputField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block space-y-2">
+      <span className="text-sm font-medium text-slate-200">{label}</span>
+      <input value={value} onChange={(event) => onChange(event.target.value)} className={inputClassName} />
+    </label>
+  );
+}
+
+function formatMoney(value: number | null | undefined) {
+  if (value === null || value === undefined) {
+    return "--";
+  }
+  return `$${value.toLocaleString()}`;
+}
+
+function formatLocalTime(value: string | null) {
+  if (!value) {
+    return "Unknown time";
+  }
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(value));
+  } catch {
+    return value;
+  }
+}
+
+const inputClassName =
+  "w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition file:mr-3 file:rounded-full file:border-0 file:bg-[var(--brand-teal)]/20 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]";
+
+const safeBadgeClassName =
+  "inline-flex rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em] text-emerald-100";
+const warnBadgeClassName =
+  "inline-flex rounded-full border border-amber-300/20 bg-amber-300/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em] text-amber-100";
+const dangerBadgeClassName =
+  "inline-flex rounded-full border border-rose-300/20 bg-rose-300/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em] text-rose-100";

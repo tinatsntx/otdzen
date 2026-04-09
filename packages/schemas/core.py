@@ -383,6 +383,41 @@ class QuoteParseResult(BaseModel):
     is_ambiguous: bool
 
 
+class PublicQuoteAuditTotalsOut(BaseModel):
+    vehicle_price: float | None = None
+    dealer_discount: float = 0
+    manufacturer_incentives: float = 0
+    dealer_addons_total: float = 0
+    doc_fee: float = 0
+    tax: float = 0
+    registration: float = 0
+    other_fees_total: float = 0
+    quoted_otd: float = 0
+    clean_otd: float = 0
+    suspicious_fees_total: float = 0
+    mandatory_fees_total: float = 0
+
+
+class PublicQuoteAuditOut(BaseModel):
+    source_kind: str
+    source_filename: str | None = None
+    vehicle_hint: str | None = None
+    extracted_text_preview: str | None = None
+    parse_confidence: float
+    confidence_label: str
+    comparable_score: float
+    verdict: str
+    summary: str
+    next_step_recommendation: str
+    copyable_reply_subject: str
+    copyable_reply_body: str
+    missing_items: List[str] = Field(default_factory=list)
+    red_flags: List[str] = Field(default_factory=list)
+    suspicious_fee_labels: List[str] = Field(default_factory=list)
+    totals: PublicQuoteAuditTotalsOut
+    parsed_quote: QuoteParseResult
+
+
 class QuoteOut(BaseModel):
     id: int
     vehicle_price: float | None = None
@@ -760,3 +795,31 @@ class AuditEventOut(BaseModel):
     entity_id: str
     payload_json: Dict[str, Any] = Field(default_factory=dict)
     created_at: datetime | None = None
+
+
+class ClosingDriftItemOut(BaseModel):
+    label: str
+    severity: str = "info"
+    explanation: str
+    expected_value: str | None = None
+    observed_value: str | None = None
+    delta_value: str | None = None
+
+
+class ClosingAuditOut(BaseModel):
+    id: str
+    request_id: int
+    conversation_id: int | None = None
+    quote_id: int | None = None
+    artifact_id: str | None = None
+    filename: str | None = None
+    uploaded_by_email: str | None = None
+    created_at: datetime | None = None
+    summary: str
+    recommended_action: str
+    material_drift: bool = False
+    approval_gate_id: int | None = None
+    latest_quote_clean_otd: float | None = None
+    extracted_text_preview: str | None = None
+    detected_terms: Dict[str, Any] = Field(default_factory=dict)
+    drift_items: List[ClosingDriftItemOut] = Field(default_factory=list)

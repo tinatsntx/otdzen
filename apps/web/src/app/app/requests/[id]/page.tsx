@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ArrowLeft, CarFront, ChevronDown, FileStack, Fingerprint, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
 import ArchiveRequestAction from "@/components/ArchiveRequestAction";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
+import ClosingAuditPanel from "@/components/ClosingAuditPanel";
 import ContactDiscoveryAction from "@/components/ContactDiscoveryAction";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import MessageReprocessAction from "@/components/MessageReprocessAction";
@@ -14,6 +15,7 @@ import { fetchApiJson } from "@/lib/server-api";
 import type {
   AuditEventRecord,
   ArtifactRecord,
+  ClosingAuditRecord,
   CompareBoardRow,
   ConversationRecord,
   MessagingHealthRecord,
@@ -98,6 +100,15 @@ async function getRequestActivity(id: string) {
   }
 }
 
+async function getClosingAudits(id: string) {
+  try {
+    return (await fetchApiJson<ClosingAuditRecord[]>(`/api/vehicle-requests/${id}/closing-audits`)) ?? [];
+  } catch (error) {
+    console.error("Failed to fetch closing audits:", error);
+    return [];
+  }
+}
+
 async function getMessagingHealth() {
   try {
     return await fetchApiJson<MessagingHealthRecord>("/api/admin/messaging/health");
@@ -113,7 +124,7 @@ export default async function RequestDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [request, conversations, artifacts, compareTable, strategy, pricePlan, coverage, activity, messagingHealth] = await Promise.all([
+  const [request, conversations, artifacts, compareTable, strategy, pricePlan, coverage, activity, messagingHealth, closingAudits] = await Promise.all([
     getRequestDetail(id),
     getRequestConversations(id),
     getRequestArtifacts(id),
@@ -123,6 +134,7 @@ export default async function RequestDetailPage({
     getRequestCoverage(id),
     getRequestActivity(id),
     getMessagingHealth(),
+    getClosingAudits(id),
   ]);
 
   if (!request) {
@@ -325,6 +337,8 @@ export default async function RequestDetailPage({
           <StrategyDetailsDisclosure strategy={strategy} compareTable={compareTable} request={request} pricePlan={pricePlan} />
         </section>
       ) : null}
+
+      <ClosingAuditPanel requestId={request.id} conversations={visibleConversations} audits={closingAudits} />
 
       <div className="grid grid-cols-1 gap-8 xl:grid-cols-[1.65fr_0.95fr]">
         <div className="space-y-8">

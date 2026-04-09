@@ -7,7 +7,7 @@ const marketingLinks = [
   { href: "/#product", label: "Product", match: "home" },
   { href: "/#how-it-works", label: "How it works", match: "home" },
   { href: "/#pricing", label: "Pricing", match: "home" },
-  { href: "/#trust", label: "Trust", match: "home" },
+  { href: "/trust", label: "Trust Center", match: "home" },
   { href: "/articles", label: "Articles", match: "articles" },
 ] as const;
 
@@ -43,8 +43,8 @@ export function MarketingHeader({
           >
             Articles
           </Link>
-          <ButtonLink href="/auth?next=/app/requests/new" size="sm">
-            Upload
+          <ButtonLink href="/audit" size="sm">
+            Audit quote
           </ButtonLink>
         </div>
 
@@ -71,7 +71,7 @@ export function MarketingHeader({
           >
             Sign in
           </Link>
-          <ButtonLink href="/auth?next=/app/requests/new" size="sm">
+          <ButtonLink href="/audit" size="sm">
             Upload my quote
           </ButtonLink>
         </nav>

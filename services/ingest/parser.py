@@ -43,6 +43,23 @@ ADDON_LABELS = (
     "coating",
 )
 TRUTHY_ENV_VALUES = {"1", "true", "yes", "on"}
+SEGMENT_START_LABELS = tuple(
+    sorted(
+        {
+            *PRICE_LABELS,
+            *DISCOUNT_LABELS,
+            *INCENTIVE_LABELS,
+            *DOC_LABELS,
+            *TAX_LABELS,
+            *REGISTRATION_LABELS,
+            *ADDON_LABELS,
+            "out the door",
+            "otd",
+        },
+        key=len,
+        reverse=True,
+    )
+)
 
 
 @dataclass
@@ -64,8 +81,42 @@ def _normalize_lines(raw_text: str) -> list[str]:
     lines: list[str] = []
     for chunk in chunks:
         parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9$])", chunk.strip())
-        lines.extend(part.strip() for part in parts if part.strip())
+        for part in parts:
+            dense_part = part.strip()
+            if not dense_part:
+                continue
+            lines.extend(_split_dense_quote_segment(dense_part))
     return lines
+
+
+def _starts_with_segment_label(text: str) -> bool:
+    lowered = text.strip().lower()
+    return any(lowered.startswith(label) for label in SEGMENT_START_LABELS)
+
+
+def _split_dense_quote_segment(text: str) -> list[str]:
+    matches = list(MONEY_PATTERN.finditer(text))
+    if len(matches) <= 1:
+        return [text]
+
+    segments: list[str] = []
+    cursor = 0
+
+    for match in matches[:-1]:
+        remainder = text[match.end() :]
+        trimmed_remainder = remainder.lstrip()
+        if not trimmed_remainder or not _starts_with_segment_label(trimmed_remainder):
+            continue
+
+        segment = text[cursor : match.end()].strip()
+        if segment:
+            segments.append(segment)
+        cursor = len(text) - len(trimmed_remainder)
+
+    tail = text[cursor:].strip()
+    if tail:
+        segments.append(tail)
+    return segments or [text]
 
 
 def _extract_amounts(text: str) -> list[float]:
@@ -74,11 +125,20 @@ def _extract_amounts(text: str) -> list[float]:
 
 def _first_contextual_amount(text: str, labels: Iterable[str]) -> float | None:
     lowered = text.lower()
-    if not any(label in lowered for label in labels):
-        return None
-
-    amounts = _extract_amounts(text)
-    return amounts[0] if amounts else None
+    for label in labels:
+        index = lowered.find(label)
+        if index < 0:
+            continue
+        # Prefer the first amount that appears after the matched label so
+        # single-line quotes do not treat model years or trim numbers as prices.
+        amounts = _extract_amounts(text[index : index + 160])
+        if amounts:
+            return amounts[0]
+        # Some dealers write the amount before the label, e.g. "$1,000 dealer discount".
+        before_match = re.search(r"\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)\s*$", text[max(0, index - 40) : index])
+        if before_match:
+            return _parse_money(before_match.group(1))
+    return None
 
 
 def _is_suspicious_addon(label: str) -> bool:

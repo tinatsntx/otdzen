@@ -301,6 +301,42 @@ DEALER_TAG_DEFINITIONS: dict[str, DealerTagDefinition] = {
         internal_action="Mark quote non-clean; show the mandatory-package warning in the leaderboard.",
         reply_priority=95,
     ),
+    "closing_drift_detected": DealerTagDefinition(
+        board_square="CLOSING DRIFT",
+        tag_id="closing_drift_detected",
+        email_applicability="secondary",
+        category="friction",
+        auto_apply_threshold=1.1,
+        recommended_next_reply=(
+            "The closing paperwork no longer matches the written offer. Please send corrected final paperwork or a revised written OTD that explains each changed term."
+        ),
+        internal_action="Lower dealer trust for future routing and require explicit buyer approval before signature.",
+        reply_priority=0,
+    ),
+    "closing_add_on_insertion": DealerTagDefinition(
+        board_square="CLOSING ADD ONS",
+        tag_id="closing_add_on_insertion",
+        email_applicability="secondary",
+        category="add_on_pressure",
+        auto_apply_threshold=1.1,
+        recommended_next_reply=(
+            "The closing paperwork introduced dealer-controlled products. Remove them or resend the final written OTD with each item separately approved."
+        ),
+        internal_action="Persist as a dealer truth signal and penalize the dealer in future routing/ranking.",
+        reply_priority=0,
+    ),
+    "cash_buyer_finance_switch": DealerTagDefinition(
+        board_square="CASH TO FINANCE SWITCH",
+        tag_id="cash_buyer_finance_switch",
+        email_applicability="secondary",
+        category="qualification",
+        auto_apply_threshold=1.1,
+        recommended_next_reply=(
+            "This request is cash. Remove finance terms from the closing paperwork or explain the change in writing before the buyer signs anything."
+        ),
+        internal_action="Persist as a truth signal and require contract approval review before closing.",
+        reply_priority=0,
+    ),
     "blind_transfer_or_wrong_owner": DealerTagDefinition(
         board_square="Blind TRANSFER",
         tag_id="blind_transfer_or_wrong_owner",

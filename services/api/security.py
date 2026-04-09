@@ -11,6 +11,7 @@ from starlette.responses import JSONResponse, Response
 
 
 PUBLIC_PATHS = {"/health"}
+PUBLIC_API_PREFIXES = ("/api/public/",)
 WEBHOOK_PATHS = {
     "/api/webhooks/inbound-email",
     "/api/webhooks/sendgrid/events",
@@ -129,7 +130,7 @@ class ApiAccessMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: Callable[[Request], Response]) -> Response:
         path = request.url.path
 
-        if path in PUBLIC_PATHS:
+        if path in PUBLIC_PATHS or path.startswith(PUBLIC_API_PREFIXES):
             return await call_next(request)
 
         if request.method == "OPTIONS":

@@ -66,6 +66,71 @@ pnpm --dir apps/web dev
 .\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
+## Public quote audit and trust center
+
+Wave 2 adds a real pre-auth buyer wedge on the public site:
+
+- `GET /audit` hosts the public quote teardown flow
+- `GET /trust` hosts the Trust Center
+- homepage CTA `Upload my quote` now routes to `/audit`
+
+The public quote audit accepts:
+
+- pasted dealer email or quote text
+- uploaded PDF
+- uploaded screenshot or image
+- uploaded `.eml`
+
+The API route is:
+
+- `POST /api/public/quote-audit`
+
+The audit response returns:
+
+- normalized vehicle hint when resolvable
+- parsed sale price / discount / incentive / taxes / registration / fees
+- quoted OTD and clean OTD
+- suspicious fee labels and red flags
+- parse confidence plus comparable score
+- a buyer-facing verdict and next-step recommendation
+- a copyable dealer clarification reply
+
+Image uploads can use OpenAI OCR when `OPENAI_API_KEY` is present. Override the OCR model with:
+
+- `OTDZEN_VISION_MODEL=gpt-5-mini`
+
+Local smoke test:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/public/quote-audit \
+  -F "raw_text=2026 Lexus LX 600 Luxury sale price \$116,950 paint protection package \$1,995 doc fee \$225 tax \$7,600 registration \$225 OTD \$127,000"
+```
+
+## Closing shield
+
+OTDZEN can now audit closing paperwork against the negotiated quote on the request detail page.
+
+The API routes are:
+
+- `GET /api/vehicle-requests/:id/closing-audits`
+- `POST /api/vehicle-requests/:id/closing-audits`
+
+Supported first-pass paperwork:
+
+- buyer's order
+- retail installment contract / RISC
+- lease worksheet or similar closing summary
+
+The closing audit currently flags:
+
+- total due drift
+- APR / term / monthly payment drift
+- down payment drift
+- finance terms appearing on a cash deal
+- add-on insertion at close
+
+Material drift automatically opens a contract approval gate for the buyer.
+
 ## Mail providers
 
 OTDZEN now routes outbound and inbound mail through a provider facade:
@@ -315,6 +380,9 @@ Production worker rollout:
 - `POST /twilio/voice/inbound`
 - `POST /twilio/voice/fallback`
 - `POST /twilio/voice/status`
+- `POST /api/public/quote-audit`
+- `GET /api/vehicle-requests/:id/closing-audits`
+- `POST /api/vehicle-requests/:id/closing-audits`
 - `GET /api/admin/messaging/health`
 - `POST /api/admin/messaging/reprocess-inbound/:messageId`
 
@@ -324,6 +392,12 @@ Focused messaging coverage:
 
 ```bash
 .\.venv\Scripts\python.exe -m pytest -q test_messaging_stack.py test_buyer_strategy_and_policy.py test_api_security.py test_webform_and_sms_bridge.py test_contact_discovery.py test_contact_discovery_playwright_fixtures.py
+```
+
+Wave 2 public-audit and closing-shield coverage:
+
+```bash
+.\.venv\Scripts\python.exe -m pytest -q test_parse.py test_api_security.py test_public_quote_and_closing_audit.py
 ```
 
 ## Manual setup still required

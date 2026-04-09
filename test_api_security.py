@@ -61,6 +61,21 @@ def test_api_routes_allow_internal_key(monkeypatch):
         app.dependency_overrides.clear()
 
 
+def test_public_quote_audit_route_is_public(monkeypatch):
+    monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+
+    client = _client()
+    response = client.post(
+        "/api/public/quote-audit",
+        data={"raw_text": "2026 Lexus LX 600 Luxury sale price $116,950 doc fee $225 tax $8,100 registration $425 OTD $125,700"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["totals"]["quoted_otd"] == 125700
+    assert payload["verdict"] in {"clean_enough", "flagged", "needs_clarification"}
+
+
 def test_webhook_requires_secret_when_configured(monkeypatch):
     monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
     monkeypatch.setenv("OTDZEN_INBOUND_WEBHOOK_SECRET", "webhooksecret")

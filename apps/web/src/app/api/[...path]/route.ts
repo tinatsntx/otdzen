@@ -4,8 +4,10 @@ import { buildUpstreamHeaders, getUpstreamBaseUrl } from "@/lib/api-proxy";
 export const dynamic = "force-dynamic";
 
 const ALLOWED_POST_PROXY_PATHS = [
+  /^public\/quote-audit$/,
   /^vehicle-requests$/,
   /^vehicle-requests\/\d+\/search-area$/,
+  /^vehicle-requests\/\d+\/closing-audits$/,
   /^conversations\/bootstrap$/,
   /^uploads$/,
   /^approvals\/\d+\/resolve$/,
@@ -30,6 +32,7 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^audit-events$/,
   /^buyers$/,
   /^conversations\/\d+$/,
+  /^vehicle-requests\/\d+\/closing-audits$/,
   /^vehicle-requests\/\d+\/price-plan$/,
   /^vehicle-requests\/\d+\/coverage$/,
   /^contact-discovery\/\d+$/,

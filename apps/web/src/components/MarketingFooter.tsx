@@ -16,8 +16,11 @@ export function MarketingFooter() {
           <Link href="/#pricing" className="transition hover:text-[var(--brand-navy)]">
             Pricing
           </Link>
-          <Link href="/#trust" className="transition hover:text-[var(--brand-navy)]">
-            Trust
+          <Link href="/trust" className="transition hover:text-[var(--brand-navy)]">
+            Trust Center
+          </Link>
+          <Link href="/audit" className="transition hover:text-[var(--brand-navy)]">
+            Free quote audit
           </Link>
           <Link href="/articles" className="transition hover:text-[var(--brand-navy)]">
             Articles

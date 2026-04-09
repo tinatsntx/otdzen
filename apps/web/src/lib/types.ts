@@ -22,6 +22,7 @@ export interface VehicleRequestSummary {
   option_constraints: string[];
   target_otd: number;
   msrp_cap: number;
+  walk_away_otd?: number | null;
   finance_mode: FinanceMode;
   radius_miles: number;
   notes?: string | null;
@@ -425,4 +426,82 @@ export interface RequestPricePlanResponse {
     explanation: string[];
   } | null;
   explanation: string[];
+}
+
+export interface PublicQuoteAuditTotals {
+  vehicle_price: number | null;
+  dealer_discount: number;
+  manufacturer_incentives: number;
+  dealer_addons_total: number;
+  doc_fee: number;
+  tax: number;
+  registration: number;
+  other_fees_total: number;
+  quoted_otd: number;
+  clean_otd: number;
+  suspicious_fees_total: number;
+  mandatory_fees_total: number;
+}
+
+export interface PublicQuoteAuditResponse {
+  source_kind: string;
+  source_filename: string | null;
+  vehicle_hint: string | null;
+  extracted_text_preview: string | null;
+  parse_confidence: number;
+  confidence_label: string;
+  comparable_score: number;
+  verdict: string;
+  summary: string;
+  next_step_recommendation: string;
+  copyable_reply_subject: string;
+  copyable_reply_body: string;
+  missing_items: string[];
+  red_flags: string[];
+  suspicious_fee_labels: string[];
+  totals: PublicQuoteAuditTotals;
+  parsed_quote: {
+    comparable_score: number;
+    parse_confidence: number;
+    out_the_door_total: number;
+    vehicle_price: number | null;
+    dealer_discount: number;
+    manufacturer_incentives: number;
+    fees: Array<{
+      type: string;
+      label: string;
+      amount: number;
+      is_mandatory: boolean;
+      is_suspicious: boolean;
+    }>;
+    is_ambiguous: boolean;
+  };
+}
+
+export interface ClosingAuditDriftItem {
+  label: string;
+  severity: string;
+  explanation: string;
+  expected_value: string | null;
+  observed_value: string | null;
+  delta_value: string | null;
+}
+
+export interface ClosingAuditRecord {
+  id: string;
+  request_id: number;
+  conversation_id: number | null;
+  quote_id: number | null;
+  artifact_id: string | null;
+  filename: string | null;
+  uploaded_by_email: string | null;
+  created_at: string | null;
+  summary: string;
+  recommended_action: string;
+  material_drift: boolean;
+  approval_gate_id: number | null;
+  latest_quote_clean_otd: number | null;
+  extracted_text_preview: string | null;
+  detected_terms: Record<string, unknown>;
+  drift_items: ClosingAuditDriftItem[];
 }
