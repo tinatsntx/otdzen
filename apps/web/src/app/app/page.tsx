@@ -151,7 +151,7 @@ function BuyerDashboard({
         ]}
       />
 
-      <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
+      <div className="grid gap-6 2xl:grid-cols-[1.15fr_0.85fr]">
         <Surface tone="default" padding="lg">
           <SectionHeader
             eyebrow="Mission control"
@@ -159,7 +159,7 @@ function BuyerDashboard({
             description="OTDZEN keeps the active request, negotiation progress, and the next buyer decision in one place instead of spreading them across dealer emails."
           />
           {featuredRequest ? (
-            <div className="mt-8 grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
+            <div className="mt-8 grid gap-4 2xl:grid-cols-[1.15fr_0.85fr]">
               <Surface tone="muted" padding="md" className="rounded-[1.5rem]">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
                   Best offer summary
@@ -170,7 +170,7 @@ function BuyerDashboard({
                 <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">
                   {formatRequestSearchArea(featuredRequest) ?? "Search area not set"} • {featuredRequest.finance_mode}
                 </p>
-                <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="mt-6 grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-3">
                   <MetricCard
                     label="Target OTD"
                     value={formatMoney(featuredRequest.target_otd)}
@@ -253,7 +253,7 @@ function BuyerDashboard({
         </Surface>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
+      <div className="grid gap-6 2xl:grid-cols-[1.2fr_0.8fr]">
         <Surface tone="default" padding="lg">
           <SectionHeader
             eyebrow="Requests"
@@ -365,14 +365,14 @@ function OperatorDashboard({
         ]}
       />
 
-      <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
+      <div className="grid gap-6 2xl:grid-cols-[1.15fr_0.85fr]">
         <Surface tone="default" padding="lg">
           <SectionHeader
             eyebrow="Overview"
             title="Current operations focus"
             description="Staff mode emphasizes coverage, request health, and approval bottlenecks without using the consumer-facing marketing language."
           />
-          <div className="mt-8 grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
+          <div className="mt-8 grid gap-4 2xl:grid-cols-[1.15fr_0.85fr]">
             <Surface tone="muted" padding="md" className="rounded-[1.5rem]">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
                 Queue summary
@@ -429,7 +429,7 @@ function OperatorDashboard({
         </Surface>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
+      <div className="grid gap-6 2xl:grid-cols-[1.15fr_0.85fr]">
         <Surface tone="default" padding="lg">
           <SectionHeader
             eyebrow="Requests"
@@ -550,7 +550,7 @@ function RequestCard({
         </div>
       </div>
 
-      <div className="mt-6 grid gap-3 md:grid-cols-3">
+      <div className="mt-6 grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-3">
         <MetricCard
           label="Dealers active"
           value={`${request.dealers_contacted || 0}`}
@@ -590,11 +590,11 @@ function MetricCard({
   detail: string;
 }) {
   return (
-    <div className="rounded-[1.25rem] border border-[var(--border-soft)] bg-white px-4 py-4">
-      <p className="text-[0.72rem] font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
+    <div className="flex h-full min-w-0 flex-col rounded-[1.25rem] border border-[var(--border-soft)] bg-white px-4 py-4">
+      <p className="text-[0.72rem] font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
         {label}
       </p>
-      <p className="mt-3 text-xl font-semibold text-[var(--brand-navy)]">{value}</p>
+      <p className="mt-3 break-words text-xl font-semibold leading-tight text-[var(--brand-navy)]">{value}</p>
       <p className="mt-2 text-sm leading-6 text-[var(--brand-slate)]">{detail}</p>
     </div>
   );
