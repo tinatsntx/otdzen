@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Copy, FileUp, Loader2, ShieldAlert } from "lucide-react";
-import { getApiUrl } from "@/lib/api";
+import { getPublicApiUrl } from "@/lib/api";
 import type { PublicQuoteAuditResponse } from "@/lib/types";
 
 export default function PublicQuoteAuditWorkbench() {
@@ -33,7 +33,7 @@ export default function PublicQuoteAuditWorkbench() {
         formData.set("file", file);
       }
 
-      const response = await fetch(getApiUrl("/api/public/quote-audit"), {
+      const response = await fetch(getPublicApiUrl("/api/public/quote-audit"), {
         method: "POST",
         body: formData,
       });

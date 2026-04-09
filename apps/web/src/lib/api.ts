@@ -12,3 +12,12 @@ export function getApiUrl(path: string): string {
 
   return `${baseUrl}${path}`;
 }
+
+export function getPublicApiUrl(path: string): string {
+  const publicBaseUrl =
+    process.env.NEXT_PUBLIC_OTDZEN_API_URL ??
+    process.env.OTDZEN_API_URL ??
+    DEFAULT_API_BASE_URL;
+
+  return `${publicBaseUrl}${path}`;
+}
