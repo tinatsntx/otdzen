@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   BadgeCheck,
+  KeyRound,
   LockKeyhole,
   MessagesSquare,
   ShieldCheck,
@@ -394,6 +395,17 @@ export default async function LandingPage() {
       </main>
 
       <MarketingFooter />
+      <div className="mx-auto flex max-w-[80rem] justify-end px-4 pb-3 pt-2 sm:px-6 lg:px-8">
+        <Link
+          href="/access?next=/app"
+          aria-label="Operator access"
+          title="Operator access"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[color:rgba(99,114,139,0.34)] transition hover:text-[color:rgba(12,21,48,0.68)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-teal)]"
+        >
+          <KeyRound className="h-3.5 w-3.5" />
+          <span className="sr-only">Operator access</span>
+        </Link>
+      </div>
     </div>
   );
 }
