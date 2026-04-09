@@ -135,7 +135,7 @@ services:
       - key: TWILIO_MASKED_NUMBER_POOL
         sync: false
       - key: TWILIO_WEBHOOK_BASE_URL
-        value: https://api.otdzen.com
+        value: https://api.otdzen.app
       - key: TWILIO_VALIDATE_SIGNATURE
         value: "true"
       - key: OPENAI_API_KEY
@@ -276,7 +276,7 @@ services:
       - key: TWILIO_MASKED_NUMBER_POOL
         sync: false
       - key: TWILIO_WEBHOOK_BASE_URL
-        value: https://api.otdzen.com
+        value: https://api.otdzen.app
       - key: TWILIO_VALIDATE_SIGNATURE
         value: "true"
       - key: OPENAI_API_KEY

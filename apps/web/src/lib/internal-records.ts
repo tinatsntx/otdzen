@@ -14,7 +14,7 @@ export function isInternalDealerRecord(record: DealerLike): boolean {
     haystack.includes("synthetic") ||
     haystack.includes("codex verification") ||
     haystack.includes(".invalid") ||
-    haystack.includes(" test ")
+    containsTestMarker(haystack)
   );
 }
 
@@ -27,7 +27,8 @@ export function isInternalBuyerRecord(record: BuyerLike): boolean {
     email.includes("codex-check") ||
     email.includes("demo") ||
     legalName.includes("demo buyer") ||
-    legalName.includes("codex verification")
+    legalName.includes("codex verification") ||
+    legalName.includes("synthetic")
   );
 }
 
@@ -37,4 +38,9 @@ export function isInternalRequestRecord(record: RequestLike): boolean {
   }
   const haystack = [record.make, record.model, record.trim].join(" ").toLowerCase();
   return haystack.includes("codex verification") || haystack.includes("synthetic");
+}
+
+function containsTestMarker(value: string) {
+  const padded = ` ${value} `;
+  return padded.includes(" test ") || padded.includes(" demo ") || padded.includes(" mock ");
 }

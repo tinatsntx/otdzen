@@ -188,25 +188,25 @@ Messaging:
 
 - Messaging Service: `OTDZEN Production Messaging`
 - Configure with: `Webhook`
-- A message comes in: `https://api.otdzen.com/twilio/sms/inbound`
+- A message comes in: `https://api.otdzen.app/twilio/sms/inbound`
   - method: `POST`
-- Primary handler fails: `https://api.otdzen.com/twilio/sms/fallback`
+- Primary handler fails: `https://api.otdzen.app/twilio/sms/fallback`
   - method: `POST`
-- Status callback: `https://api.otdzen.com/twilio/sms/status`
+- Status callback: `https://api.otdzen.app/twilio/sms/status`
   - method: `POST`
 
 Voice:
 
-- A call comes in: `https://api.otdzen.com/twilio/voice/inbound`
+- A call comes in: `https://api.otdzen.app/twilio/voice/inbound`
   - method: `POST`
-- Primary handler fails: `https://api.otdzen.com/twilio/voice/fallback`
+- Primary handler fails: `https://api.otdzen.app/twilio/voice/fallback`
   - method: `POST`
-- Call status changes: `https://api.otdzen.com/twilio/voice/status`
+- Call status changes: `https://api.otdzen.app/twilio/voice/status`
   - method: `POST`
 
 Recommended production env values:
 
-- `TWILIO_WEBHOOK_BASE_URL=https://api.otdzen.com`
+- `TWILIO_WEBHOOK_BASE_URL=https://api.otdzen.app`
 - `TWILIO_VALIDATE_SIGNATURE=true`
 - `TWILIO_PHONE_NUMBER=<your OTDZEN Twilio number>`
 - `TWILIO_MESSAGING_SERVICE_SID=<your OTDZEN Production Messaging SID>`
