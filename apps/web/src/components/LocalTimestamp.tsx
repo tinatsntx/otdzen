@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 type LocalTimestampProps = {
   value: string | null;
@@ -48,11 +48,16 @@ export default function LocalTimestamp({
   className,
   includeTimeZone = true,
 }: LocalTimestampProps) {
-  const [clientLabel, setClientLabel] = useState<string | null>(null);
-
-  useEffect(() => {
-    setClientLabel(formatTimestamp(value, { fallback, includeTimeZone }));
-  }, [fallback, includeTimeZone, value]);
+  const label = useSyncExternalStore(
+    subscribeToTimezone,
+    () => formatTimestamp(value, { fallback, includeTimeZone }),
+    () =>
+      formatTimestamp(value, {
+        fallback,
+        includeTimeZone,
+        timeZone: "UTC",
+      }),
+  );
 
   if (!value) {
     return <span className={className}>{fallback}</span>;
@@ -63,12 +68,6 @@ export default function LocalTimestamp({
     return <span className={className}>{value}</span>;
   }
 
-  const serverLabel = formatTimestamp(value, {
-    fallback,
-    includeTimeZone,
-    timeZone: "UTC",
-  });
-
   return (
     <time
       className={className}
@@ -76,7 +75,11 @@ export default function LocalTimestamp({
       suppressHydrationWarning
       title={parsed.toISOString()}
     >
-      {clientLabel ?? serverLabel}
+      {label}
     </time>
   );
+}
+
+function subscribeToTimezone() {
+  return () => {};
 }

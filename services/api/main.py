@@ -8,6 +8,7 @@ from email.parser import BytesParser
 import json
 import logging
 import os
+import re
 import secrets
 from typing import Any
 
@@ -123,6 +124,12 @@ from services.ingest.parser import (
     parse_quote_text,
 )
 from services.ingest.public_audit import build_public_quote_audit
+from services.ingest.public_audit_store import (
+    attach_public_audit_to_request,
+    build_public_audit_session_id,
+    load_public_audit_snapshot,
+    persist_public_audit_artifact,
+)
 from services.ingest.persistence import persist_quote_parse
 from services.ingest.quote_review import (
     determine_missing_quote_items,
@@ -3390,10 +3397,20 @@ async def create_vehicle_request(
             detail="Selected model is not a current supported offering for this make and model year",
         )
 
+    existing_public_audit = None
+    if req.public_audit_session_id:
+        existing_public_audit = await load_public_audit_snapshot(
+            db,
+            session_id=req.public_audit_session_id,
+        )
+        if existing_public_audit is None:
+            raise HTTPException(status_code=400, detail="Public audit session could not be imported")
+
     db_request = VehicleRequest(
         **req.model_dump(
             exclude={
                 "buyer_id",
+                "public_audit_session_id",
                 "purchase_state",
                 "search_city",
                 "registration_state",
@@ -3414,6 +3431,28 @@ async def create_vehicle_request(
     db.add(db_request)
     await db.flush()
 
+    imported_public_audit = None
+    if req.public_audit_session_id:
+        imported_public_audit = await attach_public_audit_to_request(
+            db,
+            session_id=req.public_audit_session_id,
+            vehicle_request=db_request,
+        )
+        if imported_public_audit is None:
+            imported_public_audit = existing_public_audit
+        await record_audit_event(
+            db,
+            actor_type="buyer",
+            actor_id=str(buyer_record.id),
+            event_type="public_audit.imported_to_workspace",
+            entity_type="public_audit_session",
+            entity_id=req.public_audit_session_id,
+            payload={
+                "vehicle_request_id": db_request.id,
+                "buyer_id": buyer_record.id,
+            },
+        )
+
     bootstrapped_count = await source_dealers_for_request(db_request, db)
     await record_request_audit_event(
         db,
@@ -3429,6 +3468,8 @@ async def create_vehicle_request(
             "model": db_request.model,
             "trim": db_request.trim,
             "target_otd": db_request.target_otd,
+            "public_audit_session_id": req.public_audit_session_id,
+            "public_audit_imported": imported_public_audit is not None,
         },
     )
     await db.commit()
@@ -5320,13 +5361,30 @@ async def parse_quote(req: ParseRequest) -> QuoteParseResult:
 
 @app.post("/api/public/quote-audit", response_model=PublicQuoteAuditOut)
 async def public_quote_audit(
+    request: Request,
     raw_text: str | None = Form(default=None),
     vehicle_hint: str | None = Form(default=None),
     file: UploadFile | None = File(default=None),
+    db: AsyncSession = Depends(get_db),
 ) -> PublicQuoteAuditOut:
     extracted_parts: list[str] = []
     source_kind = "text"
     source_filename: str | None = None
+    artifact_id: str | None = None
+    session_id = build_public_audit_session_id()
+
+    await record_audit_event(
+        db,
+        actor_type="system",
+        actor_id=request.client.host if request.client else "public",
+        event_type="public_audit.started",
+        entity_type="public_audit_session",
+        entity_id=session_id,
+        payload={
+            "source_kind": source_kind,
+            "vehicle_hint": vehicle_hint,
+        },
+    )
 
     if file is not None:
         file_bytes = await file.read()
@@ -5342,6 +5400,23 @@ async def public_quote_audit(
         )
         source_filename = prepared.filename
         source_kind = prepared.content_type or "file"
+        artifact = await persist_public_audit_artifact(db, prepared=prepared)
+        artifact_id = artifact.id
+        await record_audit_event(
+            db,
+            actor_type="system",
+            actor_id=request.client.host if request.client else "public",
+            event_type="public_audit.artifact_uploaded",
+            entity_type="public_audit_session",
+            entity_id=session_id,
+            payload={
+                "artifact_id": artifact.id,
+                "filename": artifact.filename,
+                "content_type": artifact.content_type,
+                "size_bytes": artifact.size_bytes,
+                "sha256": artifact.sha256,
+            },
+        )
         if prepared.extracted_text:
             extracted_parts.append(prepared.extracted_text)
 
@@ -5355,12 +5430,156 @@ async def public_quote_audit(
             detail="Paste quote text or upload a PDF, screenshot, EML, HTML, or text file.",
         )
 
-    return await build_public_quote_audit(
+    audit = await build_public_quote_audit(
         raw_text=combined_text,
         source_kind=source_kind,
         source_filename=source_filename,
         vehicle_hint=vehicle_hint,
+        audit_session_id=session_id,
     )
+    snapshot_payload = audit.model_dump(mode="json")
+    parse_event_type = (
+        "public_audit.parse_low_confidence"
+        if audit.confidence.tier == "low"
+        else "public_audit.parse_succeeded"
+    )
+    await record_audit_event(
+        db,
+        actor_type="system",
+        actor_id=request.client.host if request.client else "public",
+        event_type=parse_event_type,
+        entity_type="public_audit_session",
+        entity_id=session_id,
+        payload={
+            "artifact_id": artifact_id,
+            "snapshot": snapshot_payload,
+        },
+    )
+    await record_audit_event(
+        db,
+        actor_type="system",
+        actor_id=request.client.host if request.client else "public",
+        event_type="public_audit.reply_generated",
+        entity_type="public_audit_session",
+        entity_id=session_id,
+        payload={
+            "artifact_id": artifact_id,
+            "reply_subject": audit.recommended_reply.subject,
+        },
+    )
+    if audit.clarification is not None:
+        await record_audit_event(
+            db,
+            actor_type="system",
+            actor_id=request.client.host if request.client else "public",
+            event_type="public_audit.clarification_requested",
+            entity_type="public_audit_session",
+            entity_id=session_id,
+            payload={
+                "artifact_id": artifact_id,
+                "question": audit.clarification.question,
+                "fields_blocked": audit.clarification.fields_blocked,
+            },
+        )
+
+    dealer_signal_key = (
+        re.sub(r"[^a-z0-9]+", "-", audit.dealer_name.lower()).strip("-")
+        if audit.dealer_name
+        else None
+    )
+    if dealer_signal_key:
+        if audit.totals.doc_fee:
+            await record_audit_event(
+                db,
+                actor_type="system",
+                actor_id=request.client.host if request.client else "public",
+                event_type="dealer_signal.doc_fee_observed",
+                entity_type="dealer_signal",
+                entity_id=dealer_signal_key,
+                payload={
+                    "dealer_name": audit.dealer_name,
+                    "session_id": session_id,
+                    "doc_fee": audit.totals.doc_fee,
+                    "vehicle_hint": audit.vehicle_hint,
+                },
+            )
+        for add_on in audit.add_ons:
+            await record_audit_event(
+                db,
+                actor_type="system",
+                actor_id=request.client.host if request.client else "public",
+                event_type="dealer_signal.add_on_observed",
+                entity_type="dealer_signal",
+                entity_id=dealer_signal_key,
+                payload={
+                    "dealer_name": audit.dealer_name,
+                    "session_id": session_id,
+                    "label": add_on.label,
+                    "amount": add_on.amount,
+                    "mandatory": add_on.is_mandatory,
+                    "suspicious": add_on.is_suspicious,
+                    "vehicle_hint": audit.vehicle_hint,
+                },
+            )
+        if any(flag.code == "finance_condition" for flag in audit.suspicious_flags):
+            await record_audit_event(
+                db,
+                actor_type="system",
+                actor_id=request.client.host if request.client else "public",
+                event_type="dealer_signal.finance_condition_flagged",
+                entity_type="dealer_signal",
+                entity_id=dealer_signal_key,
+                payload={
+                    "dealer_name": audit.dealer_name,
+                    "session_id": session_id,
+                    "vehicle_hint": audit.vehicle_hint,
+                },
+            )
+        if audit.missing_lines:
+            await record_audit_event(
+                db,
+                actor_type="system",
+                actor_id=request.client.host if request.client else "public",
+                event_type="dealer_signal.quote_incomplete",
+                entity_type="dealer_signal",
+                entity_id=dealer_signal_key,
+                payload={
+                    "dealer_name": audit.dealer_name,
+                    "session_id": session_id,
+                    "missing_fields": [item.field for item in audit.missing_lines],
+                    "vehicle_hint": audit.vehicle_hint,
+                },
+            )
+        if audit.clean_otd is not None and not audit.suspicious_flags:
+            await record_audit_event(
+                db,
+                actor_type="system",
+                actor_id=request.client.host if request.client else "public",
+                event_type="dealer_signal.clean_quote_observed",
+                entity_type="dealer_signal",
+                entity_id=dealer_signal_key,
+                payload={
+                    "dealer_name": audit.dealer_name,
+                    "session_id": session_id,
+                    "clean_otd": audit.clean_otd,
+                    "quoted_otd": audit.quoted_otd,
+                    "vehicle_hint": audit.vehicle_hint,
+                },
+            )
+
+    await db.commit()
+    return audit
+
+
+@app.get("/api/public/quote-audit/{session_id}", response_model=PublicQuoteAuditOut)
+async def get_public_quote_audit(
+    session_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> PublicQuoteAuditOut:
+    audit = await load_public_audit_snapshot(db, session_id=session_id)
+    if audit is None:
+        raise HTTPException(status_code=404, detail="Public audit session not found")
+    return audit
 
 
 @app.post("/api/operator-auth/login")

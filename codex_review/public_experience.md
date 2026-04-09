@@ -29,7 +29,19 @@ The product framing is much stronger than “AI negotiates for you.” It leans 
 
 That is the right narrative territory.
 
-### 3. Content foundation
+### 3. The public quote audit is now a real entry product
+
+The public `/audit` route is no longer just copy. It now returns:
+
+- normalized economics
+- quoted OTD vs clean OTD when the math is grounded
+- suspicious fee and add-on flags
+- confidence with reasons
+- targeted clarification when the quote is too incomplete
+- a copyable recommended reply
+- an import path into the buyer workspace
+
+### 4. Content foundation
 
 The article set is genuinely useful and aligned with the product thesis. For example:
 
@@ -37,45 +49,19 @@ The article set is genuinely useful and aligned with the product thesis. For exa
 
 The content already points toward a deeper trust moat.
 
-## What Slows First Value
+## What Still Needs Tightening
 
-### 1. The best obvious tool is not the first thing a visitor can use
+### 1. Closing-stage protection is still the next obvious trust unlock
 
-Observed behavior:
+The public audit now proves value early, but the product still gets weaker again near buyer paperwork and signing.
 
-- `https://otdzen.app/requests/new` redirects to buyer auth
+### 2. Dealer truth remains backend-first
 
-Implication:
+Dealer signal events are now persisted from public audits, but the compounding dealer reputation layer is still not a first-class product surface.
 
-- a user cannot immediately test the product with the thing they most likely already have: a dealer quote
+### 3. The hidden staff icon is intentionally still present
 
-### 2. The site explains value better than it demonstrates value
-
-The repo and product copy promise:
-
-- clean OTD truth
-- approvals
-- buyer protection
-- structured dealer outreach
-
-But the public site does not yet expose enough proof points like:
-
-- instant quote parse
-- live example teardown
-- fee-stack reveal
-- paperwork diff
-- clear “what happens after negotiation” visual
-
-### 3. Trust depth is still underexposed
-
-There is real trust infrastructure in code, but public-facing trust proof is still light.
-
-The public product should more clearly show:
-
-- exactly what OTDZEN can and cannot do autonomously
-- what requires buyer approval
-- what happens to dealer communications
-- how privacy / masking / data retention work
+The public shell no longer advertises “Operator access” in obvious copy, but the hidden footer icon still exists by explicit product decision so staff can reach `/access` discreetly.
 
 ## Auth Surface Read
 
@@ -88,12 +74,12 @@ This is much better than leaking operator/admin language into the buyer login fl
 
 ## Biggest Public UX Opportunity
 
-The public site should make one thing trivially obvious:
+The next public step-function move is no longer the first quote teardown. That is now live.
 
-> Paste your quote. We will show you what is real, what is padded, and what to send back next.
+The next strongest move is:
 
-OTDZEN already has much of the backend needed to support that. The product simply is not leading with it yet.
+> Carry the same calm, evidence-backed protection from quote cleanup through final paperwork and signing.
 
 ## Public Experience Verdict
 
-The public site is credible and far better than generic AI car-buying marketing. But the first-value moment is still too delayed. The strongest unlock is to convert existing article intelligence and pricing logic into a low-friction public quote teardown tool.
+The public site now has a real first-value moment instead of just explaining one. The remaining gap is to extend that same trust standard from quote teardown into close-stage paperwork protection.

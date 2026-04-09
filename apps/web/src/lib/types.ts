@@ -437,16 +437,98 @@ export interface PublicQuoteAuditTotals {
   tax: number;
   registration: number;
   other_fees_total: number;
-  quoted_otd: number;
-  clean_otd: number;
-  suspicious_fees_total: number;
-  mandatory_fees_total: number;
+  quoted_otd: number | null;
+  clean_otd: number | null;
+  suspicious_fees_total: number | null;
+  mandatory_fees_total: number | null;
+}
+
+export interface PublicAuditLineItem {
+  category: string;
+  label: string;
+  amount: number | null;
+  is_mandatory: boolean;
+  is_suspicious: boolean;
+  evidence_ref: string | null;
+}
+
+export interface PublicAuditAmountSummary {
+  amount: number | null;
+  evidence_ref: string | null;
+}
+
+export interface PublicAuditMissingLine {
+  field: string;
+  detail: string;
+}
+
+export interface PublicAuditFlag {
+  code: string;
+  title: string;
+  explanation: string;
+  severity: string;
+  amount: number | null;
+  evidence_ref: string | null;
+}
+
+export interface PublicAuditConfidence {
+  score: number;
+  tier: string;
+  reasons: string[];
+}
+
+export interface PublicAuditEvidence {
+  id: string;
+  field: string;
+  snippet: string;
+  source_type: string;
+  source_filename: string | null;
+}
+
+export interface PublicAuditRecommendedReply {
+  subject: string | null;
+  body: string;
+}
+
+export interface PublicAuditClarification {
+  question: string;
+  fields_blocked: string[];
+  why_it_matters: string;
+}
+
+export interface PublicAuditWorkspaceSeed {
+  year_range: string | null;
+  make: string | null;
+  model: string | null;
+  trim: string | null;
+  notes: string | null;
 }
 
 export interface PublicQuoteAuditResponse {
+  audit_session_id: string | null;
+  source_type: string;
   source_kind: string;
   source_filename: string | null;
   vehicle_hint: string | null;
+  dealer_name: string | null;
+  quoted_otd: number | null;
+  clean_otd: number | null;
+  delta_from_clean: number | null;
+  sale_price: number | null;
+  incentives: PublicAuditLineItem[];
+  fees: PublicAuditLineItem[];
+  taxes: PublicAuditAmountSummary | null;
+  registration: PublicAuditAmountSummary | null;
+  add_ons: PublicAuditLineItem[];
+  missing_lines: PublicAuditMissingLine[];
+  suspicious_flags: PublicAuditFlag[];
+  assumptions: string[];
+  confidence: PublicAuditConfidence;
+  evidence: PublicAuditEvidence[];
+  recommended_reply: PublicAuditRecommendedReply;
+  clarification: PublicAuditClarification | null;
+  import_path: string | null;
+  workspace_seed: PublicAuditWorkspaceSeed | null;
   extracted_text_preview: string | null;
   parse_confidence: number;
   confidence_label: string;

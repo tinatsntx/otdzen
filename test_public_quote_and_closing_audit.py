@@ -7,7 +7,7 @@ from sqlalchemy.pool import StaticPool
 
 from packages.core.enums import ConversationChannel, ConversationState, FinanceMode, GateStatus, MessageDirection, QuoteStatus, RequestStatus
 from packages.db.database import Base, get_db
-from packages.db.models import ApprovalGate, Buyer, Conversation, Dealer, DealerEventTag, Message, Quote, VehicleRequest
+from packages.db.models import ApprovalGate, Artifact, AuditEvent, Buyer, Conversation, Dealer, DealerEventTag, Message, Quote, VehicleRequest
 from services.api.main import app
 
 
@@ -123,24 +123,218 @@ async def _seed_request(session) -> None:
     await session.commit()
 
 
-def test_public_quote_audit_flags_suspicious_addons():
-    client = _client()
-    response = client.post(
-        "/api/public/quote-audit",
-        data={
-            "raw_text": (
-                "2026 Lexus LX 600 Luxury sale price $116,950 "
-                "paint protection package $1,995 doc fee $225 tax $7,600 registration $225 OTD $127,000"
-            )
-        },
-    )
+def test_public_quote_audit_flags_suspicious_addons_and_persists_session(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
 
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["totals"]["quoted_otd"] == 127000
-    assert payload["totals"]["suspicious_fees_total"] >= 1995
-    assert payload["red_flags"]
-    assert "paint protection package $1,995" in payload["suspicious_fee_labels"][0].lower()
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+            response = client.post(
+                "/api/public/quote-audit",
+                data={
+                    "raw_text": (
+                        "2026 Lexus LX 600 Luxury\n"
+                        "Dealer: Sewell Lexus of Dallas\n"
+                        "sale price $116,950\n"
+                        "paint protection package $1,995\n"
+                        "doc fee $225\n"
+                        "tax $7,600\n"
+                        "registration $225\n"
+                        "OTD $127,000"
+                    )
+                },
+            )
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["quoted_otd"] == 127000
+            assert payload["clean_otd"] == 125005
+            assert payload["delta_from_clean"] == 1995
+            assert payload["dealer_name"] == "Sewell Lexus of Dallas"
+            assert payload["audit_session_id"]
+            assert payload["import_path"].endswith(payload["audit_session_id"])
+            assert any(flag["code"] == "dealer_add_on" for flag in payload["suspicious_flags"])
+
+            get_response = client.get(f"/api/public/quote-audit/{payload['audit_session_id']}")
+            assert get_response.status_code == 200
+            fetched = get_response.json()
+            assert fetched["clean_otd"] == 125005
+            assert fetched["recommended_reply"]["body"]
+
+            async with session_factory() as session:
+                events = (
+                    await session.execute(
+                        select(AuditEvent).where(AuditEvent.entity_id == payload["audit_session_id"]).order_by(AuditEvent.id.asc())
+                    )
+                ).scalars().all()
+                event_types = {event.event_type for event in events}
+                assert "public_audit.started" in event_types
+                assert "public_audit.parse_succeeded" in event_types
+                assert "public_audit.reply_generated" in event_types
+
+                dealer_signals = (
+                    await session.execute(select(AuditEvent).where(AuditEvent.entity_type == "dealer_signal"))
+                ).scalars().all()
+                dealer_signal_types = {event.event_type for event in dealer_signals}
+                assert "dealer_signal.doc_fee_observed" in dealer_signal_types
+                assert "dealer_signal.add_on_observed" in dealer_signal_types
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_public_quote_audit_low_confidence_requests_targeted_clarification(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+            response = client.post(
+                "/api/public/quote-audit",
+                data={
+                    "raw_text": (
+                        "2026 Lexus LX 600 Luxury sale price $116,950 "
+                        "paint protection package $1,995 doc fee $225"
+                    )
+                },
+            )
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["confidence"]["tier"] == "low"
+            assert payload["clean_otd"] is None
+            assert payload["clarification"] is not None
+            assert "optional or mandatory" in payload["clarification"]["question"].lower()
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_public_audit_import_attaches_artifact_and_note_to_request(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def supported_model(**_kwargs):
+            return True
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                session.add(
+                    Buyer(
+                        id=1,
+                        email="buyer@example.com",
+                        legal_name="Buyer Example",
+                        home_state="TX",
+                        active=True,
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setattr("services.api.main.vehicle_catalog_service.is_supported_model", supported_model)
+            client = _client()
+
+            audit_response = client.post(
+                "/api/public/quote-audit",
+                files={"file": ("quote.txt", b"2026 Lexus LX 600 Luxury sale price $116,950 OTD $127,000", "text/plain")},
+            )
+            assert audit_response.status_code == 200
+            audit_payload = audit_response.json()
+
+            request_response = client.post(
+                "/api/vehicle-requests",
+                headers=_buyer_headers(),
+                json={
+                    "public_audit_session_id": audit_payload["audit_session_id"],
+                    "purchase_state": "TX",
+                    "search_city": "Dallas",
+                    "year_range": "2026",
+                    "make": "Lexus",
+                    "model": "LX",
+                    "trim": "LX 600 Luxury",
+                    "drivetrain": "4WD",
+                    "color_preferences": [],
+                    "option_constraints": [],
+                    "msrp_cap": 116950,
+                    "target_otd": 124545,
+                    "finance_mode": "cash",
+                    "radius_miles": 100,
+                    "notes": None,
+                },
+            )
+
+            assert request_response.status_code == 200
+            created_request = request_response.json()
+
+            async with session_factory() as session:
+                imported_artifact = (
+                    await session.execute(
+                        select(Artifact).where(
+                            Artifact.uploaded_by_email == "public_audit",
+                            Artifact.vehicle_request_id == created_request["id"],
+                        )
+                    )
+                ).scalar_one_or_none()
+                assert imported_artifact is not None
+
+                request_record = await session.get(VehicleRequest, created_request["id"])
+                assert request_record is not None
+                assert "Imported public quote audit session" in (request_record.notes or "")
+
+                import_events = (
+                    await session.execute(
+                        select(AuditEvent).where(AuditEvent.event_type == "public_audit.imported_to_workspace")
+                    )
+                ).scalars().all()
+                assert len(import_events) == 1
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
 
 
 def test_closing_audit_creates_contract_gate_and_dealer_truth_tags(monkeypatch):

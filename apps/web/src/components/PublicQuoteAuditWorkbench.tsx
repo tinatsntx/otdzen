@@ -1,10 +1,19 @@
 "use client";
 
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Copy, FileUp, Loader2, ShieldAlert } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Copy,
+  FileUp,
+  Loader2,
+  ShieldAlert,
+} from "lucide-react";
 import { getPublicApiUrl } from "@/lib/api";
-import type { PublicQuoteAuditResponse } from "@/lib/types";
+import type { PublicAuditLineItem, PublicQuoteAuditResponse } from "@/lib/types";
 
 export default function PublicQuoteAuditWorkbench() {
   const [rawText, setRawText] = useState("");
@@ -55,14 +64,19 @@ export default function PublicQuoteAuditWorkbench() {
     if (!audit) {
       return;
     }
-    const replyText = `Subject: ${audit.copyable_reply_subject}\n\n${audit.copyable_reply_body}`;
+    const replyText = [audit.recommended_reply.subject ? `Subject: ${audit.recommended_reply.subject}` : null, audit.recommended_reply.body]
+      .filter(Boolean)
+      .join("\n\n");
     await navigator.clipboard.writeText(replyText);
     setCopyState("copied");
     window.setTimeout(() => setCopyState("idle"), 1500);
   }
 
+  const incentiveTotal = sumLineAmounts(audit?.incentives ?? []);
+  const addOnTotal = sumLineAmounts(audit?.add_ons ?? []);
+
   return (
-    <div className="grid gap-6 lg:grid-cols-[0.92fr_1.08fr]">
+    <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
       <form
         onSubmit={submitAudit}
         className="rounded-[1.8rem] border border-[var(--border-soft)] bg-white p-6 shadow-[0_28px_80px_rgba(15,23,42,0.08)]"
@@ -79,8 +93,8 @@ export default function PublicQuoteAuditWorkbench() {
               Upload the dealer quote or paste the message.
             </h2>
             <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
-              OTDZEN will normalize the pricing, strip suspicious add-ons out of the clean OTD,
-              and tell you exactly what to push back on before you sign or visit the store.
+              OTDZEN will normalize the economics, flag dealer-controlled padding, and tell you what
+              still needs to be answered before the quote is safe to compare.
             </p>
           </div>
         </div>
@@ -133,8 +147,23 @@ export default function PublicQuoteAuditWorkbench() {
           className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-[1.2rem] bg-[var(--brand-navy)] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#102d63] disabled:cursor-not-allowed disabled:opacity-55"
         >
           {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldAlert className="h-4 w-4" />}
-          {isSubmitting ? "Auditing quote..." : "Audit this quote"}
+          {isSubmitting ? "Extracting quote economics..." : "Audit this quote"}
         </button>
+
+        <div className="mt-6 grid gap-3 text-left sm:grid-cols-3">
+          <EmptyStateCard
+            title="Real clean OTD"
+            body="See the dealer number next to the cleaner number only when the math is actually grounded."
+          />
+          <EmptyStateCard
+            title="Flags that matter"
+            body="Doc-fee spikes, forced products, finance-only conditions, and missing lines are called out explicitly."
+          />
+          <EmptyStateCard
+            title="Import if it matters"
+            body="Bring the audit into the buyer workspace only after the quote is worth chasing."
+          />
+        </div>
       </form>
 
       <section className="rounded-[1.8rem] border border-[var(--border-soft)] bg-[linear-gradient(180deg,rgba(255,255,255,0.97),rgba(239,250,251,0.97))] p-6 shadow-[0_24px_60px_rgba(15,23,42,0.06)]">
@@ -148,41 +177,89 @@ export default function PublicQuoteAuditWorkbench() {
                 <h2 className="mt-2 text-3xl font-semibold text-[var(--brand-navy)]">
                   {audit.vehicle_hint ?? "Dealer quote review"}
                 </h2>
+                <p className="mt-2 text-sm font-medium text-[var(--brand-slate)]">
+                  {audit.dealer_name ?? "Dealer name not resolved"} • {formatSourceType(audit.source_type)}
+                </p>
                 <p className="mt-3 max-w-2xl text-sm leading-7 text-[var(--brand-slate)]">
                   {audit.summary} {audit.next_step_recommendation}
                 </p>
               </div>
-              <div className={verdictBadgeClassName(audit.verdict)}>
-                {audit.verdict === "clean_enough" ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
-                {formatVerdictLabel(audit.verdict)}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className={confidenceBadgeClassName(audit.confidence.tier)}>
+                  Confidence {Math.round(audit.confidence.score * 100)}%
+                </div>
+                <div className={verdictBadgeClassName(audit.verdict)}>
+                  {audit.verdict === "clean_enough" ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
+                  {formatVerdictLabel(audit.verdict)}
+                </div>
               </div>
             </div>
 
+            {audit.clarification ? (
+              <Panel title="Clarification before trusting the total" tone="warning">
+                <p className="text-lg font-semibold text-[var(--brand-navy)]">{audit.clarification.question}</p>
+                <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
+                  {audit.clarification.why_it_matters}
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {audit.clarification.fields_blocked.map((field) => (
+                    <span
+                      key={field}
+                      className="rounded-full border border-[rgba(245,158,11,0.22)] bg-[rgba(245,158,11,0.12)] px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-[#b45309]"
+                    >
+                      Blocks {field}
+                    </span>
+                  ))}
+                </div>
+              </Panel>
+            ) : null}
+
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <MetricCard label="Quoted OTD" value={formatMoney(audit.totals.quoted_otd)} />
-              <MetricCard label="Clean OTD" value={formatMoney(audit.totals.clean_otd)} />
-              <MetricCard label="Suspicious fees" value={formatMoney(audit.totals.suspicious_fees_total)} />
-              <MetricCard label="Parse confidence" value={`${Math.round(audit.parse_confidence * 100)}%`} detail={audit.confidence_label} />
+              <MetricCard
+                label="Quoted OTD"
+                value={formatMoney(audit.quoted_otd)}
+                detail={audit.quoted_otd === null ? "No grounded total yet" : "Dealer-stated or evidence-backed total"}
+              />
+              <MetricCard
+                label="Clean OTD"
+                value={formatMoney(audit.clean_otd)}
+                detail={audit.clean_otd === null ? "Held until clarification" : "Suspicious padding removed"}
+              />
+              <MetricCard
+                label="Delta from clean"
+                value={formatMoney(audit.delta_from_clean)}
+                detail={audit.delta_from_clean === null ? "Need one more answer first" : "Dealer-controlled spread"}
+              />
+              <MetricCard
+                label="Parse confidence"
+                value={`${Math.round(audit.confidence.score * 100)}%`}
+                detail={audit.confidence.tier}
+              />
             </div>
 
             <div className="grid gap-4 lg:grid-cols-[1.02fr_0.98fr]">
-              <Panel title="Fee stack">
-                <DetailRow label="Vehicle price" value={formatMoney(audit.totals.vehicle_price)} />
+              <Panel title="Normalized economics">
+                <DetailRow label="Sale price" value={formatMoney(audit.sale_price)} />
+                <DetailRow label="Incentives" value={formatMoney(incentiveTotal)} />
                 <DetailRow label="Doc fee" value={formatMoney(audit.totals.doc_fee)} />
-                <DetailRow label="Tax" value={formatMoney(audit.totals.tax)} />
-                <DetailRow label="Registration" value={formatMoney(audit.totals.registration)} />
-                <DetailRow label="Dealer add-ons" value={formatMoney(audit.totals.dealer_addons_total)} />
+                <DetailRow label="Tax" value={formatMoney(audit.taxes?.amount ?? audit.totals.tax)} />
+                <DetailRow label="Registration" value={formatMoney(audit.registration?.amount ?? audit.totals.registration)} />
+                <DetailRow label="Add-ons" value={formatMoney(addOnTotal)} />
                 <DetailRow label="Other fees" value={formatMoney(audit.totals.other_fees_total)} />
-                <DetailRow label="Discounts" value={formatMoney(audit.totals.dealer_discount)} />
-                <DetailRow label="Incentives" value={formatMoney(audit.totals.manufacturer_incentives)} />
               </Panel>
 
-              <Panel title="What to challenge">
-                {audit.red_flags.length > 0 ? (
-                  <ul className="space-y-2 text-sm leading-7 text-[var(--brand-slate)]">
-                    {audit.red_flags.map((flag) => (
-                      <li key={flag} className="rounded-[1rem] bg-white/70 px-3 py-2">
-                        {flag}
+              <Panel title="Flags and missing lines">
+                {audit.suspicious_flags.length > 0 ? (
+                  <ul className="space-y-3">
+                    {audit.suspicious_flags.map((flag) => (
+                      <li key={`${flag.code}-${flag.title}`} className="rounded-[1rem] bg-white/70 px-3 py-3">
+                        <p className="text-sm font-semibold text-[var(--brand-navy)]">{flag.title}</p>
+                        <p className="mt-1 text-sm leading-7 text-[var(--brand-slate)]">{flag.explanation}</p>
+                        {flag.amount !== null ? (
+                          <p className="mt-2 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
+                            Amount {formatMoney(flag.amount)}
+                          </p>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -191,32 +268,47 @@ export default function PublicQuoteAuditWorkbench() {
                     No obvious dealer-controlled fee trap was detected in this quote.
                   </p>
                 )}
+                {audit.missing_lines.length > 0 ? (
+                  <div className="mt-4 space-y-2">
+                    {audit.missing_lines.map((item) => (
+                      <div key={item.field} className="rounded-[1rem] border border-[var(--border-soft)] bg-white/70 px-3 py-3">
+                        <p className="text-sm font-semibold text-[var(--brand-navy)]">{item.field}</p>
+                        <p className="mt-1 text-sm leading-7 text-[var(--brand-slate)]">{item.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </Panel>
             </div>
 
-            <div className="grid gap-4 lg:grid-cols-[0.96fr_1.04fr]">
-              <Panel title="Still missing">
-                {audit.missing_items.length > 0 ? (
+            <div className="grid gap-4 lg:grid-cols-[0.98fr_1.02fr]">
+              <Panel title="Evidence trail">
+                {audit.evidence.length > 0 ? (
                   <ul className="space-y-2 text-sm leading-7 text-[var(--brand-slate)]">
-                    {audit.missing_items.map((item) => (
-                      <li key={item} className="rounded-[1rem] bg-white/70 px-3 py-2">
-                        {item}
+                    {audit.evidence.map((item) => (
+                      <li key={item.id} className="rounded-[1rem] bg-white/70 px-3 py-3">
+                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-teal)]">
+                          {humanizeField(item.field)}
+                        </p>
+                        <p className="mt-2 whitespace-pre-wrap">{item.snippet}</p>
                       </li>
                     ))}
                   </ul>
                 ) : (
                   <p className="text-sm leading-7 text-[var(--brand-slate)]">
-                    The quote included the core fields needed for comparison.
+                    This audit did not recover any quote lines worth trusting yet.
                   </p>
                 )}
               </Panel>
 
-              <Panel title="Copyable reply">
+              <Panel title="Recommended reply">
                 <div className="rounded-[1rem] bg-white/75 px-4 py-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
-                    {audit.copyable_reply_subject}
-                  </p>
-                  <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">{audit.copyable_reply_body}</p>
+                  {audit.recommended_reply.subject ? (
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
+                      {audit.recommended_reply.subject}
+                    </p>
+                  ) : null}
+                  <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">{audit.recommended_reply.body}</p>
                 </div>
                 <button
                   type="button"
@@ -226,19 +318,63 @@ export default function PublicQuoteAuditWorkbench() {
                   <Copy className="h-4 w-4" />
                   {copyState === "copied" ? "Copied" : "Copy reply"}
                 </button>
+                {audit.assumptions.length > 0 ? (
+                  <div className="mt-4 rounded-[1rem] border border-[var(--border-soft)] bg-white/70 px-4 py-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
+                      Assumptions
+                    </p>
+                    <ul className="mt-3 space-y-2 text-sm leading-7 text-[var(--brand-slate)]">
+                      {audit.assumptions.map((assumption) => (
+                        <li key={assumption}>{assumption}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </Panel>
             </div>
 
-            {audit.extracted_text_preview ? (
-              <details className="rounded-[1.3rem] border border-[var(--border-soft)] bg-white/65 p-4">
-                <summary className="cursor-pointer text-sm font-semibold text-[var(--brand-navy)]">
-                  Review extracted text
-                </summary>
-                <pre className="mt-4 whitespace-pre-wrap text-sm leading-7 text-[var(--brand-slate)]">
-                  {audit.extracted_text_preview}
-                </pre>
-              </details>
-            ) : null}
+            <div className="grid gap-4 lg:grid-cols-[0.95fr_1.05fr]">
+              <Panel title="Import into workspace">
+                <p className="text-sm leading-7 text-[var(--brand-slate)]">
+                  Bring this audit into your buyer workspace only if the quote is worth chasing.
+                  The imported request will keep the same flags, clarification state, and evidence trail.
+                </p>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <Link
+                    href={audit.import_path ?? "/auth?mode=create&next=%2Fapp%2Frequests%2Fnew"}
+                    className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-navy)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102d63]"
+                  >
+                    Bring this into my buyer workspace
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                  <Link
+                    href="/trust"
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] hover:text-[var(--brand-teal)]"
+                  >
+                    Read trust center
+                  </Link>
+                </div>
+              </Panel>
+
+              {audit.extracted_text_preview ? (
+                <details className="rounded-[1.3rem] border border-[var(--border-soft)] bg-white/65 p-4">
+                  <summary className="cursor-pointer text-sm font-semibold text-[var(--brand-navy)]">
+                    Review extracted text
+                  </summary>
+                  <pre className="mt-4 whitespace-pre-wrap text-sm leading-7 text-[var(--brand-slate)]">
+                    {audit.extracted_text_preview}
+                  </pre>
+                </details>
+              ) : (
+                <Panel title="Why confidence landed here">
+                  <ul className="space-y-2 text-sm leading-7 text-[var(--brand-slate)]">
+                    {audit.confidence.reasons.map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                </Panel>
+              )}
+            </div>
           </div>
         ) : (
           <div className="flex h-full min-h-[24rem] flex-col justify-center rounded-[1.4rem] border border-dashed border-[var(--border-soft)] bg-white/65 px-6 py-8 text-center">
@@ -250,16 +386,16 @@ export default function PublicQuoteAuditWorkbench() {
             </h2>
             <div className="mt-6 grid gap-3 text-left sm:grid-cols-3">
               <EmptyStateCard
-                title="Real clean OTD"
-                body="See the dealer's quoted total next to the cleaner total after suspicious add-ons are stripped out."
+                title="Evidence-backed totals"
+                body="Every surfaced number should map back to a real quote line instead of a hand-wavy summary."
               />
               <EmptyStateCard
-                title="Flags that matter"
-                body="Doc-fee spikes, forced products, finance-only conditions, and missing pricing lines are surfaced explicitly."
+                title="Targeted clarification"
+                body="If the quote is too incomplete to trust, the audit asks the one question that unblocks the economics."
               />
               <EmptyStateCard
-                title="A next message"
-                body="Leave with a short written reply you can send back to the dealer immediately."
+                title="Safe next message"
+                body="Leave with a calm written reply that pushes back on the real problem instead of bluffing the dealer."
               />
             </div>
           </div>
@@ -289,9 +425,23 @@ function MetricCard({
   );
 }
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+function Panel({
+  title,
+  children,
+  tone = "default",
+}: {
+  title: string;
+  children: ReactNode;
+  tone?: "default" | "warning";
+}) {
   return (
-    <section className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[rgba(255,255,255,0.72)] p-4">
+    <section
+      className={`rounded-[1.3rem] border p-4 ${
+        tone === "warning"
+          ? "border-[rgba(245,158,11,0.2)] bg-[rgba(255,247,237,0.8)]"
+          : "border-[var(--border-soft)] bg-[rgba(255,255,255,0.72)]"
+      }`}
+    >
       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">{title}</p>
       <div className="mt-4">{children}</div>
     </section>
@@ -337,11 +487,46 @@ function verdictBadgeClassName(verdict: string) {
   return `${base} border-rose-200 bg-rose-50 text-rose-700`;
 }
 
+function confidenceBadgeClassName(tier: string) {
+  const base = "inline-flex items-center rounded-full border px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em]";
+  if (tier === "high") {
+    return `${base} border-emerald-200 bg-emerald-50 text-emerald-700`;
+  }
+  if (tier === "medium") {
+    return `${base} border-sky-200 bg-sky-50 text-sky-700`;
+  }
+  return `${base} border-amber-200 bg-amber-50 text-amber-700`;
+}
+
 function formatMoney(value: number | null | undefined) {
   if (value === null || value === undefined) {
     return "--";
   }
   return `$${value.toLocaleString()}`;
+}
+
+function sumLineAmounts(lines: PublicAuditLineItem[]) {
+  return lines.reduce((total, line) => total + (line.amount ?? 0), 0);
+}
+
+function humanizeField(field: string) {
+  return field.replaceAll("_", " ");
+}
+
+function formatSourceType(sourceType: string) {
+  if (sourceType === "pdf") {
+    return "PDF upload";
+  }
+  if (sourceType === "image") {
+    return "Screenshot or image";
+  }
+  if (sourceType === "email") {
+    return "Forwarded email";
+  }
+  if (sourceType === "html") {
+    return "HTML source";
+  }
+  return "Pasted text";
 }
 
 const inputClassName =

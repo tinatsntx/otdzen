@@ -1,5 +1,13 @@
 import type { Metadata } from "next";
-import { LockKeyhole, MessagesSquare, ShieldCheck, Stamp, UserRoundCheck } from "lucide-react";
+import {
+  LockKeyhole,
+  Mail,
+  MessagesSquare,
+  ShieldCheck,
+  Stamp,
+  Trash2,
+  UserRoundCheck,
+} from "lucide-react";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
 import { SectionHeader, Surface } from "@otdzen/ui";
@@ -14,7 +22,7 @@ const trustCards = [
   {
     icon: LockKeyhole,
     title: "Protected contact info",
-    body: "OTDZEN keeps buyer identity masked while the early quote and negotiation loop is still being cleaned up.",
+    body: "OTDZEN keeps buyer identity masked while the quote and negotiation loop is still being cleaned up. Dealers do not get unrestricted buyer contact data by default.",
   },
   {
     icon: MessagesSquare,
@@ -29,12 +37,47 @@ const trustCards = [
   {
     icon: Stamp,
     title: "Fee and paperwork review",
-    body: "Quotes and closing paperwork are checked for suspicious add-ons, missing lines, and drift from the written deal.",
+    body: "Quotes and closing paperwork are checked for suspicious add-ons, missing lines, and drift from the written deal whenever that evidence is available.",
   },
   {
     icon: UserRoundCheck,
     title: "Authorized agent disclosure",
     body: "OTDZEN identifies itself as an AI-assisted buying desk. It does not impersonate the buyer or cross approval boundaries.",
+  },
+];
+
+const trustSections = [
+  {
+    title: "Privacy and data handling",
+    body: [
+      "Quote uploads, dealer messages, and approvals are stored so the buyer can review the commercial record later instead of trusting a disappearing chat transcript.",
+      "Public quote audits are value-first. The buyer only needs a full account if the deal is worth moving into the protected workspace.",
+      "The system keeps structured evidence because clean OTD comparison is only useful if the source lines are reviewable.",
+    ],
+  },
+  {
+    title: "AI boundaries and non-impersonation",
+    body: [
+      "OTDZEN is buyer-side software. It is allowed to source, compare, challenge, and document dealer offers.",
+      "OTDZEN does not pretend to be the buyer and does not make silent high-risk decisions in the background.",
+      "If the dealer asks for money, credit, identity release, title movement, or signature, the system is supposed to stop and ask the buyer explicitly.",
+    ],
+  },
+  {
+    title: "Approval and audit trail",
+    body: [
+      "Every consequential step should leave a traceable record tied to the request, conversation, quote, or approval event.",
+      "The buyer workspace is designed to explain what changed, what is being asked for, and why it matters before the buyer acts.",
+      "The product ranks real economics first: sale price, incentives, fees, taxes, registration, add-ons, clean OTD, confidence, and evidence.",
+    ],
+  },
+  {
+    title: "Deletion, support, and security basics",
+    body: [
+      "Archive and deletion controls exist so stale requests and artifacts do not sit in the workspace forever by accident.",
+      "Support and trust questions can be routed to quotes@otdzen.com.",
+      "Security posture is practical, not theatrical: challenge-protected signup when configured, masked communication paths where supported, and approval gates around the risky moments.",
+    ],
   },
 ];
 
@@ -72,27 +115,50 @@ export default function TrustCenterPage() {
         </section>
 
         <section className="mx-auto max-w-[80rem] px-4 py-10 sm:px-6 lg:px-8 lg:py-16">
-          <div className="grid gap-5 lg:grid-cols-[1.05fr_0.95fr]">
-            <Surface tone="default" padding="lg">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
-                Scope boundary
-              </p>
-              <div className="mt-4 space-y-3 text-sm leading-7 text-[var(--brand-slate)]">
-                <p>OTDZEN can source, challenge, compare, and document dealer offers.</p>
-                <p>OTDZEN does not approve money movement, credit pulls, identity release, or signatures on the buyer&apos;s behalf.</p>
-                <p>When closing paperwork drifts from the written deal, the buyer workspace is supposed to stop the flow and ask for an approval review.</p>
-              </div>
-            </Surface>
+          <div className="grid gap-5 lg:grid-cols-2">
+            {trustSections.map((section, index) => (
+              <Surface key={section.title} tone={index % 2 === 0 ? "default" : "muted"} padding="lg">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+                  {section.title}
+                </p>
+                <div className="mt-4 space-y-3 text-sm leading-7 text-[var(--brand-slate)]">
+                  {section.body.map((paragraph) => (
+                    <p key={paragraph}>{paragraph}</p>
+                  ))}
+                </div>
+              </Surface>
+            ))}
+          </div>
+        </section>
 
-            <Surface tone="muted" padding="lg">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
-                Commercial posture
-              </p>
-              <div className="mt-4 space-y-3 text-sm leading-7 text-[var(--brand-slate)]">
-                <p>Quotes are ranked on clean OTD, not teaser selling price.</p>
-                <p>Dealer-controlled add-ons and surprise paperwork terms are treated as trust issues, not harmless noise.</p>
-                <p>Every important step should leave a traceable record that the buyer can review later.</p>
+        <section className="mx-auto max-w-[80rem] px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
+          <div className="grid gap-5 lg:grid-cols-3">
+            <Surface tone="default" padding="md">
+              <div className="flex items-center gap-3">
+                <ShieldCheck className="h-5 w-5 text-[var(--brand-teal)]" />
+                <h2 className="text-lg font-semibold text-[var(--brand-navy)]">Approval gates</h2>
               </div>
+              <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
+                Deposits, credit, identity release, title steps, and signatures remain buyer-controlled.
+              </p>
+            </Surface>
+            <Surface tone="default" padding="md">
+              <div className="flex items-center gap-3">
+                <Mail className="h-5 w-5 text-[var(--brand-teal)]" />
+                <h2 className="text-lg font-semibold text-[var(--brand-navy)]">Support path</h2>
+              </div>
+              <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
+                Questions about quote cleanup, privacy, or negotiation boundaries can be sent to quotes@otdzen.com.
+              </p>
+            </Surface>
+            <Surface tone="default" padding="md">
+              <div className="flex items-center gap-3">
+                <Trash2 className="h-5 w-5 text-[var(--brand-teal)]" />
+                <h2 className="text-lg font-semibold text-[var(--brand-navy)]">Request hygiene</h2>
+              </div>
+              <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
+                Buyers can archive stale requests so the active workspace reflects only live deal work.
+              </p>
             </Surface>
           </div>
         </section>

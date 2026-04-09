@@ -258,6 +258,7 @@ class PricePlanOut(BaseModel):
 
 class VehicleRequestCreate(BaseModel):
     buyer_id: int | None = None
+    public_audit_session_id: str | None = None
     purchase_state: str | None = Field(default=None, min_length=2, max_length=2)
     search_city: str | None = Field(default=None, max_length=80)
     registration_zip: str | None = Field(default=None, max_length=10)
@@ -383,6 +384,67 @@ class QuoteParseResult(BaseModel):
     is_ambiguous: bool
 
 
+class PublicAuditLineOut(BaseModel):
+    category: str
+    label: str
+    amount: float | None = None
+    is_mandatory: bool = True
+    is_suspicious: bool = False
+    evidence_ref: str | None = None
+
+
+class PublicAuditAmountSummaryOut(BaseModel):
+    amount: float | None = None
+    evidence_ref: str | None = None
+
+
+class PublicAuditMissingLineOut(BaseModel):
+    field: str
+    detail: str
+
+
+class PublicAuditFlagOut(BaseModel):
+    code: str
+    title: str
+    explanation: str
+    severity: str = "warning"
+    amount: float | None = None
+    evidence_ref: str | None = None
+
+
+class PublicAuditConfidenceOut(BaseModel):
+    score: float
+    tier: str
+    reasons: List[str] = Field(default_factory=list)
+
+
+class PublicAuditEvidenceOut(BaseModel):
+    id: str
+    field: str
+    snippet: str
+    source_type: str
+    source_filename: str | None = None
+
+
+class PublicAuditRecommendedReplyOut(BaseModel):
+    subject: str | None = None
+    body: str
+
+
+class PublicAuditClarificationOut(BaseModel):
+    question: str
+    fields_blocked: List[str] = Field(default_factory=list)
+    why_it_matters: str
+
+
+class PublicAuditWorkspaceSeedOut(BaseModel):
+    year_range: str | None = None
+    make: str | None = None
+    model: str | None = None
+    trim: str | None = None
+    notes: str | None = None
+
+
 class PublicQuoteAuditTotalsOut(BaseModel):
     vehicle_price: float | None = None
     dealer_discount: float = 0
@@ -392,16 +454,37 @@ class PublicQuoteAuditTotalsOut(BaseModel):
     tax: float = 0
     registration: float = 0
     other_fees_total: float = 0
-    quoted_otd: float = 0
-    clean_otd: float = 0
-    suspicious_fees_total: float = 0
-    mandatory_fees_total: float = 0
+    quoted_otd: float | None = None
+    clean_otd: float | None = None
+    suspicious_fees_total: float | None = None
+    mandatory_fees_total: float | None = None
 
 
 class PublicQuoteAuditOut(BaseModel):
+    audit_session_id: str | None = None
+    source_type: str
     source_kind: str
     source_filename: str | None = None
     vehicle_hint: str | None = None
+    dealer_name: str | None = None
+    quoted_otd: float | None = None
+    clean_otd: float | None = None
+    delta_from_clean: float | None = None
+    sale_price: float | None = None
+    incentives: List[PublicAuditLineOut] = Field(default_factory=list)
+    fees: List[PublicAuditLineOut] = Field(default_factory=list)
+    taxes: PublicAuditAmountSummaryOut | None = None
+    registration: PublicAuditAmountSummaryOut | None = None
+    add_ons: List[PublicAuditLineOut] = Field(default_factory=list)
+    missing_lines: List[PublicAuditMissingLineOut] = Field(default_factory=list)
+    suspicious_flags: List[PublicAuditFlagOut] = Field(default_factory=list)
+    assumptions: List[str] = Field(default_factory=list)
+    confidence: PublicAuditConfidenceOut
+    evidence: List[PublicAuditEvidenceOut] = Field(default_factory=list)
+    recommended_reply: PublicAuditRecommendedReplyOut
+    clarification: PublicAuditClarificationOut | None = None
+    import_path: str | None = None
+    workspace_seed: PublicAuditWorkspaceSeedOut | None = None
     extracted_text_preview: str | None = None
     parse_confidence: float
     confidence_label: str

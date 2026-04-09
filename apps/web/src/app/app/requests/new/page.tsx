@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, CarFront, LoaderCircle } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
-import type { VehicleCatalogOptionsResponse, VehiclePricingGuidanceResponse } from "@/lib/types";
+import type {
+  PublicQuoteAuditResponse,
+  VehicleCatalogOptionsResponse,
+  VehiclePricingGuidanceResponse,
+} from "@/lib/types";
 import { US_STATE_OPTIONS } from "@/lib/us-states";
 import { CURATED_VEHICLE_MAKES, sanitizeVehicleMakeOptions } from "@/lib/vehicle-catalog";
 
@@ -32,6 +36,8 @@ async function fetchCatalogOptions<T>(path: string): Promise<T> {
 
 export default function NewRequestPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const publicAuditSessionId = searchParams.get("public_audit");
   const [loading, setLoading] = useState(false);
   const [buyerSessionStatus, setBuyerSessionStatus] = useState<"checking" | "present" | "missing">("checking");
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -52,6 +58,10 @@ export default function NewRequestPage() {
   const [trimEntryMode, setTrimEntryMode] = useState<"suggested" | "custom">("suggested");
   const [pricingGuidance, setPricingGuidance] = useState<VehiclePricingGuidanceResponse | null>(null);
   const [pricingError, setPricingError] = useState<string | null>(null);
+  const [publicAudit, setPublicAudit] = useState<PublicQuoteAuditResponse | null>(null);
+  const [publicAuditError, setPublicAuditError] = useState<string | null>(null);
+  const [publicAuditLoading, setPublicAuditLoading] = useState(false);
+  const publicAuditAppliedRef = useRef<string | null>(null);
   const manualOverrideKeysRef = useRef({
     trimSelectionKey: "",
     msrpSelectionKey: "",
@@ -108,6 +118,73 @@ export default function NewRequestPage() {
   useEffect(() => {
     pricingGuidanceRef.current = pricingGuidance;
   }, [pricingGuidance]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!publicAuditSessionId) {
+      setPublicAudit(null);
+      setPublicAuditError(null);
+      publicAuditAppliedRef.current = null;
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const loadPublicAudit = async () => {
+      setPublicAuditLoading(true);
+      setPublicAuditError(null);
+      try {
+        const response = await fetch(getApiUrl(`/api/public/quote-audit/${encodeURIComponent(publicAuditSessionId)}`), {
+          method: "GET",
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+          throw new Error(payload?.detail ?? "Imported audit could not be loaded.");
+        }
+        const payload = (await response.json()) as PublicQuoteAuditResponse;
+        if (!cancelled) {
+          setPublicAudit(payload);
+        }
+      } catch (error) {
+        console.error(error);
+        if (!cancelled) {
+          setPublicAudit(null);
+          setPublicAuditError(error instanceof Error ? error.message : "Imported audit could not be loaded.");
+        }
+      } finally {
+        if (!cancelled) {
+          setPublicAuditLoading(false);
+        }
+      }
+    };
+
+    void loadPublicAudit();
+    return () => {
+      cancelled = true;
+    };
+  }, [publicAuditSessionId]);
+
+  useEffect(() => {
+    if (!publicAudit || !publicAuditSessionId) {
+      return;
+    }
+    if (publicAuditAppliedRef.current === publicAuditSessionId) {
+      return;
+    }
+
+    publicAuditAppliedRef.current = publicAuditSessionId;
+    const seed = publicAudit.workspace_seed;
+    setFormData((prev) => ({
+      ...prev,
+      year_range: seed?.year_range || prev.year_range,
+      make: seed?.make || prev.make,
+      model: seed?.model || prev.model,
+      trim: seed?.trim || prev.trim,
+      notes: [seed?.notes, prev.notes].filter(Boolean).join(prev.notes ? "\n\n" : "") || prev.notes,
+    }));
+  }, [publicAudit, publicAuditSessionId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -471,6 +548,7 @@ export default function NewRequestPage() {
 
     try {
       const payload = {
+        public_audit_session_id: publicAuditSessionId || null,
         purchase_state: formData.purchase_state,
         search_city: formData.search_city || null,
         year_range: formData.year_range,
@@ -538,6 +616,35 @@ export default function NewRequestPage() {
       </div>
 
       <div className="rounded-[2rem] border border-[var(--border-soft)] bg-white p-8 shadow-[0_24px_60px_rgba(15,23,42,0.08)]">
+        {publicAuditLoading ? (
+          <div className="mb-6 rounded-[1.5rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-4 text-sm text-[var(--brand-slate)]">
+            Loading imported quote audit...
+          </div>
+        ) : null}
+
+        {publicAuditError ? (
+          <div className="mb-6 rounded-[1.5rem] border border-[rgba(220,38,38,0.16)] bg-[rgba(239,68,68,0.08)] p-4 text-sm text-[#991b1b]">
+            {publicAuditError}
+          </div>
+        ) : null}
+
+        {publicAudit ? (
+          <div className="mb-6 rounded-[1.5rem] border border-[rgba(18,181,203,0.18)] bg-[rgba(18,181,203,0.08)] p-4 text-sm text-[var(--brand-slate)]">
+            <p className="font-semibold text-[var(--brand-navy)]">Imported public audit</p>
+            <p className="mt-2 leading-7">
+              {publicAudit.vehicle_hint ?? "Dealer quote"} • {publicAudit.dealer_name ?? "Dealer name unresolved"}
+            </p>
+            <p className="mt-2 leading-7">
+              {publicAudit.clean_otd !== null
+                ? `Clean OTD ${formatMoney(publicAudit.clean_otd)}`
+                : "Clean OTD is still on hold pending clarification."}
+            </p>
+            {publicAudit.clarification ? (
+              <p className="mt-2 leading-7">Open clarification: {publicAudit.clarification.question}</p>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="mb-6 rounded-[1.5rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-4 text-sm text-[var(--brand-slate)]">
           <p className="font-semibold text-[var(--brand-navy)]">Catalog-assisted intake</p>
           <p className="mt-2 leading-7 text-[var(--brand-slate)]">
@@ -549,7 +656,9 @@ export default function NewRequestPage() {
           <div className="mb-6 rounded-[1.5rem] border border-[rgba(217,119,6,0.18)] bg-[rgba(245,158,11,0.12)] p-4 text-sm text-[#92400e]">
             <p>Buyer sign-in is required for live catalog suggestions, pricing research, and request creation.</p>
             <Link
-              href="/auth?next=/app/requests/new"
+              href={`/auth?next=${encodeURIComponent(
+                publicAuditSessionId ? `/app/requests/new?public_audit=${publicAuditSessionId}` : "/app/requests/new",
+              )}`}
               className="mt-3 inline-flex items-center rounded-full border border-[rgba(217,119,6,0.22)] px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#92400e] transition hover:border-[rgba(217,119,6,0.35)] hover:text-[#78350f]"
             >
               Open Buyer Access
@@ -1154,6 +1263,13 @@ function toSuggestedInputValue(value: number) {
 function formatSuggestedMoney(value: number | null | undefined) {
   if (value === null || value === undefined) {
     return "Pending";
+  }
+  return `$${Math.round(value).toLocaleString()}`;
+}
+
+function formatMoney(value: number | null | undefined) {
+  if (value === null || value === undefined) {
+    return "--";
   }
   return `$${Math.round(value).toLocaleString()}`;
 }

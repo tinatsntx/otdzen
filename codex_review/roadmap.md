@@ -31,9 +31,9 @@ Why:
 
 ## Phase 1: Public Quote Teardown
 
-### Goal
+### Status
 
-Deliver a public-first tool that proves value before account friction.
+Shipped on the existing public `/audit` route.
 
 ### Product
 
@@ -54,13 +54,20 @@ Deliver a public-first tool that proves value before account friction.
 - perfect use of the existing parser/pricing stack
 - converts articles into a tool, not just content marketing
 
-### Code hotspots
+### What landed
 
-- `services/ingest/parser.py`
-- `services/ingest/artifacts.py`
-- `services/pricing/clean_otd.py`
-- `services/pricing/intelligence.py`
-- public routes/pages in `apps/web/src/app`
+- public paste/upload quote audit before auth
+- normalized economics with confidence and evidence
+- low-confidence clarification instead of forced totals
+- copyable recommended reply
+- import path from public audit into the buyer workspace
+- dealer signal persistence from public audit results
+
+### Follow-on work
+
+- richer PDF/image evidence spans
+- stronger dealer-name resolution
+- deeper signed-in import flow that can bootstrap a request from the audit seed with less manual cleanup
 
 ## Phase 2: Closing Shield
 

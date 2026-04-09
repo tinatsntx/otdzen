@@ -79,18 +79,36 @@ const trustModules = [
 const pricingTiers = [
   {
     name: "Free quote audit",
-    detail: "Live now. Upload a written quote or screenshot and get the clean OTD, fee flags, and a reply you can send back.",
+    detail: "Paste or upload a written quote and get the clean OTD teardown before you create an account.",
     price: "$0",
+    included: [
+      "Public quote paste and upload",
+      "Clean OTD vs quoted OTD",
+      "Fee, add-on, and confidence flags",
+      "Copyable written reply",
+    ],
   },
   {
     name: "Buyer workspace",
-    detail: "Structured dealer threads, clean OTD compare, approvals, and close-stage paperwork review. Launch pricing is being finalized now.",
-    price: "Pricing pending final approval",
+    detail: "Structured comparison and approval-gated buyer control once the quote is worth chasing.",
+    price: "$19/month",
+    included: [
+      "Protected buyer workspace",
+      "Structured dealer threads and compare board",
+      "Approval queue for money, credit, identity, and paperwork",
+      "Signed-in quote and closing review",
+    ],
   },
   {
     name: "Autopilot Buy",
-    detail: "Dealer sourcing and AI-led digital negotiation with the same approval boundaries intact. Founder-rollout pricing is not public yet.",
-    price: "Founder rollout",
+    detail: "Website-first outreach plus structured digital negotiation without crossing buyer approval boundaries.",
+    price: "$299 / vehicle",
+    included: [
+      "Dealer sourcing and outreach",
+      "AI-led written negotiation",
+      "Buyer-controlled approval wall",
+      "One-vehicle execution fee",
+    ],
   },
 ];
 
@@ -378,7 +396,7 @@ export default async function LandingPage() {
           <SectionHeader
             eyebrow="Pricing"
             title="Start with a free audit. Decide on the paid workflow after the quote is worth chasing."
-            description="The free audit is public today. Workspace and Autopilot pricing are structurally ready for launch, but the final paid numbers are still under approval."
+            description="Each tier is buyer-paid and dealer-independent. Paid plans keep money, credit, identity, title, and signature steps behind explicit buyer approval."
           />
           <div className="mt-10 grid gap-5 lg:grid-cols-3">
             {pricingTiers.map((tier, index) => (
@@ -388,6 +406,13 @@ export default async function LandingPage() {
                 </p>
                 <p className="mt-4 text-3xl font-semibold text-[var(--brand-navy)]">{tier.price}</p>
                 <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)]">{tier.detail}</p>
+                <ul className="mt-5 space-y-2 text-sm leading-7 text-[var(--brand-slate)]">
+                  {tier.included.map((item) => (
+                    <li key={item} className="rounded-[1rem] border border-[var(--border-soft)] bg-white/70 px-3 py-2">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
               </Surface>
             ))}
           </div>
@@ -398,12 +423,12 @@ export default async function LandingPage() {
       <div className="mx-auto flex max-w-[80rem] justify-end px-4 pb-3 pt-2 sm:px-6 lg:px-8">
         <Link
           href="/access?next=/app"
-          aria-label="Operator access"
-          title="Operator access"
+          aria-label="Secure access"
+          title="Secure access"
           className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[color:rgba(99,114,139,0.34)] transition hover:text-[color:rgba(12,21,48,0.68)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-teal)]"
         >
           <KeyRound className="h-3.5 w-3.5" />
-          <span className="sr-only">Operator access</span>
+          <span className="sr-only">Secure access</span>
         </Link>
       </div>
     </div>
