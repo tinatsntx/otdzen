@@ -246,7 +246,10 @@ function OtdEmailBuilder() {
         subtitle="This version asks for the OTD breakdown, separates dealer add-ons, and keeps financing in the right lane."
         actionLabel={copyState === "copied" ? "Copied" : "Copy email"}
         onAction={async () => {
-          await safeCopy(generatedMessage);
+          const copied = await safeCopy(generatedMessage);
+          if (!copied) {
+            return;
+          }
           setCopyState("copied");
           window.setTimeout(() => setCopyState("idle"), 1400);
         }}
@@ -1032,7 +1035,12 @@ function formatPercent(value: number) {
 
 async function safeCopy(value: string) {
   if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
-    return;
+    return false;
   }
-  await navigator.clipboard.writeText(value);
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
