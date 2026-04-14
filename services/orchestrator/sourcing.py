@@ -1091,15 +1091,56 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
             continue
 
         had_existing_conversation = bool(existing_conversations_for_dealer)
+        effective_channel = selected_channel
+        effective_target = selected_target
+        effective_contact_point = selected_contact_point
+        effective_bootstrap_reason = decision.bootstrap_reason
         if selected_channel == ConversationChannel.SMS.value:
-            conv, msg, created_draft = await bootstrap_sms_conversation_for_request_dealer(
-                request,
-                dealer,
-                db,
-                contact_point=selected_contact_point,
-                dealer_phone=selected_target,
-                inventory_unit=lead_unit,
-            )
+            try:
+                conv, msg, created_draft = await bootstrap_sms_conversation_for_request_dealer(
+                    request,
+                    dealer,
+                    db,
+                    contact_point=selected_contact_point,
+                    dealer_phone=selected_target,
+                    inventory_unit=lead_unit,
+                )
+            except RuntimeError as exc:
+                await _record_request_system_event(
+                    db,
+                    request_id=request.id,
+                    event_type="dealer_sourcing.sms_unavailable",
+                    payload={
+                        "dealer_id": dealer.id,
+                        "dealer_name": dealer.rooftop_name,
+                        "city": dealer.city,
+                        "state": dealer.state,
+                        "dealer_phone": selected_target,
+                        "error": str(exc),
+                    },
+                )
+                fallback_contact = (
+                    bootstrap_contact_points.get(dealer.id).email_contact_point
+                    if bootstrap_contact_points.get(dealer.id) is not None
+                    else None
+                )
+                fallback_email = _normalize_email(
+                    fallback_contact.contact_value if fallback_contact is not None else dealer.contact_email
+                )
+                if not contact_discovery_email_fallback_enabled() or not fallback_email:
+                    continue
+                effective_channel = ConversationChannel.EMAIL.value
+                effective_target = fallback_email
+                effective_contact_point = fallback_contact
+                effective_bootstrap_reason = "sms_unavailable_fallback_email"
+                conv, msg, created_draft = await bootstrap_email_conversation_for_request_dealer(
+                    request,
+                    dealer,
+                    db,
+                    contact_point=effective_contact_point,
+                    dealer_email=effective_target,
+                    inventory_unit=lead_unit,
+                )
         else:
             conv, msg, created_draft = await bootstrap_email_conversation_for_request_dealer(
                 request,
@@ -1131,12 +1172,12 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
                 "within_search_area": entry.within_search_area,
                 "approximate_distance_miles": entry.approximate_distance_miles,
                 "conversation_id": conv.id,
-                "channel": selected_channel,
-                "contact_target": selected_target,
+                "channel": effective_channel,
+                "contact_target": effective_target,
                 "inventory_vin": lead_unit.vin if lead_unit is not None else None,
                 "inventory_listing_url": lead_unit.listing_url if lead_unit is not None else None,
-                "bootstrap_reason": decision.bootstrap_reason,
-                "contact_point_id": selected_contact_point.id if selected_contact_point is not None else None,
+                "bootstrap_reason": effective_bootstrap_reason,
+                "contact_point_id": effective_contact_point.id if effective_contact_point is not None else None,
                 "message_id": msg.id,
             },
         )
