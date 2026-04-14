@@ -2,7 +2,8 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
@@ -15,7 +16,22 @@ import {
 import { getPublicApiUrl } from "@/lib/api";
 import type { PublicAuditLineItem, PublicQuoteAuditResponse } from "@/lib/types";
 
+async function fetchPublicAudit(sessionId: string) {
+  const response = await fetch(getPublicApiUrl(`/api/public/quote-audit/${encodeURIComponent(sessionId)}`), {
+    method: "GET",
+    cache: "no-store",
+  });
+  const payload = (await response.json().catch(() => null)) as PublicQuoteAuditResponse | { detail?: string } | null;
+  if (!response.ok) {
+    throw new Error((payload as { detail?: string } | null)?.detail ?? "Saved audit could not be loaded.");
+  }
+  return payload as PublicQuoteAuditResponse;
+}
+
 export default function PublicQuoteAuditWorkbench() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const savedAuditSessionId = searchParams.get("session");
   const [rawText, setRawText] = useState("");
   const [vehicleHint, setVehicleHint] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -23,6 +39,47 @@ export default function PublicQuoteAuditWorkbench() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
+  const [copyLinkState, setCopyLinkState] = useState<"idle" | "copied">("idle");
+  const [isLoadingSavedAudit, setIsLoadingSavedAudit] = useState(false);
+  const loadedSessionIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!savedAuditSessionId || loadedSessionIdRef.current === savedAuditSessionId) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    loadedSessionIdRef.current = savedAuditSessionId;
+
+    const loadSavedAudit = async () => {
+      setIsLoadingSavedAudit(true);
+      setErrorMessage(null);
+      try {
+        const payload = await fetchPublicAudit(savedAuditSessionId);
+        if (!cancelled) {
+          setAudit(payload);
+        }
+      } catch (error) {
+        console.error(error);
+        if (!cancelled) {
+          setAudit(null);
+          setErrorMessage(error instanceof Error ? error.message : "Saved audit could not be loaded.");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingSavedAudit(false);
+        }
+      }
+    };
+
+    void loadSavedAudit();
+    return () => {
+      cancelled = true;
+    };
+  }, [savedAuditSessionId]);
 
   async function submitAudit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -51,7 +108,14 @@ export default function PublicQuoteAuditWorkbench() {
         setErrorMessage((payload as { detail?: string } | null)?.detail ?? "Quote audit failed.");
         return;
       }
-      setAudit(payload as PublicQuoteAuditResponse);
+      const resolvedAudit = payload as PublicQuoteAuditResponse;
+      setAudit(resolvedAudit);
+      if (resolvedAudit.audit_session_id) {
+        loadedSessionIdRef.current = resolvedAudit.audit_session_id;
+        const nextSearchParams = new URLSearchParams(searchParams.toString());
+        nextSearchParams.set("session", resolvedAudit.audit_session_id);
+        router.replace(`/audit?${nextSearchParams.toString()}`, { scroll: false });
+      }
     } catch (error) {
       console.error(error);
       setErrorMessage("Quote audit failed.");
@@ -70,6 +134,17 @@ export default function PublicQuoteAuditWorkbench() {
     await navigator.clipboard.writeText(replyText);
     setCopyState("copied");
     window.setTimeout(() => setCopyState("idle"), 1500);
+  }
+
+  async function copyAuditLink() {
+    if (!audit?.audit_session_id) {
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set("session", audit.audit_session_id);
+    await navigator.clipboard.writeText(url.toString());
+    setCopyLinkState("copied");
+    window.setTimeout(() => setCopyLinkState("idle"), 1500);
   }
 
   const incentiveTotal = sumLineAmounts(audit?.incentives ?? []);
@@ -310,14 +385,26 @@ export default function PublicQuoteAuditWorkbench() {
                   ) : null}
                   <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">{audit.recommended_reply.body}</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={copyReply}
-                  className="mt-3 inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] hover:text-[var(--brand-teal)]"
-                >
-                  <Copy className="h-4 w-4" />
-                  {copyState === "copied" ? "Copied" : "Copy reply"}
-                </button>
+                <div className="mt-3 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={copyReply}
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] hover:text-[var(--brand-teal)]"
+                  >
+                    <Copy className="h-4 w-4" />
+                    {copyState === "copied" ? "Copied" : "Copy reply"}
+                  </button>
+                  {audit.audit_session_id ? (
+                    <button
+                      type="button"
+                      onClick={copyAuditLink}
+                      className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] hover:text-[var(--brand-teal)]"
+                    >
+                      <Copy className="h-4 w-4" />
+                      {copyLinkState === "copied" ? "Link copied" : "Copy audit link"}
+                    </button>
+                  ) : null}
+                </div>
                 {audit.assumptions.length > 0 ? (
                   <div className="mt-4 rounded-[1rem] border border-[var(--border-soft)] bg-white/70 px-4 py-4">
                     <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
@@ -378,26 +465,40 @@ export default function PublicQuoteAuditWorkbench() {
           </div>
         ) : (
           <div className="flex h-full min-h-[24rem] flex-col justify-center rounded-[1.4rem] border border-dashed border-[var(--border-soft)] bg-white/65 px-6 py-8 text-center">
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">
-              What you get
-            </p>
-            <h2 className="mt-3 text-3xl font-semibold text-[var(--brand-navy)]">
-              Clean OTD math before you create an account.
-            </h2>
-            <div className="mt-6 grid gap-3 text-left sm:grid-cols-3">
-              <EmptyStateCard
-                title="Evidence-backed totals"
-                body="Every surfaced number should map back to a real quote line instead of a hand-wavy summary."
-              />
-              <EmptyStateCard
-                title="Targeted clarification"
-                body="If the quote is too incomplete to trust, the audit asks the one question that unblocks the economics."
-              />
-              <EmptyStateCard
-                title="Safe next message"
-                body="Leave with a calm written reply that pushes back on the real problem instead of bluffing the dealer."
-              />
-            </div>
+            {isLoadingSavedAudit ? (
+              <>
+                <Loader2 className="mx-auto h-6 w-6 animate-spin text-[var(--brand-teal)]" />
+                <p className="mt-4 text-xs font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">
+                  Restoring saved audit
+                </p>
+                <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
+                  Reloading the saved quote teardown from the shareable audit link.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">
+                  What you get
+                </p>
+                <h2 className="mt-3 text-3xl font-semibold text-[var(--brand-navy)]">
+                  Clean OTD math before you create an account.
+                </h2>
+                <div className="mt-6 grid gap-3 text-left sm:grid-cols-3">
+                  <EmptyStateCard
+                    title="Evidence-backed totals"
+                    body="Every surfaced number should map back to a real quote line instead of a hand-wavy summary."
+                  />
+                  <EmptyStateCard
+                    title="Targeted clarification"
+                    body="If the quote is too incomplete to trust, the audit asks the one question that unblocks the economics."
+                  />
+                  <EmptyStateCard
+                    title="Safe next message"
+                    body="Leave with a calm written reply that pushes back on the real problem instead of bluffing the dealer."
+                  />
+                </div>
+              </>
+            )}
           </div>
         )}
       </section>

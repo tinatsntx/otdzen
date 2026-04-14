@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import PublicQuoteAuditWorkbench from "@/components/PublicQuoteAuditWorkbench";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
@@ -10,6 +11,19 @@ export const metadata: Metadata = {
   description:
     "Upload a dealer quote or screenshot and see the clean out-the-door number, suspicious fees, and what to push back on next.",
 };
+
+function AuditWorkbenchFallback() {
+  return (
+    <div className="rounded-[1.8rem] border border-[var(--border-soft)] bg-white/80 px-6 py-16 text-center shadow-[0_24px_60px_rgba(15,23,42,0.06)]">
+      <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">
+        Loading quote audit
+      </p>
+      <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
+        Preparing the public audit workspace and any saved quote teardown in the URL.
+      </p>
+    </div>
+  );
+}
 
 export default function PublicQuoteAuditPage() {
   return (
@@ -24,7 +38,9 @@ export default function PublicQuoteAuditPage() {
             description="OTDZEN parses the written quote, surfaces suspicious charges, and gives you a reply you can send back immediately. No buyer login required for the first teardown."
           />
           <div className="mt-10">
-            <PublicQuoteAuditWorkbench />
+            <Suspense fallback={<AuditWorkbenchFallback />}>
+              <PublicQuoteAuditWorkbench />
+            </Suspense>
           </div>
         </section>
 
