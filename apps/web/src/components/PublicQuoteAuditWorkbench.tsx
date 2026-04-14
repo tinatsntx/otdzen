@@ -131,7 +131,11 @@ export default function PublicQuoteAuditWorkbench() {
     const replyText = [audit.recommended_reply.subject ? `Subject: ${audit.recommended_reply.subject}` : null, audit.recommended_reply.body]
       .filter(Boolean)
       .join("\n\n");
-    await navigator.clipboard.writeText(replyText);
+    try {
+      await navigator.clipboard.writeText(replyText);
+    } catch {
+      return;
+    }
     setCopyState("copied");
     window.setTimeout(() => setCopyState("idle"), 1500);
   }
