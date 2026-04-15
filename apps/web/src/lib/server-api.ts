@@ -1,6 +1,7 @@
 import "server-only";
 
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { getApiUrl } from "@/lib/api";
 import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
@@ -9,8 +10,8 @@ type FetchApiJsonOptions = RequestInit & {
   timeoutMs?: number;
 };
 
-async function getInternalApiHeaders(initHeaders?: HeadersInit): Promise<Headers> {
-  const headers = new Headers(initHeaders);
+const getDefaultInternalApiHeaderEntries = cache(async (): Promise<Array<[string, string]>> => {
+  const headers = new Headers();
   const internalKey = process.env.OTDZEN_API_INTERNAL_KEY;
 
   if (internalKey) {
@@ -23,7 +24,7 @@ async function getInternalApiHeaders(initHeaders?: HeadersInit): Promise<Headers
     headers.set("x-otdzen-operator-email", operatorSession.email);
     headers.set("x-otdzen-operator-name", operatorSession.name);
     headers.set("x-otdzen-operator-role", operatorSession.role);
-    return headers;
+    return Array.from(headers.entries());
   }
 
   const buyerSession = await getBuyerSession(cookieStore.get(BUYER_SESSION_COOKIE)?.value);
@@ -33,6 +34,14 @@ async function getInternalApiHeaders(initHeaders?: HeadersInit): Promise<Headers
     headers.set("x-otdzen-buyer-name", buyerSession.legalName);
   }
 
+  return Array.from(headers.entries());
+});
+
+async function getInternalApiHeaders(initHeaders?: HeadersInit): Promise<Headers> {
+  const headers = new Headers(initHeaders);
+  for (const [key, value] of await getDefaultInternalApiHeaderEntries()) {
+    headers.set(key, value);
+  }
   return headers;
 }
 
@@ -53,12 +62,34 @@ export async function fetchApiJson<T>(path: string, init?: FetchApiJsonOptions):
     });
 
     if (!res.ok) {
+      let bodyPreview = "";
+      try {
+        bodyPreview = (await res.text()).slice(0, 400);
+      } catch {
+        bodyPreview = "";
+      }
+      console.error(`API request returned ${res.status} for ${path}`, {
+        method: requestInit.method ?? "GET",
+        status: res.status,
+        statusText: res.statusText,
+        bodyPreview,
+      });
       return null;
     }
 
     return (await res.json()) as T;
   } catch (error) {
-    console.error(`Failed API request for ${path}:`, error);
+    const normalizedError =
+      error instanceof Error
+        ? {
+            name: error.name,
+            message: error.message,
+          }
+        : { message: String(error) };
+    console.error(`Failed API request for ${path}:`, {
+      method: requestInit.method ?? "GET",
+      ...normalizedError,
+    });
     return null;
   }
 }

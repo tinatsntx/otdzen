@@ -64,18 +64,26 @@ async function getRecentBuyers() {
 
 export default async function DashboardPage() {
   const cookieStore = await cookies();
-  const operatorSession = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
-  const buyerSession = await getBuyerSession(cookieStore.get(BUYER_SESSION_COOKIE)?.value);
-  const stats = (await getStats()) ?? {
+  const operatorSessionPromise = getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
+  const buyerSessionPromise = getBuyerSession(cookieStore.get(BUYER_SESSION_COOKIE)?.value);
+  const statsPromise = getStats();
+  const requestsPromise = getRequests();
+  const approvalsPromise = getApprovals();
+  const [operatorSession, buyerSession, statsResult, requests, approvals] = await Promise.all([
+    operatorSessionPromise,
+    buyerSessionPromise,
+    statsPromise,
+    requestsPromise,
+    approvalsPromise,
+  ]);
+  const recentBuyers = operatorSession ? await getRecentBuyers() : [];
+  const stats = statsResult ?? {
     active_requests: 0,
     pending_approvals: 0,
     quotes_received: 0,
     last_activity: "N/A",
   };
-  const requests = await getRequests();
-  const approvals = await getApprovals();
   const featuredRequestStrategy = !operatorSession && requests[0] ? await getRequestStrategy(requests[0].id) : null;
-  const recentBuyers = operatorSession ? await getRecentBuyers() : [];
   const visibleRecentBuyers = recentBuyers.filter((buyer) => !isInternalBuyerRecord(buyer));
   const visibleOperatorRequests = requests.filter((request) => !isInternalRequestRecord(request));
 

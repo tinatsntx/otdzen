@@ -41,19 +41,29 @@ export default async function CompareTablePage({
   searchParams: Promise<{ request_id?: string; scope?: string }>;
 }) {
   const params = await searchParams;
-  const requests = await getRequests();
-  const visibleRequests = requests.filter((request) => !isInternalRequestRecord(request));
-  const hiddenRequestCount = requests.length - visibleRequests.length;
   const showAllRequests = params.scope === "queue";
   const requestedId = Number(params.request_id);
+  const requestsPromise = getRequests();
+  const prefetchedRowsPromise: Promise<CompareBoardRow[] | null> =
+    showAllRequests
+      ? getCompareBoard()
+      : Number.isInteger(requestedId) && requestedId > 0
+        ? getRequestCompareBoard(requestedId)
+        : Promise.resolve(null);
+  const requests = await requestsPromise;
+  const visibleRequests = requests.filter((request) => !isInternalRequestRecord(request));
+  const hiddenRequestCount = requests.length - visibleRequests.length;
   const selectedRequest =
     !showAllRequests && visibleRequests.length > 0
       ? visibleRequests.find((request) => request.id === requestedId) ?? visibleRequests[0]
       : null;
+  const prefetchedRows = await prefetchedRowsPromise;
   const rows =
     showAllRequests || selectedRequest === null
-      ? await getCompareBoard()
-      : await getRequestCompareBoard(selectedRequest.id);
+      ? prefetchedRows ?? await getCompareBoard()
+      : requestedId === selectedRequest.id && prefetchedRows
+        ? prefetchedRows
+        : await getRequestCompareBoard(selectedRequest.id);
 
   return (
     <div className="space-y-6">
