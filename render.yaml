@@ -340,6 +340,8 @@ services:
         sync: false
       - key: OTDZEN_OPERATOR_SESSION_SECRET
         sync: false
+      - key: OTDZEN_BUYER_SESSION_SECRET
+        sync: false
 
 databases:
   - name: otdzen-postgres

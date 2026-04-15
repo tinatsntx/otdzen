@@ -5752,7 +5752,7 @@ async def get_audit_events(
 def legacy_inbound_secret_valid(request: Request) -> bool:
     configured_secret = os.getenv("OTDZEN_INBOUND_WEBHOOK_SECRET", "").strip()
     if not configured_secret:
-        return True
+        return False
     supplied_secret = request.headers.get("x-otdzen-webhook-secret", "")
     if not supplied_secret:
         return False

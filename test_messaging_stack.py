@@ -43,6 +43,10 @@ def _buyer_headers() -> dict[str, str]:
     }
 
 
+def _legacy_webhook_headers() -> dict[str, str]:
+    return {"x-otdzen-webhook-secret": "webhooksecret"}
+
+
 async def _seed_basic_thread(session) -> None:
     buyer = Buyer(
         id=1,
@@ -537,10 +541,12 @@ def test_low_confidence_parse_sets_needs_clarification(monkeypatch):
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_INBOUND_WEBHOOK_SECRET", "webhooksecret")
             monkeypatch.setattr("services.api.main.parse_quote_text", fake_parse_quote_text)
             client = _client()
             response = client.post(
                 "/api/webhooks/inbound-email",
+                headers=_legacy_webhook_headers(),
                 json={
                     "to": "dealer+1@reply.otdzen.com",
                     "from": "sales@citytoyota.com",
@@ -563,7 +569,7 @@ def test_low_confidence_parse_sets_needs_clarification(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_inbound_match_offer_claim_persists_tags_and_drafts_follow_up():
+def test_inbound_match_offer_claim_persists_tags_and_drafts_follow_up(monkeypatch):
     async def scenario():
         engine = create_async_engine(
             "sqlite+aiosqlite://",
@@ -585,9 +591,11 @@ def test_inbound_match_offer_claim_persists_tags_and_drafts_follow_up():
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_INBOUND_WEBHOOK_SECRET", "webhooksecret")
             client = _client()
             response = client.post(
                 "/api/webhooks/inbound-email",
+                headers=_legacy_webhook_headers(),
                 json={
                     "to": "dealer+1@reply.otdzen.com",
                     "from": "sales@citytoyota.com",
@@ -627,7 +635,7 @@ def test_inbound_match_offer_claim_persists_tags_and_drafts_follow_up():
     asyncio.run(scenario())
 
 
-def test_inbound_ai_authenticity_question_with_quoted_disclosure_drafts_identity_reply():
+def test_inbound_ai_authenticity_question_with_quoted_disclosure_drafts_identity_reply(monkeypatch):
     async def scenario():
         engine = create_async_engine(
             "sqlite+aiosqlite://",
@@ -649,9 +657,11 @@ def test_inbound_ai_authenticity_question_with_quoted_disclosure_drafts_identity
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_INBOUND_WEBHOOK_SECRET", "webhooksecret")
             client = _client()
             response = client.post(
                 "/api/webhooks/inbound-email",
+                headers=_legacy_webhook_headers(),
                 json={
                     "to": "dealer+1@reply.otdzen.com",
                     "from": "sales@citytoyota.com",
@@ -684,7 +694,7 @@ def test_inbound_ai_authenticity_question_with_quoted_disclosure_drafts_identity
     asyncio.run(scenario())
 
 
-def test_inbound_primary_tag_overrides_counter_with_tag_follow_up():
+def test_inbound_primary_tag_overrides_counter_with_tag_follow_up(monkeypatch):
     async def scenario():
         engine = create_async_engine(
             "sqlite+aiosqlite://",
@@ -706,9 +716,11 @@ def test_inbound_primary_tag_overrides_counter_with_tag_follow_up():
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_INBOUND_WEBHOOK_SECRET", "webhooksecret")
             client = _client()
             response = client.post(
                 "/api/webhooks/inbound-email",
+                headers=_legacy_webhook_headers(),
                 json={
                     "to": "dealer+1@reply.otdzen.com",
                     "from": "sales@citytoyota.com",

@@ -84,3 +84,13 @@ def test_webhook_requires_secret_when_configured(monkeypatch):
     response = client.post("/api/webhooks/inbound-email", json={"to": "reply+1@example.com"})
 
     assert response.status_code == 403
+
+
+def test_webhook_fails_closed_when_secret_is_unset(monkeypatch):
+    monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+    monkeypatch.delenv("OTDZEN_INBOUND_WEBHOOK_SECRET", raising=False)
+
+    client = _client()
+    response = client.post("/api/webhooks/inbound-email", json={"to": "reply+1@example.com"})
+
+    assert response.status_code == 403

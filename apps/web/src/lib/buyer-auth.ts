@@ -4,7 +4,7 @@ export const DEFAULT_BUYER_APP_PATH = "/app";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const DEFAULT_SECRET = "otdzen-local-buyer-secret";
+const DEV_DEFAULT_SECRET = "otdzen-local-buyer-secret";
 
 export interface BuyerSession {
   id: number;
@@ -16,11 +16,16 @@ export interface BuyerSession {
 }
 
 function getBuyerSessionSecret(): string {
-  return (
-    process.env.OTDZEN_BUYER_SESSION_SECRET?.trim() ||
-    process.env.OTDZEN_OPERATOR_SESSION_SECRET?.trim() ||
-    DEFAULT_SECRET
-  );
+  const configuredSecret = process.env.OTDZEN_BUYER_SESSION_SECRET?.trim();
+  if (configuredSecret) {
+    return configuredSecret;
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("OTDZEN_BUYER_SESSION_SECRET must be set in production");
+  }
+
+  return DEV_DEFAULT_SECRET;
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
