@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.enums import ConversationChannel, MessageDirection
+from packages.core.time import utc_now
 from packages.db.models import (
     Conversation,
     Dealer,
@@ -198,7 +198,7 @@ async def release_masked_number_binding(
     state = state_result.scalar_one_or_none()
     if binding is not None:
         binding.status = "released"
-        binding.released_at = datetime.utcnow()
+        binding.released_at = utc_now()
     if state is not None and state.state != "handoff_complete":
         state.state = "released"
     conversation.masked_number_binding_id = None
@@ -230,7 +230,7 @@ async def ensure_email_contact_point(
     existing = existing_result.scalar_one_or_none()
     if existing is not None:
         existing.is_active = True
-        existing.last_verified_at = datetime.utcnow()
+        existing.last_verified_at = utc_now()
         if existing.label is None:
             existing.label = label
         if existing.contact_role is None:
@@ -255,7 +255,7 @@ async def ensure_email_contact_point(
         discovery_source=discovery_source,
         metadata_json=metadata_json or {"source": discovery_source},
         is_active=True,
-        last_verified_at=datetime.utcnow(),
+        last_verified_at=utc_now(),
     )
     db.add(point)
     await db.flush()
@@ -290,7 +290,7 @@ async def ensure_sms_contact_point(
     existing = existing_result.scalar_one_or_none()
     if existing is not None:
         existing.is_active = True
-        existing.last_verified_at = datetime.utcnow()
+        existing.last_verified_at = utc_now()
         if existing.label is None:
             existing.label = label
         if existing.contact_role is None:
@@ -317,7 +317,7 @@ async def ensure_sms_contact_point(
         discovery_source=discovery_source,
         metadata_json=metadata_json or {"source": discovery_source},
         is_active=True,
-        last_verified_at=datetime.utcnow(),
+        last_verified_at=utc_now(),
     )
     db.add(point)
     await db.flush()
@@ -375,7 +375,7 @@ async def bootstrap_email_handoff_from_bridge(
         await db.flush()
 
     state.state = "handoff_complete"
-    state.handoff_completed_at = datetime.utcnow()
+    state.handoff_completed_at = utc_now()
     state.metadata_json = {
         **(state.metadata_json or {}),
         "bootstrap_email": email_address,

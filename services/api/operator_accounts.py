@@ -2,11 +2,11 @@ import hashlib
 import json
 import os
 import secrets
-from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.core.time import utc_now
 from packages.db.models import OperatorUser
 
 
@@ -162,8 +162,8 @@ async def authenticate_operator_user(
     if not verify_operator_password_hash(password, operator.password_hash):
         return None
 
-    operator.last_login_at = datetime.utcnow()
-    operator.updated_at = datetime.utcnow()
+    operator.last_login_at = utc_now()
+    operator.updated_at = utc_now()
     await db.flush()
     return operator
 

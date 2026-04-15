@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.core.time import utc_now
 from packages.db.models import Buyer
 from services.billing.membership import default_buyer_membership_tier, get_buyer_membership_plan, normalize_membership_tier
 from services.api.operator_accounts import hash_operator_password, verify_operator_password_hash
@@ -43,7 +42,7 @@ async def authenticate_buyer(
     if not verify_operator_password_hash(password, buyer.password_hash):
         return None
 
-    buyer.last_login_at = datetime.utcnow()
+    buyer.last_login_at = utc_now()
     await db.flush()
     return buyer
 

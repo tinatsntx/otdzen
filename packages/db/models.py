@@ -1,5 +1,7 @@
 from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float, Enum, JSON, LargeBinary, Text
-from datetime import datetime
+
+from packages.core.time import utc_now
+
 from .database import Base
 from packages.core.enums import (
     ActorType,
@@ -27,7 +29,7 @@ class Buyer(Base):
     password_hash = Column(String, nullable=True)
     active = Column(Boolean, default=True)
     approvals_json = Column(JSON, default=dict)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
     last_login_at = Column(DateTime, nullable=True)
 
 
@@ -39,8 +41,8 @@ class OperatorUser(Base):
     role = Column(String, nullable=False, default="admin")
     password_hash = Column(String, nullable=False)
     active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
     last_login_at = Column(DateTime, nullable=True)
 
 
@@ -70,8 +72,8 @@ class VehicleRequest(Base):
     radius_miles = Column(Integer)
     status = Column(Enum(RequestStatus), default=RequestStatus.SOURCING)
     notes = Column(String, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 class Dealer(Base):
     __tablename__ = "dealers"
@@ -103,7 +105,7 @@ class DealerContactPoint(Base):
     metadata_json = Column(JSON, default=dict)
     is_active = Column(Boolean, default=True)
     last_verified_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class RouteStrategy(Base):
@@ -117,7 +119,7 @@ class RouteStrategy(Base):
     score = Column(Float, default=0.0)
     rationale_json = Column(JSON, default=list)
     policy_status = Column(String, nullable=True, default="pending")
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class WebformRecipe(Base):
@@ -129,7 +131,7 @@ class WebformRecipe(Base):
     version_label = Column(String, nullable=False)
     recipe_json = Column(JSON, default=dict)
     active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class WebformAttempt(Base):
@@ -146,7 +148,7 @@ class WebformAttempt(Base):
     screenshot_artifact_id = Column(String, ForeignKey("artifacts.id"), nullable=True)
     dom_artifact_id = Column(String, ForeignKey("artifacts.id"), nullable=True)
     submitted_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class MaskedNumberBinding(Base):
@@ -160,7 +162,7 @@ class MaskedNumberBinding(Base):
     external_number = Column(String, nullable=True)
     status = Column(String, nullable=False, default="active")
     metadata_json = Column(JSON, default=dict)
-    allocated_at = Column(DateTime, default=datetime.utcnow)
+    allocated_at = Column(DateTime, default=utc_now)
     released_at = Column(DateTime, nullable=True)
 
 
@@ -179,8 +181,8 @@ class SmsBridgeState(Base):
     last_inbound_at = Column(DateTime, nullable=True)
     last_outbound_at = Column(DateTime, nullable=True)
     metadata_json = Column(JSON, default=dict)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
 class ContactEvidence(Base):
@@ -193,7 +195,7 @@ class ContactEvidence(Base):
     artifact_id = Column(String, ForeignKey("artifacts.id"), nullable=True)
     evidence_type = Column(String, nullable=False)
     payload_json = Column(JSON, default=dict)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class ContactDiscoveryAttempt(Base):
@@ -209,7 +211,7 @@ class ContactDiscoveryAttempt(Base):
     chat_widget_origin = Column(String, nullable=True)
     contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True)
     failure_reason = Column(String, nullable=True)
-    started_at = Column(DateTime, default=datetime.utcnow)
+    started_at = Column(DateTime, default=utc_now)
     finished_at = Column(DateTime, nullable=True)
     artifact_bundle_id = Column(String, nullable=True)
     policy_decision_id = Column(String, nullable=True)
@@ -231,7 +233,7 @@ class WebchatTranscript(Base):
     extracted_emails_json = Column(JSON, default=list)
     raw_html_excerpt = Column(Text, nullable=True)
     metadata_json = Column(JSON, default=dict)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class Artifact(Base):
@@ -246,7 +248,7 @@ class Artifact(Base):
     extracted_text = Column(String, nullable=True)
     uploaded_by_email = Column(String, nullable=True)
     blob_bytes = Column(LargeBinary, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 class InventoryUnit(Base):
     __tablename__ = "inventory_units"
@@ -276,8 +278,8 @@ class InventoryUnit(Base):
     availability_status = Column(String)
     source = Column(String, nullable=True)
     source_metadata = Column(JSON, default=dict)
-    first_seen_at = Column(DateTime, default=datetime.utcnow)
-    last_seen_at = Column(DateTime, default=datetime.utcnow)
+    first_seen_at = Column(DateTime, default=utc_now)
+    last_seen_at = Column(DateTime, default=utc_now)
 
 class Conversation(Base):
     __tablename__ = "conversations"
@@ -381,7 +383,7 @@ class DealerEventTag(Base):
     tag = Column(String)
     confidence = Column(Float)
     evidence_ref = Column(String)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 class ApprovalGate(Base):
     __tablename__ = "approval_gates"
@@ -393,7 +395,7 @@ class ApprovalGate(Base):
     summary = Column(String)
     metadata_json = Column(JSON, default=dict)
     status = Column(Enum(GateStatus), default=GateStatus.PENDING)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
     resolved_at = Column(DateTime, nullable=True)
 
 class PolicyRule(Base):
@@ -416,7 +418,7 @@ class AuditEvent(Base):
     entity_type = Column(String)
     entity_id = Column(String)
     payload_json = Column(JSON)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class BenchmarkSnapshot(Base):
@@ -433,7 +435,7 @@ class BenchmarkSnapshot(Base):
     walk_away_threshold = Column(Float, nullable=False)
     recommended_next_counter = Column(Float, nullable=False)
     summary_json = Column(JSON, default=dict)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class EmailDeliveryEvent(Base):
@@ -445,7 +447,7 @@ class EmailDeliveryEvent(Base):
     provider_event_id = Column(String, nullable=True, index=True)
     occurred_at = Column(DateTime, nullable=False)
     payload_json = Column(JSON, default=dict)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class MessageAttachment(Base):
@@ -458,7 +460,7 @@ class MessageAttachment(Base):
     size_bytes = Column(Integer, nullable=False)
     storage_path = Column(String, nullable=False)
     sha256 = Column(String, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class VehicleIdentitySnapshot(Base):
@@ -481,7 +483,7 @@ class VehicleIdentitySnapshot(Base):
     fueleconomy_vehicle_id = Column(String, nullable=True)
     confidence = Column(String, nullable=False, default="low")
     unresolved_fields_json = Column(JSON, default=list)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class MsrpResolution(Base):
@@ -500,7 +502,7 @@ class MsrpResolution(Base):
     confidence = Column(String, nullable=False, default="low")
     mismatches_json = Column(JSON, default=list)
     raw_source_refs_json = Column(JSON, default=list)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class TargetPriceSnapshot(Base):
@@ -528,7 +530,7 @@ class TargetPriceSnapshot(Base):
     confidence = Column(String, nullable=False, default="low")
     missing_inputs_json = Column(JSON, default=list)
     source_refs_json = Column(JSON, default=list)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class OfficialSourceRef(Base):
@@ -555,7 +557,7 @@ class StateRuleVersion(Base):
     source_ref_ids_json = Column(JSON, default=list)
     effective_from = Column(String, nullable=True)
     effective_to = Column(String, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class IncentiveRuleVersion(Base):
@@ -568,4 +570,4 @@ class IncentiveRuleVersion(Base):
     source_ref_ids_json = Column(JSON, default=list)
     effective_from = Column(String, nullable=True)
     effective_to = Column(String, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Iterable, Literal
 
 from openai import AsyncOpenAI
@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.core.time import utc_now
 from packages.core.us_states import us_state_name
 from packages.db.models import Dealer, InventoryUnit, VehicleRequest
 
@@ -78,7 +79,7 @@ def _inventory_is_fresh(unit: InventoryUnit) -> bool:
     freshness_hours = _int_env("OTDZEN_INVENTORY_FRESHNESS_HOURS", 18, 1)
     if unit.last_seen_at is None:
         return False
-    return unit.last_seen_at >= datetime.utcnow() - timedelta(hours=freshness_hours)
+    return unit.last_seen_at >= utc_now() - timedelta(hours=freshness_hours)
 
 
 def inventory_unit_matches_request(unit: InventoryUnit, request: VehicleRequest) -> bool:
@@ -271,10 +272,10 @@ class DealerInventoryResearchService:
         if attempted_at is None:
             return True
         cooldown_minutes = _int_env("OTDZEN_INVENTORY_RESEARCH_COOLDOWN_MINUTES", 30, 5)
-        return attempted_at <= datetime.utcnow() - timedelta(minutes=cooldown_minutes)
+        return attempted_at <= utc_now() - timedelta(minutes=cooldown_minutes)
 
     def _mark_attempt(self, request: VehicleRequest, dealer: Dealer) -> None:
-        self._recent_attempts[self._research_cache_key(request, dealer)] = datetime.utcnow()
+        self._recent_attempts[self._research_cache_key(request, dealer)] = utc_now()
 
     async def _upsert_inventory_units(
         self,
@@ -304,7 +305,7 @@ class DealerInventoryResearchService:
                 existing = existing_result.scalar_one_or_none()
 
             if existing is None:
-                existing = InventoryUnit(dealer_id=dealer.id, first_seen_at=datetime.utcnow())
+                existing = InventoryUnit(dealer_id=dealer.id, first_seen_at=utc_now())
                 db.add(existing)
 
             existing.year_range = _normalize_text(listing.year_range) or request.year_range
@@ -323,7 +324,7 @@ class DealerInventoryResearchService:
                 "dealer_domain": dealer.primary_domain,
                 "dealer_name": dealer.rooftop_name,
             }
-            existing.last_seen_at = datetime.utcnow()
+            existing.last_seen_at = utc_now()
 
 
 dealer_inventory_research_service = DealerInventoryResearchService()

@@ -6,13 +6,13 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
 from urllib.parse import quote
 from xml.etree import ElementTree
 
 import httpx
 from pydantic import BaseModel, Field
 
+from packages.core.time import utc_now
 from packages.schemas.core import VehicleCatalogOptionsOut
 
 NHTSA_BASE_URL = "https://vpic.nhtsa.dot.gov/api/vehicles"
@@ -141,7 +141,7 @@ def _matches_official_model_catalog(candidate: str, official_variants: list[str]
 
 
 def _year_options() -> list[str]:
-    current_year = datetime.utcnow().year
+    current_year = utc_now().year
     min_year = int(os.getenv("OTDZEN_CATALOG_MIN_YEAR", str(current_year - 1)))
     max_year = int(os.getenv("OTDZEN_CATALOG_MAX_YEAR", str(current_year + 2)))
     if min_year > max_year:

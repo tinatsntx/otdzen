@@ -1,5 +1,4 @@
 import asyncio
-from datetime import datetime
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -8,6 +7,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from packages.core.enums import ConversationChannel, ConversationState, FinanceMode, MessageDirection, RequestStatus
+from packages.core.time import utc_now
 from packages.db.database import Base, get_db
 from packages.db.models import Buyer, Conversation, Dealer, InventoryUnit, Message, VehicleRequest
 from packages.schemas.core import VehicleCatalogOptionsOut, VehiclePricingGuidanceOut
@@ -356,7 +356,7 @@ def test_request_coverage_endpoint_returns_inventory_and_outreach_status(monkeyp
                     vehicle_request_id=request.id,
                     channel=ConversationChannel.EMAIL,
                     state=ConversationState.AWAITING_DEALER,
-                    last_message_at=datetime.utcnow(),
+                    last_message_at=utc_now(),
                 )
                 session.add(conversation)
                 await session.flush()
@@ -368,7 +368,7 @@ def test_request_coverage_endpoint_returns_inventory_and_outreach_status(monkeyp
                         subject="Inquiry: 2025 Honda CR-V VIN 2HKRS6H90SH123456",
                         body_text="Please quote this in-stock unit.",
                         to_address=dealer.contact_email,
-                        sent_at=datetime.utcnow(),
+                        sent_at=utc_now(),
                     )
                 )
                 await session.commit()

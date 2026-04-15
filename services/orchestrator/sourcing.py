@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime
 
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +19,7 @@ from packages.core.local_market import (
     cities_share_local_market,
     normalize_market_city,
 )
+from packages.core.time import utc_now
 from packages.core.us_states import approximate_state_distance_miles, normalize_us_state_code
 from packages.db.models import (
     AuditEvent,
@@ -711,7 +711,7 @@ async def load_pending_contact_discovery_candidates(
             dealer_ids=dealer_ids,
         )
         bootstrap_contact_points = await _load_bootstrap_contact_points(db, dealer_ids=dealer_ids)
-        now = datetime.utcnow()
+        now = utc_now()
 
         for entry in ranked_entries:
             if len(candidates) >= max_candidates or available_slots <= 0:
@@ -857,7 +857,7 @@ async def bootstrap_sms_conversation_for_request_dealer(
             thread_token=f"request-{request.id}-dealer-{dealer.id}",
             external_thread_key=f"request-{request.id}-dealer-{dealer.id}",
             dealer_email=_normalize_email(dealer.contact_email) or None,
-            last_message_at=datetime.utcnow(),
+            last_message_at=utc_now(),
             disclosure_version=rendered_template.template_version,
             channel_strategy="sms_bridge",
         )
@@ -866,7 +866,7 @@ async def bootstrap_sms_conversation_for_request_dealer(
     else:
         existing_conversation.subject_line = rendered_template.subject
         existing_conversation.state = ConversationState.DRAFTING
-        existing_conversation.last_message_at = datetime.utcnow()
+        existing_conversation.last_message_at = utc_now()
         existing_conversation.channel_strategy = "sms_bridge"
 
     binding, state = await allocate_masked_number_binding(
@@ -1022,7 +1022,7 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
         dealer_ids=dealer_ids,
     )
     bootstrap_contact_points = await _load_bootstrap_contact_points(db, dealer_ids=dealer_ids)
-    now = datetime.utcnow()
+    now = utc_now()
 
     if coverage.matching_dealer_count > membership_plan.max_dealer_outreach:
         await _record_request_system_event(
@@ -1237,7 +1237,7 @@ async def bootstrap_email_conversation_for_request_dealer(
             thread_token=f"request-{request.id}-dealer-{dealer.id}",
             external_thread_key=f"request-{request.id}-dealer-{dealer.id}",
             dealer_email=normalized_email,
-            last_message_at=datetime.utcnow(),
+            last_message_at=utc_now(),
             disclosure_version=OUTBOUND_TEMPLATE_VERSION,
         )
         db.add(existing_conversation)
@@ -1247,7 +1247,7 @@ async def bootstrap_email_conversation_for_request_dealer(
         existing_conversation.dealer_email = normalized_email
         existing_conversation.subject_line = rendered_template.subject
         existing_conversation.state = ConversationState.DRAFTING
-        existing_conversation.last_message_at = datetime.utcnow()
+        existing_conversation.last_message_at = utc_now()
         existing_conversation.channel_strategy = None
         existing_conversation.masked_number_binding_id = None
 

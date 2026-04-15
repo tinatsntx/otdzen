@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 import subprocess
 
@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from packages.core.enums import FinanceMode, RequestStatus
+from packages.core.time import utc_now
 from packages.db.database import Base, get_db
 from packages.db.models import (
     Buyer,
@@ -737,8 +738,8 @@ def test_contact_discovery_respects_recent_captcha_cooldown(monkeypatch):
                         entry_url="https://citytoyota.com",
                         final_url="https://citytoyota.com/contact",
                         failure_reason="captcha encountered",
-                        started_at=datetime.utcnow() - timedelta(minutes=10),
-                        finished_at=datetime.utcnow() - timedelta(minutes=5),
+                        started_at=utc_now() - timedelta(minutes=10),
+                        finished_at=utc_now() - timedelta(minutes=5),
                         metrics_json={"frame_count": 1},
                     )
                 )

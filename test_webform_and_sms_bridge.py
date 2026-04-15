@@ -1,5 +1,4 @@
 import asyncio
-from datetime import datetime
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -8,6 +7,7 @@ from sqlalchemy.pool import StaticPool
 from twilio.request_validator import RequestValidator
 
 from packages.core.enums import ConversationChannel, ConversationState, FinanceMode, MessageDirection, RequestStatus
+from packages.core.time import utc_now
 from packages.db.database import Base, get_db
 from packages.db.models import (
     AuditEvent,
@@ -514,7 +514,7 @@ def test_auto_send_bootstrapped_messages_supports_sms(monkeypatch):
                         masked_number_binding_id=1,
                         state="awaiting_dealer_sms",
                         dealer_phone="+15554441212",
-                        last_inbound_at=datetime.utcnow(),
+                        last_inbound_at=utc_now(),
                     )
                 )
                 session.add(

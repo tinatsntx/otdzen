@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -13,6 +13,7 @@ from packages.core.enums import (
     QuoteStatus,
     RequestStatus,
 )
+from packages.core.time import utc_now
 from packages.db.database import Base
 from packages.db.models import (
     AuditEvent,
@@ -598,8 +599,8 @@ def test_source_dealers_chat_first_keeps_queue_after_no_widget(monkeypatch):
                         status="no_widget",
                         entry_url="https://planohonda.com",
                         final_url="https://planohonda.com",
-                        started_at=datetime.utcnow(),
-                        finished_at=datetime.utcnow(),
+                        started_at=utc_now(),
+                        finished_at=utc_now(),
                         artifact_bundle_id="contact-discovery-test",
                         bootstrap_status="not_bootstrapped",
                     )
@@ -692,8 +693,8 @@ def test_source_dealers_chat_first_falls_back_to_direct_email_after_captcha_bloc
                         status="captcha_blocked",
                         entry_url="https://planohonda.com",
                         final_url="https://planohonda.com",
-                        started_at=datetime.utcnow(),
-                        finished_at=datetime.utcnow(),
+                        started_at=utc_now(),
+                        finished_at=utc_now(),
                         artifact_bundle_id="contact-discovery-test-1",
                         bootstrap_status="not_bootstrapped",
                     )
@@ -707,8 +708,8 @@ def test_source_dealers_chat_first_falls_back_to_direct_email_after_captcha_bloc
                         status="captcha_blocked",
                         entry_url="https://planohonda.com",
                         final_url="https://planohonda.com",
-                        started_at=datetime.utcnow(),
-                        finished_at=datetime.utcnow(),
+                        started_at=utc_now(),
+                        finished_at=utc_now(),
                         artifact_bundle_id="contact-discovery-test-2",
                         bootstrap_status="not_bootstrapped",
                     )
@@ -722,8 +723,8 @@ def test_source_dealers_chat_first_falls_back_to_direct_email_after_captcha_bloc
                         status="captcha_blocked",
                         entry_url="https://planohonda.com",
                         final_url="https://planohonda.com",
-                        started_at=datetime.utcnow(),
-                        finished_at=datetime.utcnow(),
+                        started_at=utc_now(),
+                        finished_at=utc_now(),
                         artifact_bundle_id="contact-discovery-test-3",
                         bootstrap_status="not_bootstrapped",
                     )
@@ -801,8 +802,8 @@ def test_source_dealers_chat_first_uses_sms_fallback_before_direct_email(monkeyp
                         status="no_widget",
                         entry_url="https://planohonda.com",
                         final_url="https://planohonda.com",
-                        started_at=datetime.utcnow(),
-                        finished_at=datetime.utcnow(),
+                        started_at=utc_now(),
+                        finished_at=utc_now(),
                         artifact_bundle_id="contact-discovery-test",
                         bootstrap_status="sms_ready",
                     )
@@ -920,8 +921,8 @@ def test_source_dealers_falls_back_to_email_when_sms_pool_is_exhausted(monkeypat
                         status="no_widget",
                         entry_url="https://planohonda.com",
                         final_url="https://planohonda.com",
-                        started_at=datetime.utcnow(),
-                        finished_at=datetime.utcnow(),
+                        started_at=utc_now(),
+                        finished_at=utc_now(),
                         artifact_bundle_id="contact-discovery-test",
                         bootstrap_status="sms_ready",
                         contact_point_id=sms_contact.id,
@@ -1055,8 +1056,8 @@ def test_source_dealers_converts_partial_sms_conversation_to_email_on_fallback(m
                         status="no_widget",
                         entry_url="https://planohonda.com",
                         final_url="https://planohonda.com",
-                        started_at=datetime.utcnow(),
-                        finished_at=datetime.utcnow(),
+                        started_at=utc_now(),
+                        finished_at=utc_now(),
                         artifact_bundle_id="contact-discovery-test",
                         bootstrap_status="sms_ready",
                         contact_point_id=sms_contact.id,
@@ -1186,8 +1187,8 @@ def test_source_dealers_chat_first_keeps_queue_before_captcha_fallback_threshold
                         status="captcha_blocked",
                         entry_url="https://planohonda.com",
                         final_url="https://planohonda.com",
-                        started_at=datetime.utcnow(),
-                        finished_at=datetime.utcnow(),
+                        started_at=utc_now(),
+                        finished_at=utc_now(),
                         artifact_bundle_id="contact-discovery-test",
                         bootstrap_status="not_bootstrapped",
                     )
@@ -1275,7 +1276,7 @@ def test_source_dealers_continues_incremental_bootstrap_after_awaiting_quotes(mo
                     state=ConversationState.AWAITING_DEALER,
                     subject_line="Existing outreach",
                     dealer_email="internet.sales@dallashonda.com",
-                    last_message_at=datetime.utcnow(),
+                    last_message_at=utc_now(),
                 )
                 session.add(existing_conversation)
                 await session.commit()
@@ -1364,7 +1365,7 @@ def test_contact_discovery_queue_includes_awaiting_quotes_requests_with_open_slo
                         state=ConversationState.AWAITING_DEALER,
                         subject_line="Existing outreach",
                         dealer_email="internet.sales@dallashonda.com",
-                        last_message_at=datetime.utcnow(),
+                        last_message_at=utc_now(),
                     )
                 )
                 await session.commit()
@@ -1430,7 +1431,7 @@ def test_contact_discovery_queue_retries_soft_chat_failures_even_with_existing_c
                         state=ConversationState.AWAITING_DEALER,
                         subject_line="Existing outreach",
                         dealer_email="internet.sales@planohonda.com",
-                        last_message_at=datetime.utcnow(),
+                        last_message_at=utc_now(),
                     )
                 )
                 session.add(
@@ -1442,8 +1443,8 @@ def test_contact_discovery_queue_retries_soft_chat_failures_even_with_existing_c
                         status="no_widget",
                         entry_url="https://planohonda.com",
                         final_url="https://planohonda.com",
-                        started_at=datetime.utcnow() - timedelta(minutes=45),
-                        finished_at=datetime.utcnow() - timedelta(minutes=30),
+                        started_at=utc_now() - timedelta(minutes=45),
+                        finished_at=utc_now() - timedelta(minutes=30),
                         artifact_bundle_id="contact-discovery-test",
                         bootstrap_status="not_bootstrapped",
                     )

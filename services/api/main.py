@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from email.policy import default as email_default_policy
@@ -30,6 +31,7 @@ from packages.core.enums import (
     RequestStatus,
 )
 from packages.core.local_market import normalize_market_city
+from packages.core.time import utc_fromtimestamp, utc_now
 from packages.core.us_states import normalize_us_state_code
 from packages.db.database import AsyncSessionLocal, get_db
 from packages.db.models import (
@@ -244,9 +246,48 @@ from services.pricing.money import cents_to_float
 
 
 logger = logging.getLogger("otdzen.api")
-app = FastAPI(title="OTDZEN API", docs_url=None, redoc_url=None, openapi_url=None)
 _imap_poller_task: asyncio.Task[None] | None = None
 _outbound_retry_task: asyncio.Task[None] | None = None
+
+
+async def _start_background_workers() -> None:
+    global _imap_poller_task, _outbound_retry_task
+    if _imap_poller_task is None and background_workers_enabled() and email_adapter.imap_enabled:
+        _imap_poller_task = asyncio.create_task(imap_polling_loop())
+    if _outbound_retry_task is None and background_workers_enabled() and email_adapter.is_configured():
+        _outbound_retry_task = asyncio.create_task(outbound_retry_loop())
+
+
+async def _stop_background_workers() -> None:
+    global _imap_poller_task, _outbound_retry_task
+    if _imap_poller_task is not None:
+        _imap_poller_task.cancel()
+        try:
+            await _imap_poller_task
+        except asyncio.CancelledError:
+            pass
+        finally:
+            _imap_poller_task = None
+    if _outbound_retry_task is not None:
+        _outbound_retry_task.cancel()
+        try:
+            await _outbound_retry_task
+        except asyncio.CancelledError:
+            pass
+        finally:
+            _outbound_retry_task = None
+
+
+@asynccontextmanager
+async def app_lifespan(_app: FastAPI):
+    await _start_background_workers()
+    try:
+        yield
+    finally:
+        await _stop_background_workers()
+
+
+app = FastAPI(title="OTDZEN API", docs_url=None, redoc_url=None, openapi_url=None, lifespan=app_lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -334,36 +375,6 @@ async def outbound_retry_loop() -> None:
         except Exception:
             logger.exception("Outbound retry loop failed")
         await asyncio.sleep(outbound_retry_seconds())
-
-
-@app.on_event("startup")
-async def start_background_workers() -> None:
-    global _imap_poller_task, _outbound_retry_task
-    if _imap_poller_task is None and background_workers_enabled() and email_adapter.imap_enabled:
-        _imap_poller_task = asyncio.create_task(imap_polling_loop())
-    if _outbound_retry_task is None and background_workers_enabled() and email_adapter.is_configured():
-        _outbound_retry_task = asyncio.create_task(outbound_retry_loop())
-
-
-@app.on_event("shutdown")
-async def stop_background_workers() -> None:
-    global _imap_poller_task, _outbound_retry_task
-    if _imap_poller_task is not None:
-        _imap_poller_task.cancel()
-        try:
-            await _imap_poller_task
-        except asyncio.CancelledError:
-            pass
-        finally:
-            _imap_poller_task = None
-    if _outbound_retry_task is not None:
-        _outbound_retry_task.cancel()
-        try:
-            await _outbound_retry_task
-        except asyncio.CancelledError:
-            pass
-        finally:
-            _outbound_retry_task = None
 
 
 class CreateDealerRequest(BaseModel):
@@ -2115,7 +2126,7 @@ async def send_message_via_policy(
             conversation_id=conversation.id,
             uploaded_by_email=request_actor_email(request),
         )
-        now = datetime.utcnow()
+        now = utc_now()
         message.sent_at = now
         message.provider = send_result.provider
         message.provider_message_id = send_result.provider_message_id
@@ -2220,7 +2231,7 @@ async def send_message_via_policy(
         conversation_id=conversation.id,
         uploaded_by_email=request_actor_email(request),
     )
-    now = datetime.utcnow()
+    now = utc_now()
     message.sent_at = now
     message.provider = send_result.provider
     message.provider_message_id = send_result.provider_message_id
@@ -2733,7 +2744,7 @@ async def ingest_inbound_message(
         conversation_id=conversation.id,
         uploaded_by_email=request_actor_email(request),
     )
-    now = datetime.utcnow()
+    now = utc_now()
     message = Message(
         conversation_id=conversation.id,
         provider=provider,
@@ -2908,9 +2919,9 @@ async def process_delivery_events(
 
         raw_timestamp = event.get("timestamp")
         try:
-            occurred_at = datetime.utcfromtimestamp(int(raw_timestamp))
+            occurred_at = utc_fromtimestamp(int(raw_timestamp))
         except (TypeError, ValueError):
-            occurred_at = datetime.utcnow()
+            occurred_at = utc_now()
         message.delivery_status = map_delivery_status(event_type)
         if not message.provider_message_id:
             message.provider_message_id = str(event.get("sg_message_id", "")).strip() or None
@@ -3744,7 +3755,7 @@ async def create_request_closing_audit(
         "artifact_id": artifact.id,
         "filename": artifact.filename,
         "uploaded_by_email": actor_email,
-        "created_at": artifact.created_at.isoformat() if artifact.created_at else datetime.utcnow().isoformat(),
+        "created_at": artifact.created_at.isoformat() if artifact.created_at else utc_now().isoformat(),
         "summary": computation.summary,
         "recommended_action": computation.recommended_action,
         "material_drift": computation.material_drift,
@@ -4052,7 +4063,7 @@ async def execute_contact_discovery_run(
         latest_attempt is not None
         and not run_request.force_refresh
         and cooldown_until is not None
-        and cooldown_until > datetime.utcnow()
+        and cooldown_until > utc_now()
     ):
         serialized_attempt = await serialize_contact_discovery_attempt(db, latest_attempt)
         serialized_attempt["cooldown_until"] = cooldown_until.isoformat()
@@ -4094,8 +4105,8 @@ async def execute_contact_discovery_run(
             entry_url=entry_url,
             final_url=entry_url,
             contact_point_id=existing_contact.id,
-            started_at=datetime.utcnow(),
-            finished_at=datetime.utcnow(),
+            started_at=utc_now(),
+            finished_at=utc_now(),
             artifact_bundle_id=f"contact-discovery-{secrets.token_hex(6)}",
             bootstrap_status="reused_existing_contact",
             bootstrap_decision_reason="trusted_existing_contact_reused",
@@ -4185,7 +4196,7 @@ async def execute_contact_discovery_run(
         discovery_channel="page_scan",
         status="running",
         entry_url=entry_url,
-        started_at=datetime.utcnow(),
+        started_at=utc_now(),
         artifact_bundle_id=f"contact-discovery-{secrets.token_hex(6)}",
         trust_reasons_json=[],
         metrics_json={},
@@ -4226,7 +4237,7 @@ async def execute_contact_discovery_run(
     if not policy_decision.allowed:
         attempt.status = CONTACT_DISCOVERY_POLICY_BLOCKED
         attempt.failure_reason = policy_decision.reason
-        attempt.finished_at = datetime.utcnow()
+        attempt.finished_at = utc_now()
         attempt.bootstrap_status = "blocked"
         attempt.bootstrap_decision_reason = policy_decision.reason
         attempt.metrics_json = {"policy_reasons": policy_decision.reasons}
@@ -4443,7 +4454,7 @@ async def execute_contact_discovery_run(
                 "candidate_count": len(discovered_phone_candidates),
             },
         )
-    attempt.finished_at = datetime.utcnow()
+    attempt.finished_at = utc_now()
     await db.commit()
     log_contact_discovery_event(
         "contact_discovery.run_summary",
@@ -5024,7 +5035,7 @@ async def submit_conversation_webform(
 
     attempt.status = execution.status
     attempt.result_json = execution.result_json
-    attempt.submitted_at = datetime.utcnow()
+    attempt.submitted_at = utc_now()
     if execution.screenshot_bytes:
         screenshot_artifact = await persist_blob_artifact(
             db,
@@ -6074,7 +6085,7 @@ async def process_sendgrid_inbound(
         provider="sendgrid",
         payload=payload,
         raw_payload_bytes=raw_body,
-        raw_payload_filename=f"sendgrid-inbound-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}.multipart",
+        raw_payload_filename=f"sendgrid-inbound-{utc_now().strftime('%Y%m%d%H%M%S')}.multipart",
         raw_payload_content_type=request.headers.get("content-type", "multipart/form-data"),
         body_text=payload.get("text", "") or "",
         body_html=payload.get("html") or None,
@@ -6111,7 +6122,7 @@ async def process_inbound_email(
         provider="legacy_webhook",
         payload=payload,
         raw_payload_bytes=json.dumps(payload).encode("utf-8"),
-        raw_payload_filename=f"legacy-inbound-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}.json",
+        raw_payload_filename=f"legacy-inbound-{utc_now().strftime('%Y%m%d%H%M%S')}.json",
         raw_payload_content_type="application/json",
         body_text=payload.get("text", "") or payload.get("body_text", "") or "",
         body_html=payload.get("html") or None,
@@ -6192,7 +6203,7 @@ async def process_twilio_sms_inbound(
     to_number = normalize_sms_phone(payload.get("To") or payload.get("to"))
     entities = parse_sms_bridge_entities(body_text)
     entities["media"] = media_items
-    now = datetime.utcnow()
+    now = utc_now()
 
     binding.external_number = from_number or binding.external_number
     state.dealer_phone = from_number or state.dealer_phone
@@ -6369,7 +6380,7 @@ async def process_twilio_sms_status(
             provider="twilio_sms",
             event_type=delivery_status,
             provider_event_id=message_sid,
-            occurred_at=datetime.utcnow(),
+            occurred_at=utc_now(),
             payload_json=payload,
         )
     )
@@ -6600,7 +6611,7 @@ async def resolve_gate(
         raise HTTPException(status_code=404, detail="Gate not found")
 
     gate.status = GateStatus.APPROVED if req.action == "approve" else GateStatus.REJECTED
-    gate.resolved_at = datetime.utcnow()
+    gate.resolved_at = utc_now()
     await record_request_audit_event(
         db,
         request,
