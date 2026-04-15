@@ -7,6 +7,7 @@ import ClosingAuditPanel from "@/components/ClosingAuditPanel";
 import ContactDiscoveryAction from "@/components/ContactDiscoveryAction";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import MessageReprocessAction from "@/components/MessageReprocessAction";
+import RequestBootstrapAction from "@/components/RequestBootstrapAction";
 import RequestRecoveryPanel from "@/components/RequestRecoveryPanel";
 import { buildAuditKeyFacts, formatAuditEventLabel, isLowSignalAuditEvent, summarizeAuditEvent } from "@/lib/audit-events";
 import { isInternalDealerRecord } from "@/lib/internal-records";
@@ -192,6 +193,15 @@ export default async function RequestDetailPage({
   const visibleCoverageSuccesses = visibleCoverageDealers.filter((entry) =>
     ["bootstrapped", "completed", "engaged", "discovered_only"].includes(entry.contact_discovery_status ?? ""),
   ).length;
+  const compareBoardHref = `/app/compare?request_id=${request.id}`;
+  const hasLiveQuotes = compareTable.length > 0;
+  const sourcingActive =
+    !hasLiveQuotes &&
+    (visibleCoverageThreadsStarted > 0 ||
+      visibleCoverageQueued > 0 ||
+      visibleCoverageAttemptTotal > 0 ||
+      visibleCoverageDealers.length > 0);
+  const shouldShowRestartSourcing = request.retry_sourcing_available || showRecoveryPanel || (!hasLiveQuotes && !sourcingActive);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000 sm:space-y-8">
@@ -230,6 +240,76 @@ export default async function RequestDetailPage({
           </div>
         </div>
       </header>
+
+      <section className="rounded-[1.5rem] border border-[var(--brand-teal)]/18 bg-[linear-gradient(180deg,rgba(15,23,42,0.9),rgba(10,18,34,0.88))] p-4 shadow-[0_28px_80px_rgba(15,23,42,0.18)] backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6">
+        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-teal)]">
+          Next move
+        </p>
+        {hasLiveQuotes ? (
+          <>
+            <h2 className="mt-2 text-xl font-semibold text-white sm:text-2xl">Open the compare board.</h2>
+            <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-300">
+              {compareTable.length} quote{compareTable.length === 1 ? "" : "s"} are already normalized into clean OTD.
+              Compare is now the fastest way to see who is actually winning and whether the current best quote crosses your threshold.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <Link
+                href={compareBoardHref}
+                className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-teal)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#0fa6bb]"
+              >
+                Open compare board
+                <ChevronDown className="-rotate-90 h-4 w-4" />
+              </Link>
+              <Link
+                href="#dealer-coverage"
+                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-[var(--brand-teal)]/35 hover:text-white"
+              >
+                View dealer coverage
+              </Link>
+            </div>
+          </>
+        ) : sourcingActive ? (
+          <>
+            <h2 className="mt-2 text-xl font-semibold text-white sm:text-2xl">Watch live dealer coverage first.</h2>
+            <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-300">
+              {visibleCoverageThreadsStarted} dealer thread{visibleCoverageThreadsStarted === 1 ? "" : "s"} and{" "}
+              {visibleCoverageAttemptTotal} website check{visibleCoverageAttemptTotal === 1 ? "" : "s"} are already in motion.
+              Use coverage to see who has a real path, who still needs website contact discovery, and where fallback outreach is being used.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <Link
+                href="#dealer-coverage"
+                className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-teal)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#0fa6bb]"
+              >
+                View dealer coverage
+                <ChevronDown className="h-4 w-4" />
+              </Link>
+              <Link
+                href="#compare-board"
+                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-[var(--brand-teal)]/35 hover:text-white"
+              >
+                Jump to compare status
+              </Link>
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 className="mt-2 text-xl font-semibold text-white sm:text-2xl">Restart sourcing before waiting any longer.</h2>
+            <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-300">
+              No usable quote is attached yet and no live sourcing momentum is visible. Run another sourcing pass now, then use dealer coverage below to see whether the request needs a search-area adjustment or another website-first contact attempt.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <Link
+                href="#dealer-coverage"
+                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-[var(--brand-teal)]/35 hover:text-white"
+              >
+                View dealer coverage
+              </Link>
+            </div>
+          </>
+        )}
+        {shouldShowRestartSourcing ? <RequestBootstrapAction requestId={request.id} compact /> : null}
+      </section>
 
       <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-4 backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6">
         <div className="mb-5 flex items-center gap-3">
@@ -342,7 +422,10 @@ export default async function RequestDetailPage({
 
       <div className="grid grid-cols-1 gap-8 xl:grid-cols-[1.65fr_0.95fr]">
         <div className="space-y-8">
-          <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-4 backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6">
+          <section
+            id="compare-board"
+            className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-4 backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6"
+          >
             <div className="mb-5 flex items-center gap-3">
               <div className="rounded-2xl bg-white/5 p-3 text-slate-300">
                 <Scale className="h-5 w-5" />
@@ -604,7 +687,10 @@ export default async function RequestDetailPage({
 
         <div className="space-y-6">
           {messagingHealth ? (
-            <section className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5">
+            <section
+              id="dealer-coverage"
+              className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5"
+            >
               <div className="mb-4 flex items-center gap-3">
                 <div className="rounded-2xl bg-sky-300/10 p-3 text-sky-300">
                   <ShieldCheck className="h-5 w-5" />

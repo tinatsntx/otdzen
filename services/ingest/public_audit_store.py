@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import secrets
 from typing import Any
-from urllib.parse import quote
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,8 +19,7 @@ def build_public_audit_session_id() -> str:
 
 
 def public_audit_import_path(session_id: str) -> str:
-    next_path = quote(f"/app/requests/new?public_audit={session_id}", safe="")
-    return f"/auth?mode=create&next={next_path}"
+    return f"/app/requests/new?public_audit={session_id}"
 
 
 async def persist_public_audit_artifact(

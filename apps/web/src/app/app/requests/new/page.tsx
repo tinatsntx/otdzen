@@ -176,14 +176,34 @@ export default function NewRequestPage() {
 
     publicAuditAppliedRef.current = publicAuditSessionId;
     const seed = publicAudit.workspace_seed;
-    setFormData((prev) => ({
-      ...prev,
-      year_range: seed?.year_range || prev.year_range,
-      make: seed?.make || prev.make,
-      model: seed?.model || prev.model,
-      trim: seed?.trim || prev.trim,
-      notes: [seed?.notes, prev.notes].filter(Boolean).join(prev.notes ? "\n\n" : "") || prev.notes,
-    }));
+    const importNote = buildPublicAuditImportNote(publicAudit);
+    const importedTargetOtd = publicAudit.clean_otd ?? publicAudit.quoted_otd;
+
+    setFormData((prev) => {
+      const noteSections: string[] = [];
+      if (seed?.notes && !prev.notes.includes(seed.notes)) {
+        noteSections.push(seed.notes);
+      }
+      if (importNote && !prev.notes.includes(importNote) && importNote !== seed?.notes) {
+        noteSections.push(importNote);
+      }
+      if (prev.notes) {
+        noteSections.push(prev.notes);
+      }
+
+      return {
+        ...prev,
+        year_range: seed?.year_range || prev.year_range,
+        make: seed?.make || prev.make,
+        model: seed?.model || prev.model,
+        trim: seed?.trim || prev.trim,
+        target_otd:
+          prev.target_otd || importedTargetOtd === null
+            ? prev.target_otd
+            : toSuggestedInputValue(importedTargetOtd),
+        notes: noteSections.join("\n\n") || prev.notes,
+      };
+    });
   }, [publicAudit, publicAuditSessionId]);
 
   useEffect(() => {
@@ -584,7 +604,12 @@ export default function NewRequestPage() {
         throw new Error(detail);
       }
 
-      router.push("/app");
+      const responsePayload = (await response.json().catch(() => null)) as { id?: number } | null;
+      if (typeof responsePayload?.id === "number") {
+        router.push(`/app/requests/${responsePayload.id}`);
+      } else {
+        router.push("/app");
+      }
       router.refresh();
     } catch (error) {
       console.error(error);
@@ -1286,6 +1311,25 @@ function formatResearchTimestamp(value: string) {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+function buildPublicAuditImportNote(audit: PublicQuoteAuditResponse) {
+  const noteLines = [`Imported public quote audit session ${audit.audit_session_id ?? "unknown"}`];
+
+  if (audit.dealer_name) {
+    noteLines.push(`Dealer seen in quote: ${audit.dealer_name}`);
+  }
+  if (audit.clean_otd !== null) {
+    noteLines.push(`Clean OTD from public audit: ${formatMoney(audit.clean_otd)}`);
+  }
+  if (audit.suspicious_flags.length > 0) {
+    noteLines.push(`Flags: ${audit.suspicious_flags.slice(0, 3).map((flag) => flag.title).join("; ")}`);
+  }
+  if (audit.clarification?.question) {
+    noteLines.push(`Clarification still needed: ${audit.clarification.question}`);
+  }
+
+  return noteLines.join("\n");
 }
 
 function parseConstraintInput(value: string) {

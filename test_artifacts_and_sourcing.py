@@ -35,6 +35,7 @@ from services.ingest.persistence import persist_quote_parse
 from services.orchestrator.dealer_discovery import DiscoveredDealerCandidate, SearchResult, dealer_discovery_service
 from services.orchestrator.inventory import dealer_inventory_research_service
 from services.orchestrator.sourcing import (
+    bootstrap_sms_conversation_for_request_dealer,
     load_pending_contact_discovery_candidates,
     source_dealers_for_request,
 )
@@ -977,6 +978,152 @@ def test_source_dealers_falls_back_to_email_when_sms_pool_is_exhausted(monkeypat
                 assert messages[0].to_address == "internet.sales@planohonda.com"
                 assert any(event.event_type == "dealer_sourcing.sms_unavailable" for event in events)
                 assert request.status == RequestStatus.AWAITING_QUOTES
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", "true")
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_EMAIL_FALLBACK", "true")
+    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "AC123")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+    monkeypatch.setenv("TWILIO_MESSAGING_SERVICE_SID", "MG123")
+    monkeypatch.setenv("TWILIO_MASKED_NUMBER_POOL", "+15551230001")
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+    monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
+    asyncio.run(scenario())
+
+
+def test_source_dealers_converts_partial_sms_conversation_to_email_on_fallback(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    search_city="Dallas",
+                    make="Honda",
+                    model="Accord",
+                    trim="Hybrid Touring",
+                    year_range="2026",
+                    drivetrain="FWD",
+                    msrp_cap=43000,
+                    target_otd=41500,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                target_dealer = Dealer(
+                    rooftop_name="Plano Honda",
+                    group_name="North Texas Auto",
+                    state="TX",
+                    city="Plano",
+                    franchise_brand="Honda",
+                    primary_domain="planohonda.com",
+                    contact_email="internet.sales@planohonda.com",
+                    response_score=0.99,
+                    active=True,
+                )
+                session.add_all([buyer, request, target_dealer])
+                await session.flush()
+
+                sms_contact = DealerContactPoint(
+                    dealer_id=target_dealer.id,
+                    channel="sms",
+                    label="website_sales_phone",
+                    contact_value="+12145551212",
+                    contact_role="sales",
+                    route_priority=15,
+                    score=0.78,
+                    discovery_source="page_scan_phone",
+                    metadata_json={"bootstrap_eligible": True},
+                    is_active=True,
+                )
+                session.add(sms_contact)
+                await session.flush()
+                session.add(
+                    ContactDiscoveryAttempt(
+                        buyer_id=buyer.id,
+                        vehicle_request_id=request.id,
+                        dealer_id=target_dealer.id,
+                        discovery_channel="page_scan",
+                        status="no_widget",
+                        entry_url="https://planohonda.com",
+                        final_url="https://planohonda.com",
+                        started_at=datetime.utcnow(),
+                        finished_at=datetime.utcnow(),
+                        artifact_bundle_id="contact-discovery-test",
+                        bootstrap_status="sms_ready",
+                        contact_point_id=sms_contact.id,
+                    )
+                )
+                await session.commit()
+
+                async def fail_after_sms_conversation_created(
+                    current_request,
+                    dealer,
+                    db,
+                    *,
+                    contact_point=None,
+                    dealer_phone=None,
+                    inventory_unit=None,
+                ):
+                    conv, _msg, _created = await bootstrap_sms_conversation_for_request_dealer(
+                        current_request,
+                        dealer,
+                        db,
+                        contact_point=contact_point,
+                        dealer_phone=dealer_phone,
+                        inventory_unit=inventory_unit,
+                    )
+                    assert conv.channel == ConversationChannel.SMS
+                    raise RuntimeError("No masked numbers are currently available")
+
+                monkeypatch.setattr(
+                    "services.orchestrator.sourcing.bootstrap_sms_conversation_for_request_dealer",
+                    fail_after_sms_conversation_created,
+                )
+
+                async def no_discovery(*_args, **_kwargs):
+                    return []
+
+                monkeypatch.setattr(dealer_discovery_service, "discover_for_request", no_discovery)
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+                await session.commit()
+
+                conversations = (
+                    await session.execute(
+                        select(Conversation)
+                        .where(Conversation.vehicle_request_id == request.id)
+                        .order_by(Conversation.id.asc())
+                    )
+                ).scalars().all()
+                messages = (
+                    await session.execute(
+                        select(Message)
+                        .join(Conversation, Conversation.id == Message.conversation_id)
+                        .where(Conversation.vehicle_request_id == request.id)
+                        .order_by(Message.id.asc())
+                    )
+                ).scalars().all()
+
+                assert bootstrapped_count == 1
+                assert len(conversations) == 1
+                assert conversations[0].channel == ConversationChannel.EMAIL
+                assert conversations[0].channel_strategy is None
+                assert conversations[0].masked_number_binding_id is None
+                assert len(messages) == 2
+                assert [message.channel for message in messages] == [
+                    ConversationChannel.SMS,
+                    ConversationChannel.EMAIL,
+                ]
+                assert messages[-1].to_address == "internet.sales@planohonda.com"
         finally:
             await engine.dispose()
 

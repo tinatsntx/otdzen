@@ -1243,10 +1243,13 @@ async def bootstrap_email_conversation_for_request_dealer(
         db.add(existing_conversation)
         await db.flush()
     else:
+        existing_conversation.channel = ConversationChannel.EMAIL
         existing_conversation.dealer_email = normalized_email
         existing_conversation.subject_line = rendered_template.subject
         existing_conversation.state = ConversationState.DRAFTING
         existing_conversation.last_message_at = datetime.utcnow()
+        existing_conversation.channel_strategy = None
+        existing_conversation.masked_number_binding_id = None
 
     pending_result = await db.execute(
         select(Message)

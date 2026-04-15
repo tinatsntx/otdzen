@@ -432,10 +432,10 @@ export default function PublicQuoteAuditWorkbench() {
                 </p>
                 <div className="mt-4 flex flex-wrap gap-3">
                   <Link
-                    href={audit.import_path ?? "/auth?mode=create&next=%2Fapp%2Frequests%2Fnew"}
+                    href={audit.import_path ?? "/app/requests/new"}
                     className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-navy)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102d63]"
                   >
-                    Bring this into my buyer workspace
+                    Continue with this quote
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                   <Link
