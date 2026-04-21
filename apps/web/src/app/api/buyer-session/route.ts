@@ -144,6 +144,11 @@ async function registerAgainstBackend(
     password: `${formData.get("password") ?? ""}`,
     home_state: `${formData.get("home_state") ?? ""}`.trim(),
     phone: `${formData.get("phone") ?? ""}`.trim() || null,
+    sms_opt_in: formData.get("sms_opt_in") === "true",
+    sms_opt_in_text_version: `${formData.get("sms_opt_in_text_version") ?? ""}`.trim() || null,
+    sms_opt_in_source_path:
+      `${formData.get("sms_opt_in_source_path") ?? ""}`.trim() ||
+      sanitizeSmsConsentSourcePath(request.headers.get("referer")),
   };
 
   const response = await fetch(new URL("/api/auth/register", getUpstreamBaseUrl()), {
@@ -201,6 +206,22 @@ async function resetPasswordAgainstBackend(
   }
 
   return RESET_COMPLETE;
+}
+
+function sanitizeSmsConsentSourcePath(value: string | null): string | null {
+  if (!value) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(value, "https://otdzen.app");
+    if (!["http:", "https:"].includes(parsed.protocol)) {
+      return null;
+    }
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return value.startsWith("/") ? value.slice(0, 512) : null;
+  }
 }
 
 export async function GET(request: NextRequest) {

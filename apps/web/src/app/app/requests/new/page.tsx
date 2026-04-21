@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, CarFront, LoaderCircle } from "lucide-react";
+import SmsConsentCheckbox from "@/components/SmsConsentCheckbox";
 import { getApiUrl } from "@/lib/api";
+import { SMS_OPT_IN_TEXT_VERSION } from "@/lib/sms-consent";
 import type {
   PublicQuoteAuditResponse,
   VehicleCatalogOptionsResponse,
@@ -83,6 +85,8 @@ export default function NewRequestPage() {
     target_otd: "",
     finance_mode: "cash",
     radius_miles: "100",
+    buyer_sms_phone: "",
+    sms_opt_in: false,
     notes: "",
   });
   const trimSelectionKey = buildTrimSelectionKey(formData.year_range, formData.make, formData.model);
@@ -554,6 +558,11 @@ export default function NewRequestPage() {
     });
   };
 
+  const handleSmsOptInChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const checked = event.target.checked;
+    setFormData((prev) => ({ ...prev, sms_opt_in: checked }));
+  };
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (buyerSessionStatus !== "present") {
@@ -564,9 +573,14 @@ export default function NewRequestPage() {
       alert("Complete the make, model, trim, and pricing fields before starting a request.");
       return;
     }
+    if (formData.sms_opt_in && !formData.buyer_sms_phone.trim()) {
+      alert("Enter a mobile phone number before opting in to request text updates.");
+      return;
+    }
     setLoading(true);
 
     try {
+      const smsOptInSourcePath = `${window.location.pathname}${window.location.search}`;
       const payload = {
         public_audit_session_id: publicAuditSessionId || null,
         purchase_state: formData.purchase_state,
@@ -582,6 +596,10 @@ export default function NewRequestPage() {
         target_otd: Number.parseFloat(formData.target_otd),
         finance_mode: formData.finance_mode,
         radius_miles: Number.parseInt(formData.radius_miles, 10),
+        buyer_sms_phone: formData.buyer_sms_phone.trim() || null,
+        sms_opt_in: formData.sms_opt_in,
+        sms_opt_in_text_version: SMS_OPT_IN_TEXT_VERSION,
+        sms_opt_in_source_path: smsOptInSourcePath,
         notes: formData.notes || null,
       };
 
@@ -1161,6 +1179,36 @@ export default function NewRequestPage() {
                 <option value="lease">Lease</option>
               </select>
             </Field>
+          </div>
+
+          <div className="rounded-[1.5rem] border border-[var(--border-soft)] bg-white p-4">
+            <div className="mb-3">
+              <p className="font-semibold text-[var(--brand-navy)]">Optional request text updates</p>
+              <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
+                Email remains the primary record. SMS is only for active vehicle quote request updates and coordination if you opt in.
+              </p>
+            </div>
+            <Field
+              label="Mobile phone for this request (optional)"
+              help="You can provide a mobile number without opting in to SMS. OTDZEN will not send request texts unless the box below is checked."
+            >
+              <input
+                name="buyer_sms_phone"
+                type="tel"
+                autoComplete="tel"
+                value={formData.buyer_sms_phone}
+                onChange={handleChange}
+                placeholder="214-555-0188"
+                className={inputClassName}
+              />
+            </Field>
+            <div className="mt-3">
+              <SmsConsentCheckbox
+                id="request-sms-opt-in"
+                checked={formData.sms_opt_in}
+                onChange={handleSmsOptInChange}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">

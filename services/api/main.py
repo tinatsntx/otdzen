@@ -158,6 +158,13 @@ from services.messaging.sms_bridge import (
     parse_sms_bridge_entities,
     release_masked_number_binding,
 )
+from services.messaging.sms_consent import (
+    SMS_OPT_IN_TEXT,
+    SMS_OPT_IN_TEXT_VERSION,
+    client_ip_from_request,
+    sanitize_source_path,
+    user_agent_from_request,
+)
 from services.messaging.twilio_gateway import (
     messaging_response_xml,
     public_webhook_url,
@@ -3186,6 +3193,9 @@ async def register_buyer(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    if req.sms_opt_in and not req.phone:
+        raise HTTPException(status_code=400, detail="Phone is required for SMS opt-in")
+
     try:
         buyer = await create_buyer_account(
             db,
@@ -3194,6 +3204,10 @@ async def register_buyer(
             password=req.password,
             home_state=req.home_state,
             phone=req.phone,
+            sms_opt_in=bool(req.sms_opt_in),
+            sms_opt_in_source_path=sanitize_source_path(req.sms_opt_in_source_path),
+            sms_opt_in_ip=client_ip_from_request(request),
+            sms_opt_in_user_agent=user_agent_from_request(request),
             subscription_tier=req.subscription_tier,
         )
     except ValueError as exc:
@@ -3205,7 +3219,12 @@ async def register_buyer(
         event_type="buyer.registered",
         entity_type="buyer",
         entity_id=str(buyer.id),
-        payload={"email": buyer.email, "home_state": buyer.home_state},
+        payload={
+            "email": buyer.email,
+            "home_state": buyer.home_state,
+            "sms_opt_in": bool(buyer.sms_opt_in),
+            "sms_opt_in_text_version": buyer.sms_opt_in_text_version,
+        },
     )
     await db.commit()
     await db.refresh(buyer)
@@ -3417,6 +3436,15 @@ async def create_vehicle_request(
         if existing_public_audit is None:
             raise HTTPException(status_code=400, detail="Public audit session could not be imported")
 
+    buyer_sms_phone = normalize_sms_phone(req.buyer_sms_phone)
+    if req.sms_opt_in and not buyer_sms_phone:
+        raise HTTPException(status_code=400, detail="Mobile phone is required for SMS opt-in")
+    if buyer_sms_phone and not buyer_record.phone:
+        buyer_record.phone = buyer_sms_phone
+
+    sms_opt_in = bool(req.sms_opt_in)
+    sms_opt_in_timestamp = utc_now() if sms_opt_in else None
+
     db_request = VehicleRequest(
         **req.model_dump(
             exclude={
@@ -3428,6 +3456,10 @@ async def create_vehicle_request(
                 "pricing_mode",
                 "target_mode",
                 "pricing_confidence",
+                "buyer_sms_phone",
+                "sms_opt_in",
+                "sms_opt_in_text_version",
+                "sms_opt_in_source_path",
             }
         ),
         buyer_id=buyer_record.id,
@@ -3437,6 +3469,14 @@ async def create_vehicle_request(
         target_mode=req.target_mode or ("buyer_defined" if req.target_otd is not None else "provisional"),
         pricing_confidence=req.pricing_confidence or "low",
         search_city=search_city,
+        buyer_sms_phone=buyer_sms_phone,
+        sms_opt_in=sms_opt_in,
+        sms_opt_in_text_version=SMS_OPT_IN_TEXT_VERSION if sms_opt_in else None,
+        sms_opt_in_text=SMS_OPT_IN_TEXT if sms_opt_in else None,
+        sms_opt_in_timestamp=sms_opt_in_timestamp,
+        sms_opt_in_source_path=sanitize_source_path(req.sms_opt_in_source_path) if sms_opt_in else None,
+        sms_opt_in_ip=client_ip_from_request(request) if sms_opt_in else None,
+        sms_opt_in_user_agent=user_agent_from_request(request) if sms_opt_in else None,
         status=RequestStatus.SOURCING,
     )
     db.add(db_request)
@@ -3481,6 +3521,10 @@ async def create_vehicle_request(
             "target_otd": db_request.target_otd,
             "public_audit_session_id": req.public_audit_session_id,
             "public_audit_imported": imported_public_audit is not None,
+            "buyer_sms_phone_present": bool(db_request.buyer_sms_phone),
+            "sms_opt_in": bool(db_request.sms_opt_in),
+            "sms_opt_in_text_version": db_request.sms_opt_in_text_version,
+            "sms_opt_in_source_path": db_request.sms_opt_in_source_path,
         },
     )
     await db.commit()

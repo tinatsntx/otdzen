@@ -12,6 +12,7 @@ from services.api.main import app
 from services.api.operator_accounts import verify_operator_password_hash
 from services.api.subscriber_notifications import notify_new_subscriber, subscriber_alert_recipients
 from services.messaging.adapter import SimpleEmailSendResult, email_adapter
+from services.messaging.sms_consent import SMS_OPT_IN_TEXT, SMS_OPT_IN_TEXT_VERSION
 from packages.db.database import get_db
 
 
@@ -157,6 +158,66 @@ def test_subscriber_alert_recipients_prefers_explicit_env(monkeypatch):
     )
 
     assert subscriber_alert_recipients() == ["ops@example.com", "admin@example.com"]
+
+
+def test_register_buyer_persists_optional_sms_opt_in_evidence(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            client = TestClient(app, base_url="https://api.otdzen.app")
+            register_response = client.post(
+                "/api/auth/register",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-forwarded-for": "198.51.100.42",
+                    "user-agent": "pytest-buyer-signup/1.0",
+                },
+                json={
+                    "email": "smsbuyer@example.com",
+                    "legal_name": "SMS Buyer",
+                    "password": "fresh-pass-123",
+                    "home_state": "TX",
+                    "phone": "214-555-0100",
+                    "sms_opt_in": True,
+                    "sms_opt_in_source_path": "/auth?mode=create",
+                },
+            )
+
+            assert register_response.status_code == 200
+            payload = register_response.json()
+            assert payload["sms_opt_in"] is True
+            assert payload["sms_opt_in_text_version"] == SMS_OPT_IN_TEXT_VERSION
+
+            async with session_factory() as session:
+                result = await session.execute(select(Buyer).where(Buyer.email == "smsbuyer@example.com"))
+                stored = result.scalar_one()
+                assert stored.sms_opt_in is True
+                assert stored.sms_opt_in_text_version == SMS_OPT_IN_TEXT_VERSION
+                assert stored.sms_opt_in_text == SMS_OPT_IN_TEXT
+                assert stored.sms_opt_in_timestamp is not None
+                assert stored.sms_opt_in_source_path == "/auth?mode=create"
+                assert stored.sms_opt_in_ip == "198.51.100.42"
+                assert stored.sms_opt_in_user_agent == "pytest-buyer-signup/1.0"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
 
 
 def test_notify_new_subscriber_sends_internal_email(monkeypatch):

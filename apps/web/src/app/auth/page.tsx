@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Script from "next/script";
 import BrandMark from "@/components/BrandMark";
 import BuyerAuthHiddenFields from "@/components/BuyerAuthHiddenFields";
+import SmsConsentCheckbox from "@/components/SmsConsentCheckbox";
 import { sanitizeBuyerNextPath } from "@/lib/buyer-auth";
 import { getBuyerTurnstileSiteKey, type BuyerAuthErrorCode } from "@/lib/buyer-auth-guard";
 import { PrimaryButton, SecondaryButton, SegmentedControl, Surface } from "@otdzen/ui";
@@ -31,6 +32,7 @@ export default async function AuthPage({
   const nextPath = sanitizeBuyerNextPath(params.next ?? "/app");
   const mode = normalizeMode(params.mode);
   const turnstileSiteKey = getBuyerTurnstileSiteKey();
+  const createAccountSmsSourcePath = authModeHref("create", nextPath);
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10 sm:px-6">
@@ -130,9 +132,16 @@ export default async function AuthPage({
                   <Field label="Home state">
                     <input name="home_state" required maxLength={2} autoComplete="address-level1" className={inputClassName} />
                   </Field>
-                  <Field label="Phone (optional)">
-                    <input name="phone" autoComplete="tel" className={inputClassName} />
-                  </Field>
+                  <div className="space-y-3">
+                    <Field label="Mobile phone (optional)">
+                      <input name="phone" type="tel" autoComplete="tel" className={inputClassName} />
+                    </Field>
+                    <SmsConsentCheckbox
+                      id="create-account-sms-opt-in"
+                      includeHiddenEvidenceFields
+                      sourcePath={createAccountSmsSourcePath}
+                    />
+                  </div>
                 </div>
                 <Field label="Password">
                   <input name="password" type="password" required minLength={8} autoComplete="new-password" className={inputClassName} />

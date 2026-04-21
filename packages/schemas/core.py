@@ -12,6 +12,9 @@ class BuyerRegisterRequest(BaseModel):
     password: str = Field(min_length=8)
     home_state: str = Field(min_length=2, max_length=2)
     phone: str | None = None
+    sms_opt_in: bool = False
+    sms_opt_in_text_version: str | None = None
+    sms_opt_in_source_path: str | None = None
     subscription_tier: str | None = None
 
 
@@ -35,6 +38,9 @@ class BuyerSessionOut(BaseModel):
     home_state: str | None = None
     phone: str | None = None
     subscription_tier: str | None = None
+    sms_opt_in: bool = False
+    sms_opt_in_text_version: str | None = None
+    sms_opt_in_timestamp: datetime | None = None
     created_at: datetime | None = None
     last_login_at: datetime | None = None
 
@@ -279,11 +285,18 @@ class VehicleRequestCreate(BaseModel):
     target_mode: str | None = None
     pricing_confidence: str | None = None
     radius_miles: int
+    buyer_sms_phone: str | None = None
+    sms_opt_in: bool = False
+    sms_opt_in_text_version: str | None = None
+    sms_opt_in_source_path: str | None = None
     notes: str | None = None
 
 class VehicleRequestOut(VehicleRequestCreate):
     id: int
     status: RequestStatus
+    sms_opt_in_timestamp: datetime | None = None
+    sms_opt_in_ip: str | None = None
+    sms_opt_in_user_agent: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
     model_config = ConfigDict(from_attributes=True)

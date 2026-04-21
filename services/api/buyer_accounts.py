@@ -7,6 +7,7 @@ from packages.core.time import utc_now
 from packages.db.models import Buyer
 from services.billing.membership import default_buyer_membership_tier, get_buyer_membership_plan, normalize_membership_tier
 from services.api.operator_accounts import hash_operator_password, verify_operator_password_hash
+from services.messaging.sms_consent import SMS_OPT_IN_TEXT, SMS_OPT_IN_TEXT_VERSION
 
 
 def normalize_buyer_email(value: str) -> str:
@@ -55,6 +56,10 @@ async def create_buyer_account(
     password: str,
     home_state: str,
     phone: str | None = None,
+    sms_opt_in: bool = False,
+    sms_opt_in_source_path: str | None = None,
+    sms_opt_in_ip: str | None = None,
+    sms_opt_in_user_agent: str | None = None,
     subscription_tier: str | None = None,
 ) -> Buyer:
     normalized_email = normalize_buyer_email(email)
@@ -69,6 +74,13 @@ async def create_buyer_account(
         password_hash=hash_operator_password(password),
         home_state=home_state.strip().upper(),
         phone=phone.strip() if phone else None,
+        sms_opt_in=bool(sms_opt_in),
+        sms_opt_in_text_version=SMS_OPT_IN_TEXT_VERSION if sms_opt_in else None,
+        sms_opt_in_text=SMS_OPT_IN_TEXT if sms_opt_in else None,
+        sms_opt_in_timestamp=utc_now() if sms_opt_in else None,
+        sms_opt_in_source_path=sms_opt_in_source_path if sms_opt_in else None,
+        sms_opt_in_ip=sms_opt_in_ip if sms_opt_in else None,
+        sms_opt_in_user_agent=sms_opt_in_user_agent if sms_opt_in else None,
         active=True,
         account_status="active",
         subscription_tier=normalize_membership_tier(
@@ -126,6 +138,9 @@ def serialize_buyer(buyer: Buyer) -> dict[str, str | int | None]:
         "legal_name": buyer.legal_name,
         "home_state": buyer.home_state,
         "phone": buyer.phone,
+        "sms_opt_in": bool(buyer.sms_opt_in),
+        "sms_opt_in_text_version": buyer.sms_opt_in_text_version,
+        "sms_opt_in_timestamp": buyer.sms_opt_in_timestamp.isoformat() if buyer.sms_opt_in_timestamp else None,
         "subscription_tier": membership_plan.tier,
         "plan_label": membership_plan.label,
         "plan_limits": {

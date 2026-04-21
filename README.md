@@ -285,6 +285,25 @@ For local U.S. A2P SMS delivery, complete these Twilio console steps before rely
 - Link the campaign to `OTDZEN Production Messaging`.
 - Add the production phone number to the Messaging Service and campaign.
 
+### Buyer SMS opt-in evidence
+
+OTDZEN collects buyer SMS consent only through separate, unchecked controls near mobile phone fields. The current customer-care consent copy is versioned as `buyer-sms-active-request-v1-2026-04-21` and is stored only when the buyer opts in:
+
+- Account creation: `/auth?mode=create`, below the optional mobile phone field.
+- Active request intake: `/app/requests/new`, below the optional request mobile phone field.
+- Consent is optional and is not required to create an account, submit a quote request, or use OTDZEN.
+- Request-level consent evidence is stored on `vehicle_requests` with `buyer_sms_phone`, `sms_opt_in`, `sms_opt_in_text_version`, timestamp, source path, IP, and user-agent when available.
+- Signup-level consent evidence is stored on `buyers` with the same consent version, timestamp, source path, IP, and user-agent when available.
+
+Generate Twilio reviewer screenshots from a local web server:
+
+```bash
+pnpm --dir apps/web dev
+python tools/capture_sms_opt_in_evidence.py --base-url http://127.0.0.1:3000
+```
+
+The screenshots are written to `output/sms-opt-in-evidence`.
+
 ### Local testing
 
 Local curl testing is easiest with signature validation temporarily disabled:

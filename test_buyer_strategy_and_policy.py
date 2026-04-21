@@ -18,6 +18,7 @@ from packages.core.enums import (
 from packages.db.database import Base, get_db
 from packages.db.models import ApprovalGate, Buyer, Conversation, Dealer, FeeLine, Message, Quote, VehicleRequest
 from services.api.main import app
+from services.messaging.sms_consent import SMS_OPT_IN_TEXT, SMS_OPT_IN_TEXT_VERSION
 
 
 def _client() -> TestClient:
@@ -133,6 +134,102 @@ def test_create_vehicle_request_uses_buyer_home_state_and_surfaces_no_coverage(m
             assert payload["purchase_state"] == "TX"
             assert payload["status"] == "needs_dealer_coverage"
             assert "Automatic dealer discovery" in payload["status_note"]
+            assert payload["sms_opt_in"] is False
+            assert payload["sms_opt_in_text_version"] is None
+
+            async with session_factory() as session:
+                stored_request = await session.get(VehicleRequest, payload["id"])
+                assert stored_request is not None
+                assert stored_request.sms_opt_in is False
+                assert stored_request.buyer_sms_phone is None
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_create_vehicle_request_persists_checked_sms_opt_in_evidence(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                session.add(
+                    Buyer(
+                        id=1,
+                        email="buyer@example.com",
+                        legal_name="Buyer",
+                        home_state="TX",
+                        active=True,
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
+            client = _client()
+            response = client.post(
+                "/api/vehicle-requests",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-buyer-id": "1",
+                    "x-otdzen-buyer-email": "buyer@example.com",
+                    "x-otdzen-buyer-name": "Buyer",
+                    "x-forwarded-for": "203.0.113.10",
+                    "user-agent": "pytest-sms-review/1.0",
+                },
+                json={
+                    "year_range": "2026",
+                    "make": "Subaru",
+                    "model": "Outback",
+                    "trim": "Touring XT",
+                    "drivetrain": "AWD",
+                    "msrp_cap": 45000,
+                    "target_otd": 43000,
+                    "finance_mode": "cash",
+                    "radius_miles": 100,
+                    "buyer_sms_phone": "(214) 555-0188",
+                    "sms_opt_in": True,
+                    "sms_opt_in_source_path": "/app/requests/new",
+                    "notes": "Need a clean quote.",
+                },
+            )
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["sms_opt_in"] is True
+            assert payload["sms_opt_in_text_version"] == SMS_OPT_IN_TEXT_VERSION
+            assert payload["sms_opt_in_timestamp"] is not None
+            assert payload["buyer_sms_phone"] == "+12145550188"
+
+            async with session_factory() as session:
+                stored_request = await session.get(VehicleRequest, payload["id"])
+                stored_buyer = await session.get(Buyer, 1)
+                assert stored_request is not None
+                assert stored_request.sms_opt_in is True
+                assert stored_request.sms_opt_in_text_version == SMS_OPT_IN_TEXT_VERSION
+                assert stored_request.sms_opt_in_text == SMS_OPT_IN_TEXT
+                assert stored_request.sms_opt_in_timestamp is not None
+                assert stored_request.sms_opt_in_source_path == "/app/requests/new"
+                assert stored_request.sms_opt_in_ip == "203.0.113.10"
+                assert stored_request.sms_opt_in_user_agent == "pytest-sms-review/1.0"
+                assert stored_request.buyer_sms_phone == "+12145550188"
+                assert stored_buyer is not None
+                assert stored_buyer.phone == "+12145550188"
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

@@ -95,7 +95,10 @@ def upgrade() -> None:
                     sa.Column(
                         "contact_discovery_attempt_id",
                         sa.Integer(),
-                        sa.ForeignKey("contact_discovery_attempts.id"),
+                        sa.ForeignKey(
+                            "contact_discovery_attempts.id",
+                            name="fk_contact_evidence_contact_discovery_attempt_id",
+                        ),
                         nullable=True,
                     )
                 )

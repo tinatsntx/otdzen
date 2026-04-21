@@ -26,6 +26,11 @@ export interface VehicleRequestSummary {
   finance_mode: FinanceMode;
   radius_miles: number;
   notes?: string | null;
+  buyer_sms_phone?: string | null;
+  sms_opt_in?: boolean;
+  sms_opt_in_text_version?: string | null;
+  sms_opt_in_timestamp?: string | null;
+  sms_opt_in_source_path?: string | null;
   status: string;
   status_note?: string | null;
   dealers_contacted: number;
