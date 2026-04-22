@@ -8,7 +8,7 @@ SMS_OPT_IN_TEXT = (
     "Message frequency varies. Message and data rates may apply. Reply HELP for help and STOP to cancel. "
     "Consent is not a condition of purchase. See Privacy Policy and Terms and Conditions."
 )
-SMS_OPT_IN_TEXT_VERSION = "buyer-sms-active-request-v1-2026-04-21"
+SMS_OPT_IN_TEXT_VERSION = "buyer-sms-active-request-v1-2026-04-22"
 
 
 def client_ip_from_request(request: Request | None) -> str | None:

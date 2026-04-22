@@ -14,8 +14,28 @@ function isSubheading(line: string): boolean {
 }
 
 function renderInlineLinks(text: string) {
-  const pieces = text.split(/(https:\/\/otdzen\.app|quotes@otdzen\.com|Privacy Policy|Terms)/g);
+  const pieces = text.split(
+    /(https:\/\/otdzen\.app\/privacy-policy|https:\/\/otdzen\.app\/terms-and-conditions|https:\/\/otdzen\.app|quotes@otdzen\.com|Privacy Policy|Terms and Conditions|Terms)/g,
+  );
   return pieces.map((piece, index) => {
+    if (piece === "https://otdzen.app/privacy-policy") {
+      return (
+        <Link key={`${piece}-${index}`} href="/privacy-policy" className="font-medium text-[var(--brand-teal)]">
+          {piece}
+        </Link>
+      );
+    }
+    if (piece === "https://otdzen.app/terms-and-conditions") {
+      return (
+        <Link
+          key={`${piece}-${index}`}
+          href="/terms-and-conditions"
+          className="font-medium text-[var(--brand-teal)]"
+        >
+          {piece}
+        </Link>
+      );
+    }
     if (piece === "https://otdzen.app") {
       return (
         <a key={`${piece}-${index}`} href="https://otdzen.app" className="font-medium text-[var(--brand-teal)]">
@@ -33,6 +53,17 @@ function renderInlineLinks(text: string) {
     if (piece === "Privacy Policy") {
       return (
         <Link key={`${piece}-${index}`} href="/privacy-policy" className="font-medium text-[var(--brand-teal)]">
+          {piece}
+        </Link>
+      );
+    }
+    if (piece === "Terms and Conditions") {
+      return (
+        <Link
+          key={`${piece}-${index}`}
+          href="/terms-and-conditions"
+          className="font-medium text-[var(--brand-teal)]"
+        >
           {piece}
         </Link>
       );

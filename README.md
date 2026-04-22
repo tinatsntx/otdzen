@@ -34,8 +34,8 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
    - For the current production-oriented path, set `OTDZEN_COMMS_PROVIDER=sendgrid`.
    - Keep `MAIL_FROM_EMAIL`, `MAIL_REPLY_TO_EMAIL`, and the legacy `EMAIL_*` aliases aligned on `quotes@otdzen.com`.
    - Configure `SENDGRID_API_KEY` for outbound delivery and the PrivateEmail IMAP credentials for mailbox ingestion and Sent-folder append.
-  - If you want Twilio SMS or voice, configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `TWILIO_WEBHOOK_BASE_URL`, and keep `TWILIO_VALIDATE_SIGNATURE=true`.
-  - If you want the masked SMS bridge, also configure `TWILIO_MASKED_NUMBER_POOL`. If outbound SMS should use a Twilio Messaging Service, set `TWILIO_MESSAGING_SERVICE_SID`.
+  - If you want Twilio SMS or voice, configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER=+14695574929`, `TWILIO_WEBHOOK_BASE_URL=https://api.otdzen.app`, and keep `TWILIO_VALIDATE_SIGNATURE=true`.
+  - If you want the masked SMS bridge, also configure `TWILIO_MASKED_NUMBER_POOL=+14695574929`. If outbound SMS should use a Twilio Messaging Service, set `TWILIO_MESSAGING_SERVICE_SID`.
 4. Run database migrations:
 
 ```bash
@@ -251,7 +251,7 @@ Use these exact values in Twilio Console for the production OTDZEN number and me
 
 Messaging:
 
-- Messaging Service: `OTDZEN Production Messaging`
+- Messaging Service: active production Messaging Service in the Twilio Console
 - Configure with: `Webhook`
 - A message comes in: `https://api.otdzen.app/twilio/sms/inbound`
   - method: `POST`
@@ -273,8 +273,8 @@ Recommended production env values:
 
 - `TWILIO_WEBHOOK_BASE_URL=https://api.otdzen.app`
 - `TWILIO_VALIDATE_SIGNATURE=true`
-- `TWILIO_PHONE_NUMBER=<your OTDZEN Twilio number>`
-- `TWILIO_MESSAGING_SERVICE_SID=<your OTDZEN Production Messaging SID>`
+- `TWILIO_PHONE_NUMBER=+14695574929`
+- `TWILIO_MESSAGING_SERVICE_SID=<active production Messaging Service SID>`
 
 ### A2P readiness
 
@@ -282,12 +282,14 @@ For local U.S. A2P SMS delivery, complete these Twilio console steps before rely
 
 - Register your brand.
 - Register your campaign.
-- Link the campaign to `OTDZEN Production Messaging`.
+- Link the campaign to the active production Messaging Service.
 - Add the production phone number to the Messaging Service and campaign.
 
 ### Buyer SMS opt-in evidence
 
-OTDZEN collects buyer SMS consent only through separate, unchecked controls near mobile phone fields. The current customer-care consent copy is versioned as `buyer-sms-active-request-v1-2026-04-21` and is stored only when the buyer opts in:
+OTDZEN uses customer-care SMS only for active buyer-authorized quote requests. Buyer end users opt in by visiting `https://otdzen.app`, starting or updating a vehicle quote request, entering their mobile number, and separately checking an unchecked consent box agreeing to receive recurring SMS from OTDZEN about that active request. At collection, OTDZEN discloses that message frequency varies, message and data rates may apply, consent is not a condition of purchase, and users can reply HELP for help or STOP to opt out. The opt-in language links to `https://otdzen.app/privacy-policy` and `https://otdzen.app/terms-and-conditions`.
+
+OTDZEN collects buyer SMS consent only through separate, unchecked controls near mobile phone fields. The current customer-care consent copy is versioned as `buyer-sms-active-request-v1-2026-04-22` and is stored only when the buyer opts in:
 
 - Account creation: `/auth?mode=create`, below the optional mobile phone field.
 - Active request intake: `/app/requests/new`, below the optional request mobile phone field.
@@ -424,7 +426,7 @@ Wave 2 public-audit and closing-shield coverage:
 - Twilio SendGrid dashboard configuration and public-key copy/paste
 - DNS / MX / Inbound Parse routing for `reply.otdzen.com`
 - real mailbox credentials for `quotes@otdzen.com` if IMAP fallback is used
-- OTDZEN-owned SMS numbers forwarded into the `TWILIO_MASKED_NUMBER_POOL`
+- OTDZEN-owned SMS number `+14695574929` forwarded into `TWILIO_MASKED_NUMBER_POOL`
 - Twilio Console setup for the production number, Messaging Service, and A2P registration
 - deployed Playwright browser runtime if live webform submission is enabled
 - production secrets for `OTDZEN_API_INTERNAL_KEY`, `SENDGRID_API_KEY`, and mailbox credentials

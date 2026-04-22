@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import {
   LockKeyhole,
   Mail,
@@ -145,11 +146,19 @@ export default function TrustCenterPage() {
             <Surface tone="default" padding="md">
               <div className="flex items-center gap-3">
                 <Mail className="h-5 w-5 text-[var(--brand-teal)]" />
-                <h2 className="text-lg font-semibold text-[var(--brand-navy)]">Support path</h2>
+                <h2 className="text-lg font-semibold text-[var(--brand-navy)]">Support and legal path</h2>
               </div>
               <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
                 Questions about quote cleanup, privacy, or negotiation boundaries can be sent to quotes@otdzen.com.
               </p>
+              <div className="mt-4 flex flex-wrap gap-3 text-sm font-semibold text-[var(--brand-teal)]">
+                <Link href="/privacy-policy" className="transition hover:text-[var(--brand-navy)]">
+                  Privacy Policy
+                </Link>
+                <Link href="/terms-and-conditions" className="transition hover:text-[var(--brand-navy)]">
+                  Terms and Conditions
+                </Link>
+              </div>
             </Surface>
             <Surface tone="default" padding="md">
               <div className="flex items-center gap-3">
