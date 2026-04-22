@@ -131,11 +131,11 @@ services:
       - key: TWILIO_AUTH_TOKEN
         sync: false
       - key: TWILIO_PHONE_NUMBER
-        sync: false
+        value: "+14695574929"
       - key: TWILIO_MESSAGING_SERVICE_SID
         sync: false
       - key: TWILIO_MASKED_NUMBER_POOL
-        sync: false
+        value: "+14695574929"
       - key: TWILIO_WEBHOOK_BASE_URL
         value: https://api.otdzen.app
       - key: TWILIO_VALIDATE_SIGNATURE
@@ -274,11 +274,11 @@ services:
       - key: TWILIO_AUTH_TOKEN
         sync: false
       - key: TWILIO_PHONE_NUMBER
-        sync: false
+        value: "+14695574929"
       - key: TWILIO_MESSAGING_SERVICE_SID
         sync: false
       - key: TWILIO_MASKED_NUMBER_POOL
-        sync: false
+        value: "+14695574929"
       - key: TWILIO_WEBHOOK_BASE_URL
         value: https://api.otdzen.app
       - key: TWILIO_VALIDATE_SIGNATURE
