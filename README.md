@@ -34,7 +34,7 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
    - For the current production-oriented path, set `OTDZEN_COMMS_PROVIDER=sendgrid`.
    - Keep `MAIL_FROM_EMAIL`, `MAIL_REPLY_TO_EMAIL`, and the legacy `EMAIL_*` aliases aligned on `quotes@otdzen.com`.
    - Configure `SENDGRID_API_KEY` for outbound delivery and the PrivateEmail IMAP credentials for mailbox ingestion and Sent-folder append.
-  - If you want Twilio SMS or voice, configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER=+14695574929`, `TWILIO_VOICE_NUMBER=+14695574929`, `TWILIO_WEBHOOK_BASE_URL=https://api.otdzen.app`, and keep `TWILIO_VALIDATE_SIGNATURE=true`.
+  - If you want Twilio SMS or voice, configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER=+14695574929`, `TWILIO_PHONE_NUMBER_SID=PN0a2243cb764b251d56c7ec295b64350f`, `TWILIO_VOICE_NUMBER=+14695574929`, `TWILIO_WEBHOOK_BASE_URL=https://api.otdzen.app`, and keep `TWILIO_VALIDATE_SIGNATURE=true`.
   - If you want the masked SMS bridge, also configure `TWILIO_MASKED_NUMBER_POOL=+14695574929`. If outbound SMS should use a Twilio Messaging Service, set `TWILIO_MESSAGING_SERVICE_SID`.
 4. Run database migrations:
 
@@ -266,7 +266,7 @@ Messaging:
 
 Voice:
 
-- Buy or assign a voice-capable OTDZEN number. Current production caller ID: `+14695574929`.
+- Buy or assign a voice-capable OTDZEN number. Current production caller ID: `+14695574929` and Twilio Phone Number SID: `PN0a2243cb764b251d56c7ec295b64350f`.
 - A call comes in: `https://api.otdzen.app/twilio/voice/inbound`
   - method: `POST`
 - Primary handler fails: `https://api.otdzen.app/twilio/voice/fallback`
@@ -286,6 +286,7 @@ Recommended production env values:
 - `TWILIO_WEBHOOK_BASE_URL=https://api.otdzen.app`
 - `TWILIO_VALIDATE_SIGNATURE=true`
 - `TWILIO_PHONE_NUMBER=+14695574929`
+- `TWILIO_PHONE_NUMBER_SID=PN0a2243cb764b251d56c7ec295b64350f`
 - `TWILIO_MESSAGING_SERVICE_SID=<active production Messaging Service SID>`
 - `TWILIO_VOICE_ENABLED=true`
 - `TWILIO_VOICE_NUMBER=+14695574929`

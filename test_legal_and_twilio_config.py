@@ -48,10 +48,13 @@ def test_sms_consent_version_and_twilio_docs_use_current_launch_number():
     assert "buyer-sms-active-request-v1-2026-04-22" in web_constants
     assert "buyer-sms-active-request-v1-2026-04-22" in api_constants
     assert "TWILIO_PHONE_NUMBER=+14695574929" in env_example
+    assert "TWILIO_PHONE_NUMBER_SID=PN0a2243cb764b251d56c7ec295b64350f" in env_example
     assert "TWILIO_VOICE_NUMBER=+14695574929" in env_example
     assert "TWILIO_MASKED_NUMBER_POOL=+14695574929" in env_example
     assert "TWILIO_PHONE_NUMBER=+14695574929" in readme
+    assert "TWILIO_PHONE_NUMBER_SID=PN0a2243cb764b251d56c7ec295b64350f" in readme
     assert "TWILIO_VOICE_NUMBER=+14695574929" in readme
     assert "TWILIO_MASKED_NUMBER_POOL=+14695574929" in readme
     assert render_yaml.count('value: "+14695574929"') == 5
+    assert render_yaml.count('value: "PN0a2243cb764b251d56c7ec295b64350f"') == 2
     assert "OTDZEN Production Messaging" not in readme

@@ -33,6 +33,10 @@ def twilio_phone_number() -> str:
     return os.getenv("TWILIO_PHONE_NUMBER", "").strip()
 
 
+def twilio_phone_number_sid() -> str:
+    return os.getenv("TWILIO_PHONE_NUMBER_SID", "").strip()
+
+
 def twilio_voice_number() -> str:
     return os.getenv("TWILIO_VOICE_NUMBER", "").strip() or twilio_phone_number()
 

@@ -132,6 +132,8 @@ services:
         sync: false
       - key: TWILIO_PHONE_NUMBER
         value: "+14695574929"
+      - key: TWILIO_PHONE_NUMBER_SID
+        value: "PN0a2243cb764b251d56c7ec295b64350f"
       - key: TWILIO_MESSAGING_SERVICE_SID
         sync: false
       - key: TWILIO_MASKED_NUMBER_POOL
@@ -313,6 +315,8 @@ services:
         sync: false
       - key: TWILIO_PHONE_NUMBER
         value: "+14695574929"
+      - key: TWILIO_PHONE_NUMBER_SID
+        value: "PN0a2243cb764b251d56c7ec295b64350f"
       - key: TWILIO_MESSAGING_SERVICE_SID
         sync: false
       - key: TWILIO_MASKED_NUMBER_POOL
