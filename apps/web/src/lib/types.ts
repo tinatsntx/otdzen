@@ -68,6 +68,43 @@ export interface DealerRecord {
   sent_conversations?: number;
 }
 
+export interface VoiceCallAttemptRecord {
+  id: number;
+  conversation_id: number | null;
+  dealer_id: number | null;
+  vehicle_request_id: number | null;
+  twilio_call_sid: string | null;
+  parent_call_sid: string | null;
+  target_phone: string;
+  from_phone: string;
+  direction: string;
+  provider: string;
+  status: string;
+  call_result: string | null;
+  answered_by: string | null;
+  started_at: string | null;
+  answered_at: string | null;
+  ended_at: string | null;
+  duration_seconds: number | null;
+  attempt_number: number;
+  purpose: string;
+  transcript_text: string | null;
+  transcript_preview: string | null;
+  structured_result_json: Record<string, unknown>;
+  summary: string | null;
+  do_not_call_requested_at: string | null;
+  do_not_call: boolean;
+  followup_channel: string | null;
+  followup_contact_name: string | null;
+  followup_contact_email: string | null;
+  followup_contact_phone: string | null;
+  stock_number: string | null;
+  vin: string | null;
+  raw_event_json: Record<string, unknown>;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
 export interface InventoryUnitRecord {
   id: number;
   dealer_id: number;

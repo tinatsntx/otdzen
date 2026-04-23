@@ -1,0 +1,567 @@
+import asyncio
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
+from twilio.request_validator import RequestValidator
+
+from packages.core.enums import ConversationChannel, ConversationState, FinanceMode, MessageDirection, RequestStatus
+from packages.db.database import Base, get_db
+from packages.db.models import (
+    Buyer,
+    ContactEvidence,
+    Conversation,
+    Dealer,
+    Message,
+    VehicleRequest,
+    VoiceCallAttempt,
+)
+from services.api.main import app, apply_voice_structured_result
+from services.messaging.voice_agent import VoiceRelaySession, stream_voice_reply
+
+
+def _client() -> TestClient:
+    return TestClient(app, base_url="https://api.otdzen.app")
+
+
+def _admin_headers() -> dict[str, str]:
+    return {
+        "x-otdzen-internal-key": "topsecret",
+        "x-otdzen-operator-email": "operator@otdzen.app",
+        "x-otdzen-operator-name": "Operator",
+        "x-otdzen-operator-role": "admin",
+    }
+
+
+def _twilio_headers(
+    path: str,
+    payload: dict[str, str],
+    *,
+    auth_token: str = "twilio-auth-token",
+    base_url: str = "https://api.otdzen.app",
+) -> dict[str, str]:
+    validator = RequestValidator(auth_token)
+    signature = validator.compute_signature(f"{base_url}{path}", payload)
+    return {
+        "x-twilio-signature": signature,
+        "content-type": "application/x-www-form-urlencoded",
+    }
+
+
+async def _seed_thread(session, *, suppress_voice: bool = False) -> None:
+    buyer = Buyer(
+        id=1,
+        email="buyer@example.com",
+        legal_name="Buyer Example",
+        home_state="TX",
+        active=True,
+    )
+    dealer = Dealer(
+        id=1,
+        rooftop_name="City Toyota",
+        group_name="City Auto",
+        state="TX",
+        city="Austin",
+        franchise_brand="Toyota",
+        primary_domain="citytoyota.com",
+        contact_email=None,
+        response_score=0.9,
+        active=True,
+        suppress_voice=suppress_voice,
+        voice_suppression_reason="test" if suppress_voice else None,
+    )
+    vehicle_request = VehicleRequest(
+        id=1,
+        buyer_id=1,
+        purchase_state="TX",
+        make="Toyota",
+        model="4Runner",
+        trim="TRD Pro",
+        year_range="2026",
+        drivetrain="4WD",
+        msrp_cap=62000,
+        target_otd=39800,
+        finance_mode=FinanceMode.CASH,
+        radius_miles=250,
+        status=RequestStatus.AWAITING_QUOTES,
+    )
+    conversation = Conversation(
+        id=1,
+        buyer_id=1,
+        dealer_id=1,
+        vehicle_request_id=1,
+        channel=ConversationChannel.EMAIL,
+        state=ConversationState.DRAFTING,
+        subject_line="OTD request: 2026 Toyota 4Runner",
+        disclosure_version="email-v1-2026-03",
+    )
+    session.add_all([buyer, dealer, vehicle_request, conversation])
+    await session.flush()
+
+
+def _configure_voice_env(monkeypatch) -> None:
+    monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "AC123")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+    monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
+    monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.app")
+    monkeypatch.setenv("TWILIO_VOICE_ENABLED", "true")
+    monkeypatch.setenv("TWILIO_VOICE_NUMBER", "+14695574929")
+    monkeypatch.setenv("OTDZEN_AI_VOICE_BUSINESS_HOURS_ONLY", "false")
+    monkeypatch.setenv("TWILIO_CONVERSATION_RELAY_ENABLED", "true")
+    monkeypatch.setenv("TWILIO_CONVERSATION_RELAY_WS_URL", "wss://api.otdzen.app/twilio/voice/relay")
+    monkeypatch.setenv("TWILIO_CONVERSATION_RELAY_VOICE_ID", "elevenlabs-test-voice")
+    monkeypatch.setenv("TWILIO_CONVERSATION_RELAY_TTS_PROVIDER", "ElevenLabs")
+    monkeypatch.setenv("TWILIO_CONVERSATION_RELAY_TRANSCRIPTION_PROVIDER", "Google")
+    monkeypatch.setenv("TWILIO_CONVERSATION_RELAY_SPEECH_MODEL", "telephony")
+
+
+def test_admin_voice_call_creation_validation_and_twilio_payload(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        captured: dict[str, object] = {}
+
+        def fake_send_outbound_voice_call(*, to_number: str, attempt_id: int):
+            captured["to_number"] = to_number
+            captured["attempt_id"] = attempt_id
+
+            class _Result:
+                provider = "twilio_voice"
+                provider_call_id = "CA-CREATED-1"
+                request_payload = {
+                    "to": to_number,
+                    "from": "+14695574929",
+                    "url": f"https://api.otdzen.app/twilio/voice/outbound/twiml?attempt_id={attempt_id}",
+                    "status_callback_event": ["initiated", "ringing", "answered", "completed"],
+                    "machine_detection": "Enable",
+                    "async_amd": "true",
+                }
+                response_payload = {"sid": "CA-CREATED-1", "status": "queued", "to": to_number, "from": "+14695574929"}
+                status_code = 201
+                to_address = to_number
+                from_address = "+14695574929"
+
+            return _Result()
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_thread(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            _configure_voice_env(monkeypatch)
+            monkeypatch.setattr("services.api.main.send_outbound_voice_call", fake_send_outbound_voice_call)
+            client = _client()
+
+            invalid_response = client.post(
+                "/api/admin/voice/calls",
+                headers=_admin_headers(),
+                json={"conversation_id": 1, "dealer_id": 1, "target_phone": "1234"},
+            )
+            assert invalid_response.status_code == 400
+
+            response = client.post(
+                "/api/admin/voice/calls",
+                headers=_admin_headers(),
+                json={"conversation_id": 1, "dealer_id": 1, "target_phone": "(469) 555-0123"},
+            )
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["twilio_call_sid"] == "CA-CREATED-1"
+            assert payload["target_phone"] == "+14695550123"
+            assert captured["to_number"] == "+14695550123"
+
+            async with session_factory() as session:
+                attempts = (await session.execute(select(VoiceCallAttempt))).scalars().all()
+                assert len(attempts) == 1
+                assert attempts[0].from_phone == "+14695574929"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_admin_voice_call_refuses_suppressed_dealer(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_thread(session, suppress_voice=True)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            _configure_voice_env(monkeypatch)
+            client = _client()
+            response = client.post(
+                "/api/admin/voice/calls",
+                headers=_admin_headers(),
+                json={"conversation_id": 1, "dealer_id": 1, "target_phone": "+14695550123"},
+            )
+            assert response.status_code == 409
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_outbound_twiml_returns_conversationrelay(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_thread(session)
+                session.add(
+                    VoiceCallAttempt(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        vehicle_request_id=1,
+                        target_phone="+14695550123",
+                        from_phone="+14695574929",
+                        status="queued",
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            _configure_voice_env(monkeypatch)
+            client = _client()
+            payload = {"CallSid": "CA-TWIML-1", "CallStatus": "in-progress", "From": "+14695574929", "To": "+14695550123"}
+            response = client.post(
+                "/twilio/voice/outbound/twiml?attempt_id=1",
+                headers=_twilio_headers("/twilio/voice/outbound/twiml?attempt_id=1", payload),
+                data=payload,
+            )
+            assert response.status_code == 200
+            assert "<ConversationRelay" in response.text
+            assert 'url="wss://api.otdzen.app/twilio/voice/relay?attempt_id=1&amp;call_sid=CA-TWIML-1"' in response.text
+            assert 'ttsProvider="ElevenLabs"' in response.text
+            assert 'voice="elevenlabs-test-voice"' in response.text
+            assert 'transcriptionProvider="Google"' in response.text
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_voice_relay_prompt_interrupt_and_structured_capture(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_thread(session)
+                session.add(
+                    VoiceCallAttempt(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        vehicle_request_id=1,
+                        target_phone="+14695550123",
+                        from_phone="+14695574929",
+                        status="queued",
+                    )
+                )
+                await session.commit()
+
+            _configure_voice_env(monkeypatch)
+            monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "false")
+
+            relay_session = VoiceRelaySession(attempt_id=1)
+            relay_session.append_setup({"type": "setup", "sessionId": "VX1", "callSid": "CA-RELAY-1"})
+            relay_session.append_interrupt({"type": "interrupt", "utteranceUntilInterrupt": "Could you give me"})
+            text_messages = [
+                {"type": "text", "token": token, "last": last}
+                async for token, last in stream_voice_reply(
+                    relay_session,
+                    "This is Sam. Send it to internet@citytoyota.com stock 4412.",
+                )
+            ]
+            assert relay_session.objective_complete is True
+            spoken_reply = "".join(item["token"] for item in text_messages)
+            assert "internet at citytoyota dot com" in spoken_reply
+
+            async with session_factory() as session:
+                attempt = await session.get(VoiceCallAttempt, 1)
+                assert attempt is not None
+                attempt.twilio_call_sid = relay_session.call_sid
+                await apply_voice_structured_result(
+                    session,
+                    attempt=attempt,
+                    structured=relay_session.latest_result.to_dict(),
+                    transcript_text=relay_session.transcript_text,
+                    request=None,
+                )
+                await session.commit()
+
+            async with session_factory() as session:
+                attempt = await session.get(VoiceCallAttempt, 1)
+                assert attempt is not None
+                assert attempt.twilio_call_sid == "CA-RELAY-1"
+                assert attempt.call_result == "human_contact_captured"
+                assert attempt.followup_contact_email == "internet@citytoyota.com"
+                assert attempt.stock_number == "4412"
+                dealer = await session.get(Dealer, 1)
+                assert dealer is not None
+                assert dealer.contact_email == "internet@citytoyota.com"
+                evidence = (await session.execute(select(ContactEvidence))).scalars().all()
+                assert len(evidence) == 1
+                drafts = (
+                    await session.execute(
+                        select(Message).where(
+                            Message.direction == MessageDirection.OUTBOUND,
+                            Message.channel == ConversationChannel.EMAIL,
+                        )
+                    )
+                ).scalars().all()
+                assert len(drafts) == 1
+                assert drafts[0].to_address == "internet@citytoyota.com"
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_voice_relay_opt_out_marks_suppression(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_thread(session)
+                session.add(
+                    VoiceCallAttempt(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        vehicle_request_id=1,
+                        target_phone="+14695550123",
+                        from_phone="+14695574929",
+                        status="queued",
+                    )
+                )
+                await session.commit()
+
+            _configure_voice_env(monkeypatch)
+            monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "false")
+
+            relay_session = VoiceRelaySession(attempt_id=1)
+            relay_session.append_setup({"type": "setup", "sessionId": "VX1", "callSid": "CA-DNC-1"})
+            chunks = [
+                token
+                async for token, _last in stream_voice_reply(
+                    relay_session,
+                    "Don't call this dealership again.",
+                )
+            ]
+            assert "no further OTDZEN calls" in "".join(chunks)
+
+            async with session_factory() as session:
+                attempt = await session.get(VoiceCallAttempt, 1)
+                assert attempt is not None
+                attempt.twilio_call_sid = relay_session.call_sid
+                await apply_voice_structured_result(
+                    session,
+                    attempt=attempt,
+                    structured=relay_session.latest_result.to_dict(),
+                    transcript_text=relay_session.transcript_text,
+                    request=None,
+                )
+                await session.commit()
+
+            async with session_factory() as session:
+                attempt = await session.get(VoiceCallAttempt, 1)
+                dealer = await session.get(Dealer, 1)
+                assert attempt is not None
+                assert dealer is not None
+                assert attempt.call_result == "do_not_call"
+                assert attempt.do_not_call_requested_at is not None
+                assert dealer.suppress_voice is True
+                assert dealer.do_not_call is True
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_voice_amd_voicemail_and_status_dedupe(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_thread(session)
+                session.add(
+                    VoiceCallAttempt(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        vehicle_request_id=1,
+                        twilio_call_sid="CA-STATUS-1",
+                        target_phone="+14695550123",
+                        from_phone="+14695574929",
+                        status="queued",
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            _configure_voice_env(monkeypatch)
+            client = _client()
+            amd_payload = {"CallSid": "CA-STATUS-1", "AnsweredBy": "machine_start", "From": "+14695574929", "To": "+14695550123"}
+            amd_response = client.post(
+                "/twilio/voice/amd",
+                headers=_twilio_headers("/twilio/voice/amd", amd_payload),
+                data=amd_payload,
+            )
+            assert amd_response.status_code == 200
+            assert amd_response.json()["answered_by"] == "machine_start"
+
+            status_payload = {
+                "CallSid": "CA-STATUS-1",
+                "CallStatus": "completed",
+                "From": "+14695574929",
+                "To": "+14695550123",
+                "CallDuration": "37",
+            }
+            first = client.post(
+                "/twilio/voice/status",
+                headers=_twilio_headers("/twilio/voice/status", status_payload),
+                data=status_payload,
+            )
+            second = client.post(
+                "/twilio/voice/status",
+                headers=_twilio_headers("/twilio/voice/status", status_payload),
+                data=status_payload,
+            )
+            assert first.json()["status"] == "processed"
+            assert second.json()["status"] == "duplicate"
+
+            async with session_factory() as session:
+                attempt = await session.get(VoiceCallAttempt, 1)
+                assert attempt is not None
+                assert attempt.call_result == "voicemail"
+                assert attempt.duration_seconds == 37
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_admin_voice_call_persists_failed_attempt_when_twilio_fails(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        def fail_send(**_kwargs):
+            raise RuntimeError("twilio unavailable")
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_thread(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            _configure_voice_env(monkeypatch)
+            monkeypatch.setattr("services.api.main.send_outbound_voice_call", fail_send)
+            client = _client()
+            response = client.post(
+                "/api/admin/voice/calls",
+                headers=_admin_headers(),
+                json={"conversation_id": 1, "dealer_id": 1, "target_phone": "+14695550123"},
+            )
+            assert response.status_code == 502
+            async with session_factory() as session:
+                attempt = (await session.execute(select(VoiceCallAttempt))).scalar_one()
+                assert attempt.status == "failed"
+                assert attempt.call_result == "failed"
+                assert "twilio unavailable" in (attempt.summary or "")
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())

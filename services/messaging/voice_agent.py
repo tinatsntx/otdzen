@@ -1,0 +1,380 @@
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, time
+from typing import Any, AsyncIterator
+from zoneinfo import ZoneInfo
+
+from packages.core.time import utc_now
+from services.messaging.sms_bridge import normalize_sms_phone
+
+try:
+    from openai import AsyncOpenAI
+except Exception:  # pragma: no cover - optional import safety
+    AsyncOpenAI = None  # type: ignore[assignment]
+
+
+EMAIL_PATTERN = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", flags=re.IGNORECASE)
+VIN_PATTERN = re.compile(r"\b[A-HJ-NPR-Z0-9]{17}\b", flags=re.IGNORECASE)
+STOCK_PATTERN = re.compile(r"\b(?:stock|stk|unit|#)\s*[:#-]?\s*([A-Z0-9-]{3,18})\b", flags=re.IGNORECASE)
+PHONE_PATTERN = re.compile(r"(?:\+?1[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}")
+
+DO_NOT_CALL_PHRASES = (
+    "do not call",
+    "don't call",
+    "dont call",
+    "stop calling",
+    "remove us",
+    "take us off",
+    "no more calls",
+    "never call",
+)
+REFUSAL_PHRASES = (
+    "not interested",
+    "we don't do that",
+    "we do not do that",
+    "no quotes",
+    "can't help",
+    "cannot help",
+)
+TRANSFER_PHRASES = ("transfer", "connect you", "hold on", "one moment")
+ROBOT_QUESTION_PHRASES = ("are you a robot", "are you ai", "is this ai", "automated")
+
+
+def _env_flag(name: str, *, default: bool) -> bool:
+    raw_value = os.getenv(name, "").strip().lower()
+    if not raw_value:
+        return default
+    return raw_value in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, *, default: int, minimum: int) -> int:
+    raw_value = os.getenv(name, "").strip()
+    if raw_value:
+        try:
+            return max(int(raw_value), minimum)
+        except ValueError:
+            pass
+    return default
+
+
+def normalize_voice_phone(value: str | None) -> str | None:
+    if not value:
+        return None
+    digits = "".join(character for character in value if character.isdigit())
+    if len(digits) == 10:
+        return f"+1{digits}"
+    if len(digits) == 11 and digits.startswith("1"):
+        return f"+{digits}"
+    return None
+
+
+def voice_business_hours_only() -> bool:
+    return _env_flag("OTDZEN_AI_VOICE_BUSINESS_HOURS_ONLY", default=True)
+
+
+def voice_business_hours_open(now: datetime | None = None) -> bool:
+    if not voice_business_hours_only():
+        return True
+    current = now or utc_now()
+    local = current.astimezone(ZoneInfo("America/Chicago"))
+    if local.weekday() >= 5:
+        return False
+    return time(8, 0) <= local.time() <= time(19, 0)
+
+
+def voice_max_turns() -> int:
+    return _env_int("OTDZEN_AI_VOICE_MAX_TURNS", default=6, minimum=1)
+
+
+def voice_max_call_seconds() -> int:
+    return _env_int("OTDZEN_AI_VOICE_MAX_CALL_SECONDS", default=120, minimum=30)
+
+
+def voice_cooldown_seconds() -> int:
+    return _env_int("OTDZEN_AI_VOICE_COOLDOWN_SECONDS", default=21600, minimum=300)
+
+
+def voicemail_drop_enabled() -> bool:
+    return _env_flag("OTDZEN_AI_VOICE_ENABLE_VOICEMAIL_DROP", default=False)
+
+
+def voice_agent_model() -> str:
+    return (
+        os.getenv("OTDZEN_VOICE_AGENT_MODEL", "").strip()
+        or os.getenv("OTDZEN_PARSER_MODEL", "").strip()
+        or "gpt-5-mini"
+    )
+
+
+def _extract_email(text: str) -> str | None:
+    match = EMAIL_PATTERN.search(text)
+    return match.group(0).lower() if match else None
+
+
+def _extract_phone(text: str) -> str | None:
+    match = PHONE_PATTERN.search(text)
+    return normalize_sms_phone(match.group(0)) if match else None
+
+
+def _extract_contact_name(text: str) -> str | None:
+    match = re.search(r"\b(?:this is|my name is|speaking with)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\b", text)
+    if match:
+        return match.group(1).strip()
+    return None
+
+
+def _extract_stock(text: str) -> str | None:
+    match = STOCK_PATTERN.search(text.upper())
+    return match.group(1).upper() if match else None
+
+
+def _extract_vin(text: str) -> str | None:
+    match = VIN_PATTERN.search(text.upper())
+    return match.group(0).upper() if match else None
+
+
+def _contains_any(text: str, phrases: tuple[str, ...]) -> bool:
+    lowered = text.lower()
+    return any(phrase in lowered for phrase in phrases)
+
+
+def _preferred_channel(text: str, email: str | None, phone: str | None) -> str | None:
+    lowered = text.lower()
+    if "text" in lowered or "sms" in lowered:
+        return "sms"
+    if "email" in lowered or email:
+        return "email"
+    if phone:
+        return "phone"
+    return None
+
+
+def _summary_for_result(call_result: str, email: str | None, name: str | None, phone: str | None) -> str:
+    if call_result == "human_contact_captured" and email:
+        contact = name or "dealer contact"
+        return f"Captured {contact} email {email} for emailed OTD quote coordination."
+    if call_result == "do_not_call":
+        return "Dealer explicitly requested no further voice calls."
+    if call_result == "transferred":
+        return "Call was transferred or placed on hold before final contact capture."
+    if call_result == "refused":
+        return "Dealer refused the requested contact-acquisition workflow."
+    if call_result == "voicemail":
+        return "Call reached voicemail or machine detection."
+    if phone:
+        return f"Captured phone contact {phone}, but no quote email was confirmed."
+    return "No durable quote contact was captured."
+
+
+@dataclass
+class VoiceStructuredResult:
+    call_result: str = "failed"
+    contact_name: str | None = None
+    contact_email: str | None = None
+    contact_phone: str | None = None
+    preferred_followup_channel: str | None = None
+    stock_number: str | None = None
+    vin: str | None = None
+    short_summary: str | None = None
+    confidence: float = 0.4
+    do_not_call: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "call_result": self.call_result,
+            "contact_name": self.contact_name,
+            "contact_email": self.contact_email,
+            "contact_phone": self.contact_phone,
+            "preferred_followup_channel": self.preferred_followup_channel,
+            "stock_number": self.stock_number,
+            "vin": self.vin,
+            "short_summary": self.short_summary,
+            "confidence": self.confidence,
+            "do_not_call": self.do_not_call,
+        }
+
+
+def extract_voice_structured_result(transcript_text: str, *, fallback_result: str = "failed") -> VoiceStructuredResult:
+    text = transcript_text.strip()
+    email = _extract_email(text)
+    phone = _extract_phone(text)
+    name = _extract_contact_name(text)
+    stock_number = _extract_stock(text)
+    vin = _extract_vin(text)
+    do_not_call = _contains_any(text, DO_NOT_CALL_PHRASES)
+
+    if do_not_call:
+        call_result = "do_not_call"
+        confidence = 0.98
+    elif email:
+        call_result = "human_contact_captured"
+        confidence = 0.92
+    elif _contains_any(text, TRANSFER_PHRASES):
+        call_result = "transferred"
+        confidence = 0.65
+    elif _contains_any(text, REFUSAL_PHRASES):
+        call_result = "refused"
+        confidence = 0.78
+    else:
+        call_result = fallback_result
+        confidence = 0.45
+
+    return VoiceStructuredResult(
+        call_result=call_result,
+        contact_name=name,
+        contact_email=email,
+        contact_phone=phone,
+        preferred_followup_channel=_preferred_channel(text, email, phone),
+        stock_number=stock_number,
+        vin=vin,
+        short_summary=_summary_for_result(call_result, email, name, phone),
+        confidence=confidence,
+        do_not_call=do_not_call,
+    )
+
+
+def normalize_tts_text(text: str) -> str:
+    def replace_email(match: re.Match[str]) -> str:
+        address = match.group(0)
+        spoken = address.replace("@", " at ").replace(".", " dot ").replace("_", " underscore ")
+        spoken = spoken.replace("-", " dash ")
+        return re.sub(r"\s+", " ", spoken)
+
+    normalized = EMAIL_PATTERN.sub(replace_email, text)
+    normalized = normalized.replace("&", " and ")
+    normalized = normalized.replace("/", " ")
+    normalized = normalized.replace("#", " number ")
+    normalized = re.sub(r"\bOTD\b", "out the door", normalized)
+    normalized = re.sub(r"\s+", " ", normalized)
+    return normalized.strip()
+
+
+def _chunk_text(text: str, *, words_per_chunk: int = 5) -> list[str]:
+    words = text.split(" ")
+    chunks: list[str] = []
+    for index in range(0, len(words), words_per_chunk):
+        chunk = " ".join(words[index : index + words_per_chunk]).strip()
+        if chunk:
+            chunks.append(chunk + (" " if index + words_per_chunk < len(words) else ""))
+    return chunks or [text]
+
+
+@dataclass
+class VoiceRelaySession:
+    attempt_id: int | None
+    call_sid: str | None = None
+    session_id: str | None = None
+    started_at: datetime = field(default_factory=utc_now)
+    transcript: list[str] = field(default_factory=list)
+    turns: int = 0
+    interrupted: bool = False
+    objective_complete: bool = False
+    latest_result: VoiceStructuredResult = field(default_factory=VoiceStructuredResult)
+    last_assistant_text: str | None = None
+    error_text: str | None = None
+
+    def append_setup(self, message: dict[str, Any]) -> None:
+        self.call_sid = str(message.get("callSid") or self.call_sid or "").strip() or None
+        self.session_id = str(message.get("sessionId") or self.session_id or "").strip() or None
+
+    def append_interrupt(self, message: dict[str, Any]) -> None:
+        self.interrupted = True
+        interrupted_text = str(message.get("utteranceUntilInterrupt") or "").strip()
+        if interrupted_text:
+            self.transcript.append(f"assistant_interrupted: {interrupted_text}")
+
+    def append_error(self, message: dict[str, Any]) -> None:
+        self.error_text = str(message.get("description") or message.get("error") or "ConversationRelay error").strip()
+        self.transcript.append(f"relay_error: {self.error_text}")
+
+    @property
+    def transcript_text(self) -> str:
+        return "\n".join(self.transcript).strip()
+
+    def scripted_reply(self, caller_text: str) -> str:
+        self.turns += 1
+        self.transcript.append(f"dealer: {caller_text}")
+        self.latest_result = extract_voice_structured_result(self.transcript_text, fallback_result="failed")
+
+        lowered = caller_text.lower()
+        if self.latest_result.do_not_call:
+            self.objective_complete = True
+            reply = "Understood. I will mark this dealership for no further OTDZEN calls. Goodbye."
+        elif any(phrase in lowered for phrase in ROBOT_QUESTION_PHRASES):
+            reply = "Yes. I am an automated assistant for OTDZEN. I am only calling to find the best contact for emailed out the door quote requests."
+        elif self.latest_result.contact_email:
+            self.objective_complete = True
+            spoken_email = normalize_tts_text(self.latest_result.contact_email)
+            reply = f"Thanks. I have {spoken_email} as the best email for written out the door quote requests. I will send the request there. Goodbye."
+        elif self.turns >= voice_max_turns():
+            self.objective_complete = True
+            reply = "Thanks for your time. I do not want to keep you on the phone. We will use another written contact path. Goodbye."
+        elif "who" in lowered and "buyer" in lowered:
+            reply = "OTDZEN is buyer paid and dealer independent. I cannot discuss price by phone. I just need the best email for your quote desk."
+        elif "text" in lowered and self.latest_result.contact_phone:
+            self.objective_complete = True
+            reply = "Thanks. I captured the phone contact. We will still keep the quote request in writing. Goodbye."
+        else:
+            reply = "Could you give me the best email for internet sales or the quote desk to receive an out the door quote request?"
+
+        self.last_assistant_text = reply
+        self.transcript.append(f"assistant: {reply}")
+        self.latest_result = extract_voice_structured_result(self.transcript_text, fallback_result="failed")
+        return reply
+
+
+def _voice_policy_prompt() -> str:
+    return (
+        "You are OTDZEN's automated dealership contact-acquisition voice assistant. "
+        "You must disclose that you are automated if asked. Your only goal is to identify the right department "
+        "or person and capture the best email for written out-the-door quote requests. You may capture preferred "
+        "follow-up channel, salesperson name, stock number, VIN, or no-call requests. Do not negotiate, quote prices, "
+        "make legal claims, imply you are human, or keep pushing after refusal. Keep replies under two sentences."
+    )
+
+
+async def _openai_reply(session: VoiceRelaySession, caller_text: str) -> str | None:
+    if AsyncOpenAI is None or not os.getenv("OPENAI_API_KEY", "").strip():
+        return None
+    if session.latest_result.do_not_call or session.latest_result.contact_email:
+        return None
+    try:
+        client = AsyncOpenAI()
+        messages = [
+            {"role": "system", "content": _voice_policy_prompt()},
+            {"role": "user", "content": f"Transcript so far:\n{session.transcript_text}\nLatest caller turn: {caller_text}"},
+        ]
+        response = await client.chat.completions.create(
+            model=voice_agent_model(),
+            messages=messages,
+            max_completion_tokens=90,
+        )
+        content = response.choices[0].message.content if response.choices else None
+    except Exception:
+        return None
+    if not content:
+        return None
+    content = " ".join(str(content).split())
+    if _contains_any(content, DO_NOT_CALL_PHRASES) and not session.latest_result.do_not_call:
+        return None
+    if len(content) > 360:
+        return None
+    return content
+
+
+async def stream_voice_reply(session: VoiceRelaySession, caller_text: str) -> AsyncIterator[tuple[str, bool]]:
+    scripted = session.scripted_reply(caller_text)
+    llm_reply = await _openai_reply(session, caller_text)
+    if llm_reply:
+        session.transcript[-1] = f"assistant: {llm_reply}"
+        session.last_assistant_text = llm_reply
+        reply = llm_reply
+    else:
+        reply = scripted
+
+    chunks = _chunk_text(normalize_tts_text(reply))
+    for index, chunk in enumerate(chunks):
+        yield chunk, index == len(chunks) - 1

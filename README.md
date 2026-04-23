@@ -34,7 +34,7 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
    - For the current production-oriented path, set `OTDZEN_COMMS_PROVIDER=sendgrid`.
    - Keep `MAIL_FROM_EMAIL`, `MAIL_REPLY_TO_EMAIL`, and the legacy `EMAIL_*` aliases aligned on `quotes@otdzen.com`.
    - Configure `SENDGRID_API_KEY` for outbound delivery and the PrivateEmail IMAP credentials for mailbox ingestion and Sent-folder append.
-  - If you want Twilio SMS or voice, configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER=+14695574929`, `TWILIO_WEBHOOK_BASE_URL=https://api.otdzen.app`, and keep `TWILIO_VALIDATE_SIGNATURE=true`.
+  - If you want Twilio SMS or voice, configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER=+14695574929`, `TWILIO_VOICE_NUMBER=+14695574929`, `TWILIO_WEBHOOK_BASE_URL=https://api.otdzen.app`, and keep `TWILIO_VALIDATE_SIGNATURE=true`.
   - If you want the masked SMS bridge, also configure `TWILIO_MASKED_NUMBER_POOL=+14695574929`. If outbound SMS should use a Twilio Messaging Service, set `TWILIO_MESSAGING_SERVICE_SID`.
 4. Run database migrations:
 
@@ -238,10 +238,14 @@ When IMAP fallback is enabled, the API starts a background polling loop on start
 - Masked SMS uses self-managed number bindings from `TWILIO_MASKED_NUMBER_POOL`; no Twilio Proxy dependency is required.
 - Twilio inbound SMS is now handled on `/twilio/sms/inbound`, with fallback on `/twilio/sms/fallback` and status callbacks on `/twilio/sms/status`.
 - Twilio inbound voice is now handled on `/twilio/voice/inbound`, with fallback on `/twilio/voice/fallback` and call status callbacks on `/twilio/voice/status`.
+- Outbound AI voice contact acquisition is operator-started on `POST /api/admin/voice/calls`, stores each attempt in `voice_call_attempts`, places the call from `TWILIO_VOICE_NUMBER`, and uses `/twilio/voice/outbound/twiml` plus `wss://api.otdzen.app/twilio/voice/relay` for ConversationRelay.
+- The outbound voice agent is constrained to contact acquisition only: disclose automation, ask for internet sales or quote-desk email, capture optional name/VIN/stock/follow-up channel, and stop immediately on no-call instructions. It does not negotiate, quote numbers, or send cold SMS.
 - All Twilio webhook routes validate `X-Twilio-Signature` when `TWILIO_VALIDATE_SIGNATURE=true`.
+- ConversationRelay WebSocket handshakes also validate `X-Twilio-Signature` when validation is enabled.
 - Inbound SMS can capture salesperson email, VIN, stock number, and media metadata, then automatically bootstrap the email thread back onto the existing conversation.
 - Outbound SMS prefers `TWILIO_MESSAGING_SERVICE_SID` when present and otherwise falls back to `TWILIO_PHONE_NUMBER`.
 - STOP / opt-out state is stored locally in `sms_bridge_states` and enforced by policy middleware.
+- Voice do-not-call requests set dealer-level `do_not_call` and `suppress_voice` fields immediately.
 - Dealer live chat now runs a bounded rep-chat intake workflow: it can ask for quote details, salesperson contact info, and preferred email handoff while preserving a transcript and browser artifacts for review.
 - Dealer SMS discovery remains disabled and is not part of the default routing path.
 
@@ -262,12 +266,20 @@ Messaging:
 
 Voice:
 
+- Buy or assign a voice-capable OTDZEN number. Current production caller ID: `+14695574929`.
 - A call comes in: `https://api.otdzen.app/twilio/voice/inbound`
   - method: `POST`
 - Primary handler fails: `https://api.otdzen.app/twilio/voice/fallback`
   - method: `POST`
 - Call status changes: `https://api.otdzen.app/twilio/voice/status`
   - method: `POST`
+- Outbound call TwiML URL used by the API: `https://api.otdzen.app/twilio/voice/outbound/twiml`
+  - method: `POST`
+- Async AMD callback: `https://api.otdzen.app/twilio/voice/amd`
+  - method: `POST`
+- ConversationRelay WebSocket: `wss://api.otdzen.app/twilio/voice/relay`
+- Configure ConversationRelay with `ttsProvider=ElevenLabs`, an ElevenLabs voice ID in `TWILIO_CONVERSATION_RELAY_VOICE_ID`, `language=en-US`, `transcriptionProvider=Google`, and `speechModel=telephony`.
+- A2P registration is separate from voice calling. Complete A2P only for SMS delivery.
 
 Recommended production env values:
 
@@ -275,6 +287,25 @@ Recommended production env values:
 - `TWILIO_VALIDATE_SIGNATURE=true`
 - `TWILIO_PHONE_NUMBER=+14695574929`
 - `TWILIO_MESSAGING_SERVICE_SID=<active production Messaging Service SID>`
+- `TWILIO_VOICE_ENABLED=true`
+- `TWILIO_VOICE_NUMBER=+14695574929`
+- `TWILIO_VOICE_STATUS_CALLBACK_URL=https://api.otdzen.app/twilio/voice/status`
+- `TWILIO_VOICE_AMD_ENABLED=true`
+- `TWILIO_VOICE_AMD_ASYNC=true`
+- `TWILIO_VOICE_AMD_CALLBACK_URL=https://api.otdzen.app/twilio/voice/amd`
+- `TWILIO_CONVERSATION_RELAY_ENABLED=true`
+- `TWILIO_CONVERSATION_RELAY_WS_URL=wss://api.otdzen.app/twilio/voice/relay`
+- `TWILIO_CONVERSATION_RELAY_TTS_PROVIDER=ElevenLabs`
+- `TWILIO_CONVERSATION_RELAY_VOICE_ID=<ElevenLabs voice ID>`
+- `TWILIO_CONVERSATION_RELAY_LANGUAGE=en-US`
+- `TWILIO_CONVERSATION_RELAY_TRANSCRIPTION_PROVIDER=Google`
+- `TWILIO_CONVERSATION_RELAY_SPEECH_MODEL=telephony`
+- `OTDZEN_AI_VOICE_MAX_TURNS=6`
+- `OTDZEN_AI_VOICE_MAX_CALL_SECONDS=120`
+- `OTDZEN_AI_VOICE_DISCLOSURE=Hi, this is an automated buying assistant with OTDZEN calling on behalf of a shopper.`
+- `OTDZEN_AI_VOICE_RECORD_CALLS=false`
+- `OTDZEN_AI_VOICE_ENABLE_VOICEMAIL_DROP=false`
+- `OTDZEN_AI_VOICE_BUSINESS_HOURS_ONLY=true`
 
 ### A2P readiness
 
@@ -401,6 +432,14 @@ Production worker rollout:
 - `POST /twilio/voice/inbound`
 - `POST /twilio/voice/fallback`
 - `POST /twilio/voice/status`
+- `POST /twilio/voice/outbound/twiml`
+- `POST /twilio/voice/outbound/action`
+- `POST /twilio/voice/amd`
+- `WebSocket /twilio/voice/relay`
+- `POST /api/admin/voice/calls`
+- `GET /api/admin/voice/calls`
+- `GET /api/admin/voice/calls/:id`
+- `POST /api/admin/voice/calls/:id/cancel`
 - `POST /api/public/quote-audit`
 - `GET /api/vehicle-requests/:id/closing-audits`
 - `POST /api/vehicle-requests/:id/closing-audits`
@@ -415,6 +454,12 @@ Focused messaging coverage:
 .\.venv\Scripts\python.exe -m pytest -q test_messaging_stack.py test_buyer_strategy_and_policy.py test_api_security.py test_webform_and_sms_bridge.py test_contact_discovery.py test_contact_discovery_playwright_fixtures.py
 ```
 
+Focused voice coverage:
+
+```bash
+.\.venv\Scripts\python.exe -m pytest -vv test_twilio_voice_ai.py
+```
+
 Wave 2 public-audit and closing-shield coverage:
 
 ```bash
@@ -427,6 +472,6 @@ Wave 2 public-audit and closing-shield coverage:
 - DNS / MX / Inbound Parse routing for `reply.otdzen.com`
 - real mailbox credentials for `quotes@otdzen.com` if IMAP fallback is used
 - OTDZEN-owned SMS number `+14695574929` forwarded into `TWILIO_MASKED_NUMBER_POOL`
-- Twilio Console setup for the production number, Messaging Service, and A2P registration
+- Twilio Console setup for the production number, Messaging Service, voice webhooks, ConversationRelay, and A2P registration
 - deployed Playwright browser runtime if live webform submission is enabled
 - production secrets for `OTDZEN_API_INTERNAL_KEY`, `SENDGRID_API_KEY`, and mailbox credentials

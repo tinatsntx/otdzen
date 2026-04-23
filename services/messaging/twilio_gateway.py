@@ -3,7 +3,9 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
+from typing import Any, Mapping
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from xml.etree import ElementTree as ET
 
 from fastapi import Request
 from twilio.request_validator import RequestValidator
@@ -31,6 +33,10 @@ def twilio_phone_number() -> str:
     return os.getenv("TWILIO_PHONE_NUMBER", "").strip()
 
 
+def twilio_voice_number() -> str:
+    return os.getenv("TWILIO_VOICE_NUMBER", "").strip() or twilio_phone_number()
+
+
 def twilio_messaging_service_sid() -> str:
     return os.getenv("TWILIO_MESSAGING_SERVICE_SID", "").strip()
 
@@ -45,6 +51,106 @@ def twilio_validate_signature() -> bool:
 
 def twilio_outbound_configured() -> bool:
     return bool(twilio_account_sid() and twilio_auth_token() and (twilio_messaging_service_sid() or twilio_phone_number()))
+
+
+def twilio_voice_enabled() -> bool:
+    return _env_flag("TWILIO_VOICE_ENABLED", default=False)
+
+
+def twilio_voice_outbound_configured() -> bool:
+    return bool(twilio_account_sid() and twilio_auth_token() and twilio_voice_number())
+
+
+def twilio_voice_amd_enabled() -> bool:
+    return _env_flag("TWILIO_VOICE_AMD_ENABLED", default=True)
+
+
+def twilio_voice_amd_async() -> bool:
+    return _env_flag("TWILIO_VOICE_AMD_ASYNC", default=True)
+
+
+def twilio_voice_record_calls() -> bool:
+    return _env_flag("OTDZEN_AI_VOICE_RECORD_CALLS", default=False)
+
+
+def conversation_relay_enabled() -> bool:
+    return _env_flag("TWILIO_CONVERSATION_RELAY_ENABLED", default=True)
+
+
+def conversation_relay_tts_provider() -> str:
+    return os.getenv("TWILIO_CONVERSATION_RELAY_TTS_PROVIDER", "ElevenLabs").strip() or "ElevenLabs"
+
+
+def conversation_relay_voice_id() -> str:
+    return os.getenv("TWILIO_CONVERSATION_RELAY_VOICE_ID", "").strip()
+
+
+def conversation_relay_language() -> str:
+    return os.getenv("TWILIO_CONVERSATION_RELAY_LANGUAGE", "en-US").strip() or "en-US"
+
+
+def conversation_relay_transcription_provider() -> str:
+    return os.getenv("TWILIO_CONVERSATION_RELAY_TRANSCRIPTION_PROVIDER", "Google").strip() or "Google"
+
+
+def conversation_relay_speech_model() -> str:
+    return os.getenv("TWILIO_CONVERSATION_RELAY_SPEECH_MODEL", "telephony").strip() or "telephony"
+
+
+def voice_agent_disclosure() -> str:
+    return (
+        os.getenv(
+            "OTDZEN_AI_VOICE_DISCLOSURE",
+            "Hi, this is an automated buying assistant with OTDZEN calling on behalf of a shopper.",
+        ).strip()
+        or "Hi, this is an automated buying assistant with OTDZEN calling on behalf of a shopper."
+    )
+
+
+def _append_query(url: str, params: Mapping[str, Any | None]) -> str:
+    split = urlsplit(url)
+    query_items = parse_qsl(split.query, keep_blank_values=True)
+    query_items.extend((key, str(value)) for key, value in params.items() if value is not None and str(value) != "")
+    return urlunsplit((split.scheme, split.netloc, split.path, urlencode(query_items), split.fragment))
+
+
+def twilio_voice_status_callback_url() -> str | None:
+    configured = os.getenv("TWILIO_VOICE_STATUS_CALLBACK_URL", "").strip()
+    if configured:
+        return configured
+    base = twilio_webhook_base_url()
+    if not base:
+        return None
+    return f"{base}/twilio/voice/status"
+
+
+def twilio_voice_amd_callback_url() -> str | None:
+    configured = os.getenv("TWILIO_VOICE_AMD_CALLBACK_URL", "").strip()
+    if configured:
+        return configured
+    base = twilio_webhook_base_url()
+    if not base:
+        return None
+    return f"{base}/twilio/voice/amd"
+
+
+def twilio_voice_twiml_url(*, attempt_id: int | None = None) -> str:
+    base = twilio_webhook_base_url()
+    if not base:
+        raise RuntimeError("TWILIO_WEBHOOK_BASE_URL is required for outbound voice calls")
+    return _append_query(f"{base}/twilio/voice/outbound/twiml", {"attempt_id": attempt_id})
+
+
+def conversation_relay_ws_url(*, attempt_id: int | None = None, call_sid: str | None = None) -> str:
+    configured = os.getenv("TWILIO_CONVERSATION_RELAY_WS_URL", "").strip()
+    if configured:
+        base_url = configured
+    else:
+        webhook_base = twilio_webhook_base_url() or "https://api.otdzen.app"
+        split = urlsplit(webhook_base)
+        scheme = "wss" if split.scheme == "https" else "ws"
+        base_url = urlunsplit((scheme, split.netloc, "/twilio/voice/relay", "", ""))
+    return _append_query(base_url, {"attempt_id": attempt_id, "call_sid": call_sid})
 
 
 def _header_value(request: Request, header_name: str) -> str:
@@ -78,6 +184,15 @@ def validate_webhook_request(request: Request, payload: dict[str, Any]) -> bool:
     return _request_validator().validate(public_webhook_url(request), normalized_payload, signature)
 
 
+def validate_websocket_request(url: str, headers: Mapping[str, str]) -> bool:
+    if not twilio_validate_signature():
+        return True
+    signature = (headers.get("x-twilio-signature") or headers.get("X-Twilio-Signature") or "").strip()
+    if not signature or not twilio_auth_token():
+        return False
+    return _request_validator().validate(url, {}, signature)
+
+
 def messaging_response_xml(body_text: str | None = None) -> str:
     response = MessagingResponse()
     if body_text:
@@ -106,6 +221,55 @@ def voice_fallback_response_xml() -> str:
     return str(response)
 
 
+def voice_outbound_fallback_response_xml(reason: str | None = None) -> str:
+    response = VoiceResponse()
+    message = "Sorry, OTDZEN is unable to start the automated voice assistant right now. Goodbye."
+    if reason:
+        message = f"{message} {reason}"
+    response.say(message)
+    response.hangup()
+    return str(response)
+
+
+def voice_outbound_relay_response_xml(*, attempt_id: int | None = None, call_sid: str | None = None) -> str:
+    if not conversation_relay_enabled():
+        return voice_outbound_fallback_response_xml()
+
+    websocket_url = conversation_relay_ws_url(attempt_id=attempt_id, call_sid=call_sid)
+    if not websocket_url.lower().startswith("wss://"):
+        return voice_outbound_fallback_response_xml("The voice relay is not configured for a secure websocket.")
+
+    response = ET.Element("Response")
+    connect = ET.SubElement(response, "Connect", {"action": twilio_voice_outbound_action_url(attempt_id=attempt_id)})
+    relay_attributes = {
+        "url": websocket_url,
+        "welcomeGreeting": voice_agent_disclosure(),
+        "welcomeGreetingInterruptible": "speech",
+        "language": conversation_relay_language(),
+        "ttsProvider": conversation_relay_tts_provider(),
+        "transcriptionProvider": conversation_relay_transcription_provider(),
+        "speechModel": conversation_relay_speech_model(),
+        "interruptible": "speech",
+        "preemptible": "true",
+    }
+    voice_id = conversation_relay_voice_id()
+    if voice_id:
+        relay_attributes["voice"] = voice_id
+    relay = ET.SubElement(connect, "ConversationRelay", relay_attributes)
+    if attempt_id is not None:
+        ET.SubElement(relay, "Parameter", {"name": "attempt_id", "value": str(attempt_id)})
+    if call_sid:
+        ET.SubElement(relay, "Parameter", {"name": "call_sid", "value": call_sid})
+    return ET.tostring(response, encoding="unicode", short_empty_elements=True)
+
+
+def twilio_voice_outbound_action_url(*, attempt_id: int | None = None) -> str:
+    base = twilio_webhook_base_url()
+    if not base:
+        return "/twilio/voice/outbound/action"
+    return _append_query(f"{base}/twilio/voice/outbound/action", {"attempt_id": attempt_id})
+
+
 def sms_status_callback_url() -> str | None:
     base = twilio_webhook_base_url()
     if not base:
@@ -128,6 +292,17 @@ class TwilioSmsSendResult:
     to_address: str
     from_address: str | None
     messaging_service_sid: str | None
+
+
+@dataclass(frozen=True)
+class TwilioVoiceCallResult:
+    provider: str
+    provider_call_id: str
+    request_payload: dict[str, Any]
+    response_payload: dict[str, Any]
+    status_code: int
+    to_address: str
+    from_address: str
 
 
 def send_outbound_sms(*, to_number: str, body_text: str, status_callback_url: str | None = None) -> TwilioSmsSendResult:
@@ -176,3 +351,63 @@ def send_outbound_sms(*, to_number: str, body_text: str, status_callback_url: st
         from_address=message.from_,
         messaging_service_sid=message.messaging_service_sid,
     )
+
+
+def send_outbound_voice_call(*, to_number: str, attempt_id: int) -> TwilioVoiceCallResult:
+    if not twilio_voice_outbound_configured():
+        raise RuntimeError("Twilio voice is not configured")
+
+    from_number = twilio_voice_number()
+    status_callback_url = twilio_voice_status_callback_url()
+    amd_callback_url = twilio_voice_amd_callback_url()
+    request_payload: dict[str, Any] = {
+        "to": to_number,
+        "from_": from_number,
+        "url": twilio_voice_twiml_url(attempt_id=attempt_id),
+        "method": "POST",
+        "fallback_url": f"{twilio_webhook_base_url()}/twilio/voice/fallback" if twilio_webhook_base_url() else None,
+        "fallback_method": "POST",
+        "status_callback": status_callback_url,
+        "status_callback_method": "POST",
+        "status_callback_event": ["initiated", "ringing", "answered", "completed"],
+        "record": twilio_voice_record_calls(),
+    }
+    request_payload = {key: value for key, value in request_payload.items() if value is not None}
+
+    if twilio_voice_amd_enabled():
+        request_payload["machine_detection"] = "Enable"
+        request_payload["async_amd"] = "true" if twilio_voice_amd_async() else "false"
+        if amd_callback_url:
+            request_payload["async_amd_status_callback"] = amd_callback_url
+            request_payload["async_amd_status_callback_method"] = "POST"
+
+    call = _twilio_client().calls.create(**request_payload)
+    response_payload = {
+        "sid": getattr(call, "sid", None),
+        "status": getattr(call, "status", None),
+        "to": getattr(call, "to", None),
+        "from": getattr(call, "from_", None),
+        "direction": getattr(call, "direction", None),
+    }
+    return TwilioVoiceCallResult(
+        provider="twilio_voice",
+        provider_call_id=getattr(call, "sid", None) or "",
+        request_payload={
+            **request_payload,
+            "from": request_payload.get("from_"),
+        },
+        response_payload=response_payload,
+        status_code=201,
+        to_address=getattr(call, "to", None) or to_number,
+        from_address=getattr(call, "from_", None) or from_number,
+    )
+
+
+def cancel_outbound_voice_call(*, call_sid: str) -> dict[str, Any]:
+    if not twilio_voice_outbound_configured():
+        raise RuntimeError("Twilio voice is not configured")
+    call = _twilio_client().calls(call_sid).update(status="completed")
+    return {
+        "sid": getattr(call, "sid", call_sid),
+        "status": getattr(call, "status", "completed"),
+    }

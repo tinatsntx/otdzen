@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutDashboard, PlusCircle, Scale, ShieldAlert, Store, Users } from "lucide-react";
+import { LayoutDashboard, PhoneCall, PlusCircle, Scale, ShieldAlert, Store, Users } from "lucide-react";
 import { usePathname } from "next/navigation";
 import BrandMark from "@/components/BrandMark";
 import { AppSidebar, StatusChip, type AppSidebarItem } from "@otdzen/ui";
@@ -23,6 +23,7 @@ export default function WorkspaceSidebar({
       ? [
           { href: "/app", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
           { href: "/app/dealers", label: "Dealers", icon: <Store className="h-4 w-4" /> },
+          { href: "/app/voice", label: "Voice", icon: <PhoneCall className="h-4 w-4" /> },
           { href: "/app/compare", label: "Compare", icon: <Scale className="h-4 w-4" /> },
           { href: "/app/activity", label: "Audit", icon: <ShieldAlert className="h-4 w-4" /> },
           ...(operatorRole === "admin"

@@ -140,6 +140,44 @@ services:
         value: https://api.otdzen.app
       - key: TWILIO_VALIDATE_SIGNATURE
         value: "true"
+      - key: TWILIO_VOICE_ENABLED
+        value: "true"
+      - key: TWILIO_VOICE_NUMBER
+        value: "+14695574929"
+      - key: TWILIO_VOICE_STATUS_CALLBACK_URL
+        value: https://api.otdzen.app/twilio/voice/status
+      - key: TWILIO_VOICE_AMD_ENABLED
+        value: "true"
+      - key: TWILIO_VOICE_AMD_ASYNC
+        value: "true"
+      - key: TWILIO_VOICE_AMD_CALLBACK_URL
+        value: https://api.otdzen.app/twilio/voice/amd
+      - key: TWILIO_CONVERSATION_RELAY_ENABLED
+        value: "true"
+      - key: TWILIO_CONVERSATION_RELAY_WS_URL
+        value: wss://api.otdzen.app/twilio/voice/relay
+      - key: TWILIO_CONVERSATION_RELAY_TTS_PROVIDER
+        value: ElevenLabs
+      - key: TWILIO_CONVERSATION_RELAY_VOICE_ID
+        sync: false
+      - key: TWILIO_CONVERSATION_RELAY_LANGUAGE
+        value: en-US
+      - key: TWILIO_CONVERSATION_RELAY_TRANSCRIPTION_PROVIDER
+        value: Google
+      - key: TWILIO_CONVERSATION_RELAY_SPEECH_MODEL
+        value: telephony
+      - key: OTDZEN_AI_VOICE_MAX_TURNS
+        value: "6"
+      - key: OTDZEN_AI_VOICE_MAX_CALL_SECONDS
+        value: "120"
+      - key: OTDZEN_AI_VOICE_DISCLOSURE
+        value: Hi, this is an automated buying assistant with OTDZEN calling on behalf of a shopper.
+      - key: OTDZEN_AI_VOICE_RECORD_CALLS
+        value: "false"
+      - key: OTDZEN_AI_VOICE_ENABLE_VOICEMAIL_DROP
+        value: "false"
+      - key: OTDZEN_AI_VOICE_BUSINESS_HOURS_ONLY
+        value: "true"
       - key: OPENAI_API_KEY
         sync: false
 

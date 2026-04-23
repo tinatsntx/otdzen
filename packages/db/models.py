@@ -103,6 +103,11 @@ class Dealer(Base):
     contact_email = Column(String, nullable=True)
     response_score = Column(Float, default=0.0)
     active = Column(Boolean, default=True)
+    do_not_call = Column(Boolean, default=False)
+    suppress_voice = Column(Boolean, default=False)
+    voice_suppression_reason = Column(String, nullable=True)
+    voice_suppression_source = Column(String, nullable=True)
+    voice_suppressed_at = Column(DateTime, nullable=True)
 
 
 class DealerContactPoint(Base):
@@ -235,6 +240,42 @@ class ContactDiscoveryAttempt(Base):
     trust_score = Column(Float, nullable=True)
     trust_reasons_json = Column(JSON, default=list)
     metrics_json = Column(JSON, default=dict)
+
+
+class VoiceCallAttempt(Base):
+    __tablename__ = "voice_call_attempts"
+    id = Column(Integer, primary_key=True, index=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    twilio_call_sid = Column(String, unique=True, nullable=True, index=True)
+    parent_call_sid = Column(String, nullable=True, index=True)
+    target_phone = Column(String, nullable=False)
+    from_phone = Column(String, nullable=False)
+    direction = Column(String, nullable=False, default="outbound")
+    provider = Column(String, nullable=False, default="twilio_voice")
+    status = Column(String, nullable=False, default="created", index=True)
+    call_result = Column(String, nullable=True, index=True)
+    answered_by = Column(String, nullable=True)
+    started_at = Column(DateTime, nullable=True)
+    answered_at = Column(DateTime, nullable=True)
+    ended_at = Column(DateTime, nullable=True)
+    duration_seconds = Column(Integer, nullable=True)
+    attempt_number = Column(Integer, default=1)
+    purpose = Column(String, nullable=False, default="contact_acquisition")
+    transcript_text = Column(Text, nullable=True)
+    structured_result_json = Column(JSON, default=dict)
+    summary = Column(Text, nullable=True)
+    do_not_call_requested_at = Column(DateTime, nullable=True)
+    followup_channel = Column(String, nullable=True)
+    followup_contact_name = Column(String, nullable=True)
+    followup_contact_email = Column(String, nullable=True)
+    followup_contact_phone = Column(String, nullable=True)
+    stock_number = Column(String, nullable=True)
+    vin = Column(String, nullable=True)
+    raw_event_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
 class WebchatTranscript(Base):

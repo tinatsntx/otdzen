@@ -13,7 +13,7 @@ import re
 import secrets
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
@@ -57,6 +57,7 @@ from packages.db.models import (
     RouteStrategy,
     SmsBridgeState,
     VehicleRequest,
+    VoiceCallAttempt,
     WebchatTranscript,
     WebformAttempt,
     WebformRecipe,
@@ -166,18 +167,37 @@ from services.messaging.sms_consent import (
     user_agent_from_request,
 )
 from services.messaging.twilio_gateway import (
+    cancel_outbound_voice_call,
+    conversation_relay_enabled,
+    conversation_relay_ws_url,
     messaging_response_xml,
     public_webhook_url,
     send_outbound_sms,
+    send_outbound_voice_call,
     sms_status_callback_url,
     twilio_messaging_service_sid,
     twilio_outbound_configured,
     twilio_phone_number,
     twilio_validate_signature,
+    twilio_voice_enabled,
+    twilio_voice_number,
+    twilio_voice_outbound_configured,
     twilio_webhook_base_url,
     validate_webhook_request,
+    validate_websocket_request,
     voice_fallback_response_xml,
     voice_inbound_response_xml,
+    voice_outbound_fallback_response_xml,
+    voice_outbound_relay_response_xml,
+)
+from services.messaging.voice_agent import (
+    VoiceRelaySession,
+    extract_voice_structured_result,
+    normalize_voice_phone,
+    stream_voice_reply,
+    voice_business_hours_open,
+    voice_cooldown_seconds,
+    voicemail_drop_enabled,
 )
 from services.messaging.threading import extract_thread_headers, match_conversation_for_inbound
 from services.messaging.templates import (
@@ -435,6 +455,14 @@ class ResolveGateRequest(BaseModel):
     action: str
 
 
+class VoiceCallCreateRequest(BaseModel):
+    conversation_id: int
+    dealer_id: int
+    target_phone: str
+    vehicle_request_id: int | None = None
+    call_purpose: str | None = None
+
+
 @dataclass(frozen=True)
 class QuoteContext:
     conversation: Conversation
@@ -535,6 +563,17 @@ def serialize_contact_evidence(evidence: ContactEvidence) -> dict[str, Any]:
     payload = serialize_model(evidence)
     if payload.get("payload_json") is None:
         payload["payload_json"] = {}
+    return payload
+
+
+def serialize_voice_call_attempt(attempt: VoiceCallAttempt) -> dict[str, Any]:
+    payload = serialize_model(attempt)
+    if payload.get("structured_result_json") is None:
+        payload["structured_result_json"] = {}
+    if payload.get("raw_event_json") is None:
+        payload["raw_event_json"] = {}
+    payload["transcript_preview"] = (attempt.transcript_text or "").strip()[:500] or None
+    payload["do_not_call"] = bool(attempt.do_not_call_requested_at)
     return payload
 
 
@@ -2332,6 +2371,270 @@ def request_actor_email(request: Request | None) -> str | None:
         return operator_email
     buyer_email = request.headers.get(BUYER_EMAIL_HEADER, "").strip().lower()
     return buyer_email or None
+
+
+VOICE_ACTIVE_STATUSES = {"created", "queued", "initiated", "ringing", "answered", "in-progress", "connecting"}
+VOICE_COOLDOWN_RESULTS = {"busy", "no_answer"}
+_voice_relay_sessions: dict[str, VoiceRelaySession] = {}
+
+
+def dealer_voice_suppressed(dealer: Dealer | None) -> bool:
+    if dealer is None:
+        return False
+    return bool(getattr(dealer, "do_not_call", False) or getattr(dealer, "suppress_voice", False))
+
+
+def voice_call_attempt_key(attempt_id: int | None, call_sid: str | None, session_id: str | None = None) -> str:
+    if call_sid:
+        return f"call:{call_sid}"
+    if attempt_id is not None:
+        return f"attempt:{attempt_id}"
+    if session_id:
+        return f"session:{session_id}"
+    return "unknown"
+
+
+async def latest_voice_attempt(
+    db: AsyncSession,
+    *,
+    conversation_id: int,
+    dealer_id: int,
+) -> VoiceCallAttempt | None:
+    result = await db.execute(
+        select(VoiceCallAttempt)
+        .where(
+            VoiceCallAttempt.conversation_id == conversation_id,
+            VoiceCallAttempt.dealer_id == dealer_id,
+        )
+        .order_by(VoiceCallAttempt.created_at.desc(), VoiceCallAttempt.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def active_voice_attempt(
+    db: AsyncSession,
+    *,
+    conversation_id: int,
+    dealer_id: int,
+) -> VoiceCallAttempt | None:
+    result = await db.execute(
+        select(VoiceCallAttempt)
+        .where(
+            VoiceCallAttempt.conversation_id == conversation_id,
+            VoiceCallAttempt.dealer_id == dealer_id,
+            VoiceCallAttempt.status.in_(VOICE_ACTIVE_STATUSES),
+        )
+        .order_by(VoiceCallAttempt.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def voice_attempt_for_call(
+    db: AsyncSession,
+    *,
+    call_sid: str | None,
+    attempt_id: int | None = None,
+) -> VoiceCallAttempt | None:
+    if call_sid:
+        result = await db.execute(
+            select(VoiceCallAttempt).where(VoiceCallAttempt.twilio_call_sid == call_sid).limit(1)
+        )
+        attempt = result.scalar_one_or_none()
+        if attempt is not None:
+            return attempt
+    if attempt_id is not None:
+        return await db.get(VoiceCallAttempt, attempt_id)
+    return None
+
+
+async def next_voice_attempt_number(
+    db: AsyncSession,
+    *,
+    conversation_id: int,
+    dealer_id: int,
+) -> int:
+    count_result = await db.execute(
+        select(func.count(VoiceCallAttempt.id)).where(
+            VoiceCallAttempt.conversation_id == conversation_id,
+            VoiceCallAttempt.dealer_id == dealer_id,
+        )
+    )
+    return int(count_result.scalar_one() or 0) + 1
+
+
+def _safe_call_duration(payload: dict[str, Any]) -> int | None:
+    raw_value = str(payload.get("CallDuration") or payload.get("Duration") or "").strip()
+    if not raw_value:
+        return None
+    try:
+        return max(int(float(raw_value)), 0)
+    except ValueError:
+        return None
+
+
+def _voice_result_from_status(call_status: str) -> str | None:
+    normalized = call_status.strip().lower().replace("-", "_")
+    if normalized in {"busy", "no_answer", "failed", "canceled"}:
+        return normalized
+    if normalized == "completed":
+        return None
+    return None
+
+
+async def persist_voice_contact_result(
+    db: AsyncSession,
+    *,
+    attempt: VoiceCallAttempt,
+    request: Request | None = None,
+) -> Message | None:
+    structured = attempt.structured_result_json or {}
+    if not isinstance(structured, dict):
+        structured = {}
+
+    if structured.get("do_not_call") or attempt.call_result == "do_not_call":
+        dealer = await db.get(Dealer, attempt.dealer_id) if attempt.dealer_id else None
+        if dealer is not None:
+            dealer.do_not_call = True
+            dealer.suppress_voice = True
+            dealer.voice_suppression_reason = "explicit_no_call_request"
+            dealer.voice_suppression_source = f"voice_call_attempt:{attempt.id}"
+            dealer.voice_suppressed_at = attempt.do_not_call_requested_at or utc_now()
+        return None
+
+    email_address = (attempt.followup_contact_email or structured.get("contact_email") or "").strip().lower()
+    if "@" not in email_address or not attempt.dealer_id:
+        return None
+
+    dealer = await db.get(Dealer, attempt.dealer_id)
+    if dealer is None:
+        return None
+    conversation = await db.get(Conversation, attempt.conversation_id) if attempt.conversation_id else None
+    vehicle_request = await db.get(VehicleRequest, attempt.vehicle_request_id) if attempt.vehicle_request_id else None
+
+    contact_point = await ensure_email_contact_point(
+        db,
+        dealer=dealer,
+        email_address=email_address,
+        label="voice_quote_contact",
+        contact_role="internet_sales",
+        route_priority=4,
+        score=float(structured.get("confidence") or 0.9),
+        discovery_source="voice_ai",
+        metadata_json={
+            "voice_call_attempt_id": attempt.id,
+            "call_result": attempt.call_result,
+            "summary": attempt.summary,
+            "captured_name": attempt.followup_contact_name,
+            "captured_stock_number": attempt.stock_number,
+            "captured_vin": attempt.vin,
+        },
+    )
+    dealer.contact_email = email_address
+    if attempt.followup_contact_name:
+        dealer.contact_name = attempt.followup_contact_name
+
+    if conversation is not None:
+        conversation.dealer_email = email_address
+        conversation.preferred_record_channel = "email"
+        existing_evidence_result = await db.execute(
+            select(ContactEvidence)
+            .where(
+                ContactEvidence.conversation_id == conversation.id,
+                ContactEvidence.dealer_contact_point_id == contact_point.id,
+                ContactEvidence.evidence_type == "voice_contact_capture",
+            )
+            .limit(1)
+        )
+        if existing_evidence_result.scalar_one_or_none() is None:
+            db.add(
+                ContactEvidence(
+                    conversation_id=conversation.id,
+                    dealer_contact_point_id=contact_point.id,
+                    evidence_type="voice_contact_capture",
+                    payload_json={
+                        "voice_call_attempt_id": attempt.id,
+                        "call_result": attempt.call_result,
+                        "summary": attempt.summary,
+                        "confidence": structured.get("confidence"),
+                        "stock_number": attempt.stock_number,
+                        "vin": attempt.vin,
+                    },
+                )
+            )
+
+    if conversation is None or vehicle_request is None:
+        return None
+
+    existing_message_result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.direction == MessageDirection.OUTBOUND,
+            Message.channel == ConversationChannel.EMAIL,
+            Message.sent_at.is_(None),
+        )
+        .order_by(Message.id.asc())
+        .limit(1)
+    )
+    existing_message = existing_message_result.scalar_one_or_none()
+    if existing_message is not None:
+        existing_message.to_address = email_address
+        return existing_message
+
+    rendered = render_initial_quote_request(vehicle_request)
+    draft = Message(
+        conversation_id=conversation.id,
+        direction=MessageDirection.OUTBOUND,
+        channel=ConversationChannel.EMAIL,
+        provider="voice_contact_capture",
+        subject=rendered.subject,
+        body_text=rendered.body_text,
+        body_html=rendered.body_html,
+        to_address=email_address,
+        raw_payload={
+            "render": rendered.render_metadata,
+            "voice_call_attempt_id": attempt.id,
+            "source": "voice_ai_contact_capture",
+        },
+        delivery_status="draft",
+        parse_status="not_applicable",
+        policy_status="pending",
+    )
+    db.add(draft)
+    await db.flush()
+    return draft
+
+
+async def apply_voice_structured_result(
+    db: AsyncSession,
+    *,
+    attempt: VoiceCallAttempt,
+    structured: dict[str, Any],
+    transcript_text: str | None = None,
+    request: Request | None = None,
+) -> Message | None:
+    now = utc_now()
+    call_result = str(structured.get("call_result") or attempt.call_result or "failed").strip()
+    attempt.call_result = call_result
+    attempt.structured_result_json = structured
+    attempt.summary = str(structured.get("short_summary") or attempt.summary or "").strip() or None
+    attempt.followup_channel = str(structured.get("preferred_followup_channel") or attempt.followup_channel or "").strip() or None
+    attempt.followup_contact_name = str(structured.get("contact_name") or attempt.followup_contact_name or "").strip() or None
+    attempt.followup_contact_email = str(structured.get("contact_email") or attempt.followup_contact_email or "").strip().lower() or None
+    attempt.followup_contact_phone = normalize_voice_phone(
+        str(structured.get("contact_phone") or attempt.followup_contact_phone or "").strip()
+    )
+    attempt.stock_number = str(structured.get("stock_number") or attempt.stock_number or "").strip() or None
+    attempt.vin = str(structured.get("vin") or attempt.vin or "").strip() or None
+    if transcript_text:
+        attempt.transcript_text = transcript_text
+    if structured.get("do_not_call") or call_result == "do_not_call":
+        attempt.do_not_call_requested_at = attempt.do_not_call_requested_at or now
+    draft = await persist_voice_contact_result(db, attempt=attempt, request=request)
+    attempt.updated_at = now
+    return draft
 
 
 def default_contact_discovery_entry_url(dealer: Dealer) -> str | None:
@@ -6440,6 +6743,298 @@ async def process_twilio_sms_status(
     return {"status": "processed", "message_id": message.id, "delivery_status": delivery_status}
 
 
+@app.get("/api/admin/voice/calls")
+async def list_admin_voice_calls(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    require_admin_operator(request)
+    result = await db.execute(
+        select(VoiceCallAttempt).order_by(VoiceCallAttempt.created_at.desc(), VoiceCallAttempt.id.desc()).limit(limit)
+    )
+    return [serialize_voice_call_attempt(attempt) for attempt in result.scalars().all()]
+
+
+@app.post("/api/admin/voice/calls")
+async def create_admin_voice_call(
+    req: VoiceCallCreateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    operator_email, _, _ = require_admin_operator(request)
+    if not twilio_voice_enabled():
+        raise HTTPException(status_code=503, detail="Twilio voice is disabled")
+    if not twilio_voice_outbound_configured():
+        raise HTTPException(status_code=503, detail="Twilio voice is not configured")
+    if not voice_business_hours_open():
+        raise HTTPException(status_code=409, detail="Voice outreach is limited to business hours")
+
+    target_phone = normalize_voice_phone(req.target_phone)
+    if target_phone is None:
+        raise HTTPException(status_code=400, detail="target_phone must be a valid US E.164 phone number")
+
+    conversation = await db.get(Conversation, req.conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    dealer = await db.get(Dealer, req.dealer_id)
+    if dealer is None:
+        raise HTTPException(status_code=404, detail="Dealer not found")
+    if conversation.dealer_id != dealer.id:
+        raise HTTPException(status_code=400, detail="Conversation does not belong to dealer")
+
+    vehicle_request_id = req.vehicle_request_id or conversation.vehicle_request_id
+    if req.vehicle_request_id is not None and conversation.vehicle_request_id != req.vehicle_request_id:
+        raise HTTPException(status_code=400, detail="vehicle_request_id does not match conversation")
+    vehicle_request = await db.get(VehicleRequest, vehicle_request_id) if vehicle_request_id else None
+    if vehicle_request_id and vehicle_request is None:
+        raise HTTPException(status_code=404, detail="Vehicle request not found")
+
+    if dealer_voice_suppressed(dealer):
+        raise HTTPException(status_code=409, detail="Dealer is suppressed for voice outreach")
+
+    existing_active = await active_voice_attempt(db, conversation_id=conversation.id, dealer_id=dealer.id)
+    if existing_active is not None:
+        raise HTTPException(status_code=409, detail=f"Active voice call attempt already exists: {existing_active.id}")
+
+    latest_attempt = await latest_voice_attempt(db, conversation_id=conversation.id, dealer_id=dealer.id)
+    if (
+        latest_attempt is not None
+        and (latest_attempt.call_result in VOICE_COOLDOWN_RESULTS or latest_attempt.status in {"busy", "no-answer"})
+        and latest_attempt.created_at is not None
+        and latest_attempt.created_at > utc_now() - timedelta(seconds=voice_cooldown_seconds())
+    ):
+        raise HTTPException(status_code=409, detail="Recent no-answer or busy result is still cooling down")
+
+    from_phone = normalize_voice_phone(twilio_voice_number()) or twilio_voice_number()
+    attempt = VoiceCallAttempt(
+        conversation_id=conversation.id,
+        dealer_id=dealer.id,
+        vehicle_request_id=vehicle_request.id if vehicle_request is not None else None,
+        target_phone=target_phone,
+        from_phone=from_phone,
+        direction="outbound",
+        provider="twilio_voice",
+        status="created",
+        attempt_number=await next_voice_attempt_number(db, conversation_id=conversation.id, dealer_id=dealer.id),
+        purpose=(req.call_purpose or "contact_acquisition").strip() or "contact_acquisition",
+        raw_event_json={"created_by": operator_email},
+        created_at=utc_now(),
+        updated_at=utc_now(),
+    )
+    db.add(attempt)
+    await db.flush()
+
+    try:
+        call_result = send_outbound_voice_call(to_number=target_phone, attempt_id=attempt.id)
+    except Exception as exc:
+        attempt.status = "failed"
+        attempt.call_result = "failed"
+        attempt.summary = str(exc)[:500]
+        attempt.raw_event_json = {
+            **(attempt.raw_event_json or {}),
+            "twilio_error": str(exc),
+        }
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="voice_call.create_failed",
+            entity_type="voice_call_attempt",
+            entity_id=str(attempt.id),
+            payload={"conversation_id": conversation.id, "dealer_id": dealer.id, "error": str(exc)},
+        )
+        await db.commit()
+        raise HTTPException(status_code=502, detail="Twilio failed to create outbound call") from exc
+
+    attempt.twilio_call_sid = call_result.provider_call_id or None
+    attempt.status = str(call_result.response_payload.get("status") or "queued").strip().lower() or "queued"
+    attempt.started_at = utc_now()
+    attempt.raw_event_json = {
+        **(attempt.raw_event_json or {}),
+        "twilio_request": call_result.request_payload,
+        "twilio_response": call_result.response_payload,
+    }
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="voice_call.created",
+        entity_type="voice_call_attempt",
+        entity_id=str(attempt.id),
+        payload={
+            "conversation_id": conversation.id,
+            "dealer_id": dealer.id,
+            "vehicle_request_id": vehicle_request_id,
+            "target_phone": target_phone,
+            "from_phone": from_phone,
+            "twilio_call_sid": attempt.twilio_call_sid,
+            "purpose": attempt.purpose,
+        },
+    )
+    await db.commit()
+    await db.refresh(attempt)
+    return serialize_voice_call_attempt(attempt)
+
+
+@app.get("/api/admin/voice/calls/{call_id}")
+async def get_admin_voice_call(
+    call_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    require_admin_operator(request)
+    attempt = await db.get(VoiceCallAttempt, call_id)
+    if attempt is None:
+        raise HTTPException(status_code=404, detail="Voice call attempt not found")
+    return serialize_voice_call_attempt(attempt)
+
+
+@app.post("/api/admin/voice/calls/{call_id}/cancel")
+async def cancel_admin_voice_call(
+    call_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    require_admin_operator(request)
+    attempt = await db.get(VoiceCallAttempt, call_id)
+    if attempt is None:
+        raise HTTPException(status_code=404, detail="Voice call attempt not found")
+    cancel_payload: dict[str, Any] | None = None
+    if attempt.twilio_call_sid and attempt.status in VOICE_ACTIVE_STATUSES:
+        try:
+            cancel_payload = cancel_outbound_voice_call(call_sid=attempt.twilio_call_sid)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="Twilio failed to cancel outbound call") from exc
+    attempt.status = "canceled"
+    attempt.call_result = attempt.call_result or "failed"
+    attempt.ended_at = attempt.ended_at or utc_now()
+    attempt.raw_event_json = {
+        **(attempt.raw_event_json or {}),
+        "cancel_payload": cancel_payload,
+        "canceled_by": request_actor_email(request),
+    }
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="voice_call.canceled",
+        entity_type="voice_call_attempt",
+        entity_id=str(attempt.id),
+        payload={"twilio_call_sid": attempt.twilio_call_sid, "cancel_payload": cancel_payload},
+    )
+    await db.commit()
+    await db.refresh(attempt)
+    return serialize_voice_call_attempt(attempt)
+
+
+@app.post("/twilio/voice/outbound/twiml")
+async def process_twilio_voice_outbound_twiml(
+    request: Request,
+    attempt_id: int | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    call_sid = str(payload.get("CallSid") or "").strip() or None
+    attempt = await voice_attempt_for_call(db, call_sid=call_sid, attempt_id=attempt_id)
+    if attempt is not None:
+        if call_sid and not attempt.twilio_call_sid:
+            attempt.twilio_call_sid = call_sid
+        attempt.status = str(payload.get("CallStatus") or attempt.status or "in-progress").strip().lower()
+        attempt.parent_call_sid = str(payload.get("ParentCallSid") or attempt.parent_call_sid or "").strip() or None
+        attempt.raw_event_json = {
+            **(attempt.raw_event_json or {}),
+            "outbound_twiml": payload,
+        }
+    await record_twilio_voice_event(
+        db,
+        request=request,
+        event_type="twilio_voice.outbound_twiml",
+        payload=payload,
+    )
+    await db.commit()
+    if attempt is None:
+        return twiml_xml_response(voice_outbound_fallback_response_xml("The call attempt was not found."))
+    return twiml_xml_response(voice_outbound_relay_response_xml(attempt_id=attempt.id, call_sid=call_sid))
+
+
+@app.post("/twilio/voice/outbound/action")
+async def process_twilio_voice_outbound_action(
+    request: Request,
+    attempt_id: int | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    call_sid = str(payload.get("CallSid") or "").strip() or None
+    attempt = await voice_attempt_for_call(db, call_sid=call_sid, attempt_id=attempt_id)
+    if attempt is not None:
+        attempt.status = str(payload.get("CallStatus") or attempt.status or "completed").strip().lower()
+        session_duration = _safe_call_duration({"CallDuration": payload.get("SessionDuration")})
+        if session_duration is not None:
+            attempt.duration_seconds = session_duration
+        attempt.ended_at = attempt.ended_at or utc_now()
+        attempt.raw_event_json = {
+            **(attempt.raw_event_json or {}),
+            "outbound_action": payload,
+        }
+        if attempt.transcript_text:
+            structured = extract_voice_structured_result(attempt.transcript_text, fallback_result=attempt.call_result or "failed")
+            await apply_voice_structured_result(
+                db,
+                attempt=attempt,
+                structured=structured.to_dict(),
+                transcript_text=attempt.transcript_text,
+                request=request,
+            )
+    await record_twilio_voice_event(
+        db,
+        request=request,
+        event_type="twilio_voice.outbound_action",
+        payload=payload,
+    )
+    await db.commit()
+    return twiml_xml_response(voice_outbound_fallback_response_xml("The voice session has ended."))
+
+
+@app.post("/twilio/voice/amd")
+async def process_twilio_voice_amd(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    call_sid = str(payload.get("CallSid") or "").strip() or None
+    answered_by = str(payload.get("AnsweredBy") or "").strip().lower() or None
+    attempt = await voice_attempt_for_call(db, call_sid=call_sid)
+    if attempt is not None:
+        attempt.answered_by = answered_by
+        attempt.raw_event_json = {
+            **(attempt.raw_event_json or {}),
+            "amd": payload,
+        }
+        if answered_by == "human":
+            attempt.answered_at = attempt.answered_at or utc_now()
+            if attempt.status in {"created", "queued", "initiated", "ringing"}:
+                attempt.status = "answered"
+        elif answered_by and answered_by.startswith("machine"):
+            attempt.call_result = "voicemail"
+            attempt.status = "voicemail"
+            attempt.summary = "Answering Machine Detection classified the call as voicemail."
+            if not voicemail_drop_enabled():
+                attempt.ended_at = attempt.ended_at or utc_now()
+        elif answered_by == "fax":
+            attempt.call_result = "failed"
+            attempt.status = "failed"
+            attempt.summary = "Answering Machine Detection classified the call as fax."
+    await record_twilio_voice_event(
+        db,
+        request=request,
+        event_type=f"twilio_voice.amd.{answered_by or 'unknown'}",
+        payload=payload,
+    )
+    await db.commit()
+    return {"status": "processed", "call_sid": call_sid, "answered_by": answered_by}
+
+
 @app.post("/twilio/voice/inbound")
 async def process_twilio_voice_inbound(
     request: Request,
@@ -6489,10 +7084,153 @@ async def process_twilio_voice_status(
         event_type=f"twilio_voice.status.{call_status or 'unknown'}",
         payload=payload,
     )
+    attempt = await voice_attempt_for_call(db, call_sid=call_sid)
+    if attempt is not None:
+        if call_status:
+            attempt.status = call_status
+        attempt.raw_event_json = {
+            **(attempt.raw_event_json or {}),
+            f"status_{call_status or 'unknown'}": payload,
+        }
+        duration = _safe_call_duration(payload)
+        if duration is not None:
+            attempt.duration_seconds = duration
+        if call_status in {"answered", "in-progress"}:
+            attempt.answered_at = attempt.answered_at or utc_now()
+        if call_status in {"completed", "busy", "no-answer", "failed", "canceled"}:
+            attempt.ended_at = attempt.ended_at or utc_now()
+            status_result = _voice_result_from_status(call_status)
+            if status_result and not attempt.call_result:
+                attempt.call_result = status_result
+            if call_status == "completed" and attempt.transcript_text:
+                structured = extract_voice_structured_result(
+                    attempt.transcript_text,
+                    fallback_result=attempt.call_result or "failed",
+                )
+                await apply_voice_structured_result(
+                    db,
+                    attempt=attempt,
+                    structured=structured.to_dict(),
+                    transcript_text=attempt.transcript_text,
+                    request=request,
+                )
     await db.commit()
     if duplicate:
         return {"status": "duplicate", "call_sid": call_sid or None, "call_status": call_status or None}
     return {"status": "processed", "call_sid": call_sid or None, "call_status": call_status or None}
+
+
+@app.websocket("/twilio/voice/relay")
+async def process_twilio_voice_relay(websocket: WebSocket) -> None:
+    raw_attempt_id = str(websocket.query_params.get("attempt_id") or "").strip()
+    attempt_id = int(raw_attempt_id) if raw_attempt_id.isdigit() else None
+    validation_urls = [str(websocket.url)]
+    if attempt_id is not None:
+        validation_urls.append(conversation_relay_ws_url(attempt_id=attempt_id))
+    if not any(validate_websocket_request(url, websocket.headers) for url in validation_urls):
+        await websocket.close(code=1008)
+        return
+
+    await websocket.accept()
+    session = VoiceRelaySession(attempt_id=attempt_id)
+    session_key = voice_call_attempt_key(attempt_id, None)
+    _voice_relay_sessions[session_key] = session
+
+    async def persist_session(*, terminal: bool = False) -> None:
+        if session.attempt_id is None and not session.call_sid:
+            return
+        async with AsyncSessionLocal() as db:
+            attempt = await voice_attempt_for_call(db, call_sid=session.call_sid, attempt_id=session.attempt_id)
+            if attempt is None:
+                return
+            if session.call_sid and not attempt.twilio_call_sid:
+                attempt.twilio_call_sid = session.call_sid
+            if session.transcript_text:
+                structured = session.latest_result.to_dict()
+                await apply_voice_structured_result(
+                    db,
+                    attempt=attempt,
+                    structured=structured,
+                    transcript_text=session.transcript_text,
+                    request=None,
+                )
+            if session.error_text:
+                attempt.raw_event_json = {
+                    **(attempt.raw_event_json or {}),
+                    "relay_error": session.error_text,
+                }
+                attempt.status = "failed"
+                attempt.call_result = attempt.call_result or "failed"
+            if terminal:
+                attempt.ended_at = attempt.ended_at or utc_now()
+            else:
+                attempt.status = "in-progress" if attempt.status in {"created", "queued", "initiated", "ringing"} else attempt.status
+            await db.commit()
+
+    try:
+        while True:
+            message = await websocket.receive_json()
+            message_type = str(message.get("type") or "").strip().lower()
+            if message_type == "setup":
+                custom_parameters = message.get("customParameters") if isinstance(message.get("customParameters"), dict) else {}
+                raw_custom_attempt_id = str(custom_parameters.get("attempt_id") or "").strip()
+                if session.attempt_id is None and raw_custom_attempt_id.isdigit():
+                    session.attempt_id = int(raw_custom_attempt_id)
+                session.append_setup(message)
+                session_key = voice_call_attempt_key(session.attempt_id, session.call_sid, session.session_id)
+                _voice_relay_sessions[session_key] = session
+                await persist_session()
+            elif message_type == "prompt":
+                caller_text = str(message.get("voicePrompt") or message.get("prompt") or "").strip()
+                if not caller_text:
+                    continue
+                async for token, is_last in stream_voice_reply(session, caller_text):
+                    await websocket.send_json(
+                        {
+                            "type": "text",
+                            "token": token,
+                            "last": is_last,
+                            "interruptible": True,
+                            "preemptible": True,
+                            "lang": "en-US",
+                        }
+                    )
+                await persist_session(terminal=session.objective_complete)
+                if session.objective_complete:
+                    await websocket.send_json(
+                        {
+                            "type": "end",
+                            "handoffData": json.dumps(
+                                {
+                                    "reasonCode": session.latest_result.call_result,
+                                    "attempt_id": session.attempt_id,
+                                    "contact_email": session.latest_result.contact_email,
+                                    "do_not_call": session.latest_result.do_not_call,
+                                }
+                            ),
+                        }
+                    )
+            elif message_type == "interrupt":
+                session.append_interrupt(message)
+                await persist_session()
+            elif message_type == "error":
+                session.append_error(message)
+                await persist_session(terminal=True)
+                await websocket.send_json(
+                    {
+                        "type": "end",
+                        "handoffData": json.dumps({"reasonCode": "relay_error", "attempt_id": session.attempt_id}),
+                    }
+                )
+            else:
+                session.transcript.append(f"relay_unknown: {message_type or 'unknown'}")
+                await persist_session()
+    except WebSocketDisconnect:
+        await persist_session(terminal=True)
+    finally:
+        for key, value in list(_voice_relay_sessions.items()):
+            if value is session:
+                _voice_relay_sessions.pop(key, None)
 
 
 @app.get("/api/admin/messaging/health")
@@ -6542,6 +7280,10 @@ async def get_messaging_health(
         "twilio_webhook_base_url": twilio_webhook_base_url() or None,
         "twilio_phone_number": twilio_phone_number() or None,
         "twilio_messaging_service_sid_configured": bool(twilio_messaging_service_sid()),
+        "twilio_voice_enabled": twilio_voice_enabled(),
+        "twilio_voice_number": twilio_voice_number() or None,
+        "twilio_voice_outbound_configured": twilio_voice_outbound_configured(),
+        "twilio_conversation_relay_enabled": conversation_relay_enabled(),
         "sendgrid_parse_enabled": email_adapter.parse_enabled,
         "imap_ingest_enabled": email_adapter.imap_enabled,
         "openai_configured": llm_parser_has_api_key(),
