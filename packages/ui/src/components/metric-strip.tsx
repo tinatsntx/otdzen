@@ -11,7 +11,7 @@ export type MetricStripItem = {
 
 export function MetricStrip({ items }: { items: MetricStripItem[] }) {
   return (
-    <div className="grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] gap-4">
+    <div className="grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {items.map((item, index) => (
         <Surface
           key={item.key ?? `${item.label}-${index}`}
