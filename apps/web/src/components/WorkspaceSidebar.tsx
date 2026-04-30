@@ -1,6 +1,16 @@
 "use client";
 
-import { LayoutDashboard, PhoneCall, PlusCircle, Scale, ShieldAlert, Store, Users } from "lucide-react";
+import {
+  CheckCircle2,
+  ClipboardList,
+  LayoutDashboard,
+  PhoneCall,
+  PlusCircle,
+  Scale,
+  ShieldAlert,
+  Store,
+  Users,
+} from "lucide-react";
 import { usePathname } from "next/navigation";
 import BrandMark from "@/components/BrandMark";
 import { AppSidebar, StatusChip, type AppSidebarItem } from "@otdzen/ui";
@@ -21,28 +31,29 @@ export default function WorkspaceSidebar({
   const items: AppSidebarItem[] =
     mode === "operator"
       ? [
-          { href: "/app", label: "Home", icon: <LayoutDashboard className="h-4 w-4" /> },
-          { href: "/app/dealers", label: "Dealers", icon: <Store className="h-4 w-4" /> },
-          { href: "/app/voice", label: "Voice", icon: <PhoneCall className="h-4 w-4" /> },
-          { href: "/app/compare", label: "Compare", icon: <Scale className="h-4 w-4" /> },
-          { href: "/app/activity", label: "Activity", icon: <ShieldAlert className="h-4 w-4" /> },
+          { href: "/app", label: "Home", icon: <LayoutDashboard className="h-4 w-4" />, section: "Workspace" },
+          { href: "/app#live-requests", label: "Live requests", icon: <ClipboardList className="h-4 w-4" />, section: "Workspace" },
+          { href: "/app/dealers", label: "Dealers", icon: <Store className="h-4 w-4" />, section: "Operations" },
+          { href: "/app/voice", label: "Voice calls", icon: <PhoneCall className="h-4 w-4" />, section: "Operations" },
+          { href: "/app/compare", label: "Compare offers", icon: <Scale className="h-4 w-4" />, section: "Operations" },
+          { href: "/app#approval-queue", label: "Approval queue", icon: <CheckCircle2 className="h-4 w-4" />, section: "Controls" },
+          { href: "/app/activity", label: "Activity", icon: <ShieldAlert className="h-4 w-4" />, section: "Controls" },
           ...(operatorRole === "admin"
-            ? [{ href: "/app/operators", label: "Operators", icon: <Users className="h-4 w-4" /> }]
+            ? [{ href: "/app/operators", label: "Operators", icon: <Users className="h-4 w-4" />, section: "Controls" }]
             : []),
         ]
       : [
-          { href: "/app", label: "Home", icon: <LayoutDashboard className="h-4 w-4" /> },
-          { href: "/app/requests/new", label: "New request", icon: <PlusCircle className="h-4 w-4" /> },
-          { href: "/app/compare", label: "Compare", icon: <Scale className="h-4 w-4" /> },
-          { href: "/app/activity", label: "Activity", icon: <ShieldAlert className="h-4 w-4" /> },
+          { href: "/app", label: "Home", icon: <LayoutDashboard className="h-4 w-4" />, section: "Workspace" },
+          { href: "/app#active-requests", label: "Active requests", icon: <ClipboardList className="h-4 w-4" />, section: "Workspace" },
+          { href: "/app/requests/new", label: "New request", icon: <PlusCircle className="h-4 w-4" />, section: "Workspace" },
+          { href: "/app/compare", label: "Compare offers", icon: <Scale className="h-4 w-4" />, section: "Tools" },
+          { href: "/app#approval-center", label: "Approvals", icon: <CheckCircle2 className="h-4 w-4" />, section: "Tools" },
+          { href: "/app/activity", label: "Activity", icon: <ShieldAlert className="h-4 w-4" />, section: "Tools" },
         ];
 
   const itemsWithState = items.map((item) => ({
     ...item,
-    active:
-      pathname === item.href ||
-      (item.href === "/app/requests/new" && pathname.startsWith("/app/requests")) ||
-      (item.href !== "/app" && pathname.startsWith(`${item.href}/`)),
+    active: isActiveItem(pathname, item.href),
   }));
 
   return (
@@ -78,4 +89,20 @@ export default function WorkspaceSidebar({
       }
     />
   );
+}
+
+function isActiveItem(pathname: string, href: string) {
+  if (href === "/app") {
+    return pathname === "/app";
+  }
+  if (href === "/app#active-requests") {
+    return pathname.startsWith("/app/requests") && pathname !== "/app/requests/new";
+  }
+  if (href === "/app/requests/new") {
+    return pathname === "/app/requests/new";
+  }
+  if (href.includes("#")) {
+    return false;
+  }
+  return pathname === href || pathname.startsWith(`${href}/`);
 }

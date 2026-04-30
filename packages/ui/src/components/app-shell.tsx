@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { cn } from "../lib/cn";
 import { StatusChip } from "./status-chip";
@@ -8,6 +8,7 @@ export type AppSidebarItem = {
   label: string;
   icon?: ReactNode;
   active?: boolean;
+  section?: string;
 };
 
 export function PageShell({
@@ -54,31 +55,39 @@ export function AppSidebar({
         </p>
       </div>
       <nav className="app-sidebar__nav mt-4 flex gap-2 overflow-x-auto pb-1">
-        {items.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={cn(
-              "app-sidebar__nav-item group relative flex shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-teal)]",
-              item.active
-                ? "bg-[#eef3f8] text-[var(--brand-navy)]"
-                : "text-[var(--brand-slate)] hover:bg-[#f3f6f9] hover:text-[var(--brand-navy)]",
-            )}
-          >
-            {item.icon ? (
-              <span
-                className={cn(
-                  "flex h-8 w-8 items-center justify-center rounded-lg border transition",
-                  item.active
-                    ? "border-[rgba(18,181,203,0.28)] bg-white text-[var(--brand-teal)]"
-                    : "border-transparent bg-transparent text-[#65758b] group-hover:bg-white group-hover:text-[var(--brand-teal)]",
-                )}
-              >
-                {item.icon}
-              </span>
+        {items.map((item, index) => (
+          <Fragment key={item.href}>
+            {item.section && item.section !== items[index - 1]?.section ? (
+              <p className="app-sidebar__section mt-5 px-2 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)] first:mt-0">
+                {item.section}
+              </p>
             ) : null}
-            <span>{item.label}</span>
-          </Link>
+            <Link
+              href={item.href}
+              data-active={item.active ? "true" : undefined}
+              aria-current={item.active ? "page" : undefined}
+              className={cn(
+                "app-sidebar__nav-item group relative flex shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-teal)]",
+                item.active
+                  ? "bg-[#eef3f8] text-[var(--brand-navy)]"
+                  : "text-[var(--brand-slate)] hover:bg-[#f3f6f9] hover:text-[var(--brand-navy)]",
+              )}
+            >
+              {item.icon ? (
+                <span
+                  className={cn(
+                    "flex h-8 w-8 items-center justify-center rounded-lg border transition",
+                    item.active
+                      ? "border-[rgba(18,181,203,0.28)] bg-white text-[var(--brand-teal)]"
+                      : "border-transparent bg-transparent text-[#65758b] group-hover:bg-white group-hover:text-[var(--brand-teal)]",
+                  )}
+                >
+                  {item.icon}
+                </span>
+              ) : null}
+              <span>{item.label}</span>
+            </Link>
+          </Fragment>
         ))}
       </nav>
       {footer ? (

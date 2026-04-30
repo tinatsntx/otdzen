@@ -281,7 +281,7 @@ function BuyerDashboard({
           )}
         </Surface>
 
-        <Surface tone="default" padding="lg">
+        <Surface id="approval-center" tone="default" padding="lg">
           <SectionHeader
             eyebrow="Approval center"
             title="Buyer approvals"
@@ -300,7 +300,7 @@ function BuyerDashboard({
       </div>
 
       <div className="grid gap-6 2xl:grid-cols-[1.2fr_0.8fr]">
-        <Surface tone="default" padding="lg">
+        <Surface id="active-requests" tone="default" padding="lg">
           <SectionHeader
             eyebrow="Requests"
             title="Active requests"
@@ -325,8 +325,12 @@ function BuyerDashboard({
         <Surface tone="muted" padding="lg">
           <SectionHeader
             eyebrow="Progress"
-            title="Negotiation rhythm"
-            description="The buyer workspace should explain momentum without acting like a KPI dashboard."
+            title="Request timeline"
+            description={
+              featuredRequest
+                ? "Live milestones for the current request, including quote normalization and approval state."
+                : "Start a request to populate sourcing, quote, and approval milestones."
+            }
           />
           <div className="mt-8 space-y-4">
             <TimelineItem
@@ -490,7 +494,7 @@ function OperatorDashboard({
           </div>
         </Surface>
 
-        <Surface tone="default" padding="lg">
+        <Surface id="approval-queue" tone="default" padding="lg">
           <SectionHeader
             eyebrow="Approval queue"
             title="Approvals requiring attention"
@@ -509,7 +513,7 @@ function OperatorDashboard({
       </div>
 
       <div className="grid gap-6 2xl:grid-cols-[1.15fr_0.85fr]">
-        <Surface tone="default" padding="lg">
+        <Surface id="live-requests" tone="default" padding="lg">
           <SectionHeader
             eyebrow="Requests"
             title="Live requests"
@@ -602,11 +606,11 @@ function TodayPanel({
   summary: { label: string; value: string; action: string }[];
 }) {
   return (
-    <section className="rounded-none border-b border-[var(--border-soft)] bg-white pb-12 pt-4">
+    <section className="dashboard-today rounded-none border-b border-[var(--border-soft)] bg-white pb-12 pt-4">
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_31rem]">
         <div>
           <p className="text-sm font-medium text-[var(--brand-slate)]">{label}</p>
-          <div className="mt-8 h-56 overflow-hidden rounded-xl bg-white">
+          <div className="dashboard-today__chart mt-8 h-56 overflow-hidden rounded-xl bg-white">
             <svg className="h-full w-full" role="img" aria-label={`${label} trend`}>
               <defs>
                 <linearGradient id="otdzenTrendFill" x1="0" x2="0" y1="0" y2="1">
@@ -645,7 +649,7 @@ function TodayPanel({
           </div>
         </div>
 
-        <div className="divide-y divide-[var(--border-soft)]">
+        <div className="dashboard-today__summary divide-y divide-[var(--border-soft)]">
           {summary.map((item) => (
             <div key={item.label} className="flex items-start justify-between gap-6 py-7 first:pt-0">
               <div>
@@ -671,7 +675,7 @@ function OverviewHeader({
   actions: ReactNode;
 }) {
   return (
-    <section className="border-b border-[var(--border-soft)] pb-4">
+    <section className="dashboard-overview-header border-b border-[var(--border-soft)] pb-4">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
           <h2 className="text-2xl font-semibold tracking-tight text-[var(--brand-navy)] sm:text-3xl">{title}</h2>
