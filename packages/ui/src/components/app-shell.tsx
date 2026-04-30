@@ -57,6 +57,11 @@ export function AppSidebar({
         ) : null}
         <Link
           href={item.href}
+          onClick={
+            scope === "mobile"
+              ? (event) => event.currentTarget.closest("details")?.removeAttribute("open")
+              : undefined
+          }
           data-active={item.active ? "true" : undefined}
           aria-current={item.active ? "page" : undefined}
           className={cn(
