@@ -12,6 +12,11 @@ tags:
 category: "Financing, Rates, and F&I"
 intent: "High-intent buyer education"
 status: "research-polished draft"
+date_published: "2026-03-31"
+date_modified: "2026-04-30"
+author_name: "OTDZEN Editorial Team"
+reviewed_by: "OTDZEN buyer-side workflow team"
+quick_answer: "The finance office is where APR, term length, amount financed, optional products, and final signatures can change the real cost of a car deal. Slow the process down, compare every line against the written quote, and ask to see the payment with no optional products before signing."
 ---
 
 A car deal does not become safe just because you agreed on the vehicle price.

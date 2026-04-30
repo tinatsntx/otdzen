@@ -12,6 +12,11 @@ tags:
 category: "Negotiation and Communication"
 intent: "High-intent buyer education"
 status: "research-polished draft"
+date_published: "2026-03-31"
+date_modified: "2026-04-30"
+author_name: "OTDZEN Editorial Team"
+reviewed_by: "OTDZEN buyer-side workflow team"
+quick_answer: "An out-the-door price is the total vehicle purchase amount before financing choices, including the selling price, dealer fees, taxes, title, registration, and required add-ons. Ask for that number in writing first, then discuss monthly payment only after the full OTD figure is clear."
 ---
 
 If you ask a dealer about monthly payment too early, the conversation often moves away from the number that matters most: the total amount you are agreeing to pay.

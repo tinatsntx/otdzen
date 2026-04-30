@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Clock3, Sparkles } from "lucide-react";
 import { getArticleToolSummary } from "@/lib/article-tools";
-import type { ArticleSummary } from "@/lib/articles";
+import { formatArticleDate, type ArticleSummary } from "@/lib/articles";
 import { cn } from "@/lib/utils";
 import { Surface } from "@otdzen/ui";
 
@@ -41,6 +41,7 @@ export function ArticleCard({
               <Clock3 className="h-3.5 w-3.5 text-[var(--brand-teal)]" />
               {article.readingTimeMinutes} min read
             </span>
+            <span>Updated {formatArticleDate(article.dateModified)}</span>
           </div>
 
           <div className="space-y-3">

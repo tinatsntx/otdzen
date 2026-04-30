@@ -2,17 +2,21 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, BookOpenText, Calculator, Clock3, Library, ShieldCheck } from "lucide-react";
 import { ArticleCard } from "@/components/ArticleCard";
+import { JsonLd } from "@/components/JsonLd";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
 import { getArticleToolCount } from "@/lib/article-tools";
 import { getAllArticleSummaries } from "@/lib/articles";
+import { buildPageMetadata } from "@/lib/seo";
+import { buildArticlesCollectionJsonLd, buildBreadcrumbJsonLd } from "@/lib/structured-data";
 import { ButtonLink, SectionHeader, StatusChip, Surface } from "@otdzen/ui";
 
-export const metadata: Metadata = {
-  title: "OTDZEN Articles | Buyer-side car buying guides",
+export const metadata: Metadata = buildPageMetadata({
   description:
     "Browse OTDZEN buyer guides on out-the-door pricing, finance-office red flags, first-time buying, used-car inspections, and choosing between new and used.",
-};
+  path: "/articles",
+  title: "Car Buying Articles: OTD Price, Dealer Fees, and Buyer Guides | OTDZEN",
+});
 
 export default async function ArticlesIndexPage() {
   const articles = await getAllArticleSummaries();
@@ -27,6 +31,15 @@ export default async function ArticlesIndexPage() {
 
   return (
     <div className="pb-16">
+      <JsonLd
+        data={[
+          buildBreadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            { name: "Articles", path: "/articles" },
+          ]),
+          buildArticlesCollectionJsonLd(articles),
+        ]}
+      />
       <MarketingHeader activeSection="articles" />
 
       <main>
@@ -48,7 +61,7 @@ export default async function ArticlesIndexPage() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <ButtonLink href="/auth?next=/app/requests/new" size="lg">
+                <ButtonLink href="/audit" size="lg">
                   Upload a quote
                 </ButtonLink>
                 <ButtonLink href="/#product" tone="secondary" size="lg">
@@ -143,8 +156,8 @@ export default async function ArticlesIndexPage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <ButtonLink href="/auth?next=/app/requests/new" size="lg">
-                Upload my quote
+              <ButtonLink href="/audit" size="lg">
+                Audit my quote
               </ButtonLink>
               <Link
                 href="/#how-it-works"

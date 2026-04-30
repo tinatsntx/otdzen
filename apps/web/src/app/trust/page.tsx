@@ -9,15 +9,19 @@ import {
   Trash2,
   UserRoundCheck,
 } from "lucide-react";
+import { JsonLd } from "@/components/JsonLd";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
-import { SectionHeader, Surface } from "@otdzen/ui";
+import { buildPageMetadata } from "@/lib/seo";
+import { buildAboutPageJsonLd, buildBreadcrumbJsonLd } from "@/lib/structured-data";
+import { Surface } from "@otdzen/ui";
 
-export const metadata: Metadata = {
-  title: "Trust Center | OTDZEN",
+export const metadata: Metadata = buildPageMetadata({
   description:
     "Understand how OTDZEN protects buyer identity, keeps approvals explicit, and maintains an auditable dealer record.",
-};
+  path: "/trust",
+  title: "OTDZEN Trust Center: Buyer Control, Privacy, and AI Boundaries | OTDZEN",
+});
 
 const trustCards = [
   {
@@ -85,15 +89,31 @@ const trustSections = [
 export default function TrustCenterPage() {
   return (
     <div className="pb-16">
+      <JsonLd
+        data={[
+          buildBreadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            { name: "Trust Center", path: "/trust" },
+          ]),
+          buildAboutPageJsonLd(),
+        ]}
+      />
       <MarketingHeader activeSection="home" />
 
       <main>
         <section className="mx-auto max-w-[80rem] px-4 pb-12 pt-12 sm:px-6 lg:px-8 lg:pb-18 lg:pt-16">
-          <SectionHeader
-            eyebrow="Trust center"
-            title="Buyer-side controls should be obvious before you hand over your data or your signature."
-            description="OTDZEN is designed around clean OTD comparison, protected contact boundaries, and explicit approval gates at the moments that actually matter."
-          />
+          <div className="max-w-4xl space-y-4">
+            <p className="text-[0.72rem] font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">
+              Trust center
+            </p>
+            <h1 className="text-4xl font-semibold tracking-tight text-[var(--brand-navy)] sm:text-5xl">
+              Buyer-side controls should be obvious before you hand over your data or your signature.
+            </h1>
+            <p className="max-w-3xl text-base leading-8 text-[var(--brand-slate)] sm:text-lg">
+              OTDZEN is designed around clean OTD comparison, protected contact boundaries, and
+              explicit approval gates at the moments that actually matter.
+            </p>
+          </div>
 
           <div className="mt-10 grid gap-5 lg:grid-cols-2">
             {trustCards.map((card) => {

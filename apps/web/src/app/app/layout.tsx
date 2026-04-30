@@ -1,12 +1,18 @@
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import BuyerSignOutButton from "@/components/BuyerSignOutButton";
 import SignOutButton from "@/components/SignOutButton";
 import WorkspaceSidebar from "@/components/WorkspaceSidebar";
 import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
+import { noIndexRobots } from "@/lib/seo";
 import { fetchApiJson } from "@/lib/server-api";
 import type { DashboardStats } from "@/lib/types";
 import { ButtonLink, PageShell, TopStatusBar } from "@otdzen/ui";
+
+export const metadata: Metadata = {
+  robots: noIndexRobots,
+};
 
 async function getStats() {
   try {

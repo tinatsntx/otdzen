@@ -1,16 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { JsonLd } from "@/components/JsonLd";
 import PublicQuoteAuditWorkbench from "@/components/PublicQuoteAuditWorkbench";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
-import { ButtonLink, SectionHeader, Surface } from "@otdzen/ui";
+import { buildPageMetadata } from "@/lib/seo";
+import { buildBreadcrumbJsonLd, buildServiceJsonLd } from "@/lib/structured-data";
+import { ButtonLink, Surface } from "@otdzen/ui";
 
-export const metadata: Metadata = {
-  title: "Free Quote Audit | OTDZEN",
+export const metadata: Metadata = buildPageMetadata({
   description:
     "Upload a dealer quote or screenshot and see the clean out-the-door number, suspicious fees, and what to push back on next.",
-};
+  path: "/audit",
+  title: "Free Dealer Quote Audit: Clean OTD, Fees, and Add-Ons | OTDZEN",
+});
 
 function AuditWorkbenchFallback() {
   return (
@@ -28,15 +32,31 @@ function AuditWorkbenchFallback() {
 export default function PublicQuoteAuditPage() {
   return (
     <div className="pb-16">
+      <JsonLd
+        data={[
+          buildBreadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            { name: "Free Quote Audit", path: "/audit" },
+          ]),
+          buildServiceJsonLd(),
+        ]}
+      />
       <MarketingHeader activeSection="home" />
 
       <main>
         <section className="mx-auto max-w-[80rem] px-4 pb-10 pt-12 sm:px-6 lg:px-8 lg:pb-16 lg:pt-16">
-          <SectionHeader
-            eyebrow="Public quote audit"
-            title="See whether the dealer quote is actually clean before you create an account."
-            description="OTDZEN parses the written quote, surfaces suspicious charges, and gives you a reply you can send back immediately. No buyer login required for the first teardown."
-          />
+          <div className="max-w-4xl space-y-4">
+            <p className="text-[0.72rem] font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">
+              Public quote audit
+            </p>
+            <h1 className="text-4xl font-semibold tracking-tight text-[var(--brand-navy)] sm:text-5xl">
+              Free dealer quote audit for clean out-the-door pricing.
+            </h1>
+            <p className="max-w-3xl text-base leading-8 text-[var(--brand-slate)] sm:text-lg">
+              OTDZEN parses the written quote, surfaces suspicious charges, and gives you a reply
+              you can send back immediately. No buyer login required for the first teardown.
+            </p>
+          </div>
           <div className="mt-10">
             <Suspense fallback={<AuditWorkbenchFallback />}>
               <PublicQuoteAuditWorkbench />

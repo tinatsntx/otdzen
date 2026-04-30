@@ -1,14 +1,49 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { JsonLd } from "@/components/JsonLd";
+import { buildSiteJsonLd } from "@/lib/structured-data";
+import { DEFAULT_OG_IMAGE_PATH, SITE_NAME, SITE_URL, absoluteUrl } from "@/lib/seo";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
-  title: "OTDZEN | Let AI Haggle. You Drive.",
+  applicationName: SITE_NAME,
   description:
-    "Buyer-side AI negotiation for new vehicle purchases, with clean OTD comparison, fee flags, protected contact info, and approval controls.",
+    "Buyer-side AI negotiation for car buyers, with clean out-the-door quote comparison, dealer fee flags, protected contact info, and approval controls.",
+  metadataBase: new URL(SITE_URL),
+  openGraph: {
+    description:
+      "Buyer-side AI negotiation for car buyers, with clean out-the-door quote comparison, dealer fee flags, protected contact info, and approval controls.",
+    images: [
+      {
+        alt: "OTDZEN buyer-side AI car buying negotiation",
+        height: 630,
+        url: absoluteUrl(DEFAULT_OG_IMAGE_PATH),
+        width: 1200,
+      },
+    ],
+    locale: "en_US",
+    siteName: SITE_NAME,
+    title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
+    type: "website",
+    url: SITE_URL,
+  },
+  title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
+  twitter: {
+    card: "summary_large_image",
+    description:
+      "Buyer-side AI negotiation for car buyers, with clean out-the-door quote comparison, dealer fee flags, protected contact info, and approval controls.",
+    images: [absoluteUrl(DEFAULT_OG_IMAGE_PATH)],
+    title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
+  },
 };
+
+export const viewport = {
+  themeColor: "#0c1530",
+};
+
+const siteJsonLd = buildSiteJsonLd();
 
 export default function RootLayout({
   children,
@@ -17,7 +52,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${inter.variable} font-sans min-h-screen`}>{children}</body>
+      <body className={`${inter.variable} font-sans min-h-screen`}>
+        <JsonLd data={siteJsonLd} />
+        {children}
+      </body>
     </html>
   );
 }

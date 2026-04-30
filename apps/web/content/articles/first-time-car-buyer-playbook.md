@@ -12,6 +12,11 @@ tags:
 category: "Buy Smart Fundamentals"
 intent: "Broad educational / trust-building"
 status: "research-polished draft"
+date_published: "2026-03-31"
+date_modified: "2026-04-30"
+author_name: "OTDZEN Editorial Team"
+reviewed_by: "OTDZEN buyer-side workflow team"
+quick_answer: "First-time car buyers should set a full transportation budget, research realistic vehicles, arrange financing benchmarks, and request written out-the-door quotes before visiting a dealer. The goal is to understand total cost and paperwork risk before a test drive becomes a commitment."
 ---
 
 Buying your first car can feel like ten decisions arriving at once.

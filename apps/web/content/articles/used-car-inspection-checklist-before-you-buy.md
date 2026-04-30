@@ -12,6 +12,11 @@ tags:
 category: "Used Cars and Inspection"
 intent: "High-intent buyer education"
 status: "research-polished draft"
+date_published: "2026-03-31"
+date_modified: "2026-04-30"
+author_name: "OTDZEN Editorial Team"
+reviewed_by: "OTDZEN buyer-side workflow team"
+quick_answer: "A used-car inspection should confirm the VIN, title status, vehicle history, condition, test drive behavior, fees, and deposit terms before money changes hands. If a seller resists documentation or an independent inspection, treat that as a reason to pause."
 ---
 
 A used car can be a smart buy. It can also become an expensive mistake if the decision is based on a clean listing, a quick drive around the block, and a seller who sounds confident.

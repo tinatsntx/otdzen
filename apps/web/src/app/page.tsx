@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -11,9 +12,12 @@ import {
   Waypoints,
 } from "lucide-react";
 import { ArticleCard } from "@/components/ArticleCard";
+import { JsonLd } from "@/components/JsonLd";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
 import { getFeaturedArticles } from "@/lib/articles";
+import { buildPageMetadata } from "@/lib/seo";
+import { buildSoftwareApplicationJsonLd } from "@/lib/structured-data";
 import {
   ButtonLink,
   FeatureCard,
@@ -22,6 +26,13 @@ import {
   StatusChip,
   Surface,
 } from "@otdzen/ui";
+
+export const metadata: Metadata = buildPageMetadata({
+  description:
+    "OTDZEN helps car buyers get clean out-the-door quotes, catch dealer add-ons, negotiate digitally, and keep direct contact information private until they are ready.",
+  path: "/",
+  title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
+});
 
 const proofBullets = [
   "Run a real quote teardown before you create a buyer account",
@@ -117,6 +128,7 @@ export default async function LandingPage() {
 
   return (
     <div className="pb-16">
+      <JsonLd data={buildSoftwareApplicationJsonLd()} />
       <MarketingHeader activeSection="home" />
 
       <main>

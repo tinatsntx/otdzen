@@ -4,15 +4,23 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, Clock3, FileStack, ShieldCheck, Sparkles } from "lucide-react";
 import { ArticleCard } from "@/components/ArticleCard";
 import ArticleInteractiveTool from "@/components/ArticleInteractiveTool";
+import { JsonLd } from "@/components/JsonLd";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
 import { getArticleToolSummary } from "@/lib/article-tools";
 import {
+  formatArticleDate,
   getAllArticleSummaries,
   getArticleBySlug,
   getRelatedArticleSummaries,
 } from "@/lib/articles";
+import { buildPageMetadata } from "@/lib/seo";
+import {
+  buildArticleJsonLd,
+  buildBreadcrumbJsonLd,
+  buildFaqJsonLd,
+} from "@/lib/structured-data";
 import { ButtonLink, StatusChip, Surface } from "@otdzen/ui";
 
 export async function generateStaticParams() {
@@ -34,12 +42,23 @@ export async function generateMetadata({
     };
   }
 
-  return {
-    title: article.metaTitle,
+  const baseMetadata = buildPageMetadata({
     description: article.metaDescription,
+    path: `/articles/${article.slug}`,
+    title: article.metaTitle,
+    type: "article",
+  });
+
+  return {
+    ...baseMetadata,
+    authors: [{ name: article.authorName }],
+    keywords: article.tags,
     openGraph: {
-      title: article.metaTitle,
-      description: article.metaDescription,
+      ...baseMetadata.openGraph,
+      authors: [article.authorName],
+      modifiedTime: article.dateModified,
+      publishedTime: article.datePublished,
+      tags: article.tags,
       type: "article",
     },
   };
@@ -59,9 +78,21 @@ export default async function ArticleDetailPage({
 
   const relatedArticles = await getRelatedArticleSummaries(article);
   const tool = getArticleToolSummary(article.slug);
+  const faqJsonLd = buildFaqJsonLd(article.faqItems);
 
   return (
     <div className="pb-16">
+      <JsonLd
+        data={[
+          buildBreadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            { name: "Articles", path: "/articles" },
+            { name: article.title, path: `/articles/${article.slug}` },
+          ]),
+          buildArticleJsonLd(article),
+          faqJsonLd,
+        ]}
+      />
       <MarketingHeader activeSection="articles" />
 
       <main>
@@ -86,14 +117,32 @@ export default async function ArticleDetailPage({
                   <FileStack className="h-4 w-4 text-[var(--brand-teal)]" />
                   {article.wordCount.toLocaleString()} words
                 </span>
+                <span className="text-sm font-medium text-[var(--brand-slate)]">
+                  Published {formatArticleDate(article.datePublished)}
+                </span>
+                <span className="text-sm font-medium text-[var(--brand-slate)]">
+                  Updated {formatArticleDate(article.dateModified)}
+                </span>
               </div>
 
               <div className="space-y-4">
                 <h1 className="max-w-4xl text-4xl font-semibold tracking-tight text-[var(--brand-navy)] sm:text-5xl lg:text-6xl">
                   {article.title}
                 </h1>
+                <Surface tone="accent" padding="md" className="max-w-3xl">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+                    Quick answer
+                  </p>
+                  <p className="mt-3 text-base leading-8 text-[var(--brand-slate)] sm:text-lg">
+                    {article.quickAnswer}
+                  </p>
+                </Surface>
                 <p className="max-w-3xl text-lg leading-8 text-[var(--brand-slate)] sm:text-xl">
                   {article.metaDescription}
+                </p>
+                <p className="text-sm leading-7 text-[var(--brand-slate)]">
+                  By {article.authorName}
+                  {article.reviewedBy ? ` - Reviewed by ${article.reviewedBy}` : ""}
                 </p>
               </div>
 
@@ -134,8 +183,8 @@ export default async function ArticleDetailPage({
                           : "Use OTDZEN to bring the same buyer-side discipline into a real quote review or live negotiation workflow."}
                       </p>
                       <div className="flex flex-wrap items-center gap-3">
-                        <ButtonLink href={tool ? "#article-tool" : "/auth?next=/app/requests/new"}>
-                          {tool ? tool.cta : "Upload a quote"}
+                        <ButtonLink href={tool ? "#article-tool" : "/audit"}>
+                          {tool ? tool.cta : "Audit a quote"}
                         </ButtonLink>
                         <ButtonLink href="/articles" tone="secondary">
                           Browse more articles
@@ -218,8 +267,8 @@ export default async function ArticleDetailPage({
                     Ready to apply this to a real quote? Bring your offer into OTDZEN and compare the
                     clean out-the-door picture before you commit.
                   </p>
-                  <ButtonLink href="/auth?next=/app/requests/new" fullWidth>
-                    Upload my quote
+                  <ButtonLink href="/audit" fullWidth>
+                    Audit my quote
                   </ButtonLink>
                 </div>
               </Surface>

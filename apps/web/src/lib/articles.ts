@@ -22,9 +22,14 @@ const CTA_SECTION_PATTERN =
 const RELATED_READING_PATTERN = /(?:^|\n)## Related reading\n([\s\S]*)$/;
 
 type ArticleFrontMatterKey =
+  | "author_name"
+  | "date_modified"
+  | "date_published"
   | "title"
   | "meta_title"
   | "meta_description"
+  | "quick_answer"
+  | "reviewed_by"
   | "slug"
   | "tags"
   | "category"
@@ -45,11 +50,21 @@ export type ArticleRelatedReadingLink = {
   title: string;
 };
 
+export type ArticleFaqItem = {
+  answer: string;
+  question: string;
+};
+
 export type ArticleMetadata = {
+  authorName: string;
   category: string;
+  dateModified: string;
+  datePublished: string;
   intent: string | null;
   metaDescription: string;
   metaTitle: string;
+  quickAnswer: string;
+  reviewedBy: string | null;
   slug: string;
   sourceFileName: string;
   status: string | null;
@@ -66,6 +81,7 @@ export type ArticleSummary = ArticleMetadata & {
 export type Article = ArticleSummary & {
   body: string;
   ctaLabel: string | null;
+  faqItems: ArticleFaqItem[];
   headings: ArticleHeading[];
   relatedReading: ArticleRelatedReadingLink[];
 };
@@ -109,10 +125,15 @@ function parseFrontMatter(markdown: string) {
   const rawFrontMatter = normalizedMarkdown.slice(4, closingMarkerIndex);
   const body = normalizedMarkdown.slice(closingMarkerIndex + 5).trim();
   const parsedFrontMatter: ParsedFrontMatter = {
+    author_name: undefined,
     category: undefined,
+    date_modified: undefined,
+    date_published: undefined,
     intent: undefined,
     meta_description: undefined,
     meta_title: undefined,
+    quick_answer: undefined,
+    reviewed_by: undefined,
     slug: undefined,
     status: undefined,
     tags: undefined,
@@ -237,6 +258,34 @@ function extractHeadings(markdown: string) {
   return headings;
 }
 
+function extractFaqItems(markdown: string): ArticleFaqItem[] {
+  const faqSectionMatch = /(?:^|\n)## FAQ\n([\s\S]*?)(?=\n##\s+|$)/.exec(markdown);
+
+  if (!faqSectionMatch) {
+    return [];
+  }
+
+  const faqItems: ArticleFaqItem[] = [];
+  const questionPattern = /^###\s+(.+)$/gm;
+  const faqSection = faqSectionMatch[1];
+  const matches = Array.from(faqSection.matchAll(questionPattern));
+
+  for (let index = 0; index < matches.length; index += 1) {
+    const match = matches[index];
+    const nextMatch = matches[index + 1];
+    const answerStart = (match.index ?? 0) + match[0].length;
+    const answerEnd = nextMatch?.index ?? faqSection.length;
+    const answer = stripMarkdownFormatting(faqSection.slice(answerStart, answerEnd));
+    const question = stripMarkdownFormatting(match[1]);
+
+    if (question && answer) {
+      faqItems.push({ answer, question });
+    }
+  }
+
+  return faqItems;
+}
+
 function countWords(markdown: string) {
   const plainText = stripMarkdownFormatting(markdown)
     .replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, " ")
@@ -264,24 +313,35 @@ function buildArticle(fileName: string, markdown: string): Article {
   const title = getRequiredFrontMatterString(frontMatter, "title");
   const metaTitle = getRequiredFrontMatterString(frontMatter, "meta_title");
   const metaDescription = getRequiredFrontMatterString(frontMatter, "meta_description");
+  const quickAnswer = getRequiredFrontMatterString(frontMatter, "quick_answer");
   const slug = getRequiredFrontMatterString(frontMatter, "slug");
   const category = getRequiredFrontMatterString(frontMatter, "category");
+  const authorName = getRequiredFrontMatterString(frontMatter, "author_name");
+  const datePublished = getRequiredFrontMatterString(frontMatter, "date_published");
+  const dateModified = getRequiredFrontMatterString(frontMatter, "date_modified");
   const tags = getFrontMatterList(frontMatter, "tags");
   const intent = getOptionalFrontMatterString(frontMatter, "intent");
+  const reviewedBy = getOptionalFrontMatterString(frontMatter, "reviewed_by");
   const status = getOptionalFrontMatterString(frontMatter, "status");
   const wordCount = countWords(body);
 
   return {
+    authorName,
     body,
     category,
     ctaLabel: extractCtaLabel(ctaMatch?.[1]),
+    dateModified,
+    datePublished,
     excerpt: metaDescription,
+    faqItems: extractFaqItems(body),
     headings: extractHeadings(body),
     intent,
     metaDescription,
     metaTitle,
+    quickAnswer,
     readingTimeMinutes: getReadingTimeMinutes(wordCount),
     relatedReading: extractRelatedReading(relatedReadingMatch?.[1]),
+    reviewedBy,
     slug,
     sourceFileName: fileName,
     status,
@@ -337,12 +397,17 @@ const readArticles = cache(async () => {
 
 function toSummary(article: Article): ArticleSummary {
   return {
+    authorName: article.authorName,
     category: article.category,
+    dateModified: article.dateModified,
+    datePublished: article.datePublished,
     excerpt: article.excerpt,
     intent: article.intent,
     metaDescription: article.metaDescription,
     metaTitle: article.metaTitle,
+    quickAnswer: article.quickAnswer,
     readingTimeMinutes: article.readingTimeMinutes,
+    reviewedBy: article.reviewedBy,
     slug: article.slug,
     sourceFileName: article.sourceFileName,
     status: article.status,
@@ -350,6 +415,15 @@ function toSummary(article: Article): ArticleSummary {
     title: article.title,
     wordCount: article.wordCount,
   };
+}
+
+export function formatArticleDate(value: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+    year: "numeric",
+  }).format(new Date(`${value}T00:00:00Z`));
 }
 
 export async function getAllArticles() {

@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import BrandMark from "@/components/BrandMark";
 import { sanitizeNextPath, usesPasswordOperatorLogin } from "@/lib/operator-auth";
+import { noIndexRobots } from "@/lib/seo";
 import { PrimaryButton, Surface } from "@otdzen/ui";
 
 export const metadata: Metadata = {
   title: "Staff/Admin Access | OTDZEN",
   description: "Private staff and admin access gate for the OTDZEN operations workspace.",
+  robots: noIndexRobots,
 };
 
 export const dynamic = "force-dynamic";

@@ -5,11 +5,13 @@ import BuyerAuthHiddenFields from "@/components/BuyerAuthHiddenFields";
 import SmsConsentCheckbox from "@/components/SmsConsentCheckbox";
 import { sanitizeBuyerNextPath } from "@/lib/buyer-auth";
 import { getBuyerTurnstileSiteKey, type BuyerAuthErrorCode } from "@/lib/buyer-auth-guard";
+import { noIndexRobots } from "@/lib/seo";
 import { PrimaryButton, SecondaryButton, SegmentedControl, Surface } from "@otdzen/ui";
 
 export const metadata: Metadata = {
   title: "Buyer Access | OTDZEN",
   description: "Continue into your private OTDZEN buyer workspace.",
+  robots: noIndexRobots,
 };
 
 export const dynamic = "force-dynamic";

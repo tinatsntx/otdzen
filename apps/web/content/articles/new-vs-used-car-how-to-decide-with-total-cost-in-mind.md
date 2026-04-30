@@ -12,6 +12,11 @@ tags:
 category: "Buy Smart Fundamentals"
 intent: "Mid- to high-intent buyer education"
 status: "research-polished draft"
+date_published: "2026-03-31"
+date_modified: "2026-04-30"
+author_name: "OTDZEN Editorial Team"
+reviewed_by: "OTDZEN buyer-side workflow team"
+quick_answer: "The new-versus-used decision should compare total ownership cost, financing terms, insurance, maintenance risk, warranty coverage, depreciation, and expected ownership time. A cheaper sticker price is not always cheaper if repairs, rates, or resale assumptions change the full cost."
 ---
 
 The best choice is not always "new" or "used."
