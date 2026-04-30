@@ -46,6 +46,43 @@ export function AppSidebar({
   items: AppSidebarItem[];
   footer?: ReactNode;
 }) {
+  const activeItem = items.find((item) => item.active);
+  const renderItems = (scope: "desktop" | "mobile") =>
+    items.map((item, index) => (
+      <Fragment key={`${scope}-${item.href}`}>
+        {item.section && item.section !== items[index - 1]?.section ? (
+          <p className="app-sidebar__section mt-5 px-2 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)] first:mt-0">
+            {item.section}
+          </p>
+        ) : null}
+        <Link
+          href={item.href}
+          data-active={item.active ? "true" : undefined}
+          aria-current={item.active ? "page" : undefined}
+          className={cn(
+            "app-sidebar__nav-item group relative flex shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-teal)]",
+            item.active
+              ? "bg-[#eef3f8] text-[var(--brand-navy)]"
+              : "text-[var(--brand-slate)] hover:bg-[#f3f6f9] hover:text-[var(--brand-navy)]",
+          )}
+        >
+          {item.icon ? (
+            <span
+              className={cn(
+                "flex h-8 w-8 items-center justify-center rounded-lg border transition",
+                item.active
+                  ? "border-[rgba(18,181,203,0.28)] bg-white text-[var(--brand-teal)]"
+                  : "border-transparent bg-transparent text-[#65758b] group-hover:bg-white group-hover:text-[var(--brand-teal)]",
+              )}
+            >
+              {item.icon}
+            </span>
+          ) : null}
+          <span>{item.label}</span>
+        </Link>
+      </Fragment>
+    ));
+
   return (
     <aside className="app-sidebar m-3 rounded-[1.5rem] border border-[var(--border-soft)] bg-white p-3 shadow-[0_12px_30px_rgba(15,23,42,0.06)]">
       <div className="app-sidebar__brand rounded-2xl border border-[var(--border-soft)] bg-[#fbfcfe] px-3 py-3">
@@ -54,41 +91,15 @@ export function AppSidebar({
           {caption}
         </p>
       </div>
+      <details className="app-sidebar__mobile-menu">
+        <summary>
+          <span>Menu</span>
+          <span>{activeItem?.label ?? "Open navigation"}</span>
+        </summary>
+        <nav className="app-sidebar__mobile-nav">{renderItems("mobile")}</nav>
+      </details>
       <nav className="app-sidebar__nav mt-4 flex gap-2 overflow-x-auto pb-1">
-        {items.map((item, index) => (
-          <Fragment key={item.href}>
-            {item.section && item.section !== items[index - 1]?.section ? (
-              <p className="app-sidebar__section mt-5 px-2 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)] first:mt-0">
-                {item.section}
-              </p>
-            ) : null}
-            <Link
-              href={item.href}
-              data-active={item.active ? "true" : undefined}
-              aria-current={item.active ? "page" : undefined}
-              className={cn(
-                "app-sidebar__nav-item group relative flex shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-teal)]",
-                item.active
-                  ? "bg-[#eef3f8] text-[var(--brand-navy)]"
-                  : "text-[var(--brand-slate)] hover:bg-[#f3f6f9] hover:text-[var(--brand-navy)]",
-              )}
-            >
-              {item.icon ? (
-                <span
-                  className={cn(
-                    "flex h-8 w-8 items-center justify-center rounded-lg border transition",
-                    item.active
-                      ? "border-[rgba(18,181,203,0.28)] bg-white text-[var(--brand-teal)]"
-                      : "border-transparent bg-transparent text-[#65758b] group-hover:bg-white group-hover:text-[var(--brand-teal)]",
-                  )}
-                >
-                  {item.icon}
-                </span>
-              ) : null}
-              <span>{item.label}</span>
-            </Link>
-          </Fragment>
-        ))}
+        {renderItems("desktop")}
       </nav>
       {footer ? (
         <div className="app-sidebar__footer mt-5 border-t border-[var(--border-soft)] px-2 pt-5">

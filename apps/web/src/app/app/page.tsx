@@ -306,9 +306,14 @@ function BuyerDashboard({
             title="Active requests"
             description="Every request keeps the vehicle, status, and best clean OTD easy to scan."
             actions={
-              <ButtonLink href="/app/requests/new" tone="secondary" size="sm">
-                Create request
-              </ButtonLink>
+              <>
+                <ButtonLink href="/app/requests" tone="secondary" size="sm">
+                  View all
+                </ButtonLink>
+                <ButtonLink href="/app/requests/new" tone="secondary" size="sm">
+                  Create request
+                </ButtonLink>
+              </>
             }
           />
           <div className="mt-8 space-y-4">
@@ -519,9 +524,14 @@ function OperatorDashboard({
             title="Live requests"
             description="Coverage gaps, status, and the current best clean OTD stay readable at a glance."
             actions={
-              <ButtonLink href="/app/dealers" tone="secondary" size="sm">
-                Dealer registry
-              </ButtonLink>
+              <>
+                <ButtonLink href="/app/requests" tone="secondary" size="sm">
+                  View queue
+                </ButtonLink>
+                <ButtonLink href="/app/dealers" tone="secondary" size="sm">
+                  Dealer registry
+                </ButtonLink>
+              </>
             }
           />
           <div className="mt-8 space-y-4">

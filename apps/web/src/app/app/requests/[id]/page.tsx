@@ -206,11 +206,11 @@ export default async function RequestDetailPage({
   return (
     <div className="mx-auto max-w-7xl space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000 sm:space-y-8">
       <Link
-        href="/app"
+        href="/app/requests"
         className="inline-flex items-center text-sm font-medium text-[var(--brand-slate)] transition hover:text-[var(--brand-navy)]"
       >
         <ArrowLeft className="mr-2 h-4 w-4" />
-        Back to Dashboard
+        Back to active requests
       </Link>
 
       <header className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
@@ -241,7 +241,7 @@ export default async function RequestDetailPage({
         </div>
       </header>
 
-      <section className="rounded-[1.15rem] border border-[rgba(18,181,203,0.2)] bg-[#f7fdfe] p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
+      <section id="request-overview" className="rounded-[1.15rem] border border-[rgba(18,181,203,0.2)] bg-[#f7fdfe] p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
         <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-teal)]">
           Next move
         </p>
@@ -311,7 +311,7 @@ export default async function RequestDetailPage({
         {shouldShowRestartSourcing ? <RequestBootstrapAction requestId={request.id} compact /> : null}
       </section>
 
-      <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
+      <section id="buyer-spec" className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
         <div className="mb-5 flex items-center gap-3">
           <div className="rounded-2xl bg-[#f3f6f9] p-3 text-[var(--brand-slate)]">
             <CarFront className="h-5 w-5" />
@@ -374,7 +374,7 @@ export default async function RequestDetailPage({
       ) : null}
 
       {strategy ? (
-        <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
+        <section id="strategy" className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
           <div className="mb-5 flex items-center gap-3">
             <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
               <ShieldCheck className="h-5 w-5" />
@@ -418,7 +418,9 @@ export default async function RequestDetailPage({
         </section>
       ) : null}
 
-      <ClosingAuditPanel requestId={request.id} conversations={visibleConversations} audits={closingAudits} />
+      <div id="closing-audit">
+        <ClosingAuditPanel requestId={request.id} conversations={visibleConversations} audits={closingAudits} />
+      </div>
 
       <div className="grid grid-cols-1 gap-8 xl:grid-cols-[1.65fr_0.95fr]">
         <div className="space-y-8">
@@ -482,7 +484,7 @@ export default async function RequestDetailPage({
             )}
           </section>
 
-          <section className="space-y-6">
+          <section id="dealer-threads" className="space-y-6">
             <h2 className="flex items-center gap-2 text-xl font-semibold sm:text-2xl">
               <MessagesSquare className="h-6 w-6 text-[var(--brand-slate)]" />
               Dealer threads
@@ -688,7 +690,7 @@ export default async function RequestDetailPage({
         <div className="space-y-6">
           {messagingHealth ? (
             <section
-              id="dealer-coverage"
+              id="messaging-diagnostics"
               className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-5"
             >
               <div className="mb-4 flex items-center gap-3">
@@ -722,7 +724,7 @@ export default async function RequestDetailPage({
             </section>
           ) : null}
 
-            <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-5">
+            <section id="dealer-coverage" className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-5">
             <div className="mb-4 flex items-center gap-3">
               <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
                 <MessagesSquare className="h-5 w-5" />
@@ -879,7 +881,7 @@ export default async function RequestDetailPage({
             )}
           </section>
 
-            <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-5">
+            <section id="request-activity" className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-5">
             <div className="mb-4 flex items-center gap-3">
               <div className="rounded-2xl bg-emerald-300/10 p-3 text-emerald-700">
                 <Fingerprint className="h-5 w-5" />
@@ -968,7 +970,7 @@ function ArtifactSection({
   hiddenArtifactCount: number;
 }) {
   return (
-    <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-5">
+    <section id="quote-files" className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-5">
       <div className="mb-4 flex items-center gap-3">
         <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
           <FileStack className="h-5 w-5" />

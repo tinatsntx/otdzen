@@ -31,21 +31,45 @@ export function MarketingHeader({
           </div>
         </Link>
 
-        <div className="flex items-center gap-3 lg:hidden">
+        <div className="flex items-center gap-2 lg:hidden">
           <Link
-            href="/articles"
-            className={cn(
-              "text-sm font-medium transition hover:text-[var(--brand-navy)]",
-              activeSection === "articles"
-                ? "text-[var(--brand-navy)]"
-                : "text-[var(--brand-slate)]",
-            )}
+            href="/auth?next=/app"
+            className="inline-flex min-h-10 items-center justify-center rounded-full border border-[var(--border-soft)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] shadow-[0_8px_20px_rgba(15,23,42,0.05)] transition hover:bg-[var(--surface-muted)]"
           >
-            Articles
+            Sign in
           </Link>
-          <ButtonLink href="/audit" size="sm">
-            Audit quote
-          </ButtonLink>
+          <details className="relative">
+            <summary className="inline-flex min-h-10 cursor-pointer list-none items-center justify-center rounded-full bg-[var(--brand-teal)] px-4 text-sm font-semibold text-white shadow-[0_12px_28px_rgba(18,181,203,0.16)] marker:hidden">
+              Menu
+            </summary>
+            <div className="absolute right-0 top-12 z-50 w-64 rounded-[1.35rem] border border-[var(--border-soft)] bg-white p-2 shadow-[0_18px_45px_rgba(15,23,42,0.14)]">
+              {marketingLinks.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "block rounded-2xl px-4 py-3 text-sm font-medium transition hover:bg-[var(--surface-muted)] hover:text-[var(--brand-navy)]",
+                    activeSection === item.match ? "text-[var(--brand-navy)]" : "text-[var(--brand-slate)]",
+                  )}
+                >
+                  {item.label}
+                </Link>
+              ))}
+              <div className="my-2 h-px bg-[var(--border-soft)]" />
+              <Link
+                href="/audit"
+                className="block rounded-2xl px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:bg-[var(--surface-muted)]"
+              >
+                Upload my quote
+              </Link>
+              <Link
+                href="/auth?mode=create&next=/app/requests/new"
+                className="block rounded-2xl px-4 py-3 text-sm font-semibold text-[var(--brand-teal)] transition hover:bg-[var(--surface-muted)]"
+              >
+                Create account
+              </Link>
+            </div>
+          </details>
         </div>
 
         <nav className="hidden items-center gap-6 lg:flex">

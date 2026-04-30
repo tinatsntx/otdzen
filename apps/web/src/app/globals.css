@@ -145,31 +145,71 @@
     }
 
     .app-sidebar__caption,
-    .app-sidebar__section,
     .app-sidebar__footer {
       display: none !important;
     }
 
     .app-sidebar__nav {
-      display: flex !important;
-      gap: 0.5rem !important;
-      margin-top: 0.75rem !important;
-      overflow-x: auto !important;
-      padding: 0 0 0.25rem !important;
-      scrollbar-width: none;
+      display: none !important;
     }
 
-    .app-sidebar__nav::-webkit-scrollbar {
+    .app-sidebar__mobile-menu {
+      display: block !important;
+      margin-top: 0.75rem !important;
+    }
+
+    .app-sidebar__mobile-menu summary {
+      display: flex !important;
+      cursor: pointer;
+      list-style: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      border: 1px solid #e6eaf0 !important;
+      border-radius: 1rem !important;
+      background: #ffffff !important;
+      padding: 0.75rem 0.9rem !important;
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--brand-navy);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    .app-sidebar__mobile-menu summary::-webkit-details-marker {
       display: none;
     }
 
+    .app-sidebar__mobile-menu summary span:last-child {
+      color: var(--brand-slate);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .app-sidebar__mobile-nav {
+      display: grid !important;
+      gap: 0.45rem !important;
+      margin-top: 0.65rem !important;
+      border: 1px solid #e6eaf0;
+      border-radius: 1.1rem;
+      background: #fbfcfe;
+      padding: 0.55rem;
+      box-shadow: 0 16px 30px rgba(15, 23, 42, 0.08);
+    }
+
+    .app-sidebar__section {
+      margin-top: 0.7rem !important;
+      padding-inline: 0.5rem !important;
+      font-size: 0.68rem !important;
+    }
+
     .app-sidebar__nav-item {
-      min-width: max-content !important;
-      border: 1px solid #e6eaf0 !important;
-      border-radius: 999px !important;
-      background: #ffffff !important;
-      padding: 0.55rem 0.8rem !important;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      width: 100% !important;
+      min-width: 0 !important;
+      border: 1px solid transparent !important;
+      border-radius: 0.9rem !important;
+      background: transparent !important;
+      padding: 0.55rem 0.65rem !important;
+      box-shadow: none !important;
     }
 
     .app-sidebar__nav-item[data-active="true"] {
@@ -264,6 +304,10 @@
     }
 
     .app-sidebar__caption {
+      display: none !important;
+    }
+
+    .app-sidebar__mobile-menu {
       display: none !important;
     }
 

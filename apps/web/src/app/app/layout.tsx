@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import BuyerSignOutButton from "@/components/BuyerSignOutButton";
-import SignOutButton from "@/components/SignOutButton";
 import WorkspaceSidebar from "@/components/WorkspaceSidebar";
+import WorkspaceTopBar from "@/components/WorkspaceTopBar";
 import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 import { noIndexRobots } from "@/lib/seo";
 import { fetchApiJson } from "@/lib/server-api";
 import type { DashboardStats } from "@/lib/types";
-import { ButtonLink, PageShell, TopStatusBar } from "@otdzen/ui";
+import { PageShell } from "@otdzen/ui";
 
 export const metadata: Metadata = {
   robots: noIndexRobots,
@@ -43,29 +42,7 @@ export default async function BuyerLayout({
             sessionLabel={`${operatorSession.name} • ${operatorSession.email}`}
           />
         }
-        topBar={
-          <TopStatusBar
-            title="Today"
-            status={[
-              { label: operatorSession.role, tone: "info" },
-              {
-                label:
-                  stats && stats.pending_approvals > 0
-                    ? `${stats.pending_approvals} approvals pending`
-                    : "No approvals pending",
-                tone: stats && stats.pending_approvals > 0 ? "warning" : "success",
-              },
-              {
-                label:
-                  stats && stats.quotes_received > 0
-                    ? `${stats.quotes_received} quotes rescued`
-                    : "Awaiting inbound quotes",
-                tone: "neutral",
-              },
-            ]}
-            actions={<SignOutButton />}
-          />
-        }
+        topBar={<WorkspaceTopBar mode="operator" operatorRole={operatorSession.role} stats={stats} />}
       >
         {children}
       </PageShell>
@@ -80,37 +57,7 @@ export default async function BuyerLayout({
           sessionLabel={buyerSession ? `${buyerSession.legalName} • ${buyerSession.email}` : null}
         />
       }
-        topBar={
-          <TopStatusBar
-          title="Today"
-          status={[
-            { label: "Protected contact info", tone: "info" },
-            {
-              label:
-                stats && stats.pending_approvals > 0
-                  ? `${stats.pending_approvals} approvals pending`
-                  : "No approvals pending",
-              tone: stats && stats.pending_approvals > 0 ? "warning" : "success",
-            },
-            {
-              label:
-                stats && stats.active_requests > 0
-                  ? `${stats.active_requests} active requests`
-                  : "Start your first request",
-              tone: "neutral",
-            },
-          ]}
-          actions={
-            buyerSession ? (
-              <BuyerSignOutButton />
-            ) : (
-              <ButtonLink href="/auth?next=/app" tone="secondary" size="sm">
-                Sign in
-              </ButtonLink>
-            )
-          }
-        />
-      }
+      topBar={<WorkspaceTopBar mode="buyer" buyerSessionPresent={Boolean(buyerSession)} stats={stats} />}
     >
       {children}
     </PageShell>

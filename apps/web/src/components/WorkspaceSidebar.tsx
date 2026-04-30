@@ -3,11 +3,14 @@
 import {
   CheckCircle2,
   ClipboardList,
+  FileStack,
   LayoutDashboard,
+  MessagesSquare,
   PhoneCall,
   PlusCircle,
   Scale,
   ShieldAlert,
+  Sparkles,
   Store,
   Users,
 } from "lucide-react";
@@ -27,12 +30,15 @@ export default function WorkspaceSidebar({
   sessionLabel,
 }: WorkspaceSidebarProps) {
   const pathname = usePathname();
+  const requestDetailBase = getRequestDetailBase(pathname);
 
   const items: AppSidebarItem[] =
-    mode === "operator"
+    requestDetailBase
+      ? buildRequestItems(requestDetailBase, mode, operatorRole)
+      : mode === "operator"
       ? [
           { href: "/app", label: "Home", icon: <LayoutDashboard className="h-4 w-4" />, section: "Workspace" },
-          { href: "/app#live-requests", label: "Live requests", icon: <ClipboardList className="h-4 w-4" />, section: "Workspace" },
+          { href: "/app/requests", label: "Live requests", icon: <ClipboardList className="h-4 w-4" />, section: "Workspace" },
           { href: "/app/dealers", label: "Dealers", icon: <Store className="h-4 w-4" />, section: "Operations" },
           { href: "/app/voice", label: "Voice calls", icon: <PhoneCall className="h-4 w-4" />, section: "Operations" },
           { href: "/app/compare", label: "Compare offers", icon: <Scale className="h-4 w-4" />, section: "Operations" },
@@ -44,7 +50,7 @@ export default function WorkspaceSidebar({
         ]
       : [
           { href: "/app", label: "Home", icon: <LayoutDashboard className="h-4 w-4" />, section: "Workspace" },
-          { href: "/app#active-requests", label: "Active requests", icon: <ClipboardList className="h-4 w-4" />, section: "Workspace" },
+          { href: "/app/requests", label: "Active requests", icon: <ClipboardList className="h-4 w-4" />, section: "Workspace" },
           { href: "/app/requests/new", label: "New request", icon: <PlusCircle className="h-4 w-4" />, section: "Workspace" },
           { href: "/app/compare", label: "Compare offers", icon: <Scale className="h-4 w-4" />, section: "Tools" },
           { href: "/app#approval-center", label: "Approvals", icon: <CheckCircle2 className="h-4 w-4" />, section: "Tools" },
@@ -95,14 +101,50 @@ function isActiveItem(pathname: string, href: string) {
   if (href === "/app") {
     return pathname === "/app";
   }
-  if (href === "/app#active-requests") {
-    return pathname.startsWith("/app/requests") && pathname !== "/app/requests/new";
-  }
   if (href === "/app/requests/new") {
     return pathname === "/app/requests/new";
+  }
+  if (href === "/app/requests") {
+    return pathname === "/app/requests";
   }
   if (href.includes("#")) {
     return false;
   }
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function getRequestDetailBase(pathname: string) {
+  const match = pathname.match(/^\/app\/requests\/([^/]+)$/);
+  if (!match || match[1] === "new") {
+    return null;
+  }
+  return `/app/requests/${match[1]}`;
+}
+
+function buildRequestItems(base: string, mode: "buyer" | "operator", operatorRole?: string): AppSidebarItem[] {
+  const sharedItems: AppSidebarItem[] = [
+    { href: "/app/requests", label: mode === "operator" ? "All live requests" : "All active requests", icon: <ClipboardList className="h-4 w-4" />, section: "Request" },
+    { href: base, label: "Overview", icon: <LayoutDashboard className="h-4 w-4" />, section: "Request" },
+    { href: `${base}#buyer-spec`, label: "Buyer spec", icon: <Sparkles className="h-4 w-4" />, section: "Request" },
+    { href: `${base}#dealer-coverage`, label: "Dealer coverage", icon: <Store className="h-4 w-4" />, section: "Request" },
+    { href: `${base}#compare-board`, label: "Compare table", icon: <Scale className="h-4 w-4" />, section: "Request" },
+    { href: `${base}#dealer-threads`, label: "Dealer threads", icon: <MessagesSquare className="h-4 w-4" />, section: "Request" },
+    { href: `${base}#quote-files`, label: "Quote files", icon: <FileStack className="h-4 w-4" />, section: "Request" },
+    { href: `${base}#request-activity`, label: "Activity", icon: <ShieldAlert className="h-4 w-4" />, section: "Request" },
+    { href: "/app/requests/new", label: "New request", icon: <PlusCircle className="h-4 w-4" />, section: "Workspace" },
+    { href: `/app/compare?request_id=${base.split("/").pop()}`, label: "Full compare board", icon: <Scale className="h-4 w-4" />, section: "Workspace" },
+  ];
+
+  if (mode !== "operator") {
+    return sharedItems;
+  }
+
+  return [
+    ...sharedItems,
+    { href: "/app/dealers", label: "Dealer registry", icon: <Store className="h-4 w-4" />, section: "Operations" },
+    { href: "/app/voice", label: "Voice calls", icon: <PhoneCall className="h-4 w-4" />, section: "Operations" },
+    ...(operatorRole === "admin"
+      ? [{ href: "/app/operators", label: "Operators", icon: <Users className="h-4 w-4" />, section: "Operations" }]
+      : []),
+  ];
 }
