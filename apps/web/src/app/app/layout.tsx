@@ -45,8 +45,7 @@ export default async function BuyerLayout({
         }
         topBar={
           <TopStatusBar
-            title="Operations workspace"
-            subtitle="Monitor request coverage, quote intake, and approvals from one quiet internal shell."
+            title="Today"
             status={[
               { label: operatorSession.role, tone: "info" },
               {
@@ -81,10 +80,9 @@ export default async function BuyerLayout({
           sessionLabel={buyerSession ? `${buyerSession.legalName} • ${buyerSession.email}` : null}
         />
       }
-      topBar={
-        <TopStatusBar
-          title="Buyer workspace"
-          subtitle="Compare clean OTD offers, review structured dealer conversations, and approve only the moments that need you."
+        topBar={
+          <TopStatusBar
+          title="Today"
           status={[
             { label: "Protected contact info", tone: "info" },
             {

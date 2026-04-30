@@ -108,3 +108,91 @@
     display: none;
   }
 }
+
+@layer components {
+  .app-shell {
+    background: #ffffff;
+  }
+
+  .app-shell__content {
+    background: #ffffff;
+  }
+
+  @media (min-width: 900px) {
+    .app-shell__frame {
+      display: grid !important;
+      grid-template-columns: 18rem minmax(0, 1fr) !important;
+      min-height: 100vh;
+    }
+
+    .app-sidebar {
+      position: sticky !important;
+      top: 0 !important;
+      display: flex !important;
+      height: 100vh !important;
+      flex-direction: column !important;
+      margin: 0 !important;
+      border: 0 !important;
+      border-right: 1px solid #e6eaf0 !important;
+      border-radius: 0 !important;
+      background: #ffffff !important;
+      padding: 1.35rem 1rem !important;
+      box-shadow: none !important;
+    }
+
+    .app-sidebar__brand {
+      border: 0 !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      padding: 0.25rem 0.25rem 2rem !important;
+    }
+
+    .app-sidebar__caption {
+      display: none !important;
+    }
+
+    .app-sidebar__nav {
+      display: block !important;
+      overflow: visible !important;
+      padding-bottom: 0 !important;
+    }
+
+    .app-sidebar__nav-item {
+      width: 100% !important;
+      border-radius: 0.65rem !important;
+      padding: 0.6rem 0.5rem !important;
+    }
+
+    .app-sidebar__footer {
+      margin-top: auto !important;
+    }
+
+    .app-topbar {
+      border-bottom: 0 !important;
+      background: #ffffff !important;
+    }
+
+    .app-topbar__inner {
+      padding: 1rem 2rem 1.25rem !important;
+    }
+
+    .app-topbar__utility-row {
+      flex-direction: row !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+    }
+
+    .app-topbar__title-row {
+      flex-direction: row !important;
+      align-items: end !important;
+      justify-content: space-between !important;
+      border-bottom: 1px solid #d8dee8;
+      padding-bottom: 0.85rem;
+    }
+
+    .app-shell__main {
+      max-width: 100rem !important;
+      padding: 1.25rem 2rem 3rem !important;
+    }
+  }
+}

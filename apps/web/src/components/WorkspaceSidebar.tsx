@@ -21,7 +21,7 @@ export default function WorkspaceSidebar({
   const items: AppSidebarItem[] =
     mode === "operator"
       ? [
-          { href: "/app", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
+          { href: "/app", label: "Home", icon: <LayoutDashboard className="h-4 w-4" /> },
           { href: "/app/dealers", label: "Dealers", icon: <Store className="h-4 w-4" /> },
           { href: "/app/voice", label: "Voice", icon: <PhoneCall className="h-4 w-4" /> },
           { href: "/app/compare", label: "Compare", icon: <Scale className="h-4 w-4" /> },
@@ -31,7 +31,7 @@ export default function WorkspaceSidebar({
             : []),
         ]
       : [
-          { href: "/app", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
+          { href: "/app", label: "Home", icon: <LayoutDashboard className="h-4 w-4" /> },
           { href: "/app/requests/new", label: "New request", icon: <PlusCircle className="h-4 w-4" /> },
           { href: "/app/compare", label: "Compare", icon: <Scale className="h-4 w-4" /> },
           { href: "/app/activity", label: "Activity", icon: <ShieldAlert className="h-4 w-4" /> },
