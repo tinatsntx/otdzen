@@ -25,7 +25,7 @@ export default function WorkspaceSidebar({
           { href: "/app/dealers", label: "Dealers", icon: <Store className="h-4 w-4" /> },
           { href: "/app/voice", label: "Voice", icon: <PhoneCall className="h-4 w-4" /> },
           { href: "/app/compare", label: "Compare", icon: <Scale className="h-4 w-4" /> },
-          { href: "/app/activity", label: "Audit", icon: <ShieldAlert className="h-4 w-4" /> },
+          { href: "/app/activity", label: "Activity", icon: <ShieldAlert className="h-4 w-4" /> },
           ...(operatorRole === "admin"
             ? [{ href: "/app/operators", label: "Operators", icon: <Users className="h-4 w-4" /> }]
             : []),
@@ -34,7 +34,7 @@ export default function WorkspaceSidebar({
           { href: "/app", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
           { href: "/app/requests/new", label: "New request", icon: <PlusCircle className="h-4 w-4" /> },
           { href: "/app/compare", label: "Compare", icon: <Scale className="h-4 w-4" /> },
-          { href: "/app/activity", label: "Audit", icon: <ShieldAlert className="h-4 w-4" /> },
+          { href: "/app/activity", label: "Activity", icon: <ShieldAlert className="h-4 w-4" /> },
         ];
 
   const itemsWithState = items.map((item) => ({
@@ -55,15 +55,15 @@ export default function WorkspaceSidebar({
               OTD<span className="text-[var(--brand-teal)]">ZEN</span>
             </p>
             <p className="text-xs uppercase tracking-[0.16em] text-[var(--brand-slate)]">
-              {mode === "operator" ? "Operations workspace" : "Buyer workspace"}
+              OTDZEN, LLC
             </p>
           </div>
         </>
       }
       caption={
         mode === "operator"
-          ? "Review live request coverage, quote intake, and approvals without leaking internal language into the public product."
-          : "Track clean OTD offers, protected dealer conversations, and approvals that still require your decision."
+          ? "Operations workspace for coverage, dealers, voice, and approvals."
+          : "Buyer workspace for requests, offers, and approvals."
       }
       items={itemsWithState}
       footer={

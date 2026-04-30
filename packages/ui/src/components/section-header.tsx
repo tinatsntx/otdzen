@@ -7,7 +7,7 @@ export function SectionHeader({
   description,
   actions,
   className,
-}: HTMLAttributes<HTMLDivElement> & {
+}: Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
   eyebrow?: string;
   title: ReactNode;
   description?: ReactNode;

@@ -99,7 +99,7 @@ export default function VoiceCallConsole({ initialCalls }: VoiceCallConsoleProps
 
   return (
     <div className="grid gap-6 xl:grid-cols-[0.85fr_1.35fr]">
-      <section className="rounded-[1.25rem] border border-white/10 bg-[rgba(15,23,42,0.76)] p-6 backdrop-blur-sm">
+      <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem]">
         <div className="mb-6 flex items-center gap-3">
           <div className="rounded-xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
             <PhoneCall className="h-5 w-5" />
@@ -108,7 +108,7 @@ export default function VoiceCallConsole({ initialCalls }: VoiceCallConsoleProps
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
               Voice operator
             </p>
-            <h2 className="text-2xl font-semibold text-white">Start dealership call</h2>
+            <h2 className="text-2xl font-semibold text-[var(--brand-navy)]">Start dealership call</h2>
           </div>
         </div>
 
@@ -145,7 +145,7 @@ export default function VoiceCallConsole({ initialCalls }: VoiceCallConsoleProps
           />
 
           {statusMessage ? (
-            <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm leading-6 text-slate-300">
+            <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
               {statusMessage}
             </div>
           ) : null}
@@ -153,7 +153,7 @@ export default function VoiceCallConsole({ initialCalls }: VoiceCallConsoleProps
           <button
             type="submit"
             disabled={isStarting}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/15 px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--brand-teal)]/20 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
           >
             <PhoneCall className="h-4 w-4" />
             {isStarting ? "Starting..." : "Start call"}
@@ -161,16 +161,16 @@ export default function VoiceCallConsole({ initialCalls }: VoiceCallConsoleProps
         </form>
       </section>
 
-      <section className="rounded-[1.25rem] border border-white/10 bg-[rgba(15,23,42,0.76)] p-6 backdrop-blur-sm">
+      <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem]">
         <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
               Attempts
             </p>
-            <h2 className="text-2xl font-semibold text-white">Voice call history</h2>
+            <h2 className="text-2xl font-semibold text-[var(--brand-navy)]">Voice call history</h2>
           </div>
           <div className="flex flex-wrap gap-2">
-            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-emerald-100">
+            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">
               <PhoneCall className="h-4 w-4" />
               {activeCalls.length} active
             </span>
@@ -178,7 +178,7 @@ export default function VoiceCallConsole({ initialCalls }: VoiceCallConsoleProps
               type="button"
               disabled={busyCallId === -1}
               onClick={refreshCalls}
-              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
             >
               <RefreshCw className="h-4 w-4" />
               Refresh
@@ -187,42 +187,42 @@ export default function VoiceCallConsole({ initialCalls }: VoiceCallConsoleProps
         </div>
 
         {calls.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/10 bg-black/20 px-5 py-8 text-sm leading-7 text-slate-400">
+          <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-5 py-8 text-sm leading-7 text-[var(--brand-slate)]">
             No voice call attempts have been recorded yet.
           </div>
         ) : (
           <div className="space-y-4">
             {calls.map((call) => (
-              <article key={call.id} className="rounded-xl border border-white/10 bg-black/20 p-5">
+              <article key={call.id} className="rounded-xl border border-[var(--border-soft)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusLabel value={call.status} />
                       {call.call_result ? <StatusLabel value={call.call_result} muted /> : null}
                       {call.do_not_call ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-rose-300/25 bg-rose-300/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-rose-100">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-rose-700">
                           <Ban className="h-3.5 w-3.5" />
                           Do not call
                         </span>
                       ) : null}
                     </div>
-                    <h3 className="mt-3 text-lg font-semibold text-white">
+                    <h3 className="mt-3 text-lg font-semibold text-[var(--brand-navy)]">
                       Call #{call.id} to {call.target_phone}
                     </h3>
-                    <p className="mt-2 text-sm leading-6 text-slate-400">
+                    <p className="mt-2 text-sm leading-6 text-[var(--brand-slate)]">
                       Conversation {call.conversation_id ?? "-"} | Dealer {call.dealer_id ?? "-"} | Attempt {call.attempt_number}
                     </p>
                     {call.summary ? (
-                      <p className="mt-3 text-sm leading-7 text-slate-300">{call.summary}</p>
+                      <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">{call.summary}</p>
                     ) : null}
-                    <div className="mt-4 flex flex-wrap gap-3 text-sm text-slate-300">
+                    <div className="mt-4 flex flex-wrap gap-3 text-sm text-[var(--brand-slate)]">
                       {call.followup_contact_email ? <span>Email {call.followup_contact_email}</span> : null}
                       {call.followup_contact_name ? <span>Name {call.followup_contact_name}</span> : null}
                       {call.stock_number ? <span>Stock {call.stock_number}</span> : null}
                       {call.vin ? <span>VIN {call.vin}</span> : null}
                     </div>
                     {call.transcript_preview ? (
-                      <p className="mt-4 line-clamp-3 text-sm leading-7 text-slate-400">
+                      <p className="mt-4 line-clamp-3 text-sm leading-7 text-[var(--brand-slate)]">
                         {call.transcript_preview}
                       </p>
                     ) : null}
@@ -233,7 +233,7 @@ export default function VoiceCallConsole({ initialCalls }: VoiceCallConsoleProps
                       type="button"
                       disabled={busyCallId === call.id}
                       onClick={() => cancelCall(call.id)}
-                      className="inline-flex items-center justify-center gap-2 rounded-full border border-rose-300/25 bg-rose-300/10 px-4 py-2 text-sm font-medium text-rose-100 transition hover:bg-rose-300/15 disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
                     >
                       <Square className="h-4 w-4" />
                       Cancel
@@ -265,7 +265,7 @@ function Field({
   required?: boolean;
 }) {
   return (
-    <label className="block space-y-2 text-sm font-medium text-slate-300">
+    <label className="block space-y-2 text-sm font-medium text-[var(--brand-navy)]">
       <span>{label}</span>
       <input
         required={required}
@@ -273,7 +273,7 @@ function Field({
         inputMode={inputMode}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]"
+        className="w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[#8a96a8] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]"
       />
     </label>
   );
@@ -284,7 +284,7 @@ function StatusLabel({ value, muted = false }: { value: string; muted?: boolean 
     <span
       className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] ${
         muted
-          ? "border-white/10 bg-white/5 text-slate-300"
+          ? "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]"
           : "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]"
       }`}
     >

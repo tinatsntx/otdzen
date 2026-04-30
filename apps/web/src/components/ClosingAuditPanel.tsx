@@ -80,23 +80,23 @@ export default function ClosingAuditPanel({
   }
 
   return (
-    <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-4 backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6">
+    <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
       <div className="mb-5 flex items-center gap-3">
-        <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
+        <div className="rounded-xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
           <FileWarning className="h-5 w-5" />
         </div>
         <div>
-          <h2 className="text-xl font-semibold text-white sm:text-2xl">Closing shield</h2>
-          <p className="text-sm text-slate-400">
+          <h2 className="text-xl font-semibold text-[var(--brand-navy)] sm:text-2xl">Closing shield</h2>
+          <p className="text-sm text-[var(--brand-slate)]">
             Upload the buyer worksheet, purchase order, or finance paperwork before signature.
           </p>
         </div>
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[0.95fr_1.05fr]">
-        <form onSubmit={uploadClosingAudit} className="space-y-4 rounded-[1.35rem] border border-white/10 bg-white/5 p-4">
+        <form onSubmit={uploadClosingAudit} className="space-y-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
           <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-200">Compare against dealer thread</span>
+            <span className="text-sm font-medium text-[var(--brand-navy)]">Compare against dealer thread</span>
             <select
               value={conversationId}
               onChange={(event) => setConversationId(event.target.value)}
@@ -120,7 +120,7 @@ export default function ClosingAuditPanel({
           <InputField label="Expected down payment" value={expectedDownPayment} onChange={setExpectedDownPayment} />
 
           <label className="block space-y-2">
-            <span className="text-sm font-medium text-slate-200">Closing document</span>
+            <span className="text-sm font-medium text-[var(--brand-navy)]">Closing document</span>
             <input
               type="file"
               required
@@ -128,13 +128,13 @@ export default function ClosingAuditPanel({
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
               className={inputClassName}
             />
-            <p className="text-xs leading-6 text-slate-400">
+            <p className="text-xs leading-6 text-[var(--brand-slate)]">
               Upload the buyer worksheet, purchase order, menu, finance sheet, or screenshot.
             </p>
           </label>
 
           {statusMessage ? (
-            <div className="rounded-[1.1rem] border border-white/10 bg-black/20 px-4 py-3 text-sm text-slate-200">
+            <div className="rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm text-[var(--brand-slate)]">
               {statusMessage}
             </div>
           ) : null}
@@ -142,7 +142,7 @@ export default function ClosingAuditPanel({
           <button
             type="submit"
             disabled={isSubmitting || !file}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-[1.15rem] border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/15 px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--brand-teal)]/20 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
           >
             {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
             {isSubmitting ? "Reviewing paperwork..." : "Run closing audit"}
@@ -151,23 +151,23 @@ export default function ClosingAuditPanel({
 
         <div className="space-y-4">
           {audits.length === 0 ? (
-            <div className="rounded-[1.35rem] border border-white/10 bg-white/5 px-4 py-5 text-sm leading-7 text-slate-300">
+            <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-5 text-sm leading-7 text-[var(--brand-slate)]">
               No closing paperwork has been reviewed yet. Upload the dealer worksheet or purchase order here before any signature step.
             </div>
           ) : (
             audits.map((audit) => (
-              <article key={audit.id} className="rounded-[1.35rem] border border-white/10 bg-white/5 p-4">
+              <article key={audit.id} className="rounded-xl border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h3 className="text-lg font-semibold text-white">{audit.filename ?? "Closing review"}</h3>
-                    <p className="mt-1 text-sm text-slate-400">{audit.summary}</p>
+                    <h3 className="text-lg font-semibold text-[var(--brand-navy)]">{audit.filename ?? "Closing review"}</h3>
+                    <p className="mt-1 text-sm text-[var(--brand-slate)]">{audit.summary}</p>
                   </div>
                   <span className={audit.material_drift ? dangerBadgeClassName : safeBadgeClassName}>
                     {audit.material_drift ? "Approval required" : "No material drift"}
                   </span>
                 </div>
 
-                <div className="mt-4 grid gap-3 text-sm text-slate-300 sm:grid-cols-2">
+                <div className="mt-4 grid gap-3 text-sm text-[var(--brand-slate)] sm:grid-cols-2">
                   <p>Uploaded: {formatLocalTime(audit.created_at)}</p>
                   <p>Latest clean OTD baseline: {formatMoney(audit.latest_quote_clean_otd)}</p>
                 </div>
@@ -175,16 +175,16 @@ export default function ClosingAuditPanel({
                 <div className="mt-4 space-y-3">
                   {audit.drift_items.length > 0 ? (
                     audit.drift_items.map((item) => (
-                      <div key={`${audit.id}-${item.label}`} className="rounded-[1rem] border border-white/10 bg-black/20 px-4 py-3">
+                      <div key={`${audit.id}-${item.label}`} className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3">
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                          <p className="text-sm font-semibold text-white">{item.label}</p>
+                          <p className="text-sm font-semibold text-[var(--brand-navy)]">{item.label}</p>
                           <span className={item.severity === "block" ? dangerBadgeClassName : warnBadgeClassName}>
                             {item.severity}
                           </span>
                         </div>
-                        <p className="mt-2 text-sm leading-7 text-slate-300">{item.explanation}</p>
+                        <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">{item.explanation}</p>
                         {(item.expected_value || item.observed_value || item.delta_value) ? (
-                          <div className="mt-3 grid gap-2 text-xs uppercase tracking-[0.14em] text-slate-400 sm:grid-cols-3">
+                          <div className="mt-3 grid gap-2 text-xs uppercase tracking-[0.14em] text-[var(--brand-slate)] sm:grid-cols-3">
                             <span>Expected: {item.expected_value ?? "--"}</span>
                             <span>Observed: {item.observed_value ?? "--"}</span>
                             <span>Delta: {item.delta_value ?? "--"}</span>
@@ -193,7 +193,7 @@ export default function ClosingAuditPanel({
                       </div>
                     ))
                   ) : (
-                    <div className="rounded-[1rem] border border-white/10 bg-black/20 px-4 py-3 text-sm text-slate-300">
+                    <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
                       {audit.recommended_action}
                     </div>
                   )}
@@ -218,7 +218,7 @@ function InputField({
 }) {
   return (
     <label className="block space-y-2">
-      <span className="text-sm font-medium text-slate-200">{label}</span>
+      <span className="text-sm font-medium text-[var(--brand-navy)]">{label}</span>
       <input value={value} onChange={(event) => onChange(event.target.value)} className={inputClassName} />
     </label>
   );
@@ -246,11 +246,11 @@ function formatLocalTime(value: string | null) {
 }
 
 const inputClassName =
-  "w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition file:mr-3 file:rounded-full file:border-0 file:bg-[var(--brand-teal)]/20 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]";
+  "w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] transition file:mr-3 file:rounded-full file:border-0 file:bg-[var(--brand-teal)]/15 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-[var(--brand-navy)] focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]";
 
 const safeBadgeClassName =
-  "inline-flex rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em] text-emerald-100";
+  "inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em] text-emerald-700";
 const warnBadgeClassName =
-  "inline-flex rounded-full border border-amber-300/20 bg-amber-300/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em] text-amber-100";
+  "inline-flex rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em] text-amber-800";
 const dangerBadgeClassName =
-  "inline-flex rounded-full border border-rose-300/20 bg-rose-300/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em] text-rose-100";
+  "inline-flex rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em] text-rose-700";

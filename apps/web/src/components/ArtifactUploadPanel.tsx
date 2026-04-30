@@ -85,7 +85,7 @@ export default function ArtifactUploadPanel({
   return (
     <form className="space-y-4" onSubmit={uploadArtifact}>
       <div className="space-y-2">
-        <label className="text-sm font-medium text-slate-300">Attach to conversation</label>
+        <label className="text-sm font-medium text-[var(--brand-navy)]">Attach to conversation</label>
         <select
           value={selectedConversationId}
           onChange={(event) => setSelectedConversationId(event.target.value)}
@@ -101,7 +101,7 @@ export default function ArtifactUploadPanel({
       </div>
 
       <div className="space-y-2">
-        <label className="text-sm font-medium text-slate-300">Quote artifact</label>
+        <label className="text-sm font-medium text-[var(--brand-navy)]">Quote artifact</label>
         <input
           required
           type="file"
@@ -109,23 +109,23 @@ export default function ArtifactUploadPanel({
           onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           className={inputClassName}
         />
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-[var(--brand-slate)]">
           PDF, HTML, EML, and plain-text uploads are stored durably and parsed when a conversation is selected.
         </p>
       </div>
 
-      <label className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-200">
+      <label className="flex items-center gap-3 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-navy)]">
         <input
           type="checkbox"
           checked={parseQuote}
           onChange={(event) => setParseQuote(event.target.checked)}
-          className="h-4 w-4 rounded border-white/20 bg-black/40 text-[var(--brand-teal)]"
+          className="h-4 w-4 rounded border-[var(--border-soft)] bg-white text-[var(--brand-teal)]"
         />
         Parse into a normalized quote when possible
       </label>
 
       {statusMessage ? (
-        <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-300">
+        <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
           {statusMessage}
         </div>
       ) : null}
@@ -133,7 +133,7 @@ export default function ArtifactUploadPanel({
       <button
         type="submit"
         disabled={isUploading || !file}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-[1.2rem] border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/15 px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--brand-teal)]/20 disabled:opacity-50"
+        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
       >
         {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
         {isUploading ? "Uploading..." : "Store artifact"}
@@ -143,7 +143,7 @@ export default function ArtifactUploadPanel({
 }
 
 const inputClassName =
-  "w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition file:mr-3 file:rounded-full file:border-0 file:bg-[var(--brand-teal)]/20 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]";
+  "w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] transition file:mr-3 file:rounded-full file:border-0 file:bg-[var(--brand-teal)]/15 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-[var(--brand-navy)] focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]";
 
 function formatConversationOptionLabel(conversation: ConversationRecord, duplicateRooftopNames: Set<string>) {
   const rooftopName = conversation.dealer?.rooftop_name ?? `Conversation ${conversation.id}`;

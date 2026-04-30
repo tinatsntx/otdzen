@@ -120,16 +120,18 @@ export default function DealerDirectory({
 
   return (
     <div className="grid gap-6 xl:grid-cols-[0.95fr_1.25fr]">
-      <section className="rounded-[1.75rem] border border-white/10 bg-[rgba(15,23,42,0.76)] p-6 backdrop-blur-sm">
+      <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem]">
         <div className="mb-6 flex items-center gap-3">
-          <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
+          <div className="rounded-xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
             <UserPlus className="h-5 w-5" />
           </div>
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">
               Dealer registry
             </p>
-            <h2 className="text-2xl font-semibold text-white">Add fallback dealer route</h2>
+            <h2 className="text-2xl font-semibold text-[var(--brand-navy)]">
+              Add fallback dealer route
+            </h2>
           </div>
         </div>
 
@@ -155,7 +157,7 @@ export default function DealerDirectory({
                 onChange={(value) => setCreateForm((current) => ({ ...current, franchise_brand: value }))}
                 placeholder="Honda"
               />
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[var(--brand-slate)]">
                 Use the OEM make or a close variant like &quot;Honda of Plano&quot;.
               </p>
             </div>
@@ -211,7 +213,7 @@ export default function DealerDirectory({
           />
 
           {statusMessage ? (
-            <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-300">
+            <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
               {statusMessage}
             </div>
           ) : null}
@@ -219,7 +221,7 @@ export default function DealerDirectory({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-[1.2rem] border border-[var(--brand-teal)]/35 bg-[var(--brand-teal)]/15 px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--brand-teal)]/20 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
           >
             <UserPlus className="h-4 w-4" />
             {isSubmitting ? "Saving..." : "Save dealer contact"}
@@ -227,33 +229,35 @@ export default function DealerDirectory({
         </form>
       </section>
 
-      <section className="rounded-[1.75rem] border border-white/10 bg-[rgba(15,23,42,0.76)] p-6 backdrop-blur-sm">
+      <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem]">
         <div className="mb-6 flex items-center gap-3">
-          <div className="rounded-2xl bg-white/5 p-3 text-slate-200">
+          <div className="rounded-xl bg-[#f3f6f9] p-3 text-[var(--brand-navy)]">
             <Store className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--brand-slate)]">
               Routing roster
             </p>
-            <h2 className="text-2xl font-semibold text-white">Live dealer routing</h2>
+            <h2 className="text-2xl font-semibold text-[var(--brand-navy)]">
+              Live dealer routing
+            </h2>
           </div>
         </div>
 
         <div className="space-y-4">
-          <div className="flex flex-wrap gap-2 text-xs uppercase tracking-[0.16em] text-slate-400">
-            <span className="rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1 text-emerald-200">
+          <div className="flex flex-wrap gap-2 text-xs uppercase tracking-[0.16em] text-[var(--brand-slate)]">
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-700">
               {liveDealers.length} live rooftops
             </span>
             {internalDealers.length > 0 ? (
-              <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-slate-300">
+              <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-[var(--brand-slate)]">
                 {internalDealers.length} internal QA record{internalDealers.length === 1 ? "" : "s"}
               </span>
             ) : null}
           </div>
 
           {dealers.length === 0 ? (
-            <div className="rounded-[1.4rem] border border-white/10 bg-black/20 p-6 text-sm text-slate-400">
+            <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-6 text-sm text-[var(--brand-slate)]">
               No dealer routes yet. Add a live rooftop here so website-first sourcing has a domain and a fallback contact route.
             </div>
           ) : (
@@ -268,11 +272,11 @@ export default function DealerDirectory({
               ))}
 
               {internalDealers.length > 0 ? (
-                <details className="rounded-[1.4rem] border border-white/10 bg-black/20 p-5">
-                  <summary className="cursor-pointer text-sm font-semibold uppercase tracking-[0.16em] text-slate-300">
+                <details className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-5">
+                  <summary className="cursor-pointer text-sm font-semibold uppercase tracking-[0.16em] text-[var(--brand-navy)]">
                     Internal QA dealer records
                   </summary>
-                  <p className="mt-3 text-sm leading-7 text-slate-400">
+                  <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
                     Synthetic, test, and QA rooftops stay available for verification, but they are separated from the live roster by default.
                   </p>
                   <div className="mt-4 space-y-4">
@@ -319,7 +323,7 @@ function Field({
 }) {
   return (
     <div className="space-y-2">
-      <label className="text-sm font-medium text-slate-300">{label}</label>
+      <label className="text-sm font-medium text-[var(--brand-navy)]">{label}</label>
       <input
         required={required}
         type={type}
@@ -336,7 +340,7 @@ function Field({
 }
 
 const inputClassName =
-  "w-full rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-white transition focus:border-[var(--brand-teal)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]";
+  "w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[#8a96a8] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]";
 
 function DealerCard({
   dealer,
@@ -350,35 +354,35 @@ function DealerCard({
   internal?: boolean;
 }) {
   return (
-    <article className="rounded-[1.4rem] border border-white/10 bg-black/20 p-5">
+    <article className="rounded-xl border border-[var(--border-soft)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-3">
-            <h3 className="text-lg font-semibold text-white">{dealer.rooftop_name}</h3>
+            <h3 className="text-lg font-semibold text-[var(--brand-navy)]">{dealer.rooftop_name}</h3>
             <span
               className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] ${
                 dealer.active
-                  ? "border-emerald-300/25 bg-emerald-300/10 text-emerald-200"
-                  : "border-rose-400/25 bg-rose-400/10 text-rose-200"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  : "border-rose-200 bg-rose-50 text-rose-700"
               }`}
             >
               {dealer.active ? "Active" : "Paused"}
             </span>
-            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">
+            <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
               {dealer.franchise_brand}
             </span>
             {internal ? (
-              <span className="rounded-full border border-amber-300/20 bg-amber-300/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-amber-100">
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-amber-800">
                 Internal QA
               </span>
             ) : null}
           </div>
-          <p className="mt-2 text-sm text-slate-400">
+          <p className="mt-2 text-sm text-[var(--brand-slate)]">
             {dealer.group_name} | {dealer.city}, {dealer.state}
           </p>
-          <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-slate-300">
+          <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-[var(--brand-slate)]">
             <span className="inline-flex items-center gap-2">
-              <Mail className="h-4 w-4 text-sky-300" />
+              <Mail className="h-4 w-4 text-[var(--brand-teal)]" />
               {dealer.contact_email ? `Fallback email ${dealer.contact_email}` : "No fallback email on file"}
             </span>
             <span>Website {dealer.primary_domain}</span>
@@ -390,9 +394,9 @@ function DealerCard({
           type="button"
           disabled={busy}
           onClick={onToggle}
-          className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10 disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
         >
-          <UserRoundX className="h-4 w-4 text-amber-300" />
+          <UserRoundX className="h-4 w-4 text-amber-600" />
           {dealer.active ? "Pause sourcing" : "Re-enable"}
         </button>
       </div>

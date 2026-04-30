@@ -885,7 +885,7 @@ export default function NewRequestPage() {
                 </div>
               ) : null}
               {buyerSessionStatus === "present" && !modelsLoading && formData.make && modelOptions.length === 0 ? (
-                <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300/15 bg-amber-300/8 px-3 py-2 text-xs text-amber-100">
+                <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                   <span>
                     Live model suggestions are unavailable for this make and year.
                     {showCustomModelInput ? " You are in manual model mode." : " Retry first, or explicitly switch to manual entry."}
@@ -893,7 +893,7 @@ export default function NewRequestPage() {
                   <button
                     type="button"
                     onClick={() => setModelReloadNonce((current) => current + 1)}
-                    className="rounded-full border border-amber-300/30 px-3 py-1 font-medium uppercase tracking-[0.14em] transition hover:border-amber-200/45 hover:text-white"
+                    className="rounded-full border border-amber-200 bg-white px-3 py-1 font-medium uppercase tracking-[0.14em] transition hover:border-amber-300 hover:text-amber-900"
                   >
                     Retry models
                   </button>
@@ -901,7 +901,7 @@ export default function NewRequestPage() {
                     <button
                       type="button"
                       onClick={() => setModelEntryMode("custom")}
-                      className="rounded-full border border-white/15 px-3 py-1 font-medium uppercase tracking-[0.14em] text-slate-100 transition hover:border-white/30 hover:text-white"
+                      className="rounded-full border border-[var(--border-soft)] bg-white px-3 py-1 font-medium uppercase tracking-[0.14em] text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35"
                     >
                       Enter manually
                     </button>
@@ -967,12 +967,12 @@ export default function NewRequestPage() {
                   </div>
                 ) : null}
                 {buyerSessionStatus === "present" && !trimsLoading && formData.model && trimOptions.length === 0 ? (
-                  <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300/15 bg-amber-300/8 px-3 py-2 text-xs text-amber-100">
+                  <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                     <span>Live trim suggestions are unavailable for this make, model, and year. Check the model name or retry.</span>
                     <button
                       type="button"
                       onClick={() => setTrimReloadNonce((current) => current + 1)}
-                      className="rounded-full border border-amber-300/30 px-3 py-1 font-medium uppercase tracking-[0.14em] transition hover:border-amber-200/45 hover:text-white"
+                      className="rounded-full border border-amber-200 bg-white px-3 py-1 font-medium uppercase tracking-[0.14em] transition hover:border-amber-300 hover:text-amber-900"
                     >
                       Retry suggestions
                     </button>
@@ -980,7 +980,7 @@ export default function NewRequestPage() {
                 ) : null}
                 {trimOptions.length > 0 ? (
                   <div className="mt-3">
-                    <p className="mb-2 text-xs uppercase tracking-[0.18em] text-slate-500">Suggested trims</p>
+                    <p className="mb-2 text-xs uppercase tracking-[0.18em] text-[var(--brand-slate)]">Suggested trims</p>
                     <div className="flex max-h-52 flex-wrap gap-2 overflow-y-auto pr-1">
                       {trimOptions.map((option) => {
                         const selected = option === formData.trim;
@@ -995,8 +995,8 @@ export default function NewRequestPage() {
                             }}
                             className={`rounded-full border px-3 py-1.5 text-xs transition ${
                               selected
-                                ? "border-[var(--brand-teal)]/50 bg-[var(--brand-teal)]/16 text-white"
-                                : "border-white/10 bg-black/20 text-slate-300 hover:border-[var(--brand-teal)]/30 hover:text-white"
+                                ? "border-[var(--brand-teal)]/50 bg-[var(--brand-teal)]/12 text-[var(--brand-navy)]"
+                                : "border-[var(--border-soft)] bg-white text-[var(--brand-slate)] hover:border-[var(--brand-teal)]/30 hover:text-[var(--brand-navy)]"
                             }`}
                           >
                             {option}
@@ -1066,7 +1066,7 @@ export default function NewRequestPage() {
               ) : null}
 
               {pricingGuidance?.researched_at ? (
-                <p className="mt-3 text-xs text-slate-400">
+                <p className="mt-3 text-xs text-[var(--brand-slate)]">
                   Researched {formatResearchTimestamp(pricingGuidance.researched_at)}
                 </p>
               ) : null}
@@ -1095,7 +1095,7 @@ export default function NewRequestPage() {
               ) : null}
 
               {pricingGuidance?.rationale.length ? (
-                <ul className="mt-4 space-y-2 text-slate-300">
+                <ul className="mt-4 space-y-2 text-[var(--brand-slate)]">
                   {pricingGuidance.rationale.map((reason) => (
                     <li key={reason}>{reason}</li>
                   ))}
@@ -1119,7 +1119,7 @@ export default function NewRequestPage() {
               ) : null}
 
               {pricingGuidance ? (
-                <p className="mt-4 text-xs text-slate-400">
+                <p className="mt-4 text-xs text-[var(--brand-slate)]">
                   Trim alone does not lock the exact sticker. Drivetrain, paint, and option packages can move both MSRP and discounting unless the guidance is tied to a specific local VIN.
                 </p>
               ) : null}

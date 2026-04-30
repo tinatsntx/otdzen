@@ -207,7 +207,7 @@ export default async function RequestDetailPage({
     <div className="mx-auto max-w-7xl space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000 sm:space-y-8">
       <Link
         href="/app"
-        className="inline-flex items-center text-sm font-medium text-slate-400 transition hover:text-white"
+        className="inline-flex items-center text-sm font-medium text-[var(--brand-slate)] transition hover:text-[var(--brand-navy)]"
       >
         <ArrowLeft className="mr-2 h-4 w-4" />
         Back to Dashboard
@@ -218,19 +218,19 @@ export default async function RequestDetailPage({
           <p className="mb-2 text-xs font-semibold uppercase tracking-[0.26em] text-[var(--brand-teal)]">
             Deal Rescue request
           </p>
-          <h1 className="mb-2 flex items-center gap-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+          <h1 className="mb-2 flex items-center gap-3 text-2xl font-bold tracking-tight text-[var(--brand-navy)] sm:text-3xl">
             <CarFront className="h-7 w-7 text-[var(--brand-teal)] sm:h-8 sm:w-8" />
             {requestLabel}
           </h1>
-          <p className="text-base text-slate-300 sm:text-lg">
-            Target OTD: <span className="text-white">${request.target_otd.toLocaleString()}</span> | Mode:{" "}
-            <span className="capitalize text-white">{request.finance_mode}</span>
+          <p className="text-base text-[var(--brand-slate)] sm:text-lg">
+            Target OTD: <span className="text-[var(--brand-navy)]">${request.target_otd.toLocaleString()}</span> | Mode:{" "}
+            <span className="capitalize text-[var(--brand-navy)]">{request.finance_mode}</span>
           </p>
-          <p className="mt-2 text-sm text-slate-400">
+          <p className="mt-2 text-sm text-[var(--brand-slate)]">
             {formatRequestSearchArea(request) ?? "Search area not set"}
           </p>
           {request.status_note ? (
-            <p className="mt-2 max-w-3xl text-sm text-slate-300">{request.status_note}</p>
+            <p className="mt-2 max-w-3xl text-sm text-[var(--brand-slate)]">{request.status_note}</p>
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-3 md:justify-end">
@@ -241,14 +241,14 @@ export default async function RequestDetailPage({
         </div>
       </header>
 
-      <section className="rounded-[1.5rem] border border-[var(--brand-teal)]/18 bg-[linear-gradient(180deg,rgba(15,23,42,0.9),rgba(10,18,34,0.88))] p-4 shadow-[0_28px_80px_rgba(15,23,42,0.18)] backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6">
+      <section className="rounded-[1.15rem] border border-[rgba(18,181,203,0.2)] bg-[#f7fdfe] p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
         <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-teal)]">
           Next move
         </p>
         {hasLiveQuotes ? (
           <>
-            <h2 className="mt-2 text-xl font-semibold text-white sm:text-2xl">Open the compare board.</h2>
-            <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-300">
+            <h2 className="mt-2 text-xl font-semibold text-[var(--brand-navy)] sm:text-2xl">Open the compare board.</h2>
+            <p className="mt-3 max-w-3xl text-sm leading-7 text-[var(--brand-slate)]">
               {compareTable.length} quote{compareTable.length === 1 ? "" : "s"} are already normalized into clean OTD.
               Compare is now the fastest way to see who is actually winning and whether the current best quote crosses your threshold.
             </p>
@@ -262,7 +262,7 @@ export default async function RequestDetailPage({
               </Link>
               <Link
                 href="#dealer-coverage"
-                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-[var(--brand-teal)]/35 hover:text-white"
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-navy)]"
               >
                 View dealer coverage
               </Link>
@@ -270,8 +270,8 @@ export default async function RequestDetailPage({
           </>
         ) : sourcingActive ? (
           <>
-            <h2 className="mt-2 text-xl font-semibold text-white sm:text-2xl">Watch live dealer coverage first.</h2>
-            <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-300">
+            <h2 className="mt-2 text-xl font-semibold text-[var(--brand-navy)] sm:text-2xl">Watch live dealer coverage first.</h2>
+            <p className="mt-3 max-w-3xl text-sm leading-7 text-[var(--brand-slate)]">
               {visibleCoverageThreadsStarted} dealer thread{visibleCoverageThreadsStarted === 1 ? "" : "s"} and{" "}
               {visibleCoverageAttemptTotal} website check{visibleCoverageAttemptTotal === 1 ? "" : "s"} are already in motion.
               Use coverage to see who has a real path, who still needs website contact discovery, and where fallback outreach is being used.
@@ -286,7 +286,7 @@ export default async function RequestDetailPage({
               </Link>
               <Link
                 href="#compare-board"
-                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-[var(--brand-teal)]/35 hover:text-white"
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-navy)]"
               >
                 Jump to compare status
               </Link>
@@ -294,14 +294,14 @@ export default async function RequestDetailPage({
           </>
         ) : (
           <>
-            <h2 className="mt-2 text-xl font-semibold text-white sm:text-2xl">Restart sourcing before waiting any longer.</h2>
-            <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-300">
+            <h2 className="mt-2 text-xl font-semibold text-[var(--brand-navy)] sm:text-2xl">Restart sourcing before waiting any longer.</h2>
+            <p className="mt-3 max-w-3xl text-sm leading-7 text-[var(--brand-slate)]">
               No usable quote is attached yet and no live sourcing momentum is visible. Run another sourcing pass now, then use dealer coverage below to see whether the request needs a search-area adjustment or another website-first contact attempt.
             </p>
             <div className="mt-4 flex flex-wrap gap-3">
               <Link
                 href="#dealer-coverage"
-                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-[var(--brand-teal)]/35 hover:text-white"
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-navy)]"
               >
                 View dealer coverage
               </Link>
@@ -311,14 +311,14 @@ export default async function RequestDetailPage({
         {shouldShowRestartSourcing ? <RequestBootstrapAction requestId={request.id} compact /> : null}
       </section>
 
-      <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-4 backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6">
+      <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
         <div className="mb-5 flex items-center gap-3">
-          <div className="rounded-2xl bg-white/5 p-3 text-slate-300">
+          <div className="rounded-2xl bg-[#f3f6f9] p-3 text-[var(--brand-slate)]">
             <CarFront className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-xl font-semibold text-white sm:text-2xl">Buyer spec</h2>
-            <p className="text-sm text-slate-400">
+            <h2 className="text-xl font-semibold text-[var(--brand-navy)] sm:text-2xl">Buyer spec</h2>
+            <p className="text-sm text-[var(--brand-slate)]">
               The exact request OTDZEN is carrying into dealer outreach.
             </p>
           </div>
@@ -331,21 +331,21 @@ export default async function RequestDetailPage({
           <Metric label="Drivetrain" value={request.drivetrain || requestIdentity?.drivetrain || "Any"} />
         </div>
         {resolvedMsrpNote ? (
-          <p className="mt-3 text-sm text-slate-400">{resolvedMsrpNote}</p>
+          <p className="mt-3 text-sm text-[var(--brand-slate)]">{resolvedMsrpNote}</p>
         ) : null}
 
         <div className="mt-4 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-          <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Requested preferences</p>
-            <div className="mt-3 space-y-3 text-sm text-slate-300">
+          <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Requested preferences</p>
+            <div className="mt-3 space-y-3 text-sm text-[var(--brand-slate)]">
               <PreferenceRow label="Colors" value={formatRequestList(request.color_preferences)} />
               <PreferenceRow label="Option constraints" value={formatRequestList(request.option_constraints)} />
               <PreferenceRow label="Notes" value={request.notes?.trim() || "None provided"} />
             </div>
           </div>
-          <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Pricing context</p>
-            <div className="mt-3 space-y-3 text-sm text-slate-300">
+          <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Pricing context</p>
+            <div className="mt-3 space-y-3 text-sm text-[var(--brand-slate)]">
               <PreferenceRow label="Search area" value={formatRequestSearchArea(request) ?? "Search area not set"} />
               <PreferenceRow label="Vehicle identity" value={requestIdentity?.trim_label || request.trim || "Not resolved"} />
               <PreferenceRow
@@ -374,14 +374,14 @@ export default async function RequestDetailPage({
       ) : null}
 
       {strategy ? (
-        <section className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-4 backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6">
+        <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
           <div className="mb-5 flex items-center gap-3">
             <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-xl font-semibold text-white sm:text-2xl">Deterministic strategy</h2>
-              <p className="text-sm text-slate-400">
+              <h2 className="text-xl font-semibold text-[var(--brand-navy)] sm:text-2xl">Deterministic strategy</h2>
+              <p className="text-sm text-[var(--brand-slate)]">
                 Benchmark snapshot #{strategy.benchmark_snapshot.id} from {strategy.benchmark_snapshot.sample_size} live quote(s)
               </p>
             </div>
@@ -395,20 +395,20 @@ export default async function RequestDetailPage({
           </div>
 
           <div className="mt-5 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="rounded-[1.4rem] border border-white/10 bg-white/5 p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Strategy notes</p>
-              <div className="mt-3 space-y-2 text-sm leading-7 text-slate-300">
+            <div className="rounded-[1.4rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7a8697]">Strategy notes</p>
+              <div className="mt-3 space-y-2 text-sm leading-7 text-[var(--brand-slate)]">
                 {strategy.explanation.map((line) => (
                   <p key={line}>{line}</p>
                 ))}
               </div>
             </div>
-            <div className="rounded-[1.4rem] border border-white/10 bg-white/5 p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Current floor</p>
-              <p className="mt-3 text-3xl font-semibold text-white">
+            <div className="rounded-[1.4rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7a8697]">Current floor</p>
+              <p className="mt-3 text-3xl font-semibold text-[var(--brand-navy)]">
                 {strategy.current_best_clean_otd ? formatMoney(strategy.current_best_clean_otd) : "Pending"}
               </p>
-              <p className="mt-2 text-sm text-slate-400">
+              <p className="mt-2 text-sm text-[var(--brand-slate)]">
                 Best clean OTD across the rescued quote set.
               </p>
             </div>
@@ -424,30 +424,30 @@ export default async function RequestDetailPage({
         <div className="space-y-8">
           <section
             id="compare-board"
-            className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.8)] p-4 backdrop-blur-sm sm:rounded-[1.8rem] sm:p-6"
+            className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6"
           >
             <div className="mb-5 flex items-center gap-3">
-              <div className="rounded-2xl bg-white/5 p-3 text-slate-300">
+              <div className="rounded-2xl bg-[#f3f6f9] p-3 text-[var(--brand-slate)]">
                 <Scale className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-xl font-semibold text-white sm:text-2xl">Compare table</h2>
-                <p className="text-sm text-slate-400">
+                <h2 className="text-xl font-semibold text-[var(--brand-navy)] sm:text-2xl">Compare table</h2>
+                <p className="text-sm text-[var(--brand-slate)]">
                   Quotes are ranked on clean OTD after stripping suspicious add-ons.
                 </p>
               </div>
             </div>
 
             {compareTable.length === 0 ? (
-              <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-6 text-sm text-slate-500">
+              <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-6 text-sm text-[#7a8697]">
                 {request.status_note ?? "Awaiting dealer quotes or uploaded artifacts."}
               </div>
             ) : (
-              <div className="overflow-hidden rounded-[1.3rem] border border-white/10">
+              <div className="overflow-hidden rounded-[1.3rem] border border-[var(--border-soft)]">
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left">
                     <thead>
-                      <tr className="border-b border-white/10 bg-black/25 text-xs uppercase tracking-[0.18em] text-slate-400">
+                      <tr className="border-b border-[var(--border-soft)] bg-[#f8fafc] text-xs uppercase tracking-[0.18em] text-[var(--brand-slate)]">
                         <th className="px-4 py-3 font-medium">Dealer</th>
                         <th className="px-4 py-3 text-right font-medium">Quoted OTD</th>
                         <th className="px-4 py-3 text-right font-medium">Clean OTD</th>
@@ -455,21 +455,21 @@ export default async function RequestDetailPage({
                         <th className="px-4 py-3 text-right font-medium">Vs target</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/5 text-sm">
+                    <tbody className="divide-y divide-[var(--border-soft)] text-sm">
                       {compareTable.map((row, index) => (
-                        <tr key={row.quote_id} className={index === 0 ? "bg-white/[0.03]" : ""}>
+                        <tr key={row.quote_id} className={index === 0 ? "bg-[#f8fafc]" : ""}>
                           <td className="px-4 py-4">
-                            <p className="font-medium text-white">{row.dealer_name}</p>
-                            <p className="mt-1 text-xs text-slate-500">
+                            <p className="font-medium text-[var(--brand-navy)]">{row.dealer_name}</p>
+                            <p className="mt-1 text-xs text-[#7a8697]">
                               {row.has_suspicious_fees ? "Suspicious fees flagged" : "Clean fee profile"}
                             </p>
                           </td>
-                          <td className="px-4 py-4 text-right text-slate-300">{formatMoney(row.quoted_otd)}</td>
-                          <td className="px-4 py-4 text-right font-semibold text-white">{formatMoney(row.clean_otd)}</td>
-                          <td className={`px-4 py-4 text-right ${row.has_suspicious_fees ? "text-amber-300" : "text-emerald-300"}`}>
+                          <td className="px-4 py-4 text-right text-[var(--brand-slate)]">{formatMoney(row.quoted_otd)}</td>
+                          <td className="px-4 py-4 text-right font-semibold text-[var(--brand-navy)]">{formatMoney(row.clean_otd)}</td>
+                          <td className={`px-4 py-4 text-right ${row.has_suspicious_fees ? "text-amber-700" : "text-emerald-700"}`}>
                             {row.suspicious_fees_total > 0 ? formatMoney(row.suspicious_fees_total) : "Clear"}
                           </td>
-                          <td className={`px-4 py-4 text-right ${row.delta_to_target <= 0 ? "text-emerald-300" : "text-amber-300"}`}>
+                          <td className={`px-4 py-4 text-right ${row.delta_to_target <= 0 ? "text-emerald-700" : "text-amber-700"}`}>
                             {row.delta_to_target <= 0 ? "" : "+"}
                             {formatMoney(Math.abs(row.delta_to_target))}
                           </td>
@@ -484,20 +484,20 @@ export default async function RequestDetailPage({
 
           <section className="space-y-6">
             <h2 className="flex items-center gap-2 text-xl font-semibold sm:text-2xl">
-              <MessagesSquare className="h-6 w-6 text-slate-400" />
+              <MessagesSquare className="h-6 w-6 text-[var(--brand-slate)]" />
               Dealer threads
             </h2>
 
             {hiddenConversationCount > 0 ? (
-              <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-400">
+              <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
                 Hidden {hiddenConversationCount} internal QA thread{hiddenConversationCount === 1 ? "" : "s"} from the live request view.
               </div>
             ) : null}
 
             {visibleConversations.length === 0 ? (
-              <div className="rounded-[1.5rem] border border-white/10 bg-[rgba(15,23,42,0.78)] p-8 text-center backdrop-blur-sm">
-                <p className="text-slate-300">No dealer threads yet.</p>
-                <p className="mt-2 text-sm text-slate-500">
+              <div className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-8 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:rounded-[1.35rem]">
+                <p className="text-[var(--brand-slate)]">No dealer threads yet.</p>
+                <p className="mt-2 text-sm text-[#7a8697]">
                   {request.status_note ?? "Create matching dealers or upload quote artifacts to populate the rescue flow."}
                 </p>
               </div>
@@ -509,19 +509,19 @@ export default async function RequestDetailPage({
                 return (
                   <div
                     key={conversation.id}
-                    className="overflow-hidden rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.78)] backdrop-blur-sm sm:rounded-[1.5rem]"
+                    className="overflow-hidden rounded-[1.15rem] border border-[var(--border-soft)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:rounded-[1.35rem]"
                   >
-                    <div className="flex flex-col gap-3 border-b border-white/5 bg-white/[0.02] p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-3 border-b border-[var(--border-soft)] bg-[#f8fafc] p-4 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex flex-col">
-                        <h4 className="text-lg font-semibold text-white">
+                        <h4 className="text-lg font-semibold text-[var(--brand-navy)]">
                           {formatConversationHeading(conversation, duplicateName)}
                         </h4>
-                        <span className="break-words text-sm text-slate-500">
+                        <span className="break-words text-sm text-[#7a8697]">
                           {conversation.dealer?.city}, {conversation.dealer?.state}
                           {conversation.dealer?.primary_domain ? ` • ${conversation.dealer.primary_domain}` : ""}
                         </span>
                         {duplicateName && target ? (
-                          <span className="mt-2 text-xs font-medium uppercase tracking-[0.14em] text-slate-400">
+                          <span className="mt-2 text-xs font-medium uppercase tracking-[0.14em] text-[var(--brand-slate)]">
                             Alternate route for the same rooftop
                           </span>
                         ) : null}
@@ -544,21 +544,21 @@ export default async function RequestDetailPage({
                       <div className="text-left sm:text-right">
                         {latestQuote ? (
                           <>
-                            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Latest clean OTD</p>
-                            <p className="text-xl font-semibold text-white">
+                            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Latest clean OTD</p>
+                            <p className="text-xl font-semibold text-[var(--brand-navy)]">
                               {formatMoney(latestQuote.clean_out_the_door_total)}
                             </p>
                           </>
                         ) : (
-                          <span className="text-sm italic text-slate-400">Awaiting quote</span>
+                          <span className="text-sm italic text-[var(--brand-slate)]">Awaiting quote</span>
                         )}
                       </div>
                     </div>
 
                     <div className="space-y-6 p-4 sm:p-6">
                       {conversation.dealer_tags.length > 0 ? (
-                        <div className="rounded-[1.2rem] border border-white/10 bg-black/20 p-4">
-                          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Conversation tags</p>
+                        <div className="rounded-[1.2rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+                          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Conversation tags</p>
                           <div className="mt-3 flex flex-wrap gap-2">
                             {conversation.dealer_tags.map((tag) => (
                               <span key={tag.id} className={dealerTagBadgeClassName(tag.category, tag.auto_applied)}>
@@ -570,7 +570,7 @@ export default async function RequestDetailPage({
                       ) : null}
 
                       {latestQuote ? (
-                        <div className="grid gap-3 rounded-[1.2rem] border border-white/10 bg-white/[0.03] p-4 md:grid-cols-4">
+                        <div className="grid gap-3 rounded-[1.2rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4 md:grid-cols-4">
                           <Metric label="Vehicle" value={formatMoney(latestQuote.vehicle_price)} />
                           <Metric label="Quoted OTD" value={formatMoney(latestQuote.out_the_door_total)} />
                           <Metric label="Clean OTD" value={formatMoney(latestQuote.clean_out_the_door_total)} />
@@ -585,7 +585,7 @@ export default async function RequestDetailPage({
                             message.direction === "outbound" ? "items-end" : "items-start"
                           }`}
                         >
-                          <p className="mb-1 px-1 text-xs text-slate-500">
+                          <p className="mb-1 px-1 text-xs text-[#7a8697]">
                             {message.direction === "outbound"
                               ? "OTDZEN Agent"
                               : `${conversation.dealer?.rooftop_name ?? "Dealer"} Sales`}
@@ -594,14 +594,14 @@ export default async function RequestDetailPage({
                             className={`max-w-full rounded-2xl p-4 sm:max-w-[88%] ${
                               message.direction === "outbound"
                                 ? "rounded-tr-sm border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/12 text-slate-100"
-                                : "rounded-tl-sm border border-white/5 bg-white/5 text-slate-300"
+                                : "rounded-tl-sm border border-[var(--border-soft)] bg-[#f3f6f9] text-[var(--brand-slate)]"
                             }`}
                           >
-                            <p className="mb-2 border-b border-white/10 pb-2 text-sm font-medium">
+                            <p className="mb-2 border-b border-[var(--border-soft)] pb-2 text-sm font-medium">
                               {message.subject}
                             </p>
                             <p className="whitespace-pre-wrap text-sm">{message.body_text}</p>
-                            <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-slate-400">
+                            <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-[var(--brand-slate)]">
                               <span>
                                 {message.direction === "outbound" ? (
                                   <LocalTimestamp value={message.sent_at} fallback="Unknown time" />
@@ -636,10 +636,10 @@ export default async function RequestDetailPage({
                                 {message.attachments.map((attachment) => (
                                   <div
                                     key={attachment.id}
-                                    className="rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-xs text-slate-300"
+                                    className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2 text-xs text-[var(--brand-slate)]"
                                   >
-                                    <p className="font-medium text-white">{attachment.filename}</p>
-                                    <p className="mt-1 text-slate-400">
+                                    <p className="font-medium text-[var(--brand-navy)]">{attachment.filename}</p>
+                                    <p className="mt-1 text-[var(--brand-slate)]">
                                       {attachment.content_type} | {formatKilobytes(attachment.size_bytes)}
                                     </p>
                                   </div>
@@ -648,14 +648,14 @@ export default async function RequestDetailPage({
                             ) : null}
 
                             {message.delivery_events.length > 0 ? (
-                              <div className="mt-3 space-y-2 rounded-2xl border border-white/10 bg-black/20 p-3">
-                                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                              <div className="mt-3 space-y-2 rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+                                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">
                                   Delivery timeline
                                 </p>
                                 {message.delivery_events.map((event) => (
-                                  <div key={event.id} className="flex items-center justify-between gap-3 text-xs text-slate-300">
+                                  <div key={event.id} className="flex items-center justify-between gap-3 text-xs text-[var(--brand-slate)]">
                                     <span>{formatDeliveryStatusLabel(event.event_type)}</span>
-                                    <span className="text-slate-500">
+                                    <span className="text-[#7a8697]">
                                       <LocalTimestamp value={event.occurred_at ?? event.created_at} fallback="Unknown time" />
                                     </span>
                                   </div>
@@ -689,15 +689,15 @@ export default async function RequestDetailPage({
           {messagingHealth ? (
             <section
               id="dealer-coverage"
-              className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5"
+              className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-5"
             >
               <div className="mb-4 flex items-center gap-3">
                 <div className="rounded-2xl bg-sky-300/10 p-3 text-sky-300">
                   <ShieldCheck className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-semibold text-white">Messaging diagnostics</h3>
-                  <p className="text-sm text-slate-400">
+                  <h3 className="text-lg font-semibold text-[var(--brand-navy)]">Messaging diagnostics</h3>
+                  <p className="text-sm text-[var(--brand-slate)]">
                     Webhook, reply-routing, and IMAP fallback status for the current environment.
                   </p>
                 </div>
@@ -711,25 +711,25 @@ export default async function RequestDetailPage({
                 <Metric label="Queued outbound" value={messagingHealth.unsent_outbound_count.toString()} />
               </div>
 
-              <div className="mt-4 space-y-2 text-sm text-slate-400">
-                <p>Last inbound: <span className="text-slate-200"><LocalTimestamp value={messagingHealth.last_inbound_received_at} fallback="Unknown time" /></span></p>
-                <p>Last delivery event: <span className="text-slate-200"><LocalTimestamp value={messagingHealth.last_delivery_event_at} fallback="Unknown time" /></span></p>
-                <p>Last IMAP sync: <span className="text-slate-200"><LocalTimestamp value={messagingHealth.last_imap_sync_at} fallback="Unknown time" /></span></p>
+              <div className="mt-4 space-y-2 text-sm text-[var(--brand-slate)]">
+                <p>Last inbound: <span className="text-[var(--brand-navy)]"><LocalTimestamp value={messagingHealth.last_inbound_received_at} fallback="Unknown time" /></span></p>
+                <p>Last delivery event: <span className="text-[var(--brand-navy)]"><LocalTimestamp value={messagingHealth.last_delivery_event_at} fallback="Unknown time" /></span></p>
+                <p>Last IMAP sync: <span className="text-[var(--brand-navy)]"><LocalTimestamp value={messagingHealth.last_imap_sync_at} fallback="Unknown time" /></span></p>
                 {messagingHealth.imap_ingest_enabled && messagingHealth.imap_poll_seconds ? (
-                  <p>IMAP polling cadence: <span className="text-slate-200">{messagingHealth.imap_poll_seconds}s</span></p>
+                  <p>IMAP polling cadence: <span className="text-[var(--brand-navy)]">{messagingHealth.imap_poll_seconds}s</span></p>
                 ) : null}
               </div>
             </section>
           ) : null}
 
-            <section className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5">
+            <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-5">
             <div className="mb-4 flex items-center gap-3">
               <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
                 <MessagesSquare className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-white">Dealer coverage</h3>
-                <p className="text-sm text-slate-400">
+                <h3 className="text-lg font-semibold text-[var(--brand-navy)]">Dealer coverage</h3>
+                <p className="text-sm text-[var(--brand-slate)]">
                   Exact units, preferred local-market coverage, and live outreach status.
                 </p>
               </div>
@@ -751,13 +751,13 @@ export default async function RequestDetailPage({
                 </div>
 
                 {hiddenCoverageDealerCount > 0 ? (
-                  <p className="mt-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-400">
+                  <p className="mt-4 rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
                     Hidden {hiddenCoverageDealerCount} internal QA dealer route{hiddenCoverageDealerCount === 1 ? "" : "s"} from live coverage.
                   </p>
                 ) : null}
 
                 {coverage.search_expanded ? (
-                  <p className="mt-4 rounded-2xl border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-sm text-amber-100">
+                  <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-100">
                     No matching dealers were found inside the current preferred coverage, so sourcing expanded to the wider dealer set.
                   </p>
                 ) : null}
@@ -770,21 +770,21 @@ export default async function RequestDetailPage({
 
                 <div className="mt-4 space-y-3">
                   {visibleCoverageDealers.length === 0 ? (
-                    <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-slate-500">
+                    <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-4 text-sm text-[#7a8697]">
                       No eligible dealer coverage is available for this request yet.
                     </div>
                   ) : (
                     visibleCoverageDealers.map((entry) => (
-                      <article key={entry.dealer.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
+                      <article key={entry.dealer.id} className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <p className="text-sm font-semibold text-white">{entry.dealer.rooftop_name}</p>
-                            <p className="mt-1 text-xs text-slate-400">
+                            <p className="text-sm font-semibold text-[var(--brand-navy)]">{entry.dealer.rooftop_name}</p>
+                            <p className="mt-1 text-xs text-[var(--brand-slate)]">
                               {entry.dealer.city}, {entry.dealer.state}
                               {entry.within_search_area ? " | Preferred coverage" : " | Expanded coverage"}
                               {formatDealerDistance(entry.approximate_distance_miles)}
                             </p>
-                            <p className="mt-1 text-xs text-slate-500">
+                            <p className="mt-1 text-xs text-[#7a8697]">
                               {entry.contact_email_available
                                 ? `Stored fallback email ${entry.dealer.contact_email || "on file"}`
                                 : "No fallback email on file yet"}
@@ -798,16 +798,16 @@ export default async function RequestDetailPage({
                         {entry.inventory_units.length > 0 ? (
                           <div className="mt-3 space-y-2">
                             {entry.inventory_units.map((unit) => (
-                              <div key={unit.id} className="rounded-2xl border border-[var(--brand-teal)]/15 bg-black/20 p-3">
-                                <p className="text-sm font-medium text-white">
+                              <div key={unit.id} className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+                                <p className="text-sm font-medium text-[var(--brand-navy)]">
                                   {unit.year_range} {unit.make} {unit.model} {unit.trim}
                                 </p>
-                                <p className="mt-1 text-xs text-slate-400">
+                                <p className="mt-1 text-xs text-[var(--brand-slate)]">
                                   {unit.vin ? `VIN ${unit.vin}` : "VIN not shown"}
                                   {unit.stock_number ? ` | Stock ${unit.stock_number}` : ""}
                                   {unit.drivetrain ? ` | ${unit.drivetrain}` : ""}
                                 </p>
-                                <p className="mt-2 text-xs text-slate-300">
+                                <p className="mt-2 text-xs text-[var(--brand-slate)]">
                                   Asking {formatMoney(unit.advertised_price)} | MSRP {formatMoney(unit.msrp)}
                                 </p>
                                 {unit.listing_url ? (
@@ -826,14 +826,14 @@ export default async function RequestDetailPage({
                         ) : null}
 
                         {entry.status_reason ? (
-                          <p className="mt-3 text-xs leading-6 text-slate-400">{entry.status_reason}</p>
+                          <p className="mt-3 text-xs leading-6 text-[var(--brand-slate)]">{entry.status_reason}</p>
                         ) : null}
 
                         {(entry.contact_discovery_status ||
                           entry.contact_discovery_attempt_count > 0 ||
                           entry.outreach_status.startsWith("contact_discovery_")) ? (
-                          <div className="mt-3 rounded-2xl border border-white/10 bg-black/20 px-3 py-3 text-xs leading-6 text-slate-300">
-                            <p className="font-semibold uppercase tracking-[0.14em] text-slate-400">Website contact discovery</p>
+                          <div className="mt-3 rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-3 text-xs leading-6 text-[var(--brand-slate)]">
+                            <p className="font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">Website contact discovery</p>
                             <div className="mt-2 flex flex-wrap gap-2">
                               <span className={threadMetaBadgeClassName("strategy")}>
                                 {formatContactDiscoveryStatusLabel(
@@ -848,17 +848,17 @@ export default async function RequestDetailPage({
                               ) : null}
                             </div>
                             {entry.contact_discovery_last_attempt_at ? (
-                              <p className="mt-1 text-slate-500">
+                              <p className="mt-1 text-[#7a8697]">
                                 Last attempt <LocalTimestamp value={entry.contact_discovery_last_attempt_at} fallback="Unknown time" />
                               </p>
                             ) : null}
                             {describeContactDiscoveryProgress(entry) ? (
-                              <p className="mt-2 text-slate-300">{describeContactDiscoveryProgress(entry)}</p>
+                              <p className="mt-2 text-[var(--brand-slate)]">{describeContactDiscoveryProgress(entry)}</p>
                             ) : null}
                           </div>
                         ) : null}
 
-                        <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-500">
+                        <div className="mt-3 flex flex-wrap gap-3 text-xs text-[#7a8697]">
                           {entry.latest_sent_at ? <span>Last sent <LocalTimestamp value={entry.latest_sent_at} fallback="Unknown time" /></span> : null}
                           {entry.last_activity_at ? <span>Last activity <LocalTimestamp value={entry.last_activity_at} fallback="Unknown time" /></span> : null}
                           {entry.quote_count > 0 ? <span>{entry.quote_count} quote(s)</span> : null}
@@ -873,33 +873,33 @@ export default async function RequestDetailPage({
                 </div>
               </>
             ) : (
-              <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-slate-500">
+              <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-4 text-sm text-[#7a8697]">
                 Dealer coverage is unavailable right now.
               </div>
             )}
           </section>
 
-            <section className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5">
+            <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-5">
             <div className="mb-4 flex items-center gap-3">
-              <div className="rounded-2xl bg-emerald-300/10 p-3 text-emerald-300">
+              <div className="rounded-2xl bg-emerald-300/10 p-3 text-emerald-700">
                 <Fingerprint className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-white">Request activity</h3>
-                <p className="text-sm text-slate-400">
+                <h3 className="text-lg font-semibold text-[var(--brand-navy)]">Request activity</h3>
+                <p className="text-sm text-[var(--brand-slate)]">
                   The live sourcing and outreach timeline for this request.
                 </p>
               </div>
             </div>
 
             {hiddenActivityCount > 0 ? (
-              <div className="mb-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-400">
+              <div className="mb-4 rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
                 Hidden {hiddenActivityCount} low-signal system event{hiddenActivityCount === 1 ? "" : "s"} so the request timeline stays readable.
               </div>
             ) : null}
 
             {visibleActivity.length === 0 ? (
-              <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-slate-500">
+              <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-4 text-sm text-[#7a8697]">
                 No request activity has been recorded yet.
               </div>
             ) : (
@@ -909,25 +909,25 @@ export default async function RequestDetailPage({
                   const keyFacts = buildAuditKeyFacts(event);
 
                   return (
-                  <article key={event.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
+                  <article key={event.id} className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
-                        <p className="text-sm font-semibold text-white">{formatAuditEventLabel(event.event_type)}</p>
-                        <p className="mt-1 text-xs text-slate-400">
+                        <p className="text-sm font-semibold text-[var(--brand-navy)]">{formatAuditEventLabel(event.event_type)}</p>
+                        <p className="mt-1 text-xs text-[var(--brand-slate)]">
                           {event.actor_label} | {event.entity_type} #{event.entity_id}
                         </p>
                       </div>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-[#7a8697]">
                         <LocalTimestamp value={event.created_at} fallback="Unknown time" />
                       </p>
                     </div>
-                    {summary ? <p className="mt-3 text-sm leading-7 text-slate-300">{summary}</p> : null}
+                    {summary ? <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">{summary}</p> : null}
                     {keyFacts.length > 0 ? (
                       <div className="mt-3 flex flex-wrap gap-2">
                         {keyFacts.map((fact) => (
                           <span
                             key={fact}
-                            className="rounded-full border border-white/10 bg-black/20 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.12em] text-slate-300"
+                            className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--brand-slate)]"
                           >
                             {fact}
                           </span>
@@ -935,8 +935,8 @@ export default async function RequestDetailPage({
                       </div>
                     ) : null}
                     {Object.keys(event.payload_json ?? {}).length > 0 ? (
-                      <details className="mt-3 rounded-2xl border border-white/5 bg-black/20 p-3 text-[11px] leading-6 text-slate-300">
-                        <summary className="cursor-pointer text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
+                      <details className="mt-3 rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-3 text-[11px] leading-6 text-[var(--brand-slate)]">
+                        <summary className="cursor-pointer text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">
                           Technical payload
                         </summary>
                         <pre className="mt-3 overflow-x-auto">
@@ -968,14 +968,14 @@ function ArtifactSection({
   hiddenArtifactCount: number;
 }) {
   return (
-    <section className="rounded-[1.35rem] border border-white/10 bg-[rgba(15,23,42,0.84)] p-4 shadow-lg backdrop-blur-sm sm:rounded-[1.5rem] sm:p-5">
+    <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-5">
       <div className="mb-4 flex items-center gap-3">
         <div className="rounded-2xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
           <FileStack className="h-5 w-5" />
         </div>
         <div>
-          <h3 className="text-lg font-semibold text-white">Artifacts</h3>
-          <p className="text-sm text-slate-400">
+          <h3 className="text-lg font-semibold text-[var(--brand-navy)]">Artifacts</h3>
+          <p className="text-sm text-[var(--brand-slate)]">
             Upload dealer PDFs, email exports, or text quotes directly alongside the dealer thread they belong to.
           </p>
         </div>
@@ -985,37 +985,37 @@ function ArtifactSection({
 
       <div className="mt-5 space-y-3">
         {hiddenArtifactCount > 0 ? (
-          <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-400">
+          <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
             Hidden {hiddenArtifactCount} internal QA artifact{hiddenArtifactCount === 1 ? "" : "s"} from the live request view.
           </div>
         ) : null}
         {artifacts.length === 0 ? (
-          <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-slate-500">
+          <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-4 text-sm text-[#7a8697]">
             No uploaded artifacts yet.
           </div>
         ) : (
           artifacts.map((artifact) => (
             <div
               key={artifact.id}
-              className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4"
+              className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-4"
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                  <p className="text-sm font-medium text-white">{artifact.filename}</p>
-                  <p className="mt-1 text-xs text-slate-400">
+                  <p className="text-sm font-medium text-[var(--brand-navy)]">{artifact.filename}</p>
+                  <p className="mt-1 text-xs text-[var(--brand-slate)]">
                     {(artifact.size_bytes / 1024).toFixed(1)} KB | {artifact.content_type}
                   </p>
                 </div>
-                <span className="rounded-full border border-white/10 bg-black/20 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-slate-300">
+                <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--brand-slate)]">
                   {artifact.quote_ids.length > 0 ? `Quote ${artifact.quote_ids[0]}` : "Stored"}
                 </span>
               </div>
               {artifact.extracted_text ? (
-                <p className="mt-3 line-clamp-5 whitespace-pre-wrap text-xs leading-6 text-slate-400">
+                <p className="mt-3 line-clamp-5 whitespace-pre-wrap text-xs leading-6 text-[var(--brand-slate)]">
                   {artifact.extracted_text}
                 </p>
               ) : (
-                <p className="mt-3 text-xs text-slate-500">
+                <p className="mt-3 text-xs text-[#7a8697]">
                   No extractable text was found in this artifact.
                 </p>
               )}
@@ -1030,26 +1030,26 @@ function ArtifactSection({
 function PreferenceRow({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">{label}</p>
-      <p className="mt-1 leading-7 text-slate-300">{value}</p>
+      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#7a8697]">{label}</p>
+      <p className="mt-1 leading-7 text-[var(--brand-slate)]">{value}</p>
     </div>
   );
 }
 
 function MetricCard({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
-      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{label}</p>
-      <p className="mt-2 text-base font-semibold text-white sm:text-lg">{value}</p>
+    <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">{label}</p>
+      <p className="mt-2 text-base font-semibold text-[var(--brand-navy)] sm:text-lg">{value}</p>
     </div>
   );
 }
 
 function Metric({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3">
-      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{label}</p>
-      <p className="mt-2 text-sm font-semibold text-white sm:text-base">{value}</p>
+    <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">{label}</p>
+      <p className="mt-2 text-sm font-semibold text-[var(--brand-navy)] sm:text-base">{value}</p>
     </div>
   );
 }
@@ -1186,21 +1186,21 @@ function StrategyDetailsDisclosure({
         ];
 
   return (
-    <details className="group mt-5 overflow-hidden rounded-[1.4rem] border border-white/10 bg-black/20">
+    <details className="group mt-5 overflow-hidden rounded-[1.4rem] border border-[var(--border-soft)] bg-[#f8fafc]">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-4 marker:hidden">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Strategy details</p>
-          <p className="mt-2 text-sm text-slate-300">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7a8697]">Strategy details</p>
+          <p className="mt-2 text-sm text-[var(--brand-slate)]">
             Open the benchmark basis, threshold math, and counter reasoning behind this deterministic strategy.
           </p>
         </div>
-        <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200">
+        <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1.5 text-xs font-medium text-[var(--brand-navy)]">
           Show details
           <ChevronDown className="h-4 w-4 transition group-open:rotate-180" />
         </span>
       </summary>
 
-      <div className="border-t border-white/10 px-4 py-4">
+      <div className="border-t border-[var(--border-soft)] px-4 py-4">
         <div className="grid gap-3 md:grid-cols-4">
           <MetricCard label="Mode" value={strategyModeLabel} />
           <MetricCard label="Basis" value={basisLabel} />
@@ -1267,9 +1267,9 @@ function StrategyDetailsDisclosure({
 
 function StrategyDetailCard({ title, lines }: { title: string; lines: string[] }) {
   return (
-    <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
-      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">{title}</p>
-      <div className="mt-3 space-y-2 text-sm leading-7 text-slate-300">
+    <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7a8697]">{title}</p>
+      <div className="mt-3 space-y-2 text-sm leading-7 text-[var(--brand-slate)]">
         {lines.map((line) => (
           <p key={line}>{line}</p>
         ))}
@@ -1280,10 +1280,10 @@ function StrategyDetailCard({ title, lines }: { title: string; lines: string[] }
 
 function StrategyFact({ label, value, note }: { label: string; value: string; note: string }) {
   return (
-    <div className="rounded-[1.3rem] border border-white/10 bg-white/5 p-4">
-      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">{label}</p>
-      <p className="mt-2 text-lg font-semibold text-white">{value}</p>
-      <p className="mt-2 text-sm leading-6 text-slate-400">{note}</p>
+    <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7a8697]">{label}</p>
+      <p className="mt-2 text-lg font-semibold text-[var(--brand-navy)]">{value}</p>
+      <p className="mt-2 text-sm leading-6 text-[var(--brand-slate)]">{note}</p>
     </div>
   );
 }
@@ -1662,7 +1662,7 @@ function threadMetaBadgeClassName(kind: "channel" | "strategy" | "target") {
   const palette: Record<string, string> = {
     channel: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     strategy: "border-sky-300/20 bg-sky-300/10 text-sky-100",
-    target: "border-white/10 bg-black/20 text-slate-300",
+    target: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
   };
   return `${base} ${palette[kind]}`;
 }
@@ -1692,20 +1692,20 @@ function coverageStatusClassName(value: string) {
   const base = "inline-flex rounded-full border px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em]";
   const palette: Record<string, string> = {
     inventory_verified: "border-sky-300/20 bg-sky-300/10 text-sky-200",
-    not_contacted: "border-white/10 bg-black/20 text-slate-300",
-    queued_for_send: "border-amber-300/20 bg-amber-300/10 text-amber-100",
-    auto_retry: "border-rose-300/20 bg-rose-300/10 text-rose-100",
+    not_contacted: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
+    queued_for_send: "border-amber-200 bg-amber-50 text-amber-100",
+    auto_retry: "border-rose-200 bg-rose-50 text-rose-100",
     awaiting_reply: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
-    dealer_replied: "border-emerald-300/20 bg-emerald-300/10 text-emerald-200",
-    quote_received: "border-emerald-300/20 bg-emerald-300/10 text-emerald-200",
-    thread_started: "border-white/10 bg-black/20 text-slate-300",
-    contact_discovery_queued: "border-slate-300/15 bg-black/20 text-slate-300",
-    contact_discovery_needed: "border-slate-300/15 bg-black/20 text-slate-300",
+    dealer_replied: "border-emerald-200 bg-emerald-50 text-emerald-200",
+    quote_received: "border-emerald-200 bg-emerald-50 text-emerald-200",
+    thread_started: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
+    contact_discovery_queued: "border-slate-300/15 bg-[#f8fafc] text-[var(--brand-slate)]",
+    contact_discovery_needed: "border-slate-300/15 bg-[#f8fafc] text-[var(--brand-slate)]",
     contact_discovery_running: "border-sky-300/20 bg-sky-300/10 text-sky-200",
     contact_discovery_engaged: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     contact_discovery_completed: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
-    contact_discovery_fallback_ready: "border-amber-300/20 bg-amber-300/10 text-amber-100",
-    contact_discovery_blocked: "border-rose-300/20 bg-rose-300/10 text-rose-100",
+    contact_discovery_fallback_ready: "border-amber-200 bg-amber-50 text-amber-100",
+    contact_discovery_blocked: "border-rose-200 bg-rose-50 text-rose-100",
   };
   return `${base} ${palette[value] ?? palette.thread_started}`;
 }
@@ -1806,14 +1806,14 @@ function formatDealerTagLabel(boardSquare: string | null, tag: string) {
 function dealerTagBadgeClassName(category: string | null, autoApplied: boolean) {
   const base = "inline-flex rounded-full border px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em]";
   const palette: Record<string, string> = {
-    add_on_pressure: "border-rose-300/20 bg-rose-300/10 text-rose-100",
-    quote_quality: "border-amber-300/20 bg-amber-300/10 text-amber-100",
+    add_on_pressure: "border-rose-200 bg-rose-50 text-rose-100",
+    quote_quality: "border-amber-200 bg-amber-50 text-amber-100",
     channel_push: "border-sky-300/20 bg-sky-300/10 text-sky-100",
     anchoring: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     identity: "border-fuchsia-300/20 bg-fuchsia-300/10 text-fuchsia-100",
     routing: "border-indigo-300/20 bg-indigo-300/10 text-indigo-100",
-    qualification: "border-emerald-300/20 bg-emerald-300/10 text-emerald-100",
-    friction: "border-white/10 bg-white/5 text-slate-300",
+    qualification: "border-emerald-200 bg-emerald-50 text-emerald-100",
+    friction: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
   };
   const emphasis = autoApplied ? "" : " opacity-70";
   return `${base} ${palette[category ?? ""] ?? palette.friction}${emphasis}`;
@@ -1823,29 +1823,29 @@ function statusBadgeClassName(value: string, kind: "delivery" | "parse") {
   const base = "inline-flex rounded-full border px-2.5 py-1";
   if (kind === "parse") {
     const parsePalette: Record<string, string> = {
-      parsed: "border-emerald-300/20 bg-emerald-300/10 text-emerald-100",
+      parsed: "border-emerald-200 bg-emerald-50 text-emerald-100",
       queued: "border-sky-300/20 bg-sky-300/10 text-sky-100",
-      needs_clarification: "border-amber-300/20 bg-amber-300/10 text-amber-100",
-      skipped: "border-white/10 bg-white/5 text-slate-300",
+      needs_clarification: "border-amber-200 bg-amber-50 text-amber-100",
+      skipped: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
     };
     return `${base} ${parsePalette[value] ?? parsePalette.skipped}`;
   }
 
   const deliveryPalette: Record<string, string> = {
-    draft: "border-amber-300/20 bg-amber-300/10 text-amber-100",
+    draft: "border-amber-200 bg-amber-50 text-amber-100",
     queued: "border-sky-300/20 bg-sky-300/10 text-sky-100",
     processed: "border-sky-300/20 bg-sky-300/10 text-sky-100",
-    delivered: "border-emerald-300/20 bg-emerald-300/10 text-emerald-100",
-    send_failed: "border-rose-300/20 bg-rose-300/10 text-rose-100",
-    approval_required: "border-amber-300/20 bg-amber-300/10 text-amber-100",
-    blocked: "border-rose-300/20 bg-rose-300/10 text-rose-100",
+    delivered: "border-emerald-200 bg-emerald-50 text-emerald-100",
+    send_failed: "border-rose-200 bg-rose-50 text-rose-100",
+    approval_required: "border-amber-200 bg-amber-50 text-amber-100",
+    blocked: "border-rose-200 bg-rose-50 text-rose-100",
     opened: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     clicked: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
-    deferred: "border-amber-300/20 bg-amber-300/10 text-amber-100",
-    bounced: "border-rose-300/20 bg-rose-300/10 text-rose-100",
-    dropped: "border-rose-300/20 bg-rose-300/10 text-rose-100",
-    spam_reported: "border-rose-300/20 bg-rose-300/10 text-rose-100",
-    received: "border-white/10 bg-white/5 text-slate-300",
+    deferred: "border-amber-200 bg-amber-50 text-amber-100",
+    bounced: "border-rose-200 bg-rose-50 text-rose-100",
+    dropped: "border-rose-200 bg-rose-50 text-rose-100",
+    spam_reported: "border-rose-200 bg-rose-50 text-rose-100",
+    received: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
   };
   return `${base} ${deliveryPalette[value] ?? deliveryPalette.received}`;
 }

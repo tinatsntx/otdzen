@@ -6,11 +6,11 @@ type SurfacePadding = "sm" | "md" | "lg";
 
 const toneClassName: Record<SurfaceTone, string> = {
   default:
-    "border-[var(--border-soft)] bg-white shadow-[0_24px_60px_rgba(15,23,42,0.08)]",
+    "border-[var(--border-soft)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]",
   muted:
-    "border-[var(--border-soft)] bg-[var(--surface-muted)] shadow-[0_20px_44px_rgba(15,23,42,0.05)]",
+    "border-[var(--border-soft)] bg-[#f8fafc] shadow-none",
   accent:
-    "border-[rgba(18,181,203,0.18)] bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(234,246,248,0.98))] shadow-[0_24px_60px_rgba(15,23,42,0.08)]",
+    "border-[rgba(18,181,203,0.2)] bg-[#f7fdfe] shadow-[0_1px_2px_rgba(15,23,42,0.05)]",
   plain: "border-transparent bg-transparent shadow-none",
 };
 
@@ -32,7 +32,7 @@ export function Surface({
   return (
     <div
       className={cn(
-        "rounded-[1.75rem] border",
+        "rounded-[1.15rem] border sm:rounded-[1.35rem]",
         toneClassName[tone],
         paddingClassName[padding],
         className,
