@@ -157,17 +157,43 @@ services:
       - key: TWILIO_CONVERSATION_RELAY_ENABLED
         value: "true"
       - key: TWILIO_CONVERSATION_RELAY_WS_URL
-        value: wss://api.otdzen.app/twilio/voice/relay
+        value: wss://api.otdzen.app/ws/twilio/conversation-relay
       - key: TWILIO_CONVERSATION_RELAY_TTS_PROVIDER
-        value: ElevenLabs
+        value: Google
       - key: TWILIO_CONVERSATION_RELAY_VOICE_ID
-        sync: false
+        value: en-US-Chirp3-HD-Aoede
       - key: TWILIO_CONVERSATION_RELAY_LANGUAGE
         value: en-US
       - key: TWILIO_CONVERSATION_RELAY_TRANSCRIPTION_PROVIDER
-        value: Google
+        value: Deepgram
       - key: TWILIO_CONVERSATION_RELAY_SPEECH_MODEL
-        value: telephony
+        value: nova-3-general
+      - key: VOICE_AGENT_ENABLED
+        value: "true"
+      - key: VOICE_LANGUAGE
+        value: en-US
+      - key: VOICE_TTS_PROVIDER
+        value: Google
+      - key: VOICE_TTS_VOICE
+        value: en-US-Chirp3-HD-Aoede
+      - key: VOICE_TRANSCRIPTION_PROVIDER
+        value: Deepgram
+      - key: VOICE_SPEECH_MODEL
+        value: nova-3-general
+      - key: VOICE_WELCOME_GREETING
+        value: Hi, thanks for calling. How can I help?
+      - key: VOICE_ENABLE_TRANSCRIPT_LOGGING
+        value: "false"
+      - key: VOICE_LIVE_HANDOFF_KEYWORDS
+        value: agent,human,representative
+      - key: VOICE_MAX_REPLY_CHARS
+        value: "1200"
+      - key: VOICE_FIRST_TOKEN_TIMEOUT_MS
+        value: "3000"
+      - key: VOICE_TOTAL_REPLY_TIMEOUT_MS
+        value: "15000"
+      - key: VOICE_SAY_PREVIEW_VOICE
+        value: Google.en-US-Chirp3-HD-Aoede
       - key: OTDZEN_AI_VOICE_MAX_TURNS
         value: "6"
       - key: OTDZEN_AI_VOICE_MAX_CALL_SECONDS
