@@ -238,7 +238,8 @@ When IMAP fallback is enabled, the API starts a background polling loop on start
 - Masked SMS uses self-managed number bindings from `TWILIO_MASKED_NUMBER_POOL`; no Twilio Proxy dependency is required.
 - Twilio inbound SMS is now handled on `/twilio/sms/inbound`, with fallback on `/twilio/sms/fallback` and status callbacks on `/twilio/sms/status`.
 - Twilio inbound voice is now handled on `/twilio/voice/inbound`, with fallback on `/twilio/voice/fallback` and call status callbacks on `/twilio/voice/status`.
-- Outbound AI voice contact acquisition is operator-started on `POST /api/admin/voice/calls`, stores each attempt in `voice_call_attempts`, places the call from `TWILIO_VOICE_NUMBER`, and uses `/twilio/voice/outbound/twiml` plus `wss://api.otdzen.app/twilio/voice/relay` for ConversationRelay.
+- Inbound AI voice is available on `POST /voice/ai`, with ConversationRelay action callbacks on `POST /voice/conversation-relay/action` and a scripted generative-voice preview on `POST /voice/say-preview`.
+- Outbound AI voice contact acquisition is operator-started on `POST /api/admin/voice/calls`, stores each attempt in `voice_call_attempts`, places the call from `TWILIO_VOICE_NUMBER`, and uses `/twilio/voice/outbound/twiml` plus the shared ConversationRelay WebSocket for contact capture.
 - The outbound voice agent is constrained to contact acquisition only: disclose automation, ask for internet sales or quote-desk email, capture optional name/VIN/stock/follow-up channel, and stop immediately on no-call instructions. It does not negotiate, quote numbers, or send cold SMS.
 - All Twilio webhook routes validate `X-Twilio-Signature` when `TWILIO_VALIDATE_SIGNATURE=true`.
 - ConversationRelay WebSocket handshakes also validate `X-Twilio-Signature` when validation is enabled.
@@ -277,8 +278,10 @@ Voice:
   - method: `POST`
 - Async AMD callback: `https://api.otdzen.app/twilio/voice/amd`
   - method: `POST`
-- ConversationRelay WebSocket: `wss://api.otdzen.app/twilio/voice/relay`
-- Configure ConversationRelay with `ttsProvider=ElevenLabs`, an ElevenLabs voice ID in `TWILIO_CONVERSATION_RELAY_VOICE_ID`, `language=en-US`, `transcriptionProvider=Google`, and `speechModel=telephony`.
+- ConversationRelay WebSocket: `wss://api.otdzen.app/ws/twilio/conversation-relay`
+  - Legacy route still accepted: `wss://api.otdzen.app/twilio/voice/relay`
+- Configure ConversationRelay with `ttsProvider=Google`, raw voice ID `en-US-Chirp3-HD-Aoede` in `TWILIO_CONVERSATION_RELAY_VOICE_ID` or `VOICE_TTS_VOICE`, `language=en-US`, `transcriptionProvider=Deepgram`, and `speechModel=nova-3-general`.
+- Enable Twilio's Predictive and Generative AI/ML Features Addendum before using ConversationRelay or generative voices.
 - A2P registration is separate from voice calling. Complete A2P only for SMS delivery.
 
 Recommended production env values:
@@ -295,12 +298,15 @@ Recommended production env values:
 - `TWILIO_VOICE_AMD_ASYNC=true`
 - `TWILIO_VOICE_AMD_CALLBACK_URL=https://api.otdzen.app/twilio/voice/amd`
 - `TWILIO_CONVERSATION_RELAY_ENABLED=true`
-- `TWILIO_CONVERSATION_RELAY_WS_URL=wss://api.otdzen.app/twilio/voice/relay`
-- `TWILIO_CONVERSATION_RELAY_TTS_PROVIDER=ElevenLabs`
-- `TWILIO_CONVERSATION_RELAY_VOICE_ID=<ElevenLabs voice ID>`
+- `TWILIO_CONVERSATION_RELAY_WS_URL=wss://api.otdzen.app/ws/twilio/conversation-relay`
+- `TWILIO_CONVERSATION_RELAY_TTS_PROVIDER=Google`
+- `TWILIO_CONVERSATION_RELAY_VOICE_ID=en-US-Chirp3-HD-Aoede`
 - `TWILIO_CONVERSATION_RELAY_LANGUAGE=en-US`
-- `TWILIO_CONVERSATION_RELAY_TRANSCRIPTION_PROVIDER=Google`
-- `TWILIO_CONVERSATION_RELAY_SPEECH_MODEL=telephony`
+- `TWILIO_CONVERSATION_RELAY_TRANSCRIPTION_PROVIDER=Deepgram`
+- `TWILIO_CONVERSATION_RELAY_SPEECH_MODEL=nova-3-general`
+- `VOICE_AGENT_ENABLED=true`
+- `VOICE_WELCOME_GREETING=Hi, thanks for calling. How can I help?`
+- `VOICE_SAY_PREVIEW_VOICE=Google.en-US-Chirp3-HD-Aoede`
 - `OTDZEN_AI_VOICE_MAX_TURNS=6`
 - `OTDZEN_AI_VOICE_MAX_CALL_SECONDS=120`
 - `OTDZEN_AI_VOICE_DISCLOSURE=Hi, this is an automated buying assistant with OTDZEN calling on behalf of a shopper.`
@@ -364,6 +370,20 @@ curl -X POST http://127.0.0.1:8000/twilio/voice/inbound \
   --data-urlencode "From=+15554441212" \
   --data-urlencode "To=+15551230001" \
   --data-urlencode "CallStatus=ringing"
+```
+
+ConversationRelay TwiML and generative `<Say>` preview smoke tests:
+
+```bash
+curl -X POST http://127.0.0.1:8000/voice/ai \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "CallSid=CALOCALAI1" \
+  --data-urlencode "CallStatus=ringing"
+
+curl -X POST http://127.0.0.1:8000/voice/say-preview \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "CallSid=CALOCALSAY1" \
+  --data-urlencode "text=Hi, this is an OTDZEN generative voice preview."
 ```
 
 For end-to-end signature validation in local development, expose the API through a public HTTPS URL and point `TWILIO_WEBHOOK_BASE_URL` at that exact URL.
@@ -433,10 +453,14 @@ Production worker rollout:
 - `POST /twilio/voice/inbound`
 - `POST /twilio/voice/fallback`
 - `POST /twilio/voice/status`
+- `POST /voice/ai`
+- `POST /voice/conversation-relay/action`
+- `POST /voice/say-preview`
 - `POST /twilio/voice/outbound/twiml`
 - `POST /twilio/voice/outbound/action`
 - `POST /twilio/voice/amd`
 - `WebSocket /twilio/voice/relay`
+- `WebSocket /ws/twilio/conversation-relay`
 - `POST /api/admin/voice/calls`
 - `GET /api/admin/voice/calls`
 - `GET /api/admin/voice/calls/:id`

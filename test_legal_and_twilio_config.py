@@ -29,8 +29,8 @@ def test_legal_routes_and_trust_surfaces_are_discoverable():
     legal_document = (REPO_ROOT / "apps/web/src/components/LegalDocument.tsx").read_text(encoding="utf-8")
     trust = (REPO_ROOT / "apps/web/src/app/trust/page.tsx").read_text(encoding="utf-8")
 
-    assert 'canonical: "/privacy-policy"' in privacy_page
-    assert 'canonical: "/terms-and-conditions"' in terms_page
+    assert 'path: "/privacy-policy"' in privacy_page
+    assert 'path: "/terms-and-conditions"' in terms_page
     for source in (footer, trust):
         assert 'href="/privacy-policy"' in source
         assert 'href="/terms-and-conditions"' in source

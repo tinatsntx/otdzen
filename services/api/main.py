@@ -186,15 +186,18 @@ from services.messaging.twilio_gateway import (
     twilio_webhook_base_url,
     validate_webhook_request,
     validate_websocket_request,
+    voice_ai_response_xml,
     voice_fallback_response_xml,
     voice_inbound_response_xml,
     voice_outbound_fallback_response_xml,
     voice_outbound_relay_response_xml,
+    voice_say_preview_response_xml,
 )
 from services.messaging.voice_agent import (
     VoiceRelaySession,
     extract_voice_structured_result,
     normalize_voice_phone,
+    stream_inbound_voice_reply,
     stream_voice_reply,
     voice_business_hours_open,
     voice_cooldown_seconds,
@@ -6127,8 +6130,8 @@ async def request_payload_from_form_or_json(request: Request) -> dict[str, Any]:
     return payload
 
 
-def twiml_xml_response(xml_text: str) -> Response:
-    return Response(content=xml_text, media_type="application/xml")
+def twiml_xml_response(xml_text: str, *, media_type: str = "application/xml") -> Response:
+    return Response(content=xml_text, media_type=media_type)
 
 
 def extract_twilio_media(payload: dict[str, Any]) -> list[dict[str, str | None]]:
@@ -6926,6 +6929,122 @@ async def cancel_admin_voice_call(
     return serialize_voice_call_attempt(attempt)
 
 
+def conversation_relay_action_metadata(payload: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "call_sid": str(payload.get("CallSid") or "").strip() or None,
+        "session_id": str(payload.get("SessionId") or payload.get("SessionSid") or "").strip() or None,
+        "session_status": str(payload.get("SessionStatus") or "").strip() or None,
+        "call_status": str(payload.get("CallStatus") or "").strip() or None,
+        "error_code": str(payload.get("ErrorCode") or "").strip() or None,
+        "error_message": str(payload.get("ErrorMessage") or "").strip() or None,
+        "duration": str(payload.get("SessionDuration") or payload.get("CallDuration") or "").strip() or None,
+    }
+
+
+def conversation_relay_handoff_reason(payload: dict[str, Any]) -> str | None:
+    raw_handoff_data = str(payload.get("HandoffData") or "").strip()
+    if not raw_handoff_data:
+        return None
+    try:
+        handoff_data = json.loads(raw_handoff_data)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(handoff_data, dict):
+        return None
+    reason = str(handoff_data.get("reasonCode") or handoff_data.get("reason") or "").strip()
+    return reason or None
+
+
+@app.post("/voice/ai")
+@app.post("/twilio/voice/ai")
+async def process_twilio_voice_ai(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    call_sid = str(payload.get("CallSid") or "").strip() or None
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="twilio_voice.ai_twiml",
+        entity_type="twilio_voice_call",
+        entity_id=call_sid or "unknown",
+        payload={
+            **conversation_relay_action_metadata(payload),
+            "request_url": public_webhook_url(request),
+        },
+    )
+    await db.commit()
+    return twiml_xml_response(voice_ai_response_xml(call_sid=call_sid), media_type="text/xml")
+
+
+@app.post("/voice/conversation-relay/action")
+@app.post("/twilio/voice/conversation-relay/action")
+async def process_twilio_voice_conversation_relay_action(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    call_sid = str(payload.get("CallSid") or "").strip() or None
+    handoff_reason = conversation_relay_handoff_reason(payload)
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="twilio_voice.conversation_relay_action",
+        entity_type="twilio_voice_call",
+        entity_id=call_sid or "unknown",
+        payload={
+            **conversation_relay_action_metadata(payload),
+            "handoff_reason": handoff_reason,
+            "request_url": public_webhook_url(request),
+        },
+    )
+    await db.commit()
+    if handoff_reason and "live" in handoff_reason.lower():
+        return twiml_xml_response(
+            voice_outbound_fallback_response_xml(
+                "A live phone handoff is not configured on this line. Please text this number or email quotes at otdzen dot com."
+            ),
+            media_type="text/xml",
+        )
+    return twiml_xml_response(voice_outbound_fallback_response_xml("The voice session has ended."), media_type="text/xml")
+
+
+@app.post("/voice/say-preview")
+@app.post("/twilio/voice/say-preview")
+async def process_twilio_voice_say_preview(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    call_sid = str(payload.get("CallSid") or "").strip() or None
+    preview_text = str(
+        payload.get("text")
+        or payload.get("Text")
+        or payload.get("message")
+        or payload.get("Message")
+        or ""
+    ).strip()
+    preview_voice = str(payload.get("voice") or payload.get("Voice") or "").strip() or None
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="twilio_voice.say_preview",
+        entity_type="twilio_voice_call",
+        entity_id=call_sid or "unknown",
+        payload={
+            "call_sid": call_sid,
+            "voice": preview_voice,
+            "request_url": public_webhook_url(request),
+        },
+    )
+    await db.commit()
+    return twiml_xml_response(voice_say_preview_response_xml(preview_text or None, voice=preview_voice), media_type="text/xml")
+
+
 @app.post("/twilio/voice/outbound/twiml")
 async def process_twilio_voice_outbound_twiml(
     request: Request,
@@ -7121,6 +7240,7 @@ async def process_twilio_voice_status(
     return {"status": "processed", "call_sid": call_sid or None, "call_status": call_status or None}
 
 
+@app.websocket("/ws/twilio/conversation-relay")
 @app.websocket("/twilio/voice/relay")
 async def process_twilio_voice_relay(websocket: WebSocket) -> None:
     raw_attempt_id = str(websocket.query_params.get("attempt_id") or "").strip()
@@ -7136,8 +7256,12 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
     session = VoiceRelaySession(attempt_id=attempt_id)
     session_key = voice_call_attempt_key(attempt_id, None)
     _voice_relay_sessions[session_key] = session
+    active_response_task: asyncio.Task[None] | None = None
+    send_lock = asyncio.Lock()
 
     async def persist_session(*, terminal: bool = False) -> None:
+        if session.is_general_voice_agent and session.attempt_id is None:
+            return
         if session.attempt_id is None and not session.call_sid:
             return
         async with AsyncSessionLocal() as db:
@@ -7168,6 +7292,92 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
                 attempt.status = "in-progress" if attempt.status in {"created", "queued", "initiated", "ringing"} else attempt.status
             await db.commit()
 
+    async def send_relay_json(payload: dict[str, Any]) -> None:
+        async with send_lock:
+            await websocket.send_json(payload)
+
+    async def cancel_active_response() -> None:
+        nonlocal active_response_task
+        if active_response_task is None or active_response_task.done():
+            active_response_task = None
+            return
+        active_response_task.cancel()
+        try:
+            await active_response_task
+        except asyncio.CancelledError:
+            pass
+        finally:
+            active_response_task = None
+
+    async def send_text_stream(caller_text: str) -> None:
+        try:
+            session.interrupted = False
+            stream = (
+                stream_inbound_voice_reply(session, caller_text)
+                if session.is_general_voice_agent
+                else stream_voice_reply(session, caller_text)
+            )
+            async for token, _is_last in stream:
+                if session.interrupted:
+                    return
+                await send_relay_json(
+                    {
+                        "type": "text",
+                        "token": token,
+                        "last": False,
+                        "interruptible": True,
+                        "preemptible": True,
+                        "lang": "en-US",
+                    }
+                )
+            if not session.interrupted:
+                await send_relay_json(
+                    {
+                        "type": "text",
+                        "token": "",
+                        "last": True,
+                        "interruptible": True,
+                        "preemptible": True,
+                        "lang": "en-US",
+                    }
+                )
+            await persist_session(terminal=session.objective_complete)
+            if session.objective_complete:
+                # Keep handoffData metadata-only. Twilio does not treat this field as sensitive-data safe storage.
+                await send_relay_json(
+                    {
+                        "type": "end",
+                        "handoffData": json.dumps(
+                            {
+                                "reasonCode": session.handoff_reason
+                                or session.latest_result.call_result
+                                or "voice-session-complete",
+                                "attempt_id": session.attempt_id,
+                                "do_not_call": session.latest_result.do_not_call,
+                            }
+                        ),
+                    }
+                )
+        except asyncio.CancelledError:
+            raise
+
+    async def send_live_handoff_end(reason: str) -> None:
+        session.request_handoff(reason)
+        await persist_session(terminal=True)
+        # Keep handoffData metadata-only. Do not include transcripts, phone numbers, PCI, PHI, or other PII.
+        await send_relay_json(
+            {
+                "type": "end",
+                "handoffData": json.dumps(
+                    {
+                        "reasonCode": "live-agent-requested",
+                        "trigger": reason,
+                        "attempt_id": session.attempt_id,
+                    }
+                ),
+            }
+        )
+
     try:
         while True:
             message = await websocket.receive_json()
@@ -7182,42 +7392,32 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
                 _voice_relay_sessions[session_key] = session
                 await persist_session()
             elif message_type == "prompt":
+                if message.get("last") is False:
+                    continue
                 caller_text = str(message.get("voicePrompt") or message.get("prompt") or "").strip()
                 if not caller_text:
                     continue
-                async for token, is_last in stream_voice_reply(session, caller_text):
-                    await websocket.send_json(
-                        {
-                            "type": "text",
-                            "token": token,
-                            "last": is_last,
-                            "interruptible": True,
-                            "preemptible": True,
-                            "lang": "en-US",
-                        }
-                    )
-                await persist_session(terminal=session.objective_complete)
-                if session.objective_complete:
-                    await websocket.send_json(
-                        {
-                            "type": "end",
-                            "handoffData": json.dumps(
-                                {
-                                    "reasonCode": session.latest_result.call_result,
-                                    "attempt_id": session.attempt_id,
-                                    "contact_email": session.latest_result.contact_email,
-                                    "do_not_call": session.latest_result.do_not_call,
-                                }
-                            ),
-                        }
-                    )
+                await cancel_active_response()
+                if session.is_general_voice_agent and session.live_handoff_requested_by_text(caller_text):
+                    await send_live_handoff_end("keyword")
+                    continue
+                active_response_task = asyncio.create_task(send_text_stream(caller_text))
             elif message_type == "interrupt":
                 session.append_interrupt(message)
+                await cancel_active_response()
                 await persist_session()
+            elif message_type == "dtmf":
+                digit = session.append_dtmf(message)
+                await cancel_active_response()
+                if digit == "0":
+                    await send_live_handoff_end("dtmf-0")
+                else:
+                    await persist_session()
             elif message_type == "error":
                 session.append_error(message)
+                await cancel_active_response()
                 await persist_session(terminal=True)
-                await websocket.send_json(
+                await send_relay_json(
                     {
                         "type": "end",
                         "handoffData": json.dumps({"reasonCode": "relay_error", "attempt_id": session.attempt_id}),
@@ -7227,8 +7427,10 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
                 session.transcript.append(f"relay_unknown: {message_type or 'unknown'}")
                 await persist_session()
     except WebSocketDisconnect:
+        await cancel_active_response()
         await persist_session(terminal=True)
     finally:
+        await cancel_active_response()
         for key, value in list(_voice_relay_sessions.items()):
             if value is session:
                 _voice_relay_sessions.pop(key, None)

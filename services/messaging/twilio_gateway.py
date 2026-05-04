@@ -21,6 +21,14 @@ def _env_flag(name: str, *, default: bool) -> bool:
     return raw_value in {"1", "true", "yes", "on"}
 
 
+def _env_first(*names: str, default: str = "") -> str:
+    for name in names:
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    return default
+
+
 def twilio_account_sid() -> str:
     return os.getenv("TWILIO_ACCOUNT_SID", "").strip()
 
@@ -78,27 +86,50 @@ def twilio_voice_record_calls() -> bool:
 
 
 def conversation_relay_enabled() -> bool:
+    if os.getenv("VOICE_AGENT_ENABLED", "").strip():
+        return _env_flag("VOICE_AGENT_ENABLED", default=True)
     return _env_flag("TWILIO_CONVERSATION_RELAY_ENABLED", default=True)
 
 
 def conversation_relay_tts_provider() -> str:
-    return os.getenv("TWILIO_CONVERSATION_RELAY_TTS_PROVIDER", "ElevenLabs").strip() or "ElevenLabs"
+    return _env_first("VOICE_TTS_PROVIDER", "TWILIO_CONVERSATION_RELAY_TTS_PROVIDER", default="Google")
 
 
 def conversation_relay_voice_id() -> str:
-    return os.getenv("TWILIO_CONVERSATION_RELAY_VOICE_ID", "").strip()
+    provider = conversation_relay_tts_provider()
+    default_voice = "Joanna-Generative" if provider.lower() == "amazon" else "en-US-Chirp3-HD-Aoede"
+    voice_id = _env_first("VOICE_TTS_VOICE", "TWILIO_CONVERSATION_RELAY_VOICE_ID", default=default_voice)
+    return _raw_conversation_relay_voice_id(voice_id)
 
 
 def conversation_relay_language() -> str:
-    return os.getenv("TWILIO_CONVERSATION_RELAY_LANGUAGE", "en-US").strip() or "en-US"
+    return _env_first("VOICE_LANGUAGE", "TWILIO_CONVERSATION_RELAY_LANGUAGE", default="en-US")
 
 
 def conversation_relay_transcription_provider() -> str:
-    return os.getenv("TWILIO_CONVERSATION_RELAY_TRANSCRIPTION_PROVIDER", "Google").strip() or "Google"
+    return _env_first("VOICE_TRANSCRIPTION_PROVIDER", "TWILIO_CONVERSATION_RELAY_TRANSCRIPTION_PROVIDER", default="Deepgram")
 
 
 def conversation_relay_speech_model() -> str:
-    return os.getenv("TWILIO_CONVERSATION_RELAY_SPEECH_MODEL", "telephony").strip() or "telephony"
+    return _env_first("VOICE_SPEECH_MODEL", "TWILIO_CONVERSATION_RELAY_SPEECH_MODEL", default="nova-3-general")
+
+
+def voice_welcome_greeting() -> str:
+    return _env_first(
+        "VOICE_WELCOME_GREETING",
+        default="Hi, thanks for calling OTDZEN. How can I help?",
+    )
+
+
+def voice_say_preview_voice() -> str:
+    configured = _env_first("VOICE_SAY_PREVIEW_VOICE", "TWILIO_SAY_PREVIEW_VOICE")
+    if configured:
+        return configured
+    provider = conversation_relay_tts_provider()
+    voice_id = conversation_relay_voice_id()
+    if provider.lower() == "amazon":
+        return _provider_prefixed_say_voice(voice_id or "Joanna-Generative", provider="Amazon")
+    return _provider_prefixed_say_voice(voice_id or "en-US-Chirp3-HD-Aoede", provider="Google")
 
 
 def voice_agent_disclosure() -> str:
@@ -146,14 +177,14 @@ def twilio_voice_twiml_url(*, attempt_id: int | None = None) -> str:
 
 
 def conversation_relay_ws_url(*, attempt_id: int | None = None, call_sid: str | None = None) -> str:
-    configured = os.getenv("TWILIO_CONVERSATION_RELAY_WS_URL", "").strip()
+    configured = _env_first("CONVERSATION_RELAY_WSS_URL", "TWILIO_CONVERSATION_RELAY_WS_URL")
     if configured:
         base_url = configured
     else:
         webhook_base = twilio_webhook_base_url() or "https://api.otdzen.app"
         split = urlsplit(webhook_base)
         scheme = "wss" if split.scheme == "https" else "ws"
-        base_url = urlunsplit((scheme, split.netloc, "/twilio/voice/relay", "", ""))
+        base_url = urlunsplit((scheme, split.netloc, "/ws/twilio/conversation-relay", "", ""))
     return _append_query(base_url, {"attempt_id": attempt_id, "call_sid": call_sid})
 
 
@@ -204,6 +235,38 @@ def messaging_response_xml(body_text: str | None = None) -> str:
     return str(response)
 
 
+def _raw_conversation_relay_voice_id(voice_id: str) -> str:
+    for prefix in ("Google.", "Polly.", "Amazon."):
+        if voice_id.startswith(prefix):
+            return voice_id[len(prefix) :]
+    return voice_id
+
+
+def _provider_prefixed_say_voice(voice_id: str, *, provider: str) -> str:
+    if voice_id.startswith(("Google.", "Polly.")):
+        return voice_id
+    if provider.lower() == "amazon":
+        return f"Polly.{voice_id}"
+    return f"Google.{voice_id}"
+
+
+def _conversation_relay_attributes(*, websocket_url: str, welcome_greeting: str) -> dict[str, str]:
+    relay_attributes = {
+        "url": websocket_url,
+        "welcomeGreeting": welcome_greeting,
+        "welcomeGreetingInterruptible": "any",
+        "language": conversation_relay_language(),
+        "ttsProvider": conversation_relay_tts_provider(),
+        "voice": conversation_relay_voice_id(),
+        "transcriptionProvider": conversation_relay_transcription_provider(),
+        "speechModel": conversation_relay_speech_model(),
+        "interruptible": "any",
+        "dtmfDetection": "true",
+        "preemptible": "true",
+    }
+    return {key: value for key, value in relay_attributes.items() if value}
+
+
 def voice_inbound_response_xml() -> str:
     response = VoiceResponse()
     response.say(
@@ -212,6 +275,42 @@ def voice_inbound_response_xml() -> str:
         voice="alice",
     )
     response.hangup()
+    return str(response)
+
+
+def voice_ai_response_xml(*, call_sid: str | None = None, source: str = "voice-ai") -> str:
+    if not conversation_relay_enabled():
+        return voice_outbound_fallback_response_xml("The voice assistant is disabled.")
+
+    websocket_url = conversation_relay_ws_url(call_sid=call_sid)
+    if not websocket_url.lower().startswith("wss://"):
+        return voice_outbound_fallback_response_xml("The voice relay is not configured for a secure websocket.")
+
+    response = ET.Element("Response")
+    connect = ET.SubElement(response, "Connect", {"action": twilio_voice_ai_action_url()})
+    relay = ET.SubElement(
+        connect,
+        "ConversationRelay",
+        _conversation_relay_attributes(websocket_url=websocket_url, welcome_greeting=voice_welcome_greeting()),
+    )
+    ET.SubElement(relay, "Parameter", {"name": "source", "value": source})
+    if call_sid:
+        ET.SubElement(relay, "Parameter", {"name": "call_sid", "value": call_sid})
+    return ET.tostring(response, encoding="unicode", short_empty_elements=True)
+
+
+def voice_say_preview_response_xml(
+    text: str | None = None,
+    *,
+    voice: str | None = None,
+    language: str | None = None,
+) -> str:
+    response = VoiceResponse()
+    response.say(
+        text or "Hi, this is an OTDZEN generative voice preview.",
+        voice=voice or voice_say_preview_voice(),
+        language=language or conversation_relay_language(),
+    )
     return str(response)
 
 
@@ -245,26 +344,23 @@ def voice_outbound_relay_response_xml(*, attempt_id: int | None = None, call_sid
 
     response = ET.Element("Response")
     connect = ET.SubElement(response, "Connect", {"action": twilio_voice_outbound_action_url(attempt_id=attempt_id)})
-    relay_attributes = {
-        "url": websocket_url,
-        "welcomeGreeting": voice_agent_disclosure(),
-        "welcomeGreetingInterruptible": "speech",
-        "language": conversation_relay_language(),
-        "ttsProvider": conversation_relay_tts_provider(),
-        "transcriptionProvider": conversation_relay_transcription_provider(),
-        "speechModel": conversation_relay_speech_model(),
-        "interruptible": "speech",
-        "preemptible": "true",
-    }
-    voice_id = conversation_relay_voice_id()
-    if voice_id:
-        relay_attributes["voice"] = voice_id
-    relay = ET.SubElement(connect, "ConversationRelay", relay_attributes)
+    relay = ET.SubElement(
+        connect,
+        "ConversationRelay",
+        _conversation_relay_attributes(websocket_url=websocket_url, welcome_greeting=voice_agent_disclosure()),
+    )
     if attempt_id is not None:
         ET.SubElement(relay, "Parameter", {"name": "attempt_id", "value": str(attempt_id)})
     if call_sid:
         ET.SubElement(relay, "Parameter", {"name": "call_sid", "value": call_sid})
     return ET.tostring(response, encoding="unicode", short_empty_elements=True)
+
+
+def twilio_voice_ai_action_url() -> str:
+    base = twilio_webhook_base_url()
+    if not base:
+        return "/voice/conversation-relay/action"
+    return f"{base}/voice/conversation-relay/action"
 
 
 def twilio_voice_outbound_action_url(*, attempt_id: int | None = None) -> str:

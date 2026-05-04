@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -6,6 +7,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 from twilio.request_validator import RequestValidator
 
+from services.messaging import twilio_gateway
 from packages.core.enums import ConversationChannel, ConversationState, FinanceMode, MessageDirection, RequestStatus
 from packages.db.database import Base, get_db
 from packages.db.models import (
@@ -115,6 +117,118 @@ def _configure_voice_env(monkeypatch) -> None:
     monkeypatch.setenv("TWILIO_CONVERSATION_RELAY_TTS_PROVIDER", "ElevenLabs")
     monkeypatch.setenv("TWILIO_CONVERSATION_RELAY_TRANSCRIPTION_PROVIDER", "Google")
     monkeypatch.setenv("TWILIO_CONVERSATION_RELAY_SPEECH_MODEL", "telephony")
+
+
+def _configure_google_voice_env(monkeypatch) -> None:
+    monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+    monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "false")
+    monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.app")
+    monkeypatch.setenv("VOICE_AGENT_ENABLED", "true")
+    monkeypatch.setenv("CONVERSATION_RELAY_WSS_URL", "wss://api.otdzen.app/ws/twilio/conversation-relay")
+    monkeypatch.setenv("VOICE_LANGUAGE", "en-US")
+    monkeypatch.setenv("VOICE_TTS_PROVIDER", "Google")
+    monkeypatch.setenv("VOICE_TTS_VOICE", "en-US-Chirp3-HD-Aoede")
+    monkeypatch.setenv("VOICE_TRANSCRIPTION_PROVIDER", "Deepgram")
+    monkeypatch.setenv("VOICE_SPEECH_MODEL", "nova-3-general")
+    monkeypatch.setenv("VOICE_WELCOME_GREETING", "Hi, thanks for calling. How can I help?")
+    monkeypatch.setenv("VOICE_SAY_PREVIEW_VOICE", "Google.en-US-Chirp3-HD-Aoede")
+    twilio_gateway._request_validator.cache_clear()
+
+
+async def _install_empty_db_override():
+    engine = create_async_engine(
+        "sqlite+aiosqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+    async def override_db():
+        async with session_factory() as session:
+            yield session
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    app.dependency_overrides[get_db] = override_db
+    return engine
+
+
+def test_voice_ai_twiml_uses_google_conversationrelay_raw_voice(monkeypatch):
+    async def scenario():
+        engine = await _install_empty_db_override()
+        try:
+            _configure_google_voice_env(monkeypatch)
+            client = _client()
+            response = client.post(
+                "/voice/ai",
+                data={"CallSid": "CA-AI-1", "CallStatus": "ringing", "From": "+15554441212", "To": "+14695574929"},
+            )
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/xml")
+            assert "<ConversationRelay" in response.text
+            assert 'url="wss://api.otdzen.app/ws/twilio/conversation-relay?call_sid=CA-AI-1"' in response.text
+            assert 'ttsProvider="Google"' in response.text
+            assert 'voice="en-US-Chirp3-HD-Aoede"' in response.text
+            assert "Google.en-US-Chirp3-HD-Aoede" not in response.text
+            assert 'transcriptionProvider="Deepgram"' in response.text
+            assert 'speechModel="nova-3-general"' in response.text
+            assert '<Parameter name="source" value="voice-ai"' in response.text
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_voice_say_preview_uses_provider_prefixed_voice_and_escapes_text(monkeypatch):
+    async def scenario():
+        engine = await _install_empty_db_override()
+        try:
+            _configure_google_voice_env(monkeypatch)
+            client = _client()
+            response = client.post(
+                "/voice/say-preview",
+                data={"CallSid": "CA-SAY-1", "text": "AT&T <quote> preview"},
+            )
+            assert response.status_code == 200
+            assert 'voice="Google.en-US-Chirp3-HD-Aoede"' in response.text
+            assert 'language="en-US"' in response.text
+            assert "AT&amp;T &lt;quote&gt; preview" in response.text
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_conversation_relay_websocket_signature_validation(monkeypatch):
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+    monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
+    twilio_gateway._request_validator.cache_clear()
+    url = "wss://api.otdzen.app/ws/twilio/conversation-relay"
+    signature = RequestValidator("twilio-auth-token").compute_signature(url, {})
+
+    assert twilio_gateway.validate_websocket_request(url, {}) is False
+    assert twilio_gateway.validate_websocket_request(url, {"x-twilio-signature": "invalid"}) is False
+    assert twilio_gateway.validate_websocket_request(url, {"x-twilio-signature": signature}) is True
+
+
+def test_voice_relay_dtmf_zero_triggers_live_handoff(monkeypatch):
+    _configure_google_voice_env(monkeypatch)
+    client = _client()
+    with client.websocket_connect("wss://api.otdzen.app/ws/twilio/conversation-relay") as websocket:
+        websocket.send_json({"type": "setup", "sessionId": "VX1", "callSid": "CA-DTMF-1", "customParameters": {"source": "voice-ai"}})
+        websocket.send_json({"type": "dtmf", "digit": "0"})
+        message = websocket.receive_json()
+
+    assert message["type"] == "end"
+    handoff_data = json.loads(message["handoffData"])
+    assert handoff_data == {
+        "reasonCode": "live-agent-requested",
+        "trigger": "dtmf-0",
+        "attempt_id": None,
+    }
 
 
 def test_admin_voice_call_creation_validation_and_twilio_payload(monkeypatch):

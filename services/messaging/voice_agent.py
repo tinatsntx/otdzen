@@ -4,7 +4,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, time
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Protocol
 from zoneinfo import ZoneInfo
 
 from packages.core.time import utc_now
@@ -41,6 +41,12 @@ REFUSAL_PHRASES = (
 )
 TRANSFER_PHRASES = ("transfer", "connect you", "hold on", "one moment")
 ROBOT_QUESTION_PHRASES = ("are you a robot", "are you ai", "is this ai", "automated")
+DEFAULT_VOICE_AGENT_INSTRUCTION = (
+    "You are a helpful phone assistant for customer support. Speak naturally and briefly. "
+    "Ask one question at a time. Do not use markdown. Do not mention internal systems. "
+    "Do not ask for payment card numbers, passwords, one-time passcodes, or sensitive health information. "
+    "If the caller asks for a human, acknowledge and initiate handoff."
+)
 
 
 def _env_flag(name: str, *, default: bool) -> bool:
@@ -107,6 +113,41 @@ def voice_agent_model() -> str:
         or os.getenv("OTDZEN_PARSER_MODEL", "").strip()
         or "gpt-5-mini"
     )
+
+
+def voice_max_reply_chars() -> int:
+    return _env_int("VOICE_MAX_REPLY_CHARS", default=1200, minimum=160)
+
+
+def voice_live_handoff_keywords() -> tuple[str, ...]:
+    raw_value = os.getenv("VOICE_LIVE_HANDOFF_KEYWORDS", "agent,human,representative").strip()
+    keywords = tuple(keyword.strip().lower() for keyword in raw_value.split(",") if keyword.strip())
+    return keywords or ("agent", "human", "representative")
+
+
+def voice_enable_transcript_logging() -> bool:
+    return _env_flag("VOICE_ENABLE_TRANSCRIPT_LOGGING", default=False)
+
+
+@dataclass(frozen=True)
+class VoiceTurnInput:
+    session_id: str
+    call_sid: str
+    language: str
+    caller_text: str
+    conversation_history: list[dict[str, str]]
+    custom_parameters: dict[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class VoiceTurnChunk:
+    token: str
+    is_final: bool = False
+
+
+class VoiceAgentResponder(Protocol):
+    def stream_reply(self, input: VoiceTurnInput, signal: Any | None = None) -> AsyncIterator[VoiceTurnChunk]:
+        ...
 
 
 def _extract_email(text: str) -> str | None:
@@ -267,11 +308,16 @@ class VoiceRelaySession:
     attempt_id: int | None
     call_sid: str | None = None
     session_id: str | None = None
+    source: str = "voice-outbound"
+    custom_parameters: dict[str, str] = field(default_factory=dict)
     started_at: datetime = field(default_factory=utc_now)
     transcript: list[str] = field(default_factory=list)
+    conversation_history: list[dict[str, str]] = field(default_factory=list)
     turns: int = 0
     interrupted: bool = False
     objective_complete: bool = False
+    handoff_requested: bool = False
+    handoff_reason: str | None = None
     latest_result: VoiceStructuredResult = field(default_factory=VoiceStructuredResult)
     last_assistant_text: str | None = None
     error_text: str | None = None
@@ -279,12 +325,25 @@ class VoiceRelaySession:
     def append_setup(self, message: dict[str, Any]) -> None:
         self.call_sid = str(message.get("callSid") or self.call_sid or "").strip() or None
         self.session_id = str(message.get("sessionId") or self.session_id or "").strip() or None
+        raw_parameters = message.get("customParameters") if isinstance(message.get("customParameters"), dict) else {}
+        self.custom_parameters = {
+            str(key): str(value)
+            for key, value in raw_parameters.items()
+            if key is not None and value is not None and len(str(value)) <= 160
+        }
+        self.source = self.custom_parameters.get("source", self.source)
 
     def append_interrupt(self, message: dict[str, Any]) -> None:
         self.interrupted = True
         interrupted_text = str(message.get("utteranceUntilInterrupt") or "").strip()
         if interrupted_text:
             self.transcript.append(f"assistant_interrupted: {interrupted_text}")
+
+    def append_dtmf(self, message: dict[str, Any]) -> str | None:
+        digit = str(message.get("digit") or message.get("digits") or "").strip()[:1] or None
+        if digit:
+            self.transcript.append(f"dtmf: {digit}")
+        return digit
 
     def append_error(self, message: dict[str, Any]) -> None:
         self.error_text = str(message.get("description") or message.get("error") or "ConversationRelay error").strip()
@@ -293,6 +352,24 @@ class VoiceRelaySession:
     @property
     def transcript_text(self) -> str:
         return "\n".join(self.transcript).strip()
+
+    @property
+    def is_general_voice_agent(self) -> bool:
+        return self.attempt_id is None or self.source == "voice-ai"
+
+    def request_handoff(self, reason: str) -> None:
+        self.handoff_requested = True
+        self.handoff_reason = reason
+        self.objective_complete = True
+        self.latest_result = VoiceStructuredResult(
+            call_result="live_agent_requested",
+            short_summary="Caller requested live-agent handoff.",
+            confidence=0.95,
+        )
+
+    def live_handoff_requested_by_text(self, caller_text: str) -> bool:
+        lowered = caller_text.lower()
+        return any(keyword in lowered for keyword in voice_live_handoff_keywords())
 
     def scripted_reply(self, caller_text: str) -> str:
         self.turns += 1
@@ -363,6 +440,68 @@ async def _openai_reply(session: VoiceRelaySession, caller_text: str) -> str | N
     if len(content) > 360:
         return None
     return content
+
+
+def _inbound_voice_policy_prompt() -> str:
+    return (
+        os.getenv("VOICE_AGENT_SYSTEM_PROMPT", "").strip()
+        or DEFAULT_VOICE_AGENT_INSTRUCTION
+        + " OTDZEN helps car buyers coordinate written out-the-door quote requests. "
+        "Keep phone guidance brief and move detailed quote work back to text or email when appropriate."
+    )
+
+
+async def _openai_inbound_reply(session: VoiceRelaySession, caller_text: str) -> str | None:
+    if AsyncOpenAI is None or not os.getenv("OPENAI_API_KEY", "").strip():
+        return None
+    try:
+        client = AsyncOpenAI()
+        messages: list[dict[str, str]] = [{"role": "system", "content": _inbound_voice_policy_prompt()}]
+        for entry in session.conversation_history[-8:]:
+            role = "assistant" if entry.get("role") == "assistant" else "user"
+            messages.append({"role": role, "content": entry.get("content", "")})
+        messages.append({"role": "user", "content": caller_text})
+        response = await client.chat.completions.create(
+            model=voice_agent_model(),
+            messages=messages,
+            max_completion_tokens=120,
+        )
+        content = response.choices[0].message.content if response.choices else None
+    except Exception:
+        return None
+    if not content:
+        return None
+    content = " ".join(str(content).split())
+    if len(content) > voice_max_reply_chars():
+        content = content[: voice_max_reply_chars()].rsplit(" ", 1)[0].strip()
+    return normalize_tts_text(content)
+
+
+async def stream_inbound_voice_reply(session: VoiceRelaySession, caller_text: str) -> AsyncIterator[tuple[str, bool]]:
+    session.turns += 1
+    session.conversation_history.append({"role": "caller", "content": caller_text})
+    if voice_enable_transcript_logging():
+        session.transcript.append(f"caller: {caller_text}")
+
+    if session.live_handoff_requested_by_text(caller_text):
+        session.request_handoff("keyword")
+        reply = "I can help route you to a person. Please hold while I end this automated session."
+    else:
+        reply = await _openai_inbound_reply(session, caller_text)
+        if not reply:
+            reply = (
+                "I can help with OTDZEN car-buying questions and quote coordination. "
+                "What would you like help with?"
+            )
+
+    session.last_assistant_text = reply
+    session.conversation_history.append({"role": "assistant", "content": reply})
+    if voice_enable_transcript_logging():
+        session.transcript.append(f"assistant: {reply}")
+
+    chunks = _chunk_text(normalize_tts_text(reply))
+    for index, chunk in enumerate(chunks):
+        yield chunk, index == len(chunks) - 1
 
 
 async def stream_voice_reply(session: VoiceRelaySession, caller_text: str) -> AsyncIterator[tuple[str, bool]]:
