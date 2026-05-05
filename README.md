@@ -308,6 +308,7 @@ Recommended production env values:
 - `VOICE_WELCOME_GREETING=Hi, thanks for calling. This is Ava. How can I help?`
 - `VOICE_WELCOME_GREETING_INTERRUPTIBLE=none`
 - `VOICE_AGENT_MAX_COMPLETION_TOKENS=384`
+- `VOICE_AGENT_REPLY_TIMEOUT_MS=2500`
 - `VOICE_TERMINAL_END_DELAY_MS=<optional fixed delay before ending a completed relay turn>`
 - `VOICE_SAY_PREVIEW_VOICE=Google.en-US-Chirp3-HD-Aoede`
 - `OTDZEN_AI_VOICE_ASSISTANT_NAME=Ava`

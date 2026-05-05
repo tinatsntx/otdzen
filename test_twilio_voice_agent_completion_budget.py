@@ -42,6 +42,12 @@ def test_voice_agent_completion_budget_can_be_raised(monkeypatch):
     assert voice_agent.voice_agent_max_completion_tokens() == 640
 
 
+def test_voice_agent_reply_timeout_can_be_lowered(monkeypatch):
+    monkeypatch.setenv("VOICE_AGENT_REPLY_TIMEOUT_MS", "750")
+
+    assert voice_agent.voice_agent_reply_timeout_seconds() == 0.75
+
+
 def test_terminal_end_delay_scales_and_can_be_overridden(monkeypatch):
     monkeypatch.delenv("VOICE_TERMINAL_END_DELAY_MS", raising=False)
 
@@ -62,6 +68,16 @@ def test_tts_normalization_replaces_brand_before_speech(monkeypatch):
 
     assert "otdzen" not in normalized.lower()
     assert normalized == "the buying desk and the buying desk both need an out the door quote."
+
+
+def test_spoken_email_is_extracted_from_transcript():
+    result = voice_agent.extract_voice_structured_result(
+        "dealer: Send it to sales at city toyota dot com please.",
+        fallback_result="failed",
+    )
+
+    assert result.call_result == "human_contact_captured"
+    assert result.contact_email == "sales@citytoyota.com"
 
 
 def test_scripted_dealer_identity_uses_assistant_name_without_brand(monkeypatch):

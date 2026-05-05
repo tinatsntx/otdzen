@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 from dataclasses import dataclass, field
@@ -151,6 +152,16 @@ def voice_agent_max_completion_tokens() -> int:
     return _env_int("VOICE_AGENT_MAX_COMPLETION_TOKENS", default=384, minimum=256)
 
 
+def voice_agent_reply_timeout_seconds() -> float:
+    raw_value = os.getenv("VOICE_AGENT_REPLY_TIMEOUT_MS", "").strip()
+    if raw_value:
+        try:
+            return max(250, min(int(raw_value), 10000)) / 1000
+        except ValueError:
+            pass
+    return 2.5
+
+
 def voice_terminal_end_delay_seconds(spoken_text: str | None = None) -> float:
     configured = os.getenv("VOICE_TERMINAL_END_DELAY_MS", "").strip()
     if configured:
@@ -197,7 +208,97 @@ class VoiceAgentResponder(Protocol):
 
 def _extract_email(text: str) -> str | None:
     match = EMAIL_PATTERN.search(text)
-    return match.group(0).lower() if match else None
+    if match:
+        return match.group(0).lower()
+    return _extract_spoken_email(text)
+
+
+def _spoken_email_token_value(token: str, *, local: bool) -> str | None:
+    lowered = token.lower()
+    replacements = {
+        "dot": ".",
+        "period": ".",
+        "underscore": "_",
+        "dash": "-",
+        "hyphen": "-",
+        "plus": "+",
+    }
+    if lowered in replacements:
+        value = replacements[lowered]
+        if value in {"_", "+", "."} and not local:
+            return "." if value == "." else None
+        return value
+    if lowered in {"at", "sign"}:
+        return None
+    if re.fullmatch(r"[a-z0-9]+", lowered):
+        return lowered
+    if lowered in {".", "-", "_", "+"}:
+        if lowered in {"_", "+"} and not local:
+            return None
+        return lowered
+    return None
+
+
+def _normalize_spoken_email_tokens(tokens: list[str], *, local: bool) -> str:
+    pieces: list[str] = []
+    for token in tokens:
+        value = _spoken_email_token_value(token, local=local)
+        if value:
+            pieces.append(value)
+    normalized = "".join(pieces).strip(".-_+")
+    normalized = re.sub(r"\.{2,}", ".", normalized)
+    return normalized
+
+
+def _extract_spoken_email(text: str) -> str | None:
+    tokens = re.findall(r"[a-z0-9]+|[@._%+-]", text.lower())
+    if not tokens:
+        return None
+
+    local_stop_words = {
+        "a",
+        "address",
+        "an",
+        "email",
+        "is",
+        "it",
+        "its",
+        "send",
+        "the",
+        "to",
+    }
+    at_indexes = [index for index, token in enumerate(tokens) if token in {"@", "at"}]
+    for at_index in at_indexes:
+        local_tokens: list[str] = []
+        for token in reversed(tokens[max(0, at_index - 5) : at_index]):
+            if token in local_stop_words and local_tokens:
+                break
+            if token in local_stop_words:
+                continue
+            if _spoken_email_token_value(token, local=True) is None:
+                break
+            local_tokens.insert(0, token)
+        local_part = _normalize_spoken_email_tokens(local_tokens, local=True)
+        if not local_part:
+            continue
+
+        domain_tokens: list[str] = []
+        seen_dot = False
+        for token in tokens[at_index + 1 : at_index + 12]:
+            value = _spoken_email_token_value(token, local=False)
+            if not value:
+                break
+            domain_tokens.append(token)
+            if value == ".":
+                seen_dot = True
+                continue
+            if seen_dot and re.fullmatch(r"[a-z]{2,24}", value):
+                break
+        domain = _normalize_spoken_email_tokens(domain_tokens, local=False)
+        candidate = f"{local_part}@{domain}"
+        if EMAIL_PATTERN.fullmatch(candidate):
+            return candidate
+    return None
 
 
 def _extract_phone(text: str) -> str | None:
@@ -565,7 +666,15 @@ async def stream_inbound_voice_reply(session: VoiceRelaySession, caller_text: st
 
 async def stream_voice_reply(session: VoiceRelaySession, caller_text: str) -> AsyncIterator[tuple[str, bool]]:
     scripted = session.scripted_reply(caller_text)
-    llm_reply = await _openai_reply(session, caller_text)
+    llm_reply = None
+    if not session.objective_complete:
+        try:
+            llm_reply = await asyncio.wait_for(
+                _openai_reply(session, caller_text),
+                timeout=voice_agent_reply_timeout_seconds(),
+            )
+        except asyncio.TimeoutError:
+            llm_reply = None
     if llm_reply:
         session.transcript[-1] = f"assistant: {llm_reply}"
         session.last_assistant_text = llm_reply

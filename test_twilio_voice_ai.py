@@ -581,6 +581,44 @@ def test_voice_relay_prompt_interrupt_and_structured_capture(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_voice_relay_spoken_email_confirms_without_waiting_on_llm(monkeypatch):
+    class SlowCompletions:
+        async def create(self, **_kwargs):
+            await asyncio.sleep(60)
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="late"))])
+
+    class SlowChat:
+        def __init__(self):
+            self.completions = SlowCompletions()
+
+    class SlowClient:
+        def __init__(self):
+            self.chat = SlowChat()
+
+    async def scenario():
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        monkeypatch.setenv("VOICE_AGENT_REPLY_TIMEOUT_MS", "250")
+        original_client = voice_agent.AsyncOpenAI
+        voice_agent.AsyncOpenAI = SlowClient
+        try:
+            relay_session = VoiceRelaySession(attempt_id=1)
+            chunks = [
+                token
+                async for token, _last in stream_voice_reply(
+                    relay_session,
+                    "Send it to sales at city toyota dot com.",
+                )
+            ]
+        finally:
+            voice_agent.AsyncOpenAI = original_client
+        spoken_reply = "".join(chunks)
+        assert relay_session.objective_complete is True
+        assert relay_session.latest_result.contact_email == "sales@citytoyota.com"
+        assert "Thanks. I have sales at citytoyota dot com" in spoken_reply
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
 def test_voice_relay_opt_out_marks_suppression(monkeypatch):
     async def scenario():
         engine = create_async_engine(
