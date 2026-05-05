@@ -80,6 +80,15 @@ def test_spoken_email_is_extracted_from_transcript():
     assert result.contact_email == "sales@citytoyota.com"
 
 
+def test_spoken_email_handles_dot_co():
+    result = voice_agent.extract_voice_structured_result(
+        "dealer: The email is tinatsntx at gmail dot co.",
+        fallback_result="failed",
+    )
+
+    assert result.contact_email == "tinatsntx@gmail.co"
+
+
 def test_scripted_dealer_identity_uses_assistant_name_without_brand(monkeypatch):
     monkeypatch.setenv("OTDZEN_AI_VOICE_ASSISTANT_NAME", "Ava")
     session = voice_agent.VoiceRelaySession(attempt_id=123)

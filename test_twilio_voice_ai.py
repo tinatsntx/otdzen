@@ -536,6 +536,16 @@ def test_voice_relay_prompt_interrupt_and_structured_capture(monkeypatch):
                     "This is Sam. Send it to internet@citytoyota.com stock 4412.",
                 )
             ]
+            assert relay_session.objective_complete is False
+            first_reply = "".join(item["token"] for item in text_messages)
+            assert "I heard internet at citytoyota dot com" in first_reply
+            assert "Is that correct?" in first_reply
+            assert relay_session.pending_contact_email == "internet@citytoyota.com"
+
+            text_messages = [
+                {"type": "text", "token": token, "last": last}
+                async for token, last in stream_voice_reply(relay_session, "Yes, that's correct.")
+            ]
             assert relay_session.objective_complete is True
             spoken_reply = "".join(item["token"] for item in text_messages)
             assert "internet at citytoyota dot com" in spoken_reply
@@ -611,6 +621,18 @@ def test_voice_relay_spoken_email_confirms_without_waiting_on_llm(monkeypatch):
             ]
         finally:
             voice_agent.AsyncOpenAI = original_client
+        first_reply = "".join(chunks)
+        assert relay_session.objective_complete is False
+        assert relay_session.pending_contact_email == "sales@citytoyota.com"
+        assert "I heard sales at citytoyota dot com" in first_reply
+
+        chunks = [
+            token
+            async for token, _last in stream_voice_reply(
+                relay_session,
+                "Yes, that's correct.",
+            )
+        ]
         spoken_reply = "".join(chunks)
         assert relay_session.objective_complete is True
         assert relay_session.latest_result.contact_email == "sales@citytoyota.com"

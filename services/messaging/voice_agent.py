@@ -42,6 +42,25 @@ REFUSAL_PHRASES = (
 )
 TRANSFER_PHRASES = ("transfer", "connect you", "hold on", "one moment")
 ROBOT_QUESTION_PHRASES = ("are you a robot", "are you ai", "is this ai", "automated")
+EMAIL_CONFIRMATION_PHRASES = (
+    "correct",
+    "that's correct",
+    "that is correct",
+    "right",
+    "yes",
+    "yeah",
+    "yep",
+    "exactly",
+)
+EMAIL_REJECTION_PHRASES = (
+    "incorrect",
+    "not correct",
+    "no",
+    "nope",
+    "wrong",
+    "that's wrong",
+    "that is wrong",
+)
 DEFAULT_VOICE_AGENT_INSTRUCTION = (
     "You are a helpful phone assistant for customer support. Speak naturally and briefly. "
     "Ask one question at a time. Do not use markdown. Do not mention internal systems. "
@@ -328,6 +347,22 @@ def _contains_any(text: str, phrases: tuple[str, ...]) -> bool:
     return any(phrase in lowered for phrase in phrases)
 
 
+def _is_affirmative(text: str) -> bool:
+    lowered = re.sub(r"[^a-z0-9\s']", " ", text.lower())
+    words = set(lowered.split())
+    if words & {"yes", "yeah", "yep", "correct", "right", "exactly"}:
+        return True
+    return any(phrase in lowered for phrase in EMAIL_CONFIRMATION_PHRASES)
+
+
+def _is_negative(text: str) -> bool:
+    lowered = re.sub(r"[^a-z0-9\s']", " ", text.lower())
+    words = set(lowered.split())
+    if words & {"no", "nope", "wrong", "incorrect"}:
+        return True
+    return any(phrase in lowered for phrase in EMAIL_REJECTION_PHRASES)
+
+
 def _preferred_channel(text: str, email: str | None, phone: str | None) -> str | None:
     lowered = text.lower()
     if "text" in lowered or "sms" in lowered:
@@ -468,6 +503,7 @@ class VoiceRelaySession:
     latest_result: VoiceStructuredResult = field(default_factory=VoiceStructuredResult)
     last_assistant_text: str | None = None
     error_text: str | None = None
+    pending_contact_email: str | None = None
 
     def append_setup(self, message: dict[str, Any]) -> None:
         self.call_sid = str(message.get("callSid") or self.call_sid or "").strip() or None
@@ -521,10 +557,42 @@ class VoiceRelaySession:
     def scripted_reply(self, caller_text: str) -> str:
         self.turns += 1
         self.transcript.append(f"dealer: {caller_text}")
-        self.latest_result = extract_voice_structured_result(self.transcript_text, fallback_result="failed")
 
         lowered = caller_text.lower()
-        if self.latest_result.do_not_call:
+        email_from_current_turn = _extract_email(caller_text)
+        transcript_result = extract_voice_structured_result(self.transcript_text, fallback_result="failed")
+        self.latest_result = transcript_result
+
+        if self.pending_contact_email:
+            if _is_negative(caller_text):
+                self.pending_contact_email = None
+                if email_from_current_turn:
+                    self.pending_contact_email = email_from_current_turn
+                    spoken_email = normalize_tts_text(email_from_current_turn)
+                    reply = f"Thanks. I heard {spoken_email}. Is that correct?"
+                else:
+                    reply = "Sorry about that. Please repeat the email address for internet sales or the quote desk."
+            elif email_from_current_turn and email_from_current_turn != self.pending_contact_email:
+                self.pending_contact_email = email_from_current_turn
+                spoken_email = normalize_tts_text(email_from_current_turn)
+                reply = f"Thanks. I heard {spoken_email}. Is that correct?"
+            elif _is_affirmative(caller_text):
+                self.objective_complete = True
+                confirmed_email = self.pending_contact_email
+                self.pending_contact_email = None
+                spoken_email = normalize_tts_text(confirmed_email)
+                self.latest_result = extract_voice_structured_result(
+                    f"{self.transcript_text}\ndealer_confirmed_email: {confirmed_email}",
+                    fallback_result="failed",
+                )
+                reply = (
+                    f"Thanks. I have {spoken_email} as the best email for written out the door quote requests. "
+                    "I will send the request there. Goodbye."
+                )
+            else:
+                spoken_email = normalize_tts_text(self.pending_contact_email)
+                reply = f"I heard {spoken_email}. Is that correct?"
+        elif transcript_result.do_not_call:
             self.objective_complete = True
             reply = "Understood. I will mark this number for no further calls. Goodbye."
         elif any(phrase in lowered for phrase in ROBOT_QUESTION_PHRASES):
@@ -532,10 +600,10 @@ class VoiceRelaySession:
                 f"Yes. I am {voice_agent_name()}, an automated buying assistant. "
                 "I am calling to find the best contact for emailed out the door quote requests."
             )
-        elif self.latest_result.contact_email:
-            self.objective_complete = True
-            spoken_email = normalize_tts_text(self.latest_result.contact_email)
-            reply = f"Thanks. I have {spoken_email} as the best email for written out the door quote requests. I will send the request there. Goodbye."
+        elif email_from_current_turn:
+            self.pending_contact_email = email_from_current_turn
+            spoken_email = normalize_tts_text(email_from_current_turn)
+            reply = f"Thanks. I heard {spoken_email}. Is that correct?"
         elif self.turns >= voice_max_turns():
             self.objective_complete = True
             reply = "Thanks for your time. I do not want to keep you on the phone. We will use another written contact path. Goodbye."
@@ -552,7 +620,14 @@ class VoiceRelaySession:
 
         self.last_assistant_text = reply
         self.transcript.append(f"assistant: {reply}")
-        self.latest_result = extract_voice_structured_result(self.transcript_text, fallback_result="failed")
+        if self.pending_contact_email and not self.objective_complete:
+            self.latest_result = VoiceStructuredResult(
+                call_result="email_confirmation_pending",
+                short_summary="Captured an email candidate and asked the dealer to confirm it.",
+                confidence=0.55,
+            )
+        else:
+            self.latest_result = extract_voice_structured_result(self.transcript_text, fallback_result="failed")
         return reply
 
 
@@ -572,7 +647,7 @@ def _voice_policy_prompt() -> str:
 async def _openai_reply(session: VoiceRelaySession, caller_text: str) -> str | None:
     if AsyncOpenAI is None or not os.getenv("OPENAI_API_KEY", "").strip():
         return None
-    if session.latest_result.do_not_call or session.latest_result.contact_email:
+    if session.latest_result.do_not_call or session.latest_result.contact_email or session.pending_contact_email:
         return None
     try:
         client = AsyncOpenAI()
@@ -667,7 +742,7 @@ async def stream_inbound_voice_reply(session: VoiceRelaySession, caller_text: st
 async def stream_voice_reply(session: VoiceRelaySession, caller_text: str) -> AsyncIterator[tuple[str, bool]]:
     scripted = session.scripted_reply(caller_text)
     llm_reply = None
-    if not session.objective_complete:
+    if not session.objective_complete and not session.pending_contact_email:
         try:
             llm_reply = await asyncio.wait_for(
                 _openai_reply(session, caller_text),
