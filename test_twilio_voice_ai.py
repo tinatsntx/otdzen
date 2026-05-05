@@ -433,6 +433,65 @@ def test_outbound_twiml_returns_conversationrelay(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_outbound_conversationrelay_action_hangsup_after_normal_completion(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_thread(session)
+                session.add(
+                    VoiceCallAttempt(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        vehicle_request_id=1,
+                        twilio_call_sid="CA-ACTION-1",
+                        target_phone="+14695550123",
+                        from_phone="+14695574929",
+                        status="in-progress",
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            _configure_voice_env(monkeypatch)
+            client = _client()
+            payload = {
+                "CallSid": "CA-ACTION-1",
+                "CallStatus": "completed",
+                "SessionStatus": "completed",
+                "SessionDuration": "24",
+                "HandoffData": json.dumps({"reasonCode": "human_contact_captured", "attempt_id": 1}),
+            }
+            response = client.post(
+                "/twilio/voice/outbound/action?attempt_id=1",
+                headers=_twilio_headers("/twilio/voice/outbound/action?attempt_id=1", payload),
+                data=payload,
+            )
+
+            assert response.status_code == 200
+            assert "<Hangup" in response.text
+            assert "unable to start" not in response.text
+            assert "voice session has ended" not in response.text
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_voice_relay_prompt_interrupt_and_structured_capture(monkeypatch):
     async def scenario():
         engine = create_async_engine(

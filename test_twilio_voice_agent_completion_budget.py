@@ -42,6 +42,19 @@ def test_voice_agent_completion_budget_can_be_raised(monkeypatch):
     assert voice_agent.voice_agent_max_completion_tokens() == 640
 
 
+def test_terminal_end_delay_scales_and_can_be_overridden(monkeypatch):
+    monkeypatch.delenv("VOICE_TERMINAL_END_DELAY_MS", raising=False)
+
+    short_delay = voice_agent.voice_terminal_end_delay_seconds("Thanks. Goodbye.")
+    long_delay = voice_agent.voice_terminal_end_delay_seconds(" ".join(["word"] * 50))
+
+    assert short_delay >= 3.5
+    assert long_delay > short_delay
+
+    monkeypatch.setenv("VOICE_TERMINAL_END_DELAY_MS", "8000")
+    assert voice_agent.voice_terminal_end_delay_seconds("Thanks. Goodbye.") == 8
+
+
 def test_tts_normalization_replaces_brand_before_speech(monkeypatch):
     monkeypatch.setenv("OTDZEN_AI_VOICE_SPOKEN_BRAND", "the buying desk")
 

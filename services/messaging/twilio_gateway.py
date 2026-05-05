@@ -368,6 +368,12 @@ def voice_outbound_fallback_response_xml(reason: str | None = None) -> str:
     return str(response)
 
 
+def voice_hangup_response_xml() -> str:
+    response = VoiceResponse()
+    response.hangup()
+    return str(response)
+
+
 def voice_outbound_relay_response_xml(*, attempt_id: int | None = None, call_sid: str | None = None) -> str:
     if not conversation_relay_enabled():
         return voice_outbound_fallback_response_xml()

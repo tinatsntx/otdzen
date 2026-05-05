@@ -188,6 +188,7 @@ from services.messaging.twilio_gateway import (
     validate_websocket_request,
     voice_ai_response_xml,
     voice_fallback_response_xml,
+    voice_hangup_response_xml,
     voice_inbound_response_xml,
     voice_outbound_fallback_response_xml,
     voice_outbound_relay_response_xml,
@@ -201,6 +202,7 @@ from services.messaging.voice_agent import (
     stream_voice_reply,
     voice_business_hours_open,
     voice_cooldown_seconds,
+    voice_terminal_end_delay_seconds,
     voicemail_drop_enabled,
 )
 from services.messaging.threading import extract_thread_headers, match_conversation_for_inbound
@@ -7112,7 +7114,14 @@ async def process_twilio_voice_outbound_action(
         payload=payload,
     )
     await db.commit()
-    return twiml_xml_response(voice_outbound_fallback_response_xml("The voice session has ended."))
+    handoff_reason = conversation_relay_handoff_reason(payload)
+    if handoff_reason and "live" in handoff_reason.lower():
+        return twiml_xml_response(
+            voice_outbound_fallback_response_xml(
+                "A live phone handoff is not configured on this line. Please text this number or try again shortly."
+            )
+        )
+    return twiml_xml_response(voice_hangup_response_xml())
 
 
 @app.post("/twilio/voice/amd")
@@ -7320,29 +7329,32 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
             async for token, _is_last in stream:
                 if session.interrupted:
                     return
+                terminal_response = session.objective_complete
                 await send_relay_json(
                     {
                         "type": "text",
                         "token": token,
                         "last": False,
-                        "interruptible": True,
-                        "preemptible": True,
+                        "interruptible": not terminal_response,
+                        "preemptible": not terminal_response,
                         "lang": "en-US",
                     }
                 )
             if not session.interrupted:
+                terminal_response = session.objective_complete
                 await send_relay_json(
                     {
                         "type": "text",
                         "token": "",
                         "last": True,
-                        "interruptible": True,
-                        "preemptible": True,
+                        "interruptible": not terminal_response,
+                        "preemptible": not terminal_response,
                         "lang": "en-US",
                     }
                 )
             await persist_session(terminal=session.objective_complete)
             if session.objective_complete:
+                await asyncio.sleep(voice_terminal_end_delay_seconds(session.last_assistant_text))
                 # Keep handoffData metadata-only. Twilio does not treat this field as sensitive-data safe storage.
                 await send_relay_json(
                     {

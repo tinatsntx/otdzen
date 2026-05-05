@@ -151,6 +151,19 @@ def voice_agent_max_completion_tokens() -> int:
     return _env_int("VOICE_AGENT_MAX_COMPLETION_TOKENS", default=384, minimum=256)
 
 
+def voice_terminal_end_delay_seconds(spoken_text: str | None = None) -> float:
+    configured = os.getenv("VOICE_TERMINAL_END_DELAY_MS", "").strip()
+    if configured:
+        try:
+            return max(0, min(int(configured), 15000)) / 1000
+        except ValueError:
+            pass
+
+    word_count = len((spoken_text or "").split())
+    estimated_ms = 2000 + (word_count * 250)
+    return max(3500, min(estimated_ms, 12000)) / 1000
+
+
 def voice_live_handoff_keywords() -> tuple[str, ...]:
     raw_value = os.getenv("VOICE_LIVE_HANDOFF_KEYWORDS", "agent,human,representative").strip()
     keywords = tuple(keyword.strip().lower() for keyword in raw_value.split(",") if keyword.strip())
