@@ -387,7 +387,8 @@ def test_twilio_voice_routes_return_twiml_and_log_status(monkeypatch):
             )
             assert inbound_response.status_code == 200
             assert inbound_response.headers["content-type"].startswith("application/xml")
-            assert "Thanks for calling OTDZEN" in inbound_response.text
+            assert "Thanks for calling. We handle quote coordination by text and email." in inbound_response.text
+            assert "OTDZEN" not in inbound_response.text
 
             fallback_payload = {
                 "CallSid": "CA124",

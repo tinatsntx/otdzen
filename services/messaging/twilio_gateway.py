@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Mapping
@@ -114,10 +115,43 @@ def conversation_relay_speech_model() -> str:
     return _env_first("VOICE_SPEECH_MODEL", "TWILIO_CONVERSATION_RELAY_SPEECH_MODEL", default="nova-3-general")
 
 
+def conversation_relay_welcome_greeting_interruptible() -> str:
+    configured = _env_first(
+        "VOICE_WELCOME_GREETING_INTERRUPTIBLE",
+        "TWILIO_CONVERSATION_RELAY_WELCOME_GREETING_INTERRUPTIBLE",
+        default="none",
+    ).lower()
+    if configured in {"none", "dtmf", "speech", "any"}:
+        return configured
+    return "none"
+
+
+def voice_agent_name() -> str:
+    return _normalize_spoken_brand(
+        _env_first("OTDZEN_AI_VOICE_ASSISTANT_NAME", "VOICE_AGENT_NAME", default="Ava")
+    )
+
+
+def voice_spoken_brand_name() -> str:
+    return _env_first("OTDZEN_AI_VOICE_SPOKEN_BRAND", "VOICE_SPOKEN_BRAND", default="the buying desk")
+
+
+def _normalize_spoken_brand(text: str) -> str:
+    normalized = re.sub(
+        r"\bO[\s.]*T[\s.]*D[\s.]*Z[\s.]*E[\s.]*N\b",
+        voice_spoken_brand_name(),
+        text,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
 def voice_welcome_greeting() -> str:
-    return _env_first(
-        "VOICE_WELCOME_GREETING",
-        default="Hi, thanks for calling OTDZEN. How can I help?",
+    return _normalize_spoken_brand(
+        _env_first(
+            "VOICE_WELCOME_GREETING",
+            default=f"Hi, thanks for calling. This is {voice_agent_name()}. How can I help?",
+        )
     )
 
 
@@ -133,12 +167,12 @@ def voice_say_preview_voice() -> str:
 
 
 def voice_agent_disclosure() -> str:
-    return (
-        os.getenv(
-            "OTDZEN_AI_VOICE_DISCLOSURE",
-            "Hi, this is an automated buying assistant with OTDZEN calling on behalf of a shopper.",
-        ).strip()
-        or "Hi, this is an automated buying assistant with OTDZEN calling on behalf of a shopper."
+    default_disclosure = (
+        f"Hi, this is {voice_agent_name()}, an automated buying assistant calling on behalf of a shopper. "
+        "I need the best email for your internet sales or quote desk."
+    )
+    return _normalize_spoken_brand(
+        os.getenv("OTDZEN_AI_VOICE_DISCLOSURE", default_disclosure).strip() or default_disclosure
     )
 
 
@@ -254,7 +288,7 @@ def _conversation_relay_attributes(*, websocket_url: str, welcome_greeting: str)
     relay_attributes = {
         "url": websocket_url,
         "welcomeGreeting": welcome_greeting,
-        "welcomeGreetingInterruptible": "any",
+        "welcomeGreetingInterruptible": conversation_relay_welcome_greeting_interruptible(),
         "language": conversation_relay_language(),
         "ttsProvider": conversation_relay_tts_provider(),
         "voice": conversation_relay_voice_id(),
@@ -270,7 +304,7 @@ def _conversation_relay_attributes(*, websocket_url: str, welcome_greeting: str)
 def voice_inbound_response_xml() -> str:
     response = VoiceResponse()
     response.say(
-        "Thanks for calling OTDZEN. We handle quote coordination by text and email. "
+        "Thanks for calling. We handle quote coordination by text and email. "
         "Please send a text to this number or try again shortly.",
         voice="alice",
     )
@@ -307,7 +341,7 @@ def voice_say_preview_response_xml(
 ) -> str:
     response = VoiceResponse()
     response.say(
-        text or "Hi, this is an OTDZEN generative voice preview.",
+        _normalize_spoken_brand(text or f"Hi, this is {voice_agent_name()}, a generative voice preview."),
         voice=voice or voice_say_preview_voice(),
         language=language or conversation_relay_language(),
     )
@@ -317,7 +351,7 @@ def voice_say_preview_response_xml(
 def voice_fallback_response_xml() -> str:
     response = VoiceResponse()
     response.say(
-        "Sorry, OTDZEN is unable to handle your call right now. Please text this number or email quotes at otdzen dot com.",
+        "Sorry, the voice assistant is unable to handle your call right now. Please text this number or try again shortly.",
         voice="alice",
     )
     response.hangup()
@@ -326,7 +360,7 @@ def voice_fallback_response_xml() -> str:
 
 def voice_outbound_fallback_response_xml(reason: str | None = None) -> str:
     response = VoiceResponse()
-    message = "Sorry, OTDZEN is unable to start the automated voice assistant right now. Goodbye."
+    message = "Sorry, the automated voice assistant is unable to start right now. Goodbye."
     if reason:
         message = f"{message} {reason}"
     response.say(message)

@@ -1,5 +1,6 @@
 import asyncio
 import json
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -7,7 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 from twilio.request_validator import RequestValidator
 
-from services.messaging import twilio_gateway
+from services.messaging import twilio_gateway, voice_agent
 from packages.core.enums import ConversationChannel, ConversationState, FinanceMode, MessageDirection, RequestStatus
 from packages.db.database import Base, get_db
 from packages.db.models import (
@@ -152,6 +153,40 @@ async def _install_empty_db_override():
         await conn.run_sync(Base.metadata.create_all)
     app.dependency_overrides[get_db] = override_db
     return engine
+
+
+def test_inbound_voice_openai_prompt_does_not_duplicate_current_user_turn(monkeypatch):
+    captured_messages: list[dict[str, str]] = []
+
+    class FakeCompletions:
+        async def create(self, **kwargs):
+            captured_messages.extend(kwargs["messages"])
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Sure, how can I help?"))])
+
+    class FakeChat:
+        def __init__(self):
+            self.completions = FakeCompletions()
+
+    class FakeClient:
+        def __init__(self):
+            self.chat = FakeChat()
+
+    async def scenario():
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        monkeypatch.setenv("VOICE_AGENT_MODEL", "gpt-5-mini")
+        original_client = voice_agent.AsyncOpenAI
+        voice_agent.AsyncOpenAI = FakeClient
+        try:
+            session = voice_agent.VoiceRelaySession(attempt_id=None)
+            async for _chunk, _is_last in voice_agent.stream_inbound_voice_reply(session, "Need pricing help"):
+                pass
+        finally:
+            voice_agent.AsyncOpenAI = original_client
+
+    asyncio.run(scenario())
+
+    user_messages = [entry["content"] for entry in captured_messages if entry["role"] == "user"]
+    assert user_messages == ["Need pricing help"]
 
 
 def test_voice_ai_twiml_uses_google_conversationrelay_raw_voice(monkeypatch):
@@ -530,7 +565,9 @@ def test_voice_relay_opt_out_marks_suppression(monkeypatch):
                     "Don't call this dealership again.",
                 )
             ]
-            assert "no further OTDZEN calls" in "".join(chunks)
+            spoken_reply = "".join(chunks)
+            assert "no further calls" in spoken_reply
+            assert "OTDZEN" not in spoken_reply
 
             async with session_factory() as session:
                 attempt = await session.get(VoiceCallAttempt, 1)

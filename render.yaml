@@ -181,7 +181,9 @@ services:
       - key: VOICE_SPEECH_MODEL
         value: nova-3-general
       - key: VOICE_WELCOME_GREETING
-        value: Hi, thanks for calling. How can I help?
+        value: Hi, thanks for calling. This is Ava. How can I help?
+      - key: VOICE_WELCOME_GREETING_INTERRUPTIBLE
+        value: "none"
       - key: VOICE_ENABLE_TRANSCRIPT_LOGGING
         value: "false"
       - key: VOICE_LIVE_HANDOFF_KEYWORDS
@@ -192,14 +194,20 @@ services:
         value: "3000"
       - key: VOICE_TOTAL_REPLY_TIMEOUT_MS
         value: "15000"
+      - key: VOICE_AGENT_MAX_COMPLETION_TOKENS
+        value: "384"
       - key: VOICE_SAY_PREVIEW_VOICE
         value: Google.en-US-Chirp3-HD-Aoede
+      - key: OTDZEN_AI_VOICE_ASSISTANT_NAME
+        value: Ava
+      - key: OTDZEN_AI_VOICE_SPOKEN_BRAND
+        value: the buying desk
       - key: OTDZEN_AI_VOICE_MAX_TURNS
         value: "6"
       - key: OTDZEN_AI_VOICE_MAX_CALL_SECONDS
         value: "120"
       - key: OTDZEN_AI_VOICE_DISCLOSURE
-        value: Hi, this is an automated buying assistant with OTDZEN calling on behalf of a shopper.
+        value: Hi, this is Ava, an automated buying assistant calling on behalf of a shopper. I need the best email for your internet sales or quote desk.
       - key: OTDZEN_AI_VOICE_RECORD_CALLS
         value: "false"
       - key: OTDZEN_AI_VOICE_ENABLE_VOICEMAIL_DROP

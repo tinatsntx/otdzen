@@ -66,6 +66,34 @@ def _env_int(name: str, *, default: int, minimum: int) -> int:
     return default
 
 
+def _env_first(*names: str, default: str = "") -> str:
+    for name in names:
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    return default
+
+
+def voice_agent_name() -> str:
+    return normalize_spoken_brand(
+        _env_first("OTDZEN_AI_VOICE_ASSISTANT_NAME", "VOICE_AGENT_NAME", default="Ava")
+    )
+
+
+def voice_spoken_brand_name() -> str:
+    return _env_first("OTDZEN_AI_VOICE_SPOKEN_BRAND", "VOICE_SPOKEN_BRAND", default="the buying desk")
+
+
+def normalize_spoken_brand(text: str) -> str:
+    normalized = re.sub(
+        r"\bO[\s.]*T[\s.]*D[\s.]*Z[\s.]*E[\s.]*N\b",
+        voice_spoken_brand_name(),
+        text,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
 def normalize_voice_phone(value: str | None) -> str | None:
     if not value:
         return None
@@ -117,6 +145,10 @@ def voice_agent_model() -> str:
 
 def voice_max_reply_chars() -> int:
     return _env_int("VOICE_MAX_REPLY_CHARS", default=1200, minimum=160)
+
+
+def voice_agent_max_completion_tokens() -> int:
+    return _env_int("VOICE_AGENT_MAX_COMPLETION_TOKENS", default=384, minimum=256)
 
 
 def voice_live_handoff_keywords() -> tuple[str, ...]:
@@ -284,7 +316,8 @@ def normalize_tts_text(text: str) -> str:
         spoken = spoken.replace("-", " dash ")
         return re.sub(r"\s+", " ", spoken)
 
-    normalized = EMAIL_PATTERN.sub(replace_email, text)
+    normalized = normalize_spoken_brand(text)
+    normalized = EMAIL_PATTERN.sub(replace_email, normalized)
     normalized = normalized.replace("&", " and ")
     normalized = normalized.replace("/", " ")
     normalized = normalized.replace("#", " number ")
@@ -379,9 +412,12 @@ class VoiceRelaySession:
         lowered = caller_text.lower()
         if self.latest_result.do_not_call:
             self.objective_complete = True
-            reply = "Understood. I will mark this dealership for no further OTDZEN calls. Goodbye."
+            reply = "Understood. I will mark this number for no further calls. Goodbye."
         elif any(phrase in lowered for phrase in ROBOT_QUESTION_PHRASES):
-            reply = "Yes. I am an automated assistant for OTDZEN. I am only calling to find the best contact for emailed out the door quote requests."
+            reply = (
+                f"Yes. I am {voice_agent_name()}, an automated buying assistant. "
+                "I am calling to find the best contact for emailed out the door quote requests."
+            )
         elif self.latest_result.contact_email:
             self.objective_complete = True
             spoken_email = normalize_tts_text(self.latest_result.contact_email)
@@ -390,7 +426,10 @@ class VoiceRelaySession:
             self.objective_complete = True
             reply = "Thanks for your time. I do not want to keep you on the phone. We will use another written contact path. Goodbye."
         elif "who" in lowered and "buyer" in lowered:
-            reply = "OTDZEN is buyer paid and dealer independent. I cannot discuss price by phone. I just need the best email for your quote desk."
+            reply = (
+                "This is a buyer-paid, dealer-independent quote request. I cannot discuss price by phone. "
+                "I just need the best email for your quote desk."
+            )
         elif "text" in lowered and self.latest_result.contact_phone:
             self.objective_complete = True
             reply = "Thanks. I captured the phone contact. We will still keep the quote request in writing. Goodbye."
@@ -404,12 +443,15 @@ class VoiceRelaySession:
 
 
 def _voice_policy_prompt() -> str:
+    spoken_brand = voice_spoken_brand_name()
     return (
-        "You are OTDZEN's automated dealership contact-acquisition voice assistant. "
+        f"You are {voice_agent_name()}, an automated dealership contact-acquisition voice assistant for {spoken_brand}. "
         "You must disclose that you are automated if asked. Your only goal is to identify the right department "
         "or person and capture the best email for written out-the-door quote requests. You may capture preferred "
         "follow-up channel, salesperson name, stock number, VIN, or no-call requests. Do not negotiate, quote prices, "
-        "make legal claims, imply you are human, or keep pushing after refusal. Keep replies under two sentences."
+        "make legal claims, imply you are human, or keep pushing after refusal. "
+        f"Do not say or spell the internal company name; if brand context is necessary, say {spoken_brand}. "
+        "Keep replies under two sentences."
     )
 
 
@@ -427,7 +469,7 @@ async def _openai_reply(session: VoiceRelaySession, caller_text: str) -> str | N
         response = await client.chat.completions.create(
             model=voice_agent_model(),
             messages=messages,
-            max_completion_tokens=90,
+            max_completion_tokens=voice_agent_max_completion_tokens(),
         )
         content = response.choices[0].message.content if response.choices else None
     except Exception:
@@ -443,10 +485,14 @@ async def _openai_reply(session: VoiceRelaySession, caller_text: str) -> str | N
 
 
 def _inbound_voice_policy_prompt() -> str:
+    configured = os.getenv("VOICE_AGENT_SYSTEM_PROMPT", "").strip()
+    if configured:
+        return configured
     return (
-        os.getenv("VOICE_AGENT_SYSTEM_PROMPT", "").strip()
-        or DEFAULT_VOICE_AGENT_INSTRUCTION
-        + " OTDZEN helps car buyers coordinate written out-the-door quote requests. "
+        DEFAULT_VOICE_AGENT_INSTRUCTION
+        + f" Identify yourself as {voice_agent_name()} when appropriate. "
+        "This service helps car buyers coordinate written out-the-door quote requests. "
+        "Do not say or spell the internal company name unless the caller explicitly asks for it. "
         "Keep phone guidance brief and move detailed quote work back to text or email when appropriate."
     )
 
@@ -464,7 +510,7 @@ async def _openai_inbound_reply(session: VoiceRelaySession, caller_text: str) ->
         response = await client.chat.completions.create(
             model=voice_agent_model(),
             messages=messages,
-            max_completion_tokens=120,
+            max_completion_tokens=voice_agent_max_completion_tokens(),
         )
         content = response.choices[0].message.content if response.choices else None
     except Exception:
@@ -479,7 +525,6 @@ async def _openai_inbound_reply(session: VoiceRelaySession, caller_text: str) ->
 
 async def stream_inbound_voice_reply(session: VoiceRelaySession, caller_text: str) -> AsyncIterator[tuple[str, bool]]:
     session.turns += 1
-    session.conversation_history.append({"role": "caller", "content": caller_text})
     if voice_enable_transcript_logging():
         session.transcript.append(f"caller: {caller_text}")
 
@@ -490,10 +535,11 @@ async def stream_inbound_voice_reply(session: VoiceRelaySession, caller_text: st
         reply = await _openai_inbound_reply(session, caller_text)
         if not reply:
             reply = (
-                "I can help with OTDZEN car-buying questions and quote coordination. "
+                f"This is {voice_agent_name()}. I can help with car-buying questions and quote coordination. "
                 "What would you like help with?"
             )
 
+    session.conversation_history.append({"role": "caller", "content": caller_text})
     session.last_assistant_text = reply
     session.conversation_history.append({"role": "assistant", "content": reply})
     if voice_enable_transcript_logging():

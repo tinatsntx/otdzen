@@ -305,11 +305,15 @@ Recommended production env values:
 - `TWILIO_CONVERSATION_RELAY_TRANSCRIPTION_PROVIDER=Deepgram`
 - `TWILIO_CONVERSATION_RELAY_SPEECH_MODEL=nova-3-general`
 - `VOICE_AGENT_ENABLED=true`
-- `VOICE_WELCOME_GREETING=Hi, thanks for calling. How can I help?`
+- `VOICE_WELCOME_GREETING=Hi, thanks for calling. This is Ava. How can I help?`
+- `VOICE_WELCOME_GREETING_INTERRUPTIBLE=none`
+- `VOICE_AGENT_MAX_COMPLETION_TOKENS=384`
 - `VOICE_SAY_PREVIEW_VOICE=Google.en-US-Chirp3-HD-Aoede`
+- `OTDZEN_AI_VOICE_ASSISTANT_NAME=Ava`
+- `OTDZEN_AI_VOICE_SPOKEN_BRAND=the buying desk`
 - `OTDZEN_AI_VOICE_MAX_TURNS=6`
 - `OTDZEN_AI_VOICE_MAX_CALL_SECONDS=120`
-- `OTDZEN_AI_VOICE_DISCLOSURE=Hi, this is an automated buying assistant with OTDZEN calling on behalf of a shopper.`
+- `OTDZEN_AI_VOICE_DISCLOSURE=Hi, this is Ava, an automated buying assistant calling on behalf of a shopper. I need the best email for your internet sales or quote desk.`
 - `OTDZEN_AI_VOICE_RECORD_CALLS=false`
 - `OTDZEN_AI_VOICE_ENABLE_VOICEMAIL_DROP=false`
 - `OTDZEN_AI_VOICE_BUSINESS_HOURS_ONLY=true`
@@ -383,7 +387,7 @@ curl -X POST http://127.0.0.1:8000/voice/ai \
 curl -X POST http://127.0.0.1:8000/voice/say-preview \
   -H "Content-Type: application/x-www-form-urlencoded" \
   --data-urlencode "CallSid=CALOCALSAY1" \
-  --data-urlencode "text=Hi, this is an OTDZEN generative voice preview."
+  --data-urlencode "text=Hi, this is Ava, a generative voice preview."
 ```
 
 For end-to-end signature validation in local development, expose the API through a public HTTPS URL and point `TWILIO_WEBHOOK_BASE_URL` at that exact URL.

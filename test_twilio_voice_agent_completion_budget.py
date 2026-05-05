@@ -1,0 +1,61 @@
+import asyncio
+from types import SimpleNamespace
+
+from services.messaging import voice_agent
+
+
+def test_inbound_voice_openai_uses_enough_completion_budget_for_reasoning_models(monkeypatch):
+    captured: dict[str, object] = {}
+
+    class FakeCompletions:
+        async def create(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Yes, I can hear you."))])
+
+    class FakeChat:
+        def __init__(self):
+            self.completions = FakeCompletions()
+
+    class FakeClient:
+        def __init__(self):
+            self.chat = FakeChat()
+
+    async def scenario() -> str | None:
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        monkeypatch.setenv("OTDZEN_PARSER_MODEL", "gpt-5-mini")
+        original_client = voice_agent.AsyncOpenAI
+        voice_agent.AsyncOpenAI = FakeClient
+        try:
+            return await voice_agent._openai_inbound_reply(voice_agent.VoiceRelaySession(attempt_id=None), "Can you hear me?")
+        finally:
+            voice_agent.AsyncOpenAI = original_client
+
+    reply = asyncio.run(scenario())
+
+    assert reply == "Yes, I can hear you."
+    assert captured["max_completion_tokens"] >= 256
+
+
+def test_voice_agent_completion_budget_can_be_raised(monkeypatch):
+    monkeypatch.setenv("VOICE_AGENT_MAX_COMPLETION_TOKENS", "640")
+
+    assert voice_agent.voice_agent_max_completion_tokens() == 640
+
+
+def test_tts_normalization_replaces_brand_before_speech(monkeypatch):
+    monkeypatch.setenv("OTDZEN_AI_VOICE_SPOKEN_BRAND", "the buying desk")
+
+    normalized = voice_agent.normalize_tts_text("OTDZEN and O T D Z E N both need an OTD quote.")
+
+    assert "otdzen" not in normalized.lower()
+    assert normalized == "the buying desk and the buying desk both need an out the door quote."
+
+
+def test_scripted_dealer_identity_uses_assistant_name_without_brand(monkeypatch):
+    monkeypatch.setenv("OTDZEN_AI_VOICE_ASSISTANT_NAME", "Ava")
+    session = voice_agent.VoiceRelaySession(attempt_id=123)
+
+    reply = session.scripted_reply("Are you a robot?")
+
+    assert "I am Ava" in reply
+    assert "otdzen" not in reply.lower()
