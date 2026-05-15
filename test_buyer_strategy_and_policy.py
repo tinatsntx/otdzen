@@ -16,7 +16,7 @@ from packages.core.enums import (
     RequestStatus,
 )
 from packages.db.database import Base, get_db
-from packages.db.models import ApprovalGate, Buyer, Conversation, Dealer, FeeLine, Message, Quote, VehicleRequest
+from packages.db.models import ApprovalGate, AuditEvent, Buyer, Conversation, Dealer, FeeLine, Message, Quote, VehicleRequest
 from services.api.main import app
 from services.messaging.sms_consent import SMS_OPT_IN_TEXT, SMS_OPT_IN_TEXT_VERSION
 
@@ -230,6 +230,90 @@ def test_create_vehicle_request_persists_checked_sms_opt_in_evidence(monkeypatch
                 assert stored_request.buyer_sms_phone == "+12145550188"
                 assert stored_buyer is not None
                 assert stored_buyer.phone == "+12145550188"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_create_vehicle_request_survives_background_sourcing_failure(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def fail_sourcing(*_args, **_kwargs):
+            raise RuntimeError("simulated sourcing timeout")
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                session.add(
+                    Buyer(
+                        id=1,
+                        email="buyer@example.com",
+                        legal_name="Buyer",
+                        home_state="TX",
+                        active=True,
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setattr("services.api.main.source_dealers_for_request", fail_sourcing)
+            client = _client()
+
+            response = client.post(
+                "/api/vehicle-requests",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-buyer-id": "1",
+                    "x-otdzen-buyer-email": "buyer@example.com",
+                    "x-otdzen-buyer-name": "Buyer",
+                },
+                json={
+                    "year_range": "2026",
+                    "make": "Subaru",
+                    "model": "Outback",
+                    "trim": "Touring XT",
+                    "drivetrain": "AWD",
+                    "msrp_cap": 45000,
+                    "target_otd": 43000,
+                    "finance_mode": "cash",
+                    "radius_miles": 100,
+                    "notes": "Need a clean quote.",
+                },
+            )
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["id"] is not None
+            assert payload["dealers_contacted"] == 0
+            assert payload["auto_sent_threads"] == 0
+
+            async with session_factory() as session:
+                stored_request = await session.get(VehicleRequest, payload["id"])
+                event_types = (
+                    await session.execute(
+                        select(AuditEvent.event_type).where(AuditEvent.entity_id == str(payload["id"]))
+                    )
+                ).scalars().all()
+
+                assert stored_request is not None
+                assert "vehicle_request.created" in event_types
+                assert "vehicle_request.sourcing_queued" in event_types
+                assert "vehicle_request.sourcing_failed" in event_types
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

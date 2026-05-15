@@ -13,11 +13,11 @@ import re
 import secrets
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from packages.core.enums import (
@@ -3426,6 +3426,60 @@ async def auto_send_bootstrapped_messages(
     return sent_count
 
 
+async def source_created_vehicle_request_background(
+    request_id: int,
+    session_factory: async_sessionmaker[AsyncSession] | None = None,
+) -> None:
+    factory = session_factory or AsyncSessionLocal
+    async with factory() as db:
+        vehicle_request = await db.get(VehicleRequest, request_id)
+        if vehicle_request is None:
+            return
+
+        try:
+            bootstrapped_count = await source_dealers_for_request(vehicle_request, db)
+            await record_request_audit_event(
+                db,
+                None,
+                event_type="vehicle_request.sourcing_completed",
+                entity_type="vehicle_request",
+                entity_id=str(request_id),
+                payload={"bootstrapped_count": bootstrapped_count},
+            )
+            await db.commit()
+
+            sent_count = 0
+            try:
+                sent_count = await auto_send_bootstrapped_messages(db, None, request_id=request_id)
+            except RuntimeError:
+                sent_count = 0
+            if sent_count > 0:
+                await record_request_audit_event(
+                    db,
+                    None,
+                    event_type="vehicle_request.auto_send_completed",
+                    entity_type="vehicle_request",
+                    entity_id=str(request_id),
+                    payload={"sent_count": sent_count},
+                )
+                await db.commit()
+        except Exception:
+            await db.rollback()
+            logger.exception("Background sourcing failed for vehicle request %s", request_id)
+            failure_request = await db.get(VehicleRequest, request_id)
+            if failure_request is None:
+                return
+            await record_request_audit_event(
+                db,
+                None,
+                event_type="vehicle_request.sourcing_failed",
+                entity_type="vehicle_request",
+                entity_id=str(request_id),
+                payload={"error": "Background sourcing failed"},
+            )
+            await db.commit()
+
+
 @app.get("/health")
 async def health_check() -> dict[str, str]:
     return {"status": "ok"}
@@ -3688,6 +3742,7 @@ async def list_vehicle_requests(
 async def create_vehicle_request(
     req: VehicleRequestCreate,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     buyer = await current_buyer(request, db)
@@ -3813,7 +3868,6 @@ async def create_vehicle_request(
             },
         )
 
-    bootstrapped_count = await source_dealers_for_request(db_request, db)
     await record_request_audit_event(
         db,
         request,
@@ -3836,18 +3890,31 @@ async def create_vehicle_request(
             "sms_opt_in_source_path": db_request.sms_opt_in_source_path,
         },
     )
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="vehicle_request.sourcing_queued",
+        entity_type="vehicle_request",
+        entity_id=str(db_request.id),
+        payload={"buyer_id": db_request.buyer_id},
+    )
     await db.commit()
     await db.refresh(db_request)
 
-    sent_count = 0
-    try:
-        sent_count = await auto_send_bootstrapped_messages(db, request, request_id=db_request.id)
-    except RuntimeError:
-        sent_count = 0
+    background_session_factory = (
+        async_sessionmaker(bind=db.bind, expire_on_commit=False)
+        if db.bind is not None
+        else None
+    )
+    background_tasks.add_task(
+        source_created_vehicle_request_background,
+        db_request.id,
+        background_session_factory,
+    )
 
     serialized_request = await serialize_vehicle_request_summary(db, db_request)
-    serialized_request["dealers_contacted"] = bootstrapped_count
-    serialized_request["auto_sent_threads"] = sent_count
+    serialized_request["dealers_contacted"] = 0
+    serialized_request["auto_sent_threads"] = 0
     return serialized_request
 
 

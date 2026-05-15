@@ -28,7 +28,7 @@ export function MarketingHeader({
         <div className="flex items-center gap-2 lg:hidden">
           <Link
             href="/auth?next=/app"
-            className="inline-flex min-h-10 items-center justify-center rounded-full border border-[var(--border-soft)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] shadow-[0_8px_20px_rgba(15,23,42,0.05)] transition hover:bg-[var(--surface-muted)]"
+            className="inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-[var(--border-soft)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] shadow-[0_8px_20px_rgba(15,23,42,0.05)] transition hover:bg-[var(--surface-muted)]"
           >
             Sign in
           </Link>

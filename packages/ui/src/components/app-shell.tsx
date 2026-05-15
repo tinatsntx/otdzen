@@ -153,7 +153,7 @@ export function TopStatusBar({
               type="search"
             />
           </label>
-          {actions ? <div className="flex items-center gap-3">{actions}</div> : null}
+          {actions ? <div className="flex shrink-0 items-center gap-3">{actions}</div> : null}
         </div>
         <div className="app-topbar__title-row flex flex-col gap-4">
           <div className="space-y-2">
