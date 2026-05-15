@@ -77,6 +77,93 @@ def test_vehicle_catalog_service_uses_official_trim_override_for_2026_lexus_lx()
     asyncio.run(scenario())
 
 
+def test_vehicle_catalog_service_uses_official_trim_override_for_2026_toyota_rav4(monkeypatch):
+    async def scenario():
+        service = VehicleCatalogService()
+        monkeypatch.setattr(service, "is_supported_model", lambda **_: asyncio.sleep(0, result=True))
+
+        result = await service.list_trims(make="Toyota", model="RAV4", year="2026")
+
+        assert result.source == "official_trim_override"
+        assert result.allow_custom is False
+        assert result.options == [
+            "LE",
+            "SE",
+            "XLE Premium",
+            "Woodland",
+            "XSE",
+            "Limited",
+            "GR SPORT",
+        ]
+
+    asyncio.run(scenario())
+
+
+def test_vehicle_catalog_service_filters_powertrain_only_options_before_ai_fallback(monkeypatch):
+    async def scenario():
+        service = VehicleCatalogService()
+        monkeypatch.setattr(service, "is_supported_model", lambda **_: asyncio.sleep(0, result=True))
+
+        async def fake_fetch_fuel_economy_menu(menu_name: str, **params: str) -> list[str]:
+            assert menu_name == "options"
+            assert params == {"make": "Toyota", "model": "Example", "year": "2026"}
+            return [
+                "Auto (AV-S6), 4 cyl, 2.5 L",
+                "Auto (variable gear ratios), 4 cyl, 1.5 L, Turbo",
+                "Man 6-spd, 8 cyl, 5.0 L",
+                "AWD",
+                "235/60R18",
+            ]
+
+        async def fake_generate_trim_suggestions(*, make: str, model: str, year: str) -> list[str]:
+            assert make == "Toyota"
+            assert model == "Example"
+            assert year == "2026"
+            return ["LE", "XLE Premium"]
+
+        monkeypatch.setattr(service, "_fetch_fuel_economy_menu", fake_fetch_fuel_economy_menu)
+        monkeypatch.setattr(service, "_generate_trim_suggestions", fake_generate_trim_suggestions)
+
+        result = await service.list_trims(make="Toyota", model="Example", year="2026")
+
+        assert result.options == ["LE", "XLE Premium"]
+        assert result.source == "openai_trim_suggestions"
+        assert result.allow_custom is True
+
+    asyncio.run(scenario())
+
+
+def test_vehicle_catalog_service_keeps_trim_like_catalog_options_after_filtering(monkeypatch):
+    async def scenario():
+        service = VehicleCatalogService()
+        monkeypatch.setattr(service, "is_supported_model", lambda **_: asyncio.sleep(0, result=True))
+
+        async def fake_fetch_fuel_economy_menu(menu_name: str, **params: str) -> list[str]:
+            assert menu_name == "options"
+            assert params == {"make": "Honda", "model": "Pilot", "year": "2026"}
+            return [
+                "AWD",
+                "Auto 10-spd, 6 cyl, 3.5 L",
+                "Touring",
+                "TrailSport AWD",
+                "Black Edition",
+            ]
+
+        async def fail_generate_trim_suggestions(*, make: str, model: str, year: str) -> list[str]:
+            raise AssertionError("AI fallback should not run when trim-like official options remain")
+
+        monkeypatch.setattr(service, "_fetch_fuel_economy_menu", fake_fetch_fuel_economy_menu)
+        monkeypatch.setattr(service, "_generate_trim_suggestions", fail_generate_trim_suggestions)
+
+        result = await service.list_trims(make="Honda", model="Pilot", year="2026")
+
+        assert result.options == ["Black Edition", "Touring", "TrailSport AWD"]
+        assert result.source == "epa_fueleconomy"
+        assert result.allow_custom is False
+
+    asyncio.run(scenario())
+
+
 def test_vehicle_catalog_service_falls_back_to_ai_model_suggestions(monkeypatch):
     async def scenario():
         service = VehicleCatalogService()

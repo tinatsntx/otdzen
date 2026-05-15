@@ -49,6 +49,39 @@ DEFAULT_MAKES = [
 OFFICIAL_TRIM_OVERRIDES: dict[tuple[str, str, str], list[str]] = {
     (
         "2026",
+        "toyota",
+        "rav4",
+    ): [
+        "LE",
+        "SE",
+        "XLE Premium",
+        "Woodland",
+        "XSE",
+        "Limited",
+        "GR SPORT",
+    ],
+    (
+        "2026",
+        "toyota",
+        "rav4 plug-in hybrid",
+    ): [
+        "SE",
+        "Woodland",
+        "XSE",
+        "GR SPORT",
+    ],
+    (
+        "2026",
+        "toyota",
+        "rav4 prime (phev)",
+    ): [
+        "SE",
+        "Woodland",
+        "XSE",
+        "GR SPORT",
+    ],
+    (
+        "2026",
         "lexus",
         "lx",
     ): [
@@ -61,6 +94,7 @@ OFFICIAL_TRIM_OVERRIDES: dict[tuple[str, str, str], list[str]] = {
         "LX 700h Ultra Luxury",
     ],
 }
+
 
 @dataclass(slots=True)
 class CacheEntry:
@@ -108,6 +142,16 @@ def _normalize_options(values: list[str]) -> list[str]:
     return [deduped[key] for key in sorted(deduped)]
 
 
+def _normalize_ordered_options(values: list[str]) -> list[str]:
+    deduped: dict[str, str] = {}
+    for value in values:
+        cleaned = _collapse_whitespace(value)
+        if not cleaned:
+            continue
+        deduped.setdefault(cleaned.casefold(), cleaned)
+    return list(deduped.values())
+
+
 def _normalize_make_name(value: object) -> str:
     cleaned = _collapse_whitespace(str(value))
     return cleaned.title() if cleaned else ""
@@ -121,6 +165,61 @@ def _canonical_model_catalog_value(value: str) -> str:
 
 def _official_trim_override_key(*, make: str, model: str, year: str) -> tuple[str, str, str]:
     return (year.strip(), _collapse_whitespace(make).casefold(), _collapse_whitespace(model).casefold())
+
+
+def _looks_like_non_trim_catalog_option(value: str) -> bool:
+    normalized = _collapse_whitespace(value).casefold()
+    if not normalized:
+        return False
+
+    if normalized in {
+        "awd",
+        "fwd",
+        "rwd",
+        "4wd",
+        "2wd",
+        "4x4",
+        "front-wheel drive",
+        "front wheel drive",
+        "rear-wheel drive",
+        "rear wheel drive",
+        "all-wheel drive",
+        "all wheel drive",
+        "four-wheel drive",
+        "four wheel drive",
+    }:
+        return True
+
+    if "energy capacity" in normalized or re.search(r"\b\d{3}/\d{2}r\d{2}\b", normalized):
+        return True
+
+    starts_with_transmission = re.match(
+        r"^(auto|automatic|manual|man|cvt|single-speed|single speed|direct drive)(\b|\s|\()",
+        normalized,
+    )
+    has_cylinder_count = re.search(r"\b\d+\s*cyl\b", normalized)
+    has_displacement = re.search(r"\b\d+(?:\.\d+)?\s*l\b", normalized)
+    has_gear_count = re.search(r"\b\d+\s*(?:spd|speed)\b", normalized)
+    has_variable_gear_label = "variable gear ratios" in normalized
+    return bool(
+        starts_with_transmission
+        and (
+            has_cylinder_count
+            or has_displacement
+            or has_gear_count
+            or has_variable_gear_label
+        )
+    )
+
+
+def _normalize_trim_options(values: list[str]) -> list[str]:
+    return _normalize_options(
+        [
+            value
+            for value in values
+            if not _looks_like_non_trim_catalog_option(value)
+        ]
+    )
 
 
 def _matches_official_model_catalog(candidate: str, official_variants: list[str]) -> bool:
@@ -338,9 +437,9 @@ class VehicleCatalogService:
     async def _load_official_trim_variants(self, *, make: str, model: str, year: str) -> list[str]:
         override = OFFICIAL_TRIM_OVERRIDES.get(_official_trim_override_key(make=make, model=model, year=year))
         if override:
-            return _normalize_options(override)
+            return _normalize_ordered_options(override)
         payload = await self._fetch_fuel_economy_menu("options", make=make, model=model, year=year)
-        return _normalize_options(payload)
+        return _normalize_trim_options(payload)
 
     async def _load_trim_suggestions(self, *, make: str, model: str, year: str) -> VehicleCatalogOptionsOut:
         official_options = await self._load_official_trim_variants(make=make, model=model, year=year)
@@ -428,7 +527,7 @@ class VehicleCatalogService:
                     ),
                     timeout=float(os.getenv("OTDZEN_CATALOG_LLM_TIMEOUT_SECONDS", "20")),
                 )
-                return _normalize_options(result.trims[:12])
+                return _normalize_trim_options(result.trims[:12])
             except Exception:
                 if attempt == 1:
                     return []

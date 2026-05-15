@@ -386,7 +386,7 @@ export default function NewRequestPage() {
           setTrimOptions(response.options);
           setTrimSource(response.source);
           setTrimEntryMode("suggested");
-          if (response.options.length > 0) {
+          if (response.options.length === 1) {
             setFormData((prev) => {
               if (prev.trim || manualOverrideKeysRef.current.trimSelectionKey === currentTrimSelectionKey) {
                 return prev;
