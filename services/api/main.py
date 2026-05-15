@@ -3526,6 +3526,18 @@ async def get_vehicle_catalog_trims(
     return await vehicle_catalog_service.list_trims(make=make, model=model, year=year)
 
 
+@app.get("/api/vehicle-catalog/colors")
+async def get_vehicle_catalog_colors(
+    request: Request,
+    make: str = Query(..., min_length=1, max_length=80),
+    model: str = Query(..., min_length=1, max_length=120),
+    year: str = Query(..., min_length=4, max_length=9),
+    db: AsyncSession = Depends(get_db),
+) -> VehicleCatalogOptionsOut:
+    await require_buyer(request, db)
+    return await vehicle_catalog_service.list_exterior_colors(make=make, model=model, year=year)
+
+
 @app.get("/api/vehicle-catalog/pricing-guidance")
 async def get_vehicle_pricing_guidance(
     request: Request,
@@ -3738,6 +3750,21 @@ async def list_vehicle_requests(
     return [await serialize_vehicle_request_summary(db, vehicle_request) for vehicle_request in requests]
 
 
+async def serialize_created_vehicle_request_response(db: AsyncSession, vehicle_request: VehicleRequest) -> dict[str, Any]:
+    try:
+        payload = await serialize_vehicle_request_summary(db, vehicle_request)
+    except Exception:
+        logger.exception("Failed to enrich created vehicle request %s response", vehicle_request.id)
+        payload = serialize_model(vehicle_request)
+        payload["status_note"] = "Request created. Dealer sourcing is queued."
+        payload["purchase_state"] = vehicle_request.purchase_state
+        payload["coverage"] = None
+
+    payload["dealers_contacted"] = 0
+    payload["auto_sent_threads"] = 0
+    return payload
+
+
 @app.post("/api/vehicle-requests")
 async def create_vehicle_request(
     req: VehicleRequestCreate,
@@ -3912,10 +3939,7 @@ async def create_vehicle_request(
         background_session_factory,
     )
 
-    serialized_request = await serialize_vehicle_request_summary(db, db_request)
-    serialized_request["dealers_contacted"] = 0
-    serialized_request["auto_sent_threads"] = 0
-    return serialized_request
+    return await serialize_created_vehicle_request_response(db, db_request)
 
 
 @app.get("/api/vehicle-requests/{request_id}")

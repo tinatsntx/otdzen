@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, CarFront, LoaderCircle } from "lucide-react";
+import { ArrowLeft, CalendarClock, CarFront, CircleDollarSign, Landmark, LoaderCircle, MapPin, MessageSquareText, Palette } from "lucide-react";
 import SmsConsentCheckbox from "@/components/SmsConsentCheckbox";
 import { getApiUrl } from "@/lib/api";
 import { SMS_OPT_IN_TEXT_VERSION } from "@/lib/sms-consent";
@@ -21,6 +21,27 @@ const DRIVETRAIN_OPTIONS = [
   { value: "AWD", label: "AWD" },
   { value: "FWD", label: "FWD" },
   { value: "RWD", label: "RWD" },
+];
+
+const FINANCE_MODE_OPTIONS = [
+  {
+    value: "cash",
+    label: "Cash / outside draft",
+    description: "Use when the shopper is not asking the dealer to arrange financing.",
+    icon: CircleDollarSign,
+  },
+  {
+    value: "finance",
+    label: "Dealer financing",
+    description: "Use when dealer finance terms, rate markups, and lender incentives need review.",
+    icon: Landmark,
+  },
+  {
+    value: "lease",
+    label: "Lease",
+    description: "Use when monthly payment, due-at-signing, money factor, and residual need review.",
+    icon: CalendarClock,
+  },
 ];
 
 async function fetchCatalogOptions<T>(path: string): Promise<T> {
@@ -46,10 +67,12 @@ export default function NewRequestPage() {
   const [catalogBootstrapping, setCatalogBootstrapping] = useState(true);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [trimsLoading, setTrimsLoading] = useState(false);
+  const [colorsLoading, setColorsLoading] = useState(false);
   const [pricingLoading, setPricingLoading] = useState(false);
   const [pricingQueued, setPricingQueued] = useState(false);
   const [modelReloadNonce, setModelReloadNonce] = useState(0);
   const [trimReloadNonce, setTrimReloadNonce] = useState(0);
+  const [colorReloadNonce, setColorReloadNonce] = useState(0);
   const [yearOptions, setYearOptions] = useState<string[]>([]);
   const [makeOptions, setMakeOptions] = useState<string[]>([]);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
@@ -58,6 +81,8 @@ export default function NewRequestPage() {
   const [trimOptions, setTrimOptions] = useState<string[]>([]);
   const [trimSource, setTrimSource] = useState("manual_only");
   const [trimEntryMode, setTrimEntryMode] = useState<"suggested" | "custom">("suggested");
+  const [colorOptions, setColorOptions] = useState<string[]>([]);
+  const [colorSource, setColorSource] = useState("manual_only");
   const [pricingGuidance, setPricingGuidance] = useState<VehiclePricingGuidanceResponse | null>(null);
   const [pricingError, setPricingError] = useState<string | null>(null);
   const [publicAudit, setPublicAudit] = useState<PublicQuoteAuditResponse | null>(null);
@@ -83,7 +108,7 @@ export default function NewRequestPage() {
     option_constraints: "",
     msrp_cap: "",
     target_otd: "",
-    finance_mode: "cash",
+    finance_mode: "",
     radius_miles: "100",
     buyer_sms_phone: "",
     sms_opt_in: false,
@@ -108,15 +133,18 @@ export default function NewRequestPage() {
   const trimMatchesSuggestion = trimOptions.includes(formData.trim);
   const showCustomTrimInput = trimOptions.length === 0 || trimEntryMode === "custom" || Boolean(formData.trim && !trimMatchesSuggestion);
   const trimPickerValue = trimMatchesSuggestion ? formData.trim : showCustomTrimInput ? "__custom__" : "";
+  const selectedColorPreferences = parseConstraintInput(formData.color_preferences);
   const canSubmitRequest = Boolean(
     buyerSessionStatus === "present" &&
       formData.purchase_state &&
+      formData.search_city &&
       formData.year_range &&
       formData.make &&
       formData.model &&
       formData.trim &&
       formData.msrp_cap &&
-      formData.target_otd,
+      formData.target_otd &&
+      formData.finance_mode,
   );
 
   useEffect(() => {
@@ -417,13 +445,56 @@ export default function NewRequestPage() {
   useEffect(() => {
     let cancelled = false;
 
+    if (buyerSessionStatus !== "present" || !formData.year_range || !formData.make || !formData.model) {
+      setColorOptions([]);
+      setColorSource("manual_only");
+      setColorsLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const loadColors = async () => {
+      setColorsLoading(true);
+      setColorOptions([]);
+      try {
+        const response = await fetchCatalogOptions<VehicleCatalogOptionsResponse>(
+          `/api/vehicle-catalog/colors?make=${encodeURIComponent(formData.make)}&model=${encodeURIComponent(formData.model)}&year=${encodeURIComponent(formData.year_range)}`,
+        );
+        if (!cancelled) {
+          setColorOptions(response.options);
+          setColorSource(response.source);
+        }
+      } catch (error) {
+        console.error(error);
+        if (!cancelled) {
+          setColorOptions([]);
+          setColorSource("manual_only");
+        }
+      } finally {
+        if (!cancelled) {
+          setColorsLoading(false);
+        }
+      }
+    };
+
+    void loadColors();
+    return () => {
+      cancelled = true;
+    };
+  }, [buyerSessionStatus, formData.make, formData.model, formData.year_range, colorReloadNonce]);
+
+  useEffect(() => {
+    let cancelled = false;
+
     if (
       buyerSessionStatus !== "present" ||
       !formData.purchase_state ||
       !formData.year_range ||
       !formData.make ||
       !formData.model ||
-      !formData.trim
+      !formData.trim ||
+      !formData.finance_mode
     ) {
       setPricingGuidance(null);
       setPricingError(null);
@@ -531,17 +602,17 @@ export default function NewRequestPage() {
       if (name === "make") {
         setModelEntryMode("suggested");
         setTrimEntryMode("suggested");
-        return { ...prev, make: value, model: "", trim: "", msrp_cap: "", target_otd: "" };
+        return { ...prev, make: value, model: "", trim: "", color_preferences: "", msrp_cap: "", target_otd: "" };
       }
       if (name === "model") {
         setModelEntryMode(modelOptions.includes(value) ? "suggested" : "custom");
         setTrimEntryMode("suggested");
-        return { ...prev, model: value, trim: "", msrp_cap: "", target_otd: "" };
+        return { ...prev, model: value, trim: "", color_preferences: "", msrp_cap: "", target_otd: "" };
       }
       if (name === "year_range") {
         setModelEntryMode("suggested");
         setTrimEntryMode("suggested");
-        return { ...prev, year_range: value, model: "", trim: "", msrp_cap: "", target_otd: "" };
+        return { ...prev, year_range: value, model: "", trim: "", color_preferences: "", msrp_cap: "", target_otd: "" };
       }
       if (name === "trim") {
         manualOverrideKeysRef.current.trimSelectionKey = trimSelectionKey;
@@ -558,6 +629,19 @@ export default function NewRequestPage() {
     });
   };
 
+  const toggleColorPreference = (color: string) => {
+    setFormData((prev) => {
+      const current = parseConstraintInput(prev.color_preferences);
+      const exists = current.some((entry) => entry.toLocaleLowerCase() === color.toLocaleLowerCase());
+      const nextColors = exists ? current.filter((entry) => entry.toLocaleLowerCase() !== color.toLocaleLowerCase()) : [...current, color];
+      return { ...prev, color_preferences: nextColors.join(", ") };
+    });
+  };
+
+  const clearColorPreferences = () => {
+    setFormData((prev) => ({ ...prev, color_preferences: "" }));
+  };
+
   const handleSmsOptInChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const checked = event.target.checked;
     setFormData((prev) => ({ ...prev, sms_opt_in: checked }));
@@ -570,7 +654,7 @@ export default function NewRequestPage() {
       return;
     }
     if (!canSubmitRequest) {
-      alert("Complete the make, model, trim, and pricing fields before starting a request.");
+      alert("Complete the local city, payment plan, vehicle, and pricing fields before starting a request.");
       return;
     }
     if (formData.sms_opt_in && !formData.buyer_sms_phone.trim()) {
@@ -689,9 +773,9 @@ export default function NewRequestPage() {
         ) : null}
 
         <div className="mb-6 rounded-[1.5rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-4 text-sm text-[var(--brand-slate)]">
-          <p className="font-semibold text-[var(--brand-navy)]">Catalog-assisted intake</p>
+          <p className="font-semibold text-[var(--brand-navy)]">Guided request intake</p>
           <p className="mt-2 leading-7 text-[var(--brand-slate)]">
-            OTDZEN keeps the make list to major U.S. consumer brands, then refreshes models from the live NHTSA catalog. Your purchase state is required so dealer sourcing starts in the right market.
+            Start with the shopper&apos;s market and payment plan, then lock the exact vehicle and quote boundaries before OTDZEN contacts dealers.
           </p>
         </div>
 
@@ -716,6 +800,12 @@ export default function NewRequestPage() {
         ) : null}
 
         <form onSubmit={handleSubmit} className="space-y-6">
+          <StepSection
+            step="1"
+            icon={<MapPin className="h-5 w-5" />}
+            title="Where should dealers compete?"
+            summary="A city-centered market keeps the first outreach local instead of spraying the whole state."
+          >
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
             <Field label="Purchase state" help="Dealer sourcing starts here before expanding wider.">
               <select
@@ -738,6 +828,7 @@ export default function NewRequestPage() {
               help="Dallas, Fort Worth, Austin, and similar local markets are preferred before OTDZEN widens coverage."
             >
               <input
+                required
                 name="search_city"
                 value={formData.search_city}
                 onChange={handleChange}
@@ -757,7 +848,48 @@ export default function NewRequestPage() {
               </select>
             </Field>
           </div>
+          </StepSection>
 
+          <StepSection
+            step="2"
+            icon={<CircleDollarSign className="h-5 w-5" />}
+            title="How will the client buy?"
+            summary="This affects what fees, incentives, and dealer tactics matter during quote review."
+          >
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {FINANCE_MODE_OPTIONS.map((option) => {
+                const selected = formData.finance_mode === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => {
+                      setFormData((prev) => ({ ...prev, finance_mode: option.value, msrp_cap: "", target_otd: "" }));
+                    }}
+                    className={`min-h-28 rounded-2xl border p-4 text-left transition ${
+                      selected
+                        ? "border-[var(--brand-teal)]/50 bg-[var(--brand-teal)]/12 text-[var(--brand-navy)]"
+                        : "border-[var(--border-soft)] bg-white text-[var(--brand-slate)] hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-navy)]"
+                    }`}
+                    aria-pressed={selected}
+                  >
+                    <span className="flex items-center gap-2 text-sm font-semibold">
+                      <option.icon className="h-4 w-4" />
+                      {option.label}
+                    </span>
+                    <span className="mt-2 block text-xs leading-5 text-[var(--brand-slate)]">{option.description}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </StepSection>
+
+          <StepSection
+            step="3"
+            icon={<CarFront className="h-5 w-5" />}
+            title="Which exact vehicle?"
+            summary="Pick from catalog suggestions first; manual entry stays available for rare or newly released vehicles."
+          >
           <div className="grid grid-cols-1 gap-6 md:grid-cols-4">
             <Field label="Year">
               {yearOptions.length > 0 ? (
@@ -1009,7 +1141,14 @@ export default function NewRequestPage() {
               </>
             </Field>
           </div>
+          </StepSection>
 
+          <StepSection
+            step="4"
+            icon={<CircleDollarSign className="h-5 w-5" />}
+            title="What numbers should the dealer beat?"
+            summary="OTDZEN suggests starting numbers when enough vehicle detail is selected, but the final ceiling stays editable."
+          >
           {buyerSessionStatus === "present" && (shouldShowPricingGuide(formData) || pricingLoading || pricingGuidance || pricingError) ? (
             <div className="min-h-[18rem] rounded-[1.5rem] border border-[rgba(18,181,203,0.18)] bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(234,246,248,0.98))] p-5 text-sm text-[var(--brand-slate)]">
               <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
@@ -1128,8 +1267,6 @@ export default function NewRequestPage() {
             </div>
           ) : null}
 
-          <div className="my-8 h-px bg-[var(--border-soft)]" />
-
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <Field label="Drivetrain" help="Optional, but useful for filtering inventory and quotes.">
               <select
@@ -1159,7 +1296,7 @@ export default function NewRequestPage() {
             </Field>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6">
             <Field
               label="Target Clean OTD ($)"
               help={
@@ -1172,83 +1309,166 @@ export default function NewRequestPage() {
             >
               <input required type="number" name="target_otd" value={formData.target_otd} onChange={handleChange} placeholder="52000" className={`${inputClassName} focus:border-emerald-300 focus:ring-emerald-300`} />
             </Field>
-            <Field label="Finance Mode">
-              <select name="finance_mode" value={formData.finance_mode} onChange={handleChange} className={`${inputClassName} appearance-none`}>
-                <option value="cash">Cash / outside draft</option>
-                <option value="finance">Dealership financing</option>
-                <option value="lease">Lease</option>
-              </select>
-            </Field>
           </div>
+          </StepSection>
 
-          <div className="rounded-[1.5rem] border border-[var(--border-soft)] bg-white p-4">
-            <div className="mb-3">
-              <p className="font-semibold text-[var(--brand-navy)]">Optional request text updates</p>
-              <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
-                Email remains the primary record. SMS is only for active vehicle quote request updates and coordination if you opt in.
-              </p>
+          <StepSection
+            step="5"
+            icon={<Palette className="h-5 w-5" />}
+            title="What preferences would change the deal?"
+            summary="Pick model-specific paint names when available, then add must-haves or exclusions that affect sticker or outreach."
+          >
+            <div className="space-y-4 rounded-[1.5rem] border border-[var(--border-soft)] bg-white p-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-semibold text-[var(--brand-navy)]">Exterior color</p>
+                  <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
+                    {colorOptions.length > 0
+                      ? "Choose one or more official paint names for this model, or leave color open."
+                      : "Color choices appear after make and model are selected."}
+                  </p>
+                </div>
+                {colorsLoading ? (
+                  <div className="flex items-center gap-2 text-xs text-[var(--brand-teal)]">
+                    <LoaderCircle className="h-4 w-4 animate-spin" />
+                    <span>Loading colors</span>
+                  </div>
+                ) : colorOptions.length > 0 ? (
+                  <p className="text-xs uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+                    {colorSource === "official_color_override" ? "Official palette" : "Catalog palette"}
+                  </p>
+                ) : null}
+              </div>
+
+              {colorOptions.length > 0 ? (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={clearColorPreferences}
+                      className={`rounded-full border px-3 py-1.5 text-xs transition ${
+                        selectedColorPreferences.length === 0
+                          ? "border-[var(--brand-teal)]/50 bg-[var(--brand-teal)]/12 text-[var(--brand-navy)]"
+                          : "border-[var(--border-soft)] bg-white text-[var(--brand-slate)] hover:border-[var(--brand-teal)]/30 hover:text-[var(--brand-navy)]"
+                      }`}
+                    >
+                      Open to color
+                    </button>
+                    {colorOptions.map((color) => {
+                      const selected = selectedColorPreferences.some((entry) => entry.toLocaleLowerCase() === color.toLocaleLowerCase());
+                      return (
+                        <button
+                          key={color}
+                          type="button"
+                          onClick={() => toggleColorPreference(color)}
+                          className={`rounded-full border px-3 py-1.5 text-xs transition ${
+                            selected
+                              ? "border-[var(--brand-teal)]/50 bg-[var(--brand-teal)]/12 text-[var(--brand-navy)]"
+                              : "border-[var(--border-soft)] bg-white text-[var(--brand-slate)] hover:border-[var(--brand-teal)]/30 hover:text-[var(--brand-navy)]"
+                          }`}
+                          aria-pressed={selected}
+                        >
+                          {color}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <Field label="Selected colors / color note" help="Selected paint names stay editable; add any shopper wording that the chips do not cover.">
+                    <textarea
+                      name="color_preferences"
+                      value={formData.color_preferences}
+                      onChange={handleChange}
+                      rows={2}
+                      placeholder="Prefer lighter colors; avoid black interiors if known."
+                      className={`${inputClassName} resize-none`}
+                    />
+                  </Field>
+                </>
+              ) : (
+                <div>
+                  {buyerSessionStatus === "present" && !colorsLoading && formData.model ? (
+                    <div className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      <span>Model-specific colors are unavailable right now. Enter the shopper&apos;s words and OTDZEN will preserve them.</span>
+                      <button
+                        type="button"
+                        onClick={() => setColorReloadNonce((current) => current + 1)}
+                        className="rounded-full border border-amber-200 bg-white px-3 py-1 font-medium uppercase tracking-[0.14em] transition hover:border-amber-300 hover:text-amber-900"
+                      >
+                        Retry colors
+                      </button>
+                    </div>
+                  ) : null}
+                  <Field label="Color Preferences" help="Optional. Separate colors with commas or new lines if the client cares about paint.">
+                    <textarea
+                      name="color_preferences"
+                      value={formData.color_preferences}
+                      onChange={handleChange}
+                      rows={3}
+                      placeholder="Wind Chill Pearl, Storm Cloud"
+                      className={`${inputClassName} resize-none`}
+                    />
+                  </Field>
+                </div>
+              )}
             </div>
-            <Field
-              label="Mobile phone for this request (optional)"
-              help="You can provide a mobile number without opting in to SMS. OTDZEN will not send request texts unless the box below is checked."
-            >
-              <input
-                name="buyer_sms_phone"
-                type="tel"
-                autoComplete="tel"
-                value={formData.buyer_sms_phone}
-                onChange={handleChange}
-                placeholder="214-555-0188"
-                className={inputClassName}
-              />
-            </Field>
-            <div className="mt-3">
-              <SmsConsentCheckbox
-                id="request-sms-opt-in"
-                checked={formData.sms_opt_in}
-                onChange={handleSmsOptInChange}
-              />
+
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+              <Field
+                label="Must-haves and exclusions"
+                help="Use this for packages, roof, seats, protection products, or anything that changes the sticker."
+              >
+                <textarea
+                  name="option_constraints"
+                  value={formData.option_constraints}
+                  onChange={handleChange}
+                  rows={4}
+                  placeholder={"Must have cold weather package\nNo moonroof\nNo mandatory protection package"}
+                  className={`${inputClassName} resize-none`}
+                />
+              </Field>
+              <Field label="Buyer notes" help="Context the agent should preserve in dealer messaging.">
+                <textarea
+                  name="notes"
+                  value={formData.notes}
+                  onChange={handleChange}
+                  rows={4}
+                  placeholder="Ready to buy this week. Trade-in will be handled separately."
+                  className={`${inputClassName} resize-none`}
+                />
+              </Field>
             </div>
-          </div>
+          </StepSection>
 
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            <Field label="Color Preferences" help="Optional. Separate colors with commas or new lines if the client cares about paint.">
-              <textarea
-                name="color_preferences"
-                value={formData.color_preferences}
-                onChange={handleChange}
-                rows={3}
-                placeholder="Agate Black Metallic, Vapor Blue"
-                className={`${inputClassName} resize-none`}
-              />
-            </Field>
-            <Field
-              label="Option Constraints"
-              help="Optional. Use this for must-haves or excludes that can materially change the sticker."
-            >
-              <textarea
-                name="option_constraints"
-                value={formData.option_constraints}
-                onChange={handleChange}
-                rows={3}
-                placeholder={"Must have cold weather package\nNo moonroof\nPrefer Tech Pack 1"}
-                className={`${inputClassName} resize-none`}
-              />
-            </Field>
-          </div>
-
-          <div className="grid grid-cols-1 gap-6">
-            <Field label="Notes" help="Optional context the agent should preserve in dealer messaging.">
-              <textarea
-                name="notes"
-                value={formData.notes}
-                onChange={handleChange}
-                rows={4}
-                placeholder="Must have 4WD, no mandatory protection package, ready to buy this week."
-                className={`${inputClassName} resize-none`}
-              />
-            </Field>
-          </div>
+          <StepSection
+            step="6"
+            icon={<MessageSquareText className="h-5 w-5" />}
+            title="Should OTDZEN text request updates?"
+            summary="Email remains the main record. Text updates require an explicit opt-in for this request."
+          >
+            <div className="rounded-[1.5rem] border border-[var(--border-soft)] bg-white p-4">
+              <Field
+                label="Mobile phone for this request (optional)"
+                help="You can provide a mobile number without opting in to SMS. OTDZEN will not send request texts unless the box below is checked."
+              >
+                <input
+                  name="buyer_sms_phone"
+                  type="tel"
+                  autoComplete="tel"
+                  value={formData.buyer_sms_phone}
+                  onChange={handleChange}
+                  placeholder="214-555-0188"
+                  className={inputClassName}
+                />
+              </Field>
+              <div className="mt-3">
+                <SmsConsentCheckbox
+                  id="request-sms-opt-in"
+                  checked={formData.sms_opt_in}
+                  onChange={handleSmsOptInChange}
+                />
+              </div>
+            </div>
+          </StepSection>
 
           <div className="rounded-[1.5rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-4 text-sm text-[var(--brand-slate)]">
             <p className="font-semibold text-[var(--brand-navy)]">What happens next</p>
@@ -1294,6 +1514,36 @@ function Field({
   );
 }
 
+function StepSection({
+  step,
+  title,
+  summary,
+  icon,
+  children,
+}: {
+  step: string;
+  title: string;
+  summary: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-[1.5rem] border border-[var(--border-soft)] bg-[rgba(255,255,255,0.78)] p-4 sm:p-5">
+      <div className="mb-5 flex items-start gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--brand-teal)]/12 text-[var(--brand-teal)]">
+          {icon}
+        </div>
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">Step {step}</p>
+          <h2 className="mt-1 text-lg font-semibold text-[var(--brand-navy)]">{title}</h2>
+          <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">{summary}</p>
+        </div>
+      </div>
+      <div className="space-y-6">{children}</div>
+    </section>
+  );
+}
+
 function LoadingSuggestionCard({ label }: { label: string }) {
   return (
     <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-muted)] p-4">
@@ -1325,8 +1575,9 @@ function shouldShowPricingGuide(formData: {
   year_range: string;
   make: string;
   model: string;
+  finance_mode: string;
 }) {
-  return Boolean(formData.purchase_state && formData.year_range && formData.make && formData.model);
+  return Boolean(formData.purchase_state && formData.year_range && formData.make && formData.model && formData.finance_mode);
 }
 
 function toSuggestedInputValue(value: number) {

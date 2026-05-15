@@ -47,6 +47,7 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^vehicle-catalog\/makes$/,
   /^vehicle-catalog\/models$/,
   /^vehicle-catalog\/trims$/,
+  /^vehicle-catalog\/colors$/,
   /^vehicle-catalog\/pricing-guidance$/,
 ];
 

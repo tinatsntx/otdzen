@@ -95,6 +95,66 @@ OFFICIAL_TRIM_OVERRIDES: dict[tuple[str, str, str], list[str]] = {
     ],
 }
 
+OFFICIAL_EXTERIOR_COLOR_OVERRIDES: dict[tuple[str, str, str], list[str]] = {
+    (
+        "2026",
+        "toyota",
+        "rav4",
+    ): [
+        "Everest",
+        "Meteor Shower",
+        "Urban Rock",
+        "Storm Cloud",
+        "Midnight Black Metallic",
+        "Wind Chill Pearl",
+        "Ruby Flare Pearl",
+        "Blueprint",
+        "Ice Cap",
+        "Meteor Shower/Black",
+        "Storm Cloud/Black",
+        "Wind Chill Pearl/Black",
+        "Supersonic Red/Black",
+    ],
+    (
+        "2026",
+        "toyota",
+        "rav4 plug-in hybrid",
+    ): [
+        "Everest",
+        "Meteor Shower",
+        "Urban Rock",
+        "Storm Cloud",
+        "Midnight Black Metallic",
+        "Wind Chill Pearl",
+        "Ruby Flare Pearl",
+        "Blueprint",
+        "Ice Cap",
+        "Meteor Shower/Black",
+        "Storm Cloud/Black",
+        "Wind Chill Pearl/Black",
+        "Supersonic Red/Black",
+    ],
+    (
+        "2026",
+        "toyota",
+        "rav4 prime (phev)",
+    ): [
+        "Everest",
+        "Meteor Shower",
+        "Urban Rock",
+        "Storm Cloud",
+        "Midnight Black Metallic",
+        "Wind Chill Pearl",
+        "Ruby Flare Pearl",
+        "Blueprint",
+        "Ice Cap",
+        "Meteor Shower/Black",
+        "Storm Cloud/Black",
+        "Wind Chill Pearl/Black",
+        "Supersonic Red/Black",
+    ],
+}
+
 
 @dataclass(slots=True)
 class CacheEntry:
@@ -108,6 +168,10 @@ class TrimSuggestionResult(BaseModel):
 
 class ModelSuggestionResult(BaseModel):
     models: list[str] = Field(default_factory=list)
+
+
+class ExteriorColorSuggestionResult(BaseModel):
+    colors: list[str] = Field(default_factory=list)
 
 
 def _collapse_whitespace(value: str) -> str:
@@ -164,6 +228,10 @@ def _canonical_model_catalog_value(value: str) -> str:
 
 
 def _official_trim_override_key(*, make: str, model: str, year: str) -> tuple[str, str, str]:
+    return (year.strip(), _collapse_whitespace(make).casefold(), _collapse_whitespace(model).casefold())
+
+
+def _official_color_override_key(*, make: str, model: str, year: str) -> tuple[str, str, str]:
     return (year.strip(), _collapse_whitespace(make).casefold(), _collapse_whitespace(model).casefold())
 
 
@@ -295,6 +363,27 @@ class VehicleCatalogService:
             ttl_seconds=_cache_ttl_seconds("OTDZEN_CATALOG_TRIMS_TTL_SECONDS", 60 * 60 * 24 * 7),
             cache_empty=False,
             loader=lambda: self._load_trim_suggestions(
+                make=normalized_make,
+                model=normalized_model,
+                year=normalized_year,
+            ),
+        )
+
+    async def list_exterior_colors(self, *, make: str, model: str, year: str) -> VehicleCatalogOptionsOut:
+        normalized_make = " ".join(make.strip().split())
+        normalized_model = " ".join(model.strip().split())
+        normalized_year = year.strip()
+        if not normalized_make or not normalized_model or not normalized_year:
+            return VehicleCatalogOptionsOut(options=[], source="manual_only", allow_custom=True)
+
+        if not await self.is_supported_model(make=normalized_make, model=normalized_model, year=normalized_year):
+            return VehicleCatalogOptionsOut(options=[], source="manual_only", allow_custom=True)
+
+        return await self._cached_options(
+            cache_key=f"colors:{normalized_year}:{normalized_make.casefold()}:{normalized_model.casefold()}",
+            ttl_seconds=_cache_ttl_seconds("OTDZEN_CATALOG_COLORS_TTL_SECONDS", 60 * 60 * 24 * 7),
+            cache_empty=False,
+            loader=lambda: self._load_exterior_color_suggestions(
                 make=normalized_make,
                 model=normalized_model,
                 year=normalized_year,
@@ -458,6 +547,22 @@ class VehicleCatalogService:
             allow_custom=True,
         )
 
+    async def _load_exterior_color_suggestions(self, *, make: str, model: str, year: str) -> VehicleCatalogOptionsOut:
+        override = OFFICIAL_EXTERIOR_COLOR_OVERRIDES.get(_official_color_override_key(make=make, model=model, year=year))
+        if override:
+            return VehicleCatalogOptionsOut(
+                options=_normalize_ordered_options(override),
+                source="official_color_override",
+                allow_custom=True,
+            )
+
+        options = await self._generate_exterior_color_suggestions(make=make, model=model, year=year)
+        return VehicleCatalogOptionsOut(
+            options=options,
+            source="openai_color_suggestions" if options else "manual_only",
+            allow_custom=True,
+        )
+
     async def _fetch_nhtsa_json(self, path: str) -> dict[str, object]:
         timeout_seconds = float(os.getenv("OTDZEN_CATALOG_HTTP_TIMEOUT_SECONDS", "10"))
         url = f"{NHTSA_BASE_URL}/{path}"
@@ -576,6 +681,55 @@ class VehicleCatalogService:
                     timeout=float(os.getenv("OTDZEN_CATALOG_LLM_TIMEOUT_SECONDS", "20")),
                 )
                 return _normalize_options(result.models[:20])
+            except Exception:
+                if attempt == 1:
+                    return []
+                await asyncio.sleep(0.5)
+
+        return []
+
+    async def _generate_exterior_color_suggestions(self, *, make: str, model: str, year: str) -> list[str]:
+        if not _truthy_env("OTDZEN_ENABLE_AI_CATALOG_COLORS", True):
+            return []
+
+        api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        if not api_key:
+            return []
+
+        try:
+            import instructor
+            from openai import AsyncOpenAI
+        except ImportError:
+            return []
+
+        client = instructor.from_openai(AsyncOpenAI(api_key=api_key))
+        for attempt in range(2):
+            try:
+                result = await asyncio.wait_for(
+                    client.chat.completions.create(
+                        model=os.getenv("OTDZEN_CATALOG_MODEL", "gpt-5-mini"),
+                        temperature=0,
+                        response_model=ExteriorColorSuggestionResult,
+                        messages=[
+                            {
+                                "role": "system",
+                                "content": (
+                                    "You maintain a US-market new-vehicle shopping catalog. "
+                                    "Return only official exterior paint color names for the exact year, make, and model. "
+                                    "Include two-tone paint names when they are official factory choices. "
+                                    "Do not include interior colors, packages, upholstery, wheels, or dealer add-ons. "
+                                    "If you are not confident, return an empty list."
+                                ),
+                            },
+                            {
+                                "role": "user",
+                                "content": f"Year: {year}\nMake: {make}\nModel: {model}\nReturn up to 16 exterior paint color names.",
+                            },
+                        ],
+                    ),
+                    timeout=float(os.getenv("OTDZEN_CATALOG_LLM_TIMEOUT_SECONDS", "20")),
+                )
+                return _normalize_ordered_options(result.colors[:16])
             except Exception:
                 if attempt == 1:
                     return []

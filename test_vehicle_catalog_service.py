@@ -99,6 +99,51 @@ def test_vehicle_catalog_service_uses_official_trim_override_for_2026_toyota_rav
     asyncio.run(scenario())
 
 
+def test_vehicle_catalog_service_uses_official_color_override_for_2026_toyota_rav4(monkeypatch):
+    async def scenario():
+        service = VehicleCatalogService()
+        monkeypatch.setattr(service, "is_supported_model", lambda **_: asyncio.sleep(0, result=True))
+
+        result = await service.list_exterior_colors(make="Toyota", model="RAV4", year="2026")
+
+        assert result.source == "official_color_override"
+        assert result.allow_custom is True
+        assert "Wind Chill Pearl" in result.options
+        assert "Storm Cloud/Black" in result.options
+        assert "Urban Rock" in result.options
+
+    asyncio.run(scenario())
+
+
+def test_vehicle_catalog_service_does_not_cache_empty_color_results(monkeypatch):
+    async def scenario():
+        service = VehicleCatalogService()
+        calls = 0
+
+        async def fake_load_exterior_color_suggestions(*, make: str, model: str, year: str) -> VehicleCatalogOptionsOut:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return VehicleCatalogOptionsOut(options=[], source="manual_only", allow_custom=True)
+            return VehicleCatalogOptionsOut(
+                options=["Crystal Black Pearl", "Meteorite Gray Metallic"],
+                source="openai_color_suggestions",
+                allow_custom=True,
+            )
+
+        monkeypatch.setattr(service, "_load_exterior_color_suggestions", fake_load_exterior_color_suggestions)
+        monkeypatch.setattr(service, "is_supported_model", lambda **_: asyncio.sleep(0, result=True))
+
+        first = await service.list_exterior_colors(make="Honda", model="Pilot", year="2026")
+        second = await service.list_exterior_colors(make="Honda", model="Pilot", year="2026")
+
+        assert calls == 2
+        assert first.options == []
+        assert second.options == ["Crystal Black Pearl", "Meteorite Gray Metallic"]
+
+    asyncio.run(scenario())
+
+
 def test_vehicle_catalog_service_filters_powertrain_only_options_before_ai_fallback(monkeypatch):
     async def scenario():
         service = VehicleCatalogService()

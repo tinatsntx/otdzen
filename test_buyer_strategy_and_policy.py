@@ -321,6 +321,83 @@ def test_create_vehicle_request_survives_background_sourcing_failure(monkeypatch
     asyncio.run(scenario())
 
 
+def test_create_vehicle_request_survives_response_summary_failure(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def noop_background(*_args, **_kwargs):
+            return None
+
+        async def fail_summary(*_args, **_kwargs):
+            raise RuntimeError("simulated coverage serialization failure")
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                session.add(
+                    Buyer(
+                        id=1,
+                        email="buyer@example.com",
+                        legal_name="Buyer",
+                        home_state="TX",
+                        active=True,
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setattr("services.api.main.source_created_vehicle_request_background", noop_background)
+            monkeypatch.setattr("services.api.main.serialize_vehicle_request_summary", fail_summary)
+            client = _client()
+
+            response = client.post(
+                "/api/vehicle-requests",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-buyer-id": "1",
+                    "x-otdzen-buyer-email": "buyer@example.com",
+                    "x-otdzen-buyer-name": "Buyer",
+                },
+                json={
+                    "year_range": "2026",
+                    "make": "Toyota",
+                    "model": "RAV4",
+                    "trim": "XLE Premium",
+                    "msrp_cap": 42000,
+                    "target_otd": 38000,
+                    "finance_mode": "cash",
+                    "radius_miles": 100,
+                },
+            )
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["id"] is not None
+            assert payload["dealers_contacted"] == 0
+            assert payload["auto_sent_threads"] == 0
+            assert payload["status_note"] == "Request created. Dealer sourcing is queued."
+
+            async with session_factory() as session:
+                assert await session.get(VehicleRequest, payload["id"]) is not None
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_create_vehicle_request_chat_first_surfaces_website_sourcing(monkeypatch):
     async def scenario():
         engine = create_async_engine(
