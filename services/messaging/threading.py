@@ -6,19 +6,42 @@ from email.parser import BytesParser
 from email.utils import getaddresses
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.core.enums import ConversationChannel
-from packages.db.models import Conversation, Dealer, Message
+from packages.core.enums import ConversationChannel, ConversationState
+from packages.db.models import Conversation, Dealer, DealerContactPoint, Message
 from services.messaging.email_threading import (
     message_id_variants,
     normalize_subject_line,
     split_references,
 )
+from services.messaging.webchat_discovery.extraction import canonical_domain
 
 
 REPLY_ALIAS_PATTERN = re.compile(r"\+(\d+)@", re.IGNORECASE)
+FREE_EMAIL_DOMAINS = {
+    "aol.com",
+    "gmail.com",
+    "googlemail.com",
+    "hotmail.com",
+    "icloud.com",
+    "outlook.com",
+    "proton.me",
+    "protonmail.com",
+    "yahoo.com",
+}
+SUBJECT_STOPWORDS = {
+    "about",
+    "attached",
+    "dealer",
+    "email",
+    "from",
+    "hello",
+    "quote",
+    "request",
+    "your",
+}
 
 
 def normalize_email_address(value: str | None) -> str | None:
@@ -28,6 +51,8 @@ def normalize_email_address(value: str | None) -> str | None:
     if parsed:
         return parsed[0]
     return value.strip().lower() or None
+
+
 def extract_email_addresses(value: str | None) -> list[str]:
     if not value:
         return []
@@ -102,6 +127,208 @@ def extract_thread_headers(payload: dict[str, Any]) -> dict[str, str | None]:
     }
 
 
+def _email_domain(value: str | None) -> str | None:
+    normalized = normalize_email_address(value)
+    return canonical_domain(normalized) if normalized else None
+
+
+def _same_or_child_domain(sender_domain: str | None, dealer_domain: str | None) -> bool:
+    normalized_sender = canonical_domain(sender_domain)
+    normalized_dealer = canonical_domain(dealer_domain)
+    if not normalized_sender or not normalized_dealer:
+        return False
+    return normalized_sender == normalized_dealer or normalized_sender.endswith(f".{normalized_dealer}")
+
+
+def _subject_tokens(value: str | None) -> set[str]:
+    normalized = normalize_subject_line(value or "")
+    return {
+        token
+        for token in re.split(r"[^a-z0-9]+", normalized.lower())
+        if len(token) >= 3 and token not in SUBJECT_STOPWORDS
+    }
+
+
+def _subject_score(inbound_subject: str | None, candidate_subject: str | None) -> int:
+    if not inbound_subject or not candidate_subject:
+        return 0
+    normalized_inbound = normalize_subject_line(inbound_subject)
+    normalized_candidate = normalize_subject_line(candidate_subject)
+    if normalized_inbound == normalized_candidate:
+        return 8
+
+    inbound_tokens = _subject_tokens(inbound_subject)
+    candidate_tokens = _subject_tokens(candidate_subject)
+    if not inbound_tokens or not candidate_tokens:
+        return 0
+    overlap = inbound_tokens & candidate_tokens
+    if len(overlap) >= 2:
+        return 4
+    if len(overlap) == 1 and ({"otd", "vin", "stock"} & overlap):
+        return 3
+    return 0
+
+
+async def _latest_message_subject(db: AsyncSession, conversation: Conversation) -> str | None:
+    latest_subject_result = await db.execute(
+        select(Message.subject)
+        .where(Message.conversation_id == conversation.id)
+        .order_by(Message.id.desc())
+        .limit(1)
+    )
+    return latest_subject_result.scalar_one_or_none()
+
+
+async def _select_conversation_candidate(
+    db: AsyncSession,
+    candidates: list[Conversation],
+    *,
+    inbound_subject: str | None,
+) -> Conversation | None:
+    if not candidates:
+        return None
+
+    unique_candidates: dict[int, Conversation] = {candidate.id: candidate for candidate in candidates}
+    candidates = list(unique_candidates.values())
+    if len(candidates) == 1:
+        return candidates[0]
+
+    active_candidates = [
+        candidate
+        for candidate in candidates
+        if candidate.state != ConversationState.CLOSED
+    ]
+    if len(active_candidates) == 1:
+        return active_candidates[0]
+
+    scored: list[tuple[int, int, Conversation]] = []
+    for candidate in candidates:
+        latest_subject = await _latest_message_subject(db, candidate)
+        score = max(
+            _subject_score(inbound_subject, candidate.subject_line),
+            _subject_score(inbound_subject, latest_subject),
+        )
+        if candidate.state != ConversationState.CLOSED:
+            score += 1
+        scored.append((score, candidate.id, candidate))
+
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    if scored[0][0] <= 0:
+        return None
+    if len(scored) > 1 and scored[0][0] == scored[1][0]:
+        return None
+    return scored[0][2]
+
+
+async def _email_conversations_for_dealer(db: AsyncSession, dealer_id: int) -> list[Conversation]:
+    conversation_result = await db.execute(
+        select(Conversation)
+        .where(
+            Conversation.dealer_id == dealer_id,
+            Conversation.channel == ConversationChannel.EMAIL,
+        )
+        .order_by(Conversation.last_message_at.desc().nullslast(), Conversation.id.desc())
+    )
+    return list(conversation_result.scalars().all())
+
+
+async def _match_conversation_by_exact_sender(
+    db: AsyncSession,
+    *,
+    from_address: str,
+    inbound_subject: str | None,
+) -> Conversation | None:
+    conversation_result = await db.execute(
+        select(Conversation)
+        .where(
+            Conversation.dealer_email == from_address,
+            Conversation.channel == ConversationChannel.EMAIL,
+        )
+        .order_by(Conversation.last_message_at.desc().nullslast(), Conversation.id.desc())
+    )
+    conversation = await _select_conversation_candidate(
+        db,
+        list(conversation_result.scalars().all()),
+        inbound_subject=inbound_subject,
+    )
+    if conversation is not None:
+        return conversation
+
+    contact_point_result = await db.execute(
+        select(DealerContactPoint)
+        .where(
+            DealerContactPoint.channel == "email",
+            func.lower(DealerContactPoint.contact_value) == from_address,
+            DealerContactPoint.is_active.is_(True),
+        )
+        .order_by(DealerContactPoint.score.desc(), DealerContactPoint.id.asc())
+    )
+    contact_candidates: list[Conversation] = []
+    for contact_point in contact_point_result.scalars().all():
+        contact_candidates.extend(await _email_conversations_for_dealer(db, contact_point.dealer_id))
+
+    conversation = await _select_conversation_candidate(
+        db,
+        contact_candidates,
+        inbound_subject=inbound_subject,
+    )
+    if conversation is not None:
+        return conversation
+
+    dealer_result = await db.execute(
+        select(Dealer).where(func.lower(Dealer.contact_email) == from_address).order_by(Dealer.id.asc())
+    )
+    dealer_candidates: list[Conversation] = []
+    for dealer in dealer_result.scalars().all():
+        dealer_candidates.extend(await _email_conversations_for_dealer(db, dealer.id))
+    return await _select_conversation_candidate(
+        db,
+        dealer_candidates,
+        inbound_subject=inbound_subject,
+    )
+
+
+async def _match_conversation_by_sender_domain(
+    db: AsyncSession,
+    *,
+    from_address: str,
+    inbound_subject: str | None,
+) -> Conversation | None:
+    sender_domain = _email_domain(from_address)
+    if not sender_domain or sender_domain in FREE_EMAIL_DOMAINS:
+        return None
+
+    dealer_result = await db.execute(select(Dealer).where(Dealer.active.is_(True)).order_by(Dealer.id.asc()))
+    matching_dealer_ids = {
+        dealer.id
+        for dealer in dealer_result.scalars().all()
+        if _same_or_child_domain(sender_domain, dealer.primary_domain)
+        or _same_or_child_domain(sender_domain, _email_domain(dealer.contact_email))
+    }
+
+    contact_point_result = await db.execute(
+        select(DealerContactPoint)
+        .where(
+            DealerContactPoint.channel == "email",
+            DealerContactPoint.is_active.is_(True),
+        )
+        .order_by(DealerContactPoint.id.asc())
+    )
+    for contact_point in contact_point_result.scalars().all():
+        if _same_or_child_domain(sender_domain, _email_domain(contact_point.contact_value)):
+            matching_dealer_ids.add(contact_point.dealer_id)
+
+    conversation_candidates: list[Conversation] = []
+    for dealer_id in sorted(matching_dealer_ids):
+        conversation_candidates.extend(await _email_conversations_for_dealer(db, dealer_id))
+
+    return await _select_conversation_candidate(
+        db,
+        conversation_candidates,
+        inbound_subject=inbound_subject,
+    )
+
+
 async def match_conversation_for_inbound(
     db: AsyncSession,
     payload: dict[str, Any],
@@ -140,54 +367,20 @@ async def match_conversation_for_inbound(
 
     from_address = headers["from"]
     if from_address:
-        conversation_result = await db.execute(
-            select(Conversation)
-            .where(
-                Conversation.dealer_email == from_address,
-                Conversation.channel == ConversationChannel.EMAIL,
-            )
-            .order_by(Conversation.id.desc())
+        conversation = await _match_conversation_by_exact_sender(
+            db,
+            from_address=from_address,
+            inbound_subject=headers["subject"],
         )
-        conversation = conversation_result.scalar_one_or_none()
         if conversation is not None:
-            if headers["subject"]:
-                latest_subject_result = await db.execute(
-                    select(Message.subject)
-                    .where(Message.conversation_id == conversation.id)
-                    .order_by(Message.id.desc())
-                    .limit(1)
-                )
-                latest_subject = latest_subject_result.scalar_one_or_none()
-                if latest_subject and normalize_subject_line(latest_subject) != normalize_subject_line(headers["subject"]):
-                    return None
             return conversation
 
-        dealer_result = await db.execute(
-            select(Dealer).where(Dealer.contact_email == from_address).order_by(Dealer.id.asc())
+        conversation = await _match_conversation_by_sender_domain(
+            db,
+            from_address=from_address,
+            inbound_subject=headers["subject"],
         )
-        dealer = dealer_result.scalar_one_or_none()
-        if dealer is not None:
-            conversation_result = await db.execute(
-                select(Conversation)
-                .where(
-                    Conversation.dealer_id == dealer.id,
-                    Conversation.channel == ConversationChannel.EMAIL,
-                )
-                .order_by(Conversation.id.desc())
-            )
-            conversation = conversation_result.scalar_one_or_none()
-            if conversation is None:
-                return None
-            if headers["subject"]:
-                latest_subject_result = await db.execute(
-                    select(Message.subject)
-                    .where(Message.conversation_id == conversation.id)
-                    .order_by(Message.id.desc())
-                    .limit(1)
-                )
-                latest_subject = latest_subject_result.scalar_one_or_none()
-                if latest_subject and normalize_subject_line(latest_subject) != normalize_subject_line(headers["subject"]):
-                    return None
+        if conversation is not None:
             return conversation
 
     return None

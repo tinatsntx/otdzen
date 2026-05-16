@@ -23,6 +23,7 @@ from packages.db.models import (
     EmailDeliveryEvent,
     Message,
     MessageAttachment,
+    Quote,
     VehicleRequest,
 )
 from packages.schemas.core import QuoteParseResult
@@ -45,6 +46,36 @@ def _buyer_headers() -> dict[str, str]:
 
 def _legacy_webhook_headers() -> dict[str, str]:
     return {"x-otdzen-webhook-secret": "webhooksecret"}
+
+
+def _tiny_pdf_bytes(text: str) -> bytes:
+    safe_text = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = f"BT /F1 12 Tf 72 720 Td ({safe_text}) Tj ET\n".encode("latin-1")
+    objects = [
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+        (
+            b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n"
+        ),
+        b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+        f"5 0 obj << /Length {len(stream)} >> stream\n".encode("latin-1")
+        + stream
+        + b"endstream\nendobj\n",
+    ]
+    output = b"%PDF-1.4\n"
+    offsets = [0]
+    for item in objects:
+        offsets.append(len(output))
+        output += item
+    xref_offset = len(output)
+    output += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode("latin-1")
+    for offset in offsets[1:]:
+        output += f"{offset:010d} 00000 n \n".encode("latin-1")
+    output += (
+        f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n"
+    ).encode("latin-1")
+    return output
 
 
 async def _seed_basic_thread(session) -> None:
@@ -282,6 +313,11 @@ def test_private_email_provider_sends_via_smtp_with_trace_headers(monkeypatch):
     assert result.request_payload["headers"]["X-OTDZEN-Comms-Provider"] == "private_email"
 
 
+def test_imap_poll_seconds_allows_low_latency_interval(monkeypatch):
+    monkeypatch.setenv("IMAP_POLL_SECONDS", "1")
+    assert PrivateEmailProvider().imap_poll_seconds == 1
+
+
 def test_email_adapter_prefers_private_email_when_configured(monkeypatch):
     monkeypatch.delenv("OTDZEN_COMMS_PROVIDER", raising=False)
     monkeypatch.setenv("EMAIL_FROM", "quotes@otdzen.com")
@@ -420,6 +456,126 @@ def test_inbound_parse_webhook_creates_message_and_attachment_records(monkeypatc
 
                 artifact_result = await session.execute(select(Artifact))
                 assert len(artifact_result.scalars().all()) >= 2
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_direct_quotes_mailbox_pdf_from_dealer_domain_matches_thread(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("SENDGRID_PARSE_ALLOW_UNSIGNED", "true")
+            client = _client()
+            response = client.post(
+                "/api/webhooks/sendgrid/inbound",
+                data={
+                    "to": "OTDZEN Buying Desk <quotes@otdzen.com>",
+                    "from": "Jane Sales <jane@citytoyota.com>",
+                    "subject": "City Toyota quote attached",
+                    "text": "Attached is the written quote.",
+                },
+                files={
+                    "attachment1": (
+                        "city-toyota-quote.pdf",
+                        _tiny_pdf_bytes(
+                            "Vehicle price $38,000. Tax $2,000. Doc fee $150. OTD $40,500. Stock 4512."
+                        ),
+                        "application/pdf",
+                    )
+                },
+            )
+            assert response.status_code == 200
+            assert response.json()["status"] == "processed"
+
+            async with session_factory() as session:
+                message_result = await session.execute(select(Message).where(Message.direction == MessageDirection.INBOUND))
+                message = message_result.scalar_one()
+                assert message.conversation_id == 1
+                assert message.from_address == "jane@citytoyota.com"
+
+                attachment_result = await session.execute(select(MessageAttachment))
+                attachment = attachment_result.scalar_one()
+                assert attachment.content_type == "application/pdf"
+
+                quote_result = await session.execute(select(Quote))
+                quote = quote_result.scalar_one()
+                assert quote.out_the_door_total == 40500
+                assert quote.source_message_id == message.id
+                assert quote.source_artifact_id == attachment.artifact_id
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_direct_quotes_mailbox_dealer_question_drafts_follow_up(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("SENDGRID_PARSE_ALLOW_UNSIGNED", "true")
+            client = _client()
+            response = client.post(
+                "/api/webhooks/sendgrid/inbound",
+                data={
+                    "to": "quotes@otdzen.com",
+                    "from": "Alex Manager <alex.manager@citytoyota.com>",
+                    "subject": "Question about your OTD request",
+                    "text": "Do you have the real buyer or is this an AI? We need to know before sending numbers.",
+                },
+            )
+            assert response.status_code == 200
+            assert response.json()["status"] == "needs_clarification"
+
+            conversation_response = client.get("/api/conversations/1", headers=_buyer_headers())
+            assert conversation_response.status_code == 200
+            payload = conversation_response.json()
+            inbound_message = next(message for message in payload["messages"] if message["direction"] == "inbound")
+            assert inbound_message["from_address"] == "alex.manager@citytoyota.com"
+            assert any(tag["tag"] == "agent_detection_or_ai_redirect" for tag in inbound_message["dealer_tags"])
+
+            outbound_draft = next(message for message in payload["messages"] if message["direction"] == "outbound")
+            assert "Yes, there is a real buyer behind this request" in (outbound_draft["body_text"] or "")
+            assert outbound_draft["sent_at"] is None
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

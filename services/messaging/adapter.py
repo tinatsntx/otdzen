@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import smtplib
 import ssl
 import textwrap
@@ -254,10 +255,23 @@ class CommsProviderBase:
         raw_value = os.getenv("IMAP_POLL_SECONDS", "").strip()
         if raw_value:
             try:
-                return max(int(raw_value), 15)
+                return max(int(raw_value), 1)
             except ValueError:
                 pass
         return 60
+
+    @property
+    def imap_search_criteria(self) -> tuple[str, ...]:
+        raw_value = (
+            os.getenv("IMAP_INGEST_SEARCH_CRITERIA", "").strip()
+            or os.getenv("IMAP_SEARCH_CRITERIA", "").strip()
+            or "UNSEEN"
+        )
+        try:
+            parsed = tuple(part for part in shlex.split(raw_value) if part)
+        except ValueError:
+            parsed = ()
+        return parsed or ("UNSEEN",)
 
     def is_configured(self) -> bool:
         raise NotImplementedError
@@ -336,19 +350,24 @@ class CommsProviderBase:
             return []
         return await asyncio.to_thread(self._poll_inbound_sync, max_messages)
 
+    async def mark_inbound_seen(self, uid: str) -> bool:
+        if not uid or not self.imap_enabled or not self.imap_host or not self.imap_username or not self.imap_password:
+            return False
+        return await asyncio.to_thread(self._mark_inbound_seen_sync, uid)
+
     def _poll_inbound_sync(self, max_messages: int) -> list[ImapEnvelope]:
         client = self._open_imap_client()
         envelopes: list[ImapEnvelope] = []
         try:
             client.login(self.imap_username, self.imap_password)
             client.select(self.imap_mailbox)
-            status, data = client.uid("search", None, "UNSEEN")
+            status, data = client.uid("search", None, *self.imap_search_criteria)
             if status != "OK" or not data:
                 return []
 
             uids = [uid for uid in data[0].decode("utf-8").split() if uid][-max_messages:]
             for uid in uids:
-                status, message_data = client.uid("fetch", uid, "(RFC822)")
+                status, message_data = client.uid("fetch", uid, "(BODY.PEEK[])")
                 if status != "OK":
                     continue
                 for part in message_data:
@@ -361,6 +380,19 @@ class CommsProviderBase:
         finally:
             self._close_imap_client(client)
         return envelopes
+
+    def _mark_inbound_seen_sync(self, uid: str) -> bool:
+        client = self._open_imap_client()
+        try:
+            client.login(self.imap_username, self.imap_password)
+            client.select(self.imap_mailbox)
+            status, _data = client.uid("store", uid, "+FLAGS.SILENT", r"(\Seen)")
+            return status == "OK"
+        except Exception:
+            logger.exception("IMAP mark-seen failed for uid=%s", uid)
+            return False
+        finally:
+            self._close_imap_client(client)
 
     def parse_rfc822_headers(self, raw_message: bytes) -> dict[str, str | None]:
         message = BytesParser(policy=default_policy).parsebytes(raw_message)
@@ -1036,6 +1068,9 @@ class MessagingAdapter:
 
     async def poll_inbound(self, *, max_messages: int = 20) -> list[ImapEnvelope]:
         return await self._active_provider().poll_inbound(max_messages=max_messages)
+
+    async def mark_inbound_seen(self, uid: str) -> bool:
+        return await self._active_provider().mark_inbound_seen(uid)
 
     def parse_rfc822_headers(self, raw_message: bytes) -> dict[str, str | None]:
         return self._active_provider().parse_rfc822_headers(raw_message)

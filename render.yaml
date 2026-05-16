@@ -379,6 +379,8 @@ services:
         sync: false
       - key: IMAP_POLL_SECONDS
         sync: false
+      - key: IMAP_INGEST_SEARCH_CRITERIA
+        sync: false
       - key: SENDGRID_API_KEY
         sync: false
       - key: SENDGRID_PARSE_ENABLED

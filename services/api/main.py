@@ -1791,6 +1791,18 @@ def build_parse_source_text(
 
     return "\n\n".join(part.strip() for part in parts if part and part.strip())
 
+
+def parse_source_artifact_id(
+    message: Message,
+    *,
+    attachment_artifacts: list[Artifact],
+) -> str | None:
+    for artifact in attachment_artifacts:
+        if artifact.extracted_text:
+            return artifact.id
+    return message.raw_payload_path if not (message.body_text or "").strip() and message.body_html else None
+
+
 async def conversation_has_pending_outbound_message(db: AsyncSession, conversation_id: int) -> bool:
     result = await db.execute(
         select(Message.id)
@@ -2980,6 +2992,7 @@ async def parse_inbound_message(
         conversation=conversation,
         raw_text=parse_source_text,
         source_message_id=message.id,
+        source_artifact_id=parse_source_artifact_id(message, attachment_artifacts=attachment_artifacts),
     )
     if created_quote is None or parsed is None:
         message.parse_status = "skipped"
@@ -3320,6 +3333,7 @@ async def poll_imap_inbox(
             duplicates += 1
         else:
             processed += 1
+        await email_adapter.mark_inbound_seen(envelope.uid)
 
     return {"processed": processed, "duplicates": duplicates, "unmatched": unmatched}
 
