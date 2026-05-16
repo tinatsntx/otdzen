@@ -361,7 +361,7 @@ async def match_conversation_for_inbound(
             )
             .order_by(Message.id.desc())
         )
-        matched_message = message_result.scalar_one_or_none()
+        matched_message = message_result.scalars().first()
         if matched_message is not None:
             return await db.get(Conversation, matched_message.conversation_id)
 

@@ -29,6 +29,7 @@ from packages.db.models import (
 from packages.schemas.core import QuoteParseResult
 from services.api.main import app, email_adapter, poll_imap_inbox
 from services.messaging.adapter import ImapEnvelope, MessagingAdapter, OutboundSendResult, PrivateEmailProvider
+from services.messaging.threading import match_conversation_for_inbound
 
 
 def _client() -> TestClient:
@@ -578,6 +579,74 @@ def test_direct_quotes_mailbox_dealer_question_drafts_follow_up(monkeypatch):
             assert outbound_draft["sent_at"] is None
         finally:
             app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_inbound_thread_match_tolerates_duplicate_reference_ids():
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                session.add(
+                    Conversation(
+                        id=2,
+                        buyer_id=1,
+                        dealer_id=1,
+                        vehicle_request_id=1,
+                        channel=ConversationChannel.EMAIL,
+                        state=ConversationState.DRAFTING,
+                        subject_line="OTD request: duplicate reply",
+                        dealer_email="sales@citytoyota.com",
+                        disclosure_version="email-v1-2026-03",
+                    )
+                )
+                session.add_all(
+                    [
+                        Message(
+                            id=1,
+                            conversation_id=1,
+                            provider="sendgrid",
+                            direction=MessageDirection.OUTBOUND,
+                            channel=ConversationChannel.EMAIL,
+                            subject="OTD request: old",
+                            body_text="Old request",
+                            internet_message_id="<shared-reference@otdzen.com>",
+                        ),
+                        Message(
+                            id=2,
+                            conversation_id=2,
+                            provider="sendgrid",
+                            direction=MessageDirection.OUTBOUND,
+                            channel=ConversationChannel.EMAIL,
+                            subject="OTD request: duplicate reply",
+                            body_text="Newer request",
+                            internet_message_id="<shared-reference@otdzen.com>",
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            async with session_factory() as session:
+                conversation = await match_conversation_for_inbound(
+                    session,
+                    {
+                        "from": "sales@citytoyota.com",
+                        "to": "quotes@otdzen.com",
+                        "subject": "Re: OTD request: duplicate reply",
+                        "in_reply_to": "<shared-reference@otdzen.com>",
+                    },
+                )
+                assert conversation is not None
+                assert conversation.id == 2
+        finally:
             await engine.dispose()
 
     asyncio.run(scenario())
