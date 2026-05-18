@@ -34,6 +34,7 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^audit-events$/,
   /^buyers$/,
   /^conversations\/\d+$/,
+  /^vehicle-requests\/\d+\/artifacts$/,
   /^vehicle-requests\/\d+\/closing-audits$/,
   /^vehicle-requests\/\d+\/price-plan$/,
   /^vehicle-requests\/\d+\/coverage$/,
