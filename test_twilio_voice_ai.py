@@ -20,6 +20,7 @@ from packages.db.models import (
     VehicleRequest,
     VoiceCallAttempt,
 )
+from packages.schemas.core import RequestCoverageOut
 from services.api.main import app, apply_voice_structured_result, serialize_conversation
 from services.messaging.voice_agent import VoiceRelaySession, extract_voice_structured_result, stream_voice_reply
 
@@ -744,6 +745,50 @@ def test_conversation_serializer_masks_invalid_contact_and_surfaces_voice_attemp
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_request_coverage_schema_retains_voice_attempt_fields():
+    payload = {
+        "purchase_state": "TX",
+        "search_city": "Dallas",
+        "radius_miles": 250,
+        "total_matching_dealers": 1,
+        "in_search_area_dealers": 1,
+        "dealers": [
+            {
+                "dealer": {"id": 1, "rooftop_name": "City Toyota"},
+                "within_search_area": True,
+                "approximate_distance_miles": 12.5,
+                "inventory_match_count": 0,
+                "inventory_units": [],
+                "conversation_id": 1,
+                "outreach_status": "awaiting_reply",
+                "quote_count": 0,
+                "contact_email_available": True,
+                "contact_discovery_attempt_count": 3,
+                "contact_discovery_status": "failed",
+                "contact_discovery_failure_reason": "no dealer reply",
+                "contact_discovery_chat_opened": True,
+                "contact_discovery_sent_prompt_count": 2,
+                "contact_discovery_dealer_reply_count": 0,
+                "contact_discovery_available": True,
+                "voice_attempt_count": 2,
+                "voice_last_attempt_at": "2026-05-18T23:51:53",
+                "voice_status": "completed",
+                "voice_result": "failed",
+            }
+        ],
+    }
+
+    coverage = RequestCoverageOut.model_validate(payload)
+    dealer = coverage.dealers[0]
+
+    assert dealer.contact_discovery_failure_reason == "no dealer reply"
+    assert dealer.contact_discovery_chat_opened is True
+    assert dealer.contact_discovery_sent_prompt_count == 2
+    assert dealer.voice_attempt_count == 2
+    assert dealer.voice_status == "completed"
+    assert dealer.voice_result == "failed"
 
 
 def test_voice_relay_opt_out_marks_suppression(monkeypatch):

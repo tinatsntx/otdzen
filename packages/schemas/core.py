@@ -356,6 +356,15 @@ class RequestCoverageDealerOut(BaseModel):
     contact_discovery_status: str | None = None
     contact_discovery_attempt_id: int | None = None
     contact_discovery_last_attempt_at: datetime | None = None
+    contact_discovery_failure_reason: str | None = None
+    contact_discovery_chat_opened: bool = False
+    contact_discovery_sent_prompt_count: int = 0
+    contact_discovery_dealer_reply_count: int = 0
+    contact_discovery_available: bool = False
+    voice_attempt_count: int = 0
+    voice_last_attempt_at: datetime | None = None
+    voice_status: str | None = None
+    voice_result: str | None = None
 
 
 class RequestCoverageOut(BaseModel):
