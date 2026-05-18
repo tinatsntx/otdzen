@@ -21,7 +21,7 @@ from packages.db.models import (
     VoiceCallAttempt,
 )
 from services.api.main import app, apply_voice_structured_result
-from services.messaging.voice_agent import VoiceRelaySession, stream_voice_reply
+from services.messaging.voice_agent import VoiceRelaySession, extract_voice_structured_result, stream_voice_reply
 
 
 def _client() -> TestClient:
@@ -672,6 +672,16 @@ def test_voice_relay_do_not_call_overrides_pending_email_confirmation():
         assert "no further calls" in second_reply
 
     asyncio.run(scenario())
+
+
+def test_voice_structured_result_rejects_phone_tree_email_noise():
+    result = extract_voice_structured_result(
+        "assistant: Could you give me the best email for internet sales? caller: extension you may dial at anytime dot assistant",
+        fallback_result="failed",
+    )
+
+    assert result.call_result == "failed"
+    assert result.contact_email is None
 
 
 def test_voice_relay_opt_out_marks_suppression(monkeypatch):

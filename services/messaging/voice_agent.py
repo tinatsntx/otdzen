@@ -21,6 +21,9 @@ EMAIL_PATTERN = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", flags=r
 VIN_PATTERN = re.compile(r"\b[A-HJ-NPR-Z0-9]{17}\b", flags=re.IGNORECASE)
 STOCK_PATTERN = re.compile(r"\b(?:stock|stk|unit|#)\s*[:#-]?\s*([A-Z0-9-]{3,18})\b", flags=re.IGNORECASE)
 PHONE_PATTERN = re.compile(r"(?:\+?1[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}")
+VOICE_EMAIL_BLOCKED_DOMAINS = {"anytime.assistant"}
+VOICE_EMAIL_BLOCKED_TLDS = {"assistant", "example", "invalid", "local", "localhost", "test"}
+VOICE_EMAIL_NOISE_LOCAL_PARTS = {"extensionyoumaydial", "youmaydial", "dialanytime"}
 
 DO_NOT_CALL_PHRASES = (
     "do not call",
@@ -225,10 +228,26 @@ class VoiceAgentResponder(Protocol):
         ...
 
 
+def normalize_voice_contact_email(value: str | None) -> str | None:
+    candidate = (value or "").strip().lower()
+    if not EMAIL_PATTERN.fullmatch(candidate):
+        return None
+    local_part, domain = candidate.rsplit("@", 1)
+    domain_parts = [part for part in domain.split(".") if part]
+    if len(domain_parts) < 2:
+        return None
+    if domain in VOICE_EMAIL_BLOCKED_DOMAINS or domain_parts[-1] in VOICE_EMAIL_BLOCKED_TLDS:
+        return None
+    if any(noise in local_part for noise in VOICE_EMAIL_NOISE_LOCAL_PARTS):
+        return None
+    return candidate
+
+
 def _extract_email(text: str) -> str | None:
-    match = EMAIL_PATTERN.search(text)
-    if match:
-        return match.group(0).lower()
+    for match in EMAIL_PATTERN.finditer(text):
+        normalized = normalize_voice_contact_email(match.group(0))
+        if normalized:
+            return normalized
     return _extract_spoken_email(text)
 
 
@@ -315,8 +334,9 @@ def _extract_spoken_email(text: str) -> str | None:
                 break
         domain = _normalize_spoken_email_tokens(domain_tokens, local=False)
         candidate = f"{local_part}@{domain}"
-        if EMAIL_PATTERN.fullmatch(candidate):
-            return candidate
+        normalized = normalize_voice_contact_email(candidate)
+        if normalized:
+            return normalized
     return None
 
 

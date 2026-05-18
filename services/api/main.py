@@ -198,6 +198,7 @@ from services.messaging.twilio_gateway import (
 from services.messaging.voice_agent import (
     VoiceRelaySession,
     extract_voice_structured_result,
+    normalize_voice_contact_email,
     normalize_voice_phone,
     stream_inbound_voice_reply,
     stream_voice_reply,
@@ -2708,8 +2709,8 @@ async def persist_voice_contact_result(
             dealer.voice_suppressed_at = attempt.do_not_call_requested_at or utc_now()
         return None
 
-    email_address = (attempt.followup_contact_email or structured.get("contact_email") or "").strip().lower()
-    if "@" not in email_address or not attempt.dealer_id:
+    email_address = normalize_voice_contact_email(attempt.followup_contact_email or structured.get("contact_email"))
+    if not email_address or not attempt.dealer_id:
         return None
 
     dealer = await db.get(Dealer, attempt.dealer_id)
@@ -2832,7 +2833,9 @@ async def apply_voice_structured_result(
     attempt.summary = str(structured.get("short_summary") or attempt.summary or "").strip() or None
     attempt.followup_channel = str(structured.get("preferred_followup_channel") or attempt.followup_channel or "").strip() or None
     attempt.followup_contact_name = str(structured.get("contact_name") or attempt.followup_contact_name or "").strip() or None
-    attempt.followup_contact_email = str(structured.get("contact_email") or attempt.followup_contact_email or "").strip().lower() or None
+    attempt.followup_contact_email = normalize_voice_contact_email(
+        str(structured.get("contact_email") or attempt.followup_contact_email or "").strip()
+    )
     attempt.followup_contact_phone = normalize_voice_phone(
         str(structured.get("contact_phone") or attempt.followup_contact_phone or "").strip()
     )
