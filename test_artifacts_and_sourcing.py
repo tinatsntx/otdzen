@@ -1,5 +1,6 @@
 import asyncio
 from datetime import timedelta
+from types import SimpleNamespace
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -29,6 +30,7 @@ from packages.db.models import (
     Quote,
     SmsBridgeState,
     VehicleRequest,
+    VoiceCallAttempt,
 )
 from packages.schemas.core import FeeLineOut, QuoteParseResult
 from services.ingest.artifacts import prepare_artifact
@@ -40,6 +42,7 @@ from services.orchestrator.sourcing import (
     load_pending_contact_discovery_candidates,
     source_dealers_for_request,
 )
+from services.orchestrator.voice_escalation import run_voice_contact_escalation_iteration
 
 
 def test_prepare_artifact_extracts_html_text():
@@ -551,6 +554,163 @@ def test_source_dealers_chat_first_queues_website_discovery_before_direct_email(
     asyncio.run(scenario())
 
 
+def test_source_dealers_chat_first_queues_before_unverified_dealer_record_email(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    search_city="Dallas",
+                    make="Honda",
+                    model="Accord",
+                    trim="Hybrid Touring",
+                    year_range="2026",
+                    drivetrain="FWD",
+                    msrp_cap=43000,
+                    target_otd=41500,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                dealer = Dealer(
+                    rooftop_name="Plano Honda",
+                    group_name="North Texas Auto",
+                    state="TX",
+                    city="Plano",
+                    franchise_brand="Honda of Plano",
+                    primary_domain="planohonda.com",
+                    contact_email="sales@planohonda.com",
+                    response_score=0.7,
+                    active=True,
+                )
+                session.add_all([buyer, request, dealer])
+                await session.flush()
+                session.add(
+                    DealerContactPoint(
+                        dealer_id=dealer.id,
+                        channel="email",
+                        label="primary_email",
+                        contact_value="sales@planohonda.com",
+                        contact_role="internet_sales",
+                        route_priority=10,
+                        score=0.6,
+                        discovery_source="dealer_record",
+                        metadata_json={"source_field": "dealers.contact_email"},
+                        is_active=True,
+                    )
+                )
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+                await session.commit()
+
+                conversations = (await session.execute(select(Conversation))).scalars().all()
+                events = (
+                    await session.execute(
+                        select(AuditEvent)
+                        .where(
+                            AuditEvent.entity_type == "vehicle_request",
+                            AuditEvent.entity_id == str(request.id),
+                        )
+                        .order_by(AuditEvent.id.asc())
+                    )
+                ).scalars().all()
+
+                assert bootstrapped_count == 0
+                assert conversations == []
+                assert any(
+                    event.event_type == "dealer_sourcing.contact_discovery_queued"
+                    and event.payload_json.get("queued_count") == 1
+                    for event in events
+                )
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", "true")
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+    monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
+    asyncio.run(scenario())
+
+
+def test_source_dealers_includes_website_only_dealers_for_contact_discovery(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                request = VehicleRequest(
+                    buyer_id=1,
+                    purchase_state="TX",
+                    search_city="Dallas",
+                    make="Honda",
+                    model="Accord",
+                    trim="Hybrid Touring",
+                    year_range="2026",
+                    drivetrain="FWD",
+                    msrp_cap=43000,
+                    target_otd=41500,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                dealer = Dealer(
+                    rooftop_name="Plano Honda",
+                    group_name="North Texas Auto",
+                    state="TX",
+                    city="Plano",
+                    franchise_brand="Honda of Plano",
+                    primary_domain="planohonda.com",
+                    contact_email=None,
+                    response_score=0.7,
+                    active=True,
+                )
+                session.add_all([buyer, request, dealer])
+                await session.commit()
+
+                bootstrapped_count = await source_dealers_for_request(request, session)
+                await session.commit()
+
+                conversations = (await session.execute(select(Conversation))).scalars().all()
+                events = (
+                    await session.execute(
+                        select(AuditEvent)
+                        .where(
+                            AuditEvent.entity_type == "vehicle_request",
+                            AuditEvent.entity_id == str(request.id),
+                        )
+                        .order_by(AuditEvent.id.asc())
+                    )
+                ).scalars().all()
+
+                assert bootstrapped_count == 0
+                assert conversations == []
+                assert any(
+                    event.event_type == "dealer_sourcing.contact_discovery_queued"
+                    and event.payload_json.get("dealers", [{}])[0].get("dealer_name") == "Plano Honda"
+                    for event in events
+                )
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_CONTACT_DISCOVERY_CHAT_FIRST", "true")
+    monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
+    monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
+    asyncio.run(scenario())
+
+
 def test_source_dealers_chat_first_keeps_queue_after_no_widget(monkeypatch):
     async def scenario():
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -642,6 +802,221 @@ def test_source_dealers_chat_first_keeps_queue_after_no_widget(monkeypatch):
     monkeypatch.setenv("TWILIO_MASKED_NUMBER_POOL", "+15551230001")
     monkeypatch.setenv("OTDZEN_ENABLE_AI_DEALER_INVENTORY", "false")
     monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
+    asyncio.run(scenario())
+
+
+def test_voice_escalation_calls_quiet_thread_with_captured_phone(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+        created_calls: list[dict[str, object]] = []
+
+        def fake_send_outbound_voice_call(*, to_number: str, attempt_id: int):
+            created_calls.append({"to_number": to_number, "attempt_id": attempt_id})
+            return SimpleNamespace(
+                provider_call_id="CA-VOICE-1",
+                request_payload={"to": to_number, "attempt_id": attempt_id},
+                response_payload={"sid": "CA-VOICE-1", "status": "queued"},
+            )
+
+        monkeypatch.setattr(
+            "services.orchestrator.voice_escalation.send_outbound_voice_call",
+            fake_send_outbound_voice_call,
+        )
+        monkeypatch.setattr("services.orchestrator.voice_escalation.voice_business_hours_open", lambda: True)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                request = VehicleRequest(
+                    id=1,
+                    buyer_id=1,
+                    purchase_state="TX",
+                    search_city="Dallas",
+                    make="Honda",
+                    model="Accord",
+                    trim="Hybrid Touring",
+                    year_range="2026",
+                    drivetrain="FWD",
+                    msrp_cap=43000,
+                    target_otd=41500,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.AWAITING_QUOTES,
+                )
+                dealer = Dealer(
+                    id=1,
+                    rooftop_name="Plano Honda",
+                    group_name="North Texas Auto",
+                    state="TX",
+                    city="Plano",
+                    franchise_brand="Honda",
+                    primary_domain="planohonda.com",
+                    contact_email="sales@planohonda.com",
+                    response_score=0.7,
+                    active=True,
+                )
+                conversation = Conversation(
+                    id=1,
+                    buyer_id=buyer.id,
+                    dealer_id=dealer.id,
+                    vehicle_request_id=request.id,
+                    channel=ConversationChannel.SMS,
+                    state=ConversationState.AWAITING_DEALER,
+                    subject_line="Existing SMS outreach",
+                    dealer_email="sales@planohonda.com",
+                    last_message_at=utc_now() - timedelta(minutes=20),
+                )
+                phone_point = DealerContactPoint(
+                    dealer_id=dealer.id,
+                    channel="sms",
+                    label="website_sales_phone",
+                    contact_value="+12145551212",
+                    contact_role="sales",
+                    route_priority=15,
+                    score=0.78,
+                    discovery_source="page_scan_phone",
+                    metadata_json={"bootstrap_eligible": True},
+                    is_active=True,
+                )
+                session.add_all([buyer, request, dealer, conversation, phone_point])
+                await session.commit()
+
+                result = await run_voice_contact_escalation_iteration(session, max_runs=2)
+                await session.commit()
+
+                attempts = (await session.execute(select(VoiceCallAttempt))).scalars().all()
+                events = (await session.execute(select(AuditEvent))).scalars().all()
+
+                assert result["queued_candidates"] == 1
+                assert result["calls_started"] == 1
+                assert created_calls == [{"to_number": "+12145551212", "attempt_id": attempts[0].id}]
+                assert attempts[0].twilio_call_sid == "CA-VOICE-1"
+                assert attempts[0].conversation_id == conversation.id
+                assert attempts[0].purpose == "contact_acquisition"
+                assert any(event.event_type == "voice_contact_escalation.started" for event in events)
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_ENABLE_VOICE_CONTACT_ESCALATION", "true")
+    monkeypatch.setenv("OTDZEN_VOICE_ESCALATION_DELAY_SECONDS", "900")
+    monkeypatch.setenv("OTDZEN_VOICE_ESCALATION_MAX_ATTEMPTS", "1")
+    monkeypatch.setenv("TWILIO_VOICE_ENABLED", "true")
+    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "AC123")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+    monkeypatch.setenv("TWILIO_PHONE_NUMBER", "+14695574929")
+    asyncio.run(scenario())
+
+
+def test_voice_escalation_creates_conversation_for_phone_only_discovery(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        def fake_send_outbound_voice_call(*, to_number: str, attempt_id: int):
+            return SimpleNamespace(
+                provider_call_id="CA-VOICE-2",
+                request_payload={"to": to_number, "attempt_id": attempt_id},
+                response_payload={"sid": "CA-VOICE-2", "status": "queued"},
+            )
+
+        monkeypatch.setattr(
+            "services.orchestrator.voice_escalation.send_outbound_voice_call",
+            fake_send_outbound_voice_call,
+        )
+        monkeypatch.setattr("services.orchestrator.voice_escalation.voice_business_hours_open", lambda: True)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer")
+                request = VehicleRequest(
+                    id=1,
+                    buyer_id=1,
+                    purchase_state="TX",
+                    search_city="Dallas",
+                    make="Honda",
+                    model="Accord",
+                    trim="Hybrid Touring",
+                    year_range="2026",
+                    drivetrain="FWD",
+                    msrp_cap=43000,
+                    target_otd=41500,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=100,
+                    status=RequestStatus.SOURCING,
+                )
+                dealer = Dealer(
+                    id=1,
+                    rooftop_name="Plano Honda",
+                    group_name="North Texas Auto",
+                    state="TX",
+                    city="Plano",
+                    franchise_brand="Honda",
+                    primary_domain="planohonda.com",
+                    contact_email=None,
+                    response_score=0.7,
+                    active=True,
+                )
+                session.add_all([buyer, request, dealer])
+                await session.flush()
+                phone_point = DealerContactPoint(
+                    dealer_id=dealer.id,
+                    channel="sms",
+                    label="website_sales_phone",
+                    contact_value="+12145551212",
+                    contact_role="sales",
+                    route_priority=15,
+                    score=0.78,
+                    discovery_source="page_scan_phone",
+                    metadata_json={"bootstrap_eligible": True},
+                    is_active=True,
+                )
+                session.add(phone_point)
+                await session.flush()
+                session.add(
+                    ContactDiscoveryAttempt(
+                        buyer_id=buyer.id,
+                        vehicle_request_id=request.id,
+                        dealer_id=dealer.id,
+                        discovery_channel="page_scan",
+                        status="no_widget",
+                        entry_url="https://planohonda.com",
+                        final_url="https://planohonda.com",
+                        started_at=utc_now() - timedelta(minutes=25),
+                        finished_at=utc_now() - timedelta(minutes=20),
+                        bootstrap_status="sms_ready",
+                        contact_point_id=phone_point.id,
+                    )
+                )
+                await session.commit()
+
+                result = await run_voice_contact_escalation_iteration(session, max_runs=2)
+                await session.commit()
+
+                conversations = (await session.execute(select(Conversation))).scalars().all()
+                attempts = (await session.execute(select(VoiceCallAttempt))).scalars().all()
+
+                assert result["calls_started"] == 1
+                assert len(conversations) == 1
+                assert conversations[0].channel == ConversationChannel.VOICE
+                assert conversations[0].channel_strategy == "voice_contact_acquisition"
+                assert attempts[0].conversation_id == conversations[0].id
+                assert attempts[0].target_phone == "+12145551212"
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setenv("OTDZEN_ENABLE_VOICE_CONTACT_ESCALATION", "true")
+    monkeypatch.setenv("OTDZEN_VOICE_ESCALATION_DELAY_SECONDS", "900")
+    monkeypatch.setenv("TWILIO_VOICE_ENABLED", "true")
+    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "AC123")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+    monkeypatch.setenv("TWILIO_PHONE_NUMBER", "+14695574929")
     asyncio.run(scenario())
 
 

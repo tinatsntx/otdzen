@@ -24,6 +24,7 @@ from packages.core.enums import (
     ConversationChannel,
     ConversationState,
     FinanceMode,
+    FeeLineType,
     GateStatus,
     GateType,
     MessageDirection,
@@ -675,15 +676,33 @@ async def serialize_message(db: AsyncSession, message: Message) -> dict[str, Any
 
 
 def serialize_fee_line(fee: FeeLine) -> dict[str, Any]:
+    line_type = fee.line_type.value if hasattr(fee.line_type, "value") else str(fee.line_type)
+    flag_reason = fee_flag_reason(fee)
     return {
         "id": fee.id,
-        "type": fee.line_type.value if hasattr(fee.line_type, "value") else fee.line_type,
+        "type": line_type,
         "label": fee.label,
         "amount": fee.amount,
         "is_mandatory": fee.is_mandatory,
         "is_suspicious": fee.is_suspicious,
         "notes": fee.notes,
+        "flag_reason": flag_reason,
     }
+
+
+def fee_flag_reason(fee: FeeLine) -> str | None:
+    line_type = fee.line_type.value if hasattr(fee.line_type, "value") else str(fee.line_type)
+    if not (fee.is_suspicious or (line_type == FeeLineType.ADDON.value and not fee.is_mandatory)):
+        return None
+
+    label = (fee.label or "").lower()
+    if "protection" in label:
+        return "Protection products are dealer add-ons, not government taxes, title, or registration fees."
+    if any(token in label for token in ("nitrogen", "etch", "paint", "tint", "coating")):
+        return "This looks like a dealer-installed appearance/protection product that can usually be removed or discounted."
+    if line_type == FeeLineType.ADDON.value and not fee.is_mandatory:
+        return "Marked optional or removable, so it is excluded from clean OTD."
+    return "Flagged as a dealer add-on or non-government fee that needs dealer confirmation."
 
 
 async def serialize_quote(db: AsyncSession, quote: Quote) -> dict[str, Any]:
@@ -1428,6 +1447,25 @@ async def build_request_coverage_payload(
             contact_attempts_by_dealer.setdefault(attempt.dealer_id, []).append(attempt)
             latest_contact_attempt_by_dealer.setdefault(attempt.dealer_id, attempt)
 
+    voice_attempts_by_dealer: dict[int, list[VoiceCallAttempt]] = {}
+    latest_voice_attempt_by_dealer: dict[int, VoiceCallAttempt] = {}
+    if scoped_brand_dealers:
+        voice_attempt_result = await db.execute(
+            select(VoiceCallAttempt)
+            .where(
+                VoiceCallAttempt.vehicle_request_id == vehicle_request.id,
+                VoiceCallAttempt.dealer_id.in_([dealer.id for dealer in scoped_brand_dealers]),
+            )
+            .order_by(
+                VoiceCallAttempt.dealer_id.asc(),
+                VoiceCallAttempt.created_at.desc(),
+                VoiceCallAttempt.id.desc(),
+            )
+        )
+        for attempt in voice_attempt_result.scalars().all():
+            voice_attempts_by_dealer.setdefault(attempt.dealer_id, []).append(attempt)
+            latest_voice_attempt_by_dealer.setdefault(attempt.dealer_id, attempt)
+
     def dealer_rank_key(dealer: Dealer) -> tuple[int, int, int, int, float, float, int]:
         eligible_entry = eligible_entries_by_dealer.get(dealer.id)
         distance = (
@@ -1468,6 +1506,13 @@ async def build_request_coverage_payload(
         )
         latest_attempt = latest_contact_attempt_by_dealer.get(dealer.id)
         attempt_count = len(contact_attempts_by_dealer.get(dealer.id, []))
+        latest_voice_attempt = latest_voice_attempt_by_dealer.get(dealer.id)
+        voice_attempt_count = len(voice_attempts_by_dealer.get(dealer.id, []))
+        latest_voice_attempt_at = None
+        if latest_voice_attempt is not None:
+            latest_voice_attempt_at = (
+                latest_voice_attempt.ended_at or latest_voice_attempt.started_at or latest_voice_attempt.created_at
+            )
         chat_opened, sent_prompt_count, dealer_reply_count = _contact_discovery_prompt_progress(latest_attempt)
         discovery_status, _ = coverage_contact_discovery_status(latest_attempt)
         if conversation is not None or entry is not None:
@@ -1566,6 +1611,10 @@ async def build_request_coverage_payload(
                 "contact_discovery_sent_prompt_count": sent_prompt_count,
                 "contact_discovery_dealer_reply_count": dealer_reply_count,
                 "contact_discovery_available": default_contact_discovery_entry_url(dealer) is not None,
+                "voice_attempt_count": voice_attempt_count,
+                "voice_last_attempt_at": latest_voice_attempt_at.isoformat() if latest_voice_attempt_at is not None else None,
+                "voice_status": latest_voice_attempt.status if latest_voice_attempt is not None else None,
+                "voice_result": latest_voice_attempt.call_result if latest_voice_attempt is not None else None,
             }
         )
 
@@ -1643,6 +1692,16 @@ async def build_compare_rows(
                 "source_artifact_id": context.quote.source_artifact_id,
                 "source_filename": source_artifact.filename if source_artifact is not None else None,
                 "source_content_type": source_artifact.content_type if source_artifact is not None else None,
+                "suspicious_fee_lines": [
+                    serialize_fee_line(fee)
+                    for fee in context.fees
+                    if fee.is_suspicious
+                    or (
+                        (fee.line_type.value if hasattr(fee.line_type, "value") else str(fee.line_type))
+                        == FeeLineType.ADDON.value
+                        and not fee.is_mandatory
+                    )
+                ],
                 "conversation_state": (
                     context.conversation.state.value
                     if hasattr(context.conversation.state, "value")
@@ -1958,7 +2017,15 @@ async def draft_inbound_follow_up(
         subject=rendered_template.subject,
         body_text=rendered_template.body_text,
         body_html=rendered_template.body_html,
-        raw_payload=template_payload(rendered_template.template_name, rendered_template.render_metadata),
+        raw_payload=template_payload(
+            rendered_template.template_name,
+            {
+                **rendered_template.render_metadata,
+                "auto_reply_reason": reason,
+                "source_message_id": inbound_message.id,
+                "reply_driver_tag": reply_driver_tag.tag_id if reply_driver_tag is not None else None,
+            },
+        ),
         delivery_status="draft",
         parse_status="not_applicable",
     )
@@ -1980,6 +2047,90 @@ async def draft_inbound_follow_up(
         },
     )
     return draft
+
+
+async def auto_send_inbound_reply(
+    db: AsyncSession,
+    request: Request | None,
+    *,
+    message: Message,
+    conversation: Conversation,
+    reason: str,
+) -> bool:
+    if message.sent_at is not None or message.direction != MessageDirection.OUTBOUND:
+        return False
+
+    dealer = await db.get(Dealer, conversation.dealer_id)
+    if dealer is None:
+        return False
+
+    channel_name = message.channel.value if hasattr(message.channel, "value") else str(message.channel)
+    if channel_name == ConversationChannel.SMS.value:
+        if not twilio_outbound_configured():
+            return False
+    elif not email_adapter.is_configured():
+        return False
+    elif not resolve_conversation_email_target(conversation, dealer):
+        return False
+
+    try:
+        send_result = await send_message_via_policy(
+            db,
+            request,
+            message=message,
+            conversation=conversation,
+            dealer=dealer,
+        )
+    except HTTPException as exc:
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="message.auto_reply_send_blocked",
+            entity_type="message",
+            entity_id=str(message.id),
+            payload={
+                "conversation_id": conversation.id,
+                "reason": reason,
+                "status_code": exc.status_code,
+                "detail": exc.detail,
+            },
+        )
+        await db.commit()
+        return False
+    except Exception as exc:
+        message.delivery_status = "send_failed"
+        message.policy_status = "send_failed"
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="message.auto_reply_send_failed",
+            entity_type="message",
+            entity_id=str(message.id),
+            payload={
+                "conversation_id": conversation.id,
+                "reason": reason,
+                "error": str(exc)[:500],
+            },
+        )
+        await db.commit()
+        return False
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="message.auto_reply_sent",
+        entity_type="message",
+        entity_id=str(message.id),
+        payload={
+            "conversation_id": conversation.id,
+            "reason": reason,
+            "provider": send_result.get("provider"),
+            "to_address": send_result.get("to_address"),
+            "sent_at": send_result.get("sent_at"),
+        },
+    )
+    await db.commit()
+    return True
 
 
 async def build_message_attachment_artifacts(
@@ -2590,7 +2741,12 @@ async def persist_voice_contact_result(
         dealer.contact_name = attempt.followup_contact_name
 
     if conversation is not None:
+        conversation.channel = ConversationChannel.EMAIL
+        conversation.state = ConversationState.DRAFTING
         conversation.dealer_email = email_address
+        if vehicle_request is not None and not conversation.subject_line:
+            conversation.subject_line = render_initial_quote_request(vehicle_request).subject
+        conversation.channel_strategy = "voice_contact_acquisition"
         conversation.preferred_record_channel = "email"
         existing_evidence_result = await db.execute(
             select(ContactEvidence)
@@ -3229,6 +3385,15 @@ async def ingest_inbound_message(
             raw_text=parse_source_text,
             detected_tags=detected_tags,
         )
+        if drafted_follow_up is not None:
+            render_payload = dict((drafted_follow_up.raw_payload or {}).get("render") or {})
+            await auto_send_inbound_reply(
+                db,
+                request,
+                message=drafted_follow_up,
+                conversation=conversation,
+                reason=str(render_payload.get("auto_reply_reason") or "inbound_follow_up"),
+            )
     await db.commit()
 
     if (
@@ -3238,7 +3403,16 @@ async def ingest_inbound_message(
         and not message_needs_clarification(parsed)
         and vehicle_request is not None
     ):
-        await evaluate_quote_and_draft_counter(created_quote, vehicle_request, conversation, db)
+        quote_reply = await evaluate_quote_and_draft_counter(created_quote, vehicle_request, conversation, db)
+        if quote_reply is not None:
+            render_payload = dict((quote_reply.raw_payload or {}).get("render") or {})
+            await auto_send_inbound_reply(
+                db,
+                request,
+                message=quote_reply,
+                conversation=conversation,
+                reason=str(render_payload.get("auto_reply_reason") or "quote_reply"),
+            )
 
     return {
         "status": "needs_clarification" if message.parse_status == "needs_clarification" else "processed",
@@ -3805,7 +3979,7 @@ async def list_vehicle_requests(
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
     buyer = await current_buyer(request, db)
-    request_query = select(VehicleRequest).order_by(VehicleRequest.updated_at.desc(), VehicleRequest.id.desc())
+    request_query = select(VehicleRequest).order_by(VehicleRequest.created_at.desc().nullslast(), VehicleRequest.id.desc())
     if buyer is not None:
         request_query = request_query.where(VehicleRequest.buyer_id == buyer.id)
     if not include_inactive:

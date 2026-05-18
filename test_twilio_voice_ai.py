@@ -641,6 +641,39 @@ def test_voice_relay_spoken_email_confirms_without_waiting_on_llm(monkeypatch):
     asyncio.run(asyncio.wait_for(scenario(), timeout=2))
 
 
+def test_voice_relay_do_not_call_overrides_pending_email_confirmation():
+    async def scenario():
+        session = VoiceRelaySession(attempt_id=1)
+        first_reply = "".join(
+            [
+                token
+                async for token, _last in stream_voice_reply(
+                    session,
+                    "Send it to sales at city toyota dot com.",
+                )
+            ]
+        )
+        assert "Is that correct?" in first_reply
+        assert session.pending_contact_email == "sales@citytoyota.com"
+
+        second_reply = "".join(
+            [
+                token
+                async for token, _last in stream_voice_reply(
+                    session,
+                    "Don't call this dealership again.",
+                )
+            ]
+        )
+        assert session.objective_complete is True
+        assert session.pending_contact_email is None
+        assert session.latest_result.do_not_call is True
+        assert session.latest_result.call_result == "do_not_call"
+        assert "no further calls" in second_reply
+
+    asyncio.run(scenario())
+
+
 def test_voice_relay_opt_out_marks_suppression(monkeypatch):
     async def scenario():
         engine = create_async_engine(

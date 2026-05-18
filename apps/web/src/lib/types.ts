@@ -39,6 +39,8 @@ export interface VehicleRequestSummary {
   auto_sent_threads?: number;
   retry_sourcing_available?: boolean;
   internal_record?: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface ApprovalRecord {
@@ -147,6 +149,10 @@ export interface RequestCoverageDealerRecord {
   contact_discovery_sent_prompt_count: number;
   contact_discovery_dealer_reply_count: number;
   contact_discovery_available: boolean;
+  voice_attempt_count: number;
+  voice_last_attempt_at: string | null;
+  voice_status: string | null;
+  voice_result: string | null;
 }
 
 export interface RequestCoverageRecord {
@@ -277,6 +283,8 @@ export interface QuoteFeeRecord {
   amount: number;
   is_mandatory: boolean;
   is_suspicious: boolean;
+  notes?: string | null;
+  flag_reason?: string | null;
 }
 
 export interface ArtifactRecord {
@@ -313,6 +321,7 @@ export interface CompareBoardRow {
   source_artifact_id: string | null;
   source_filename: string | null;
   source_content_type: string | null;
+  suspicious_fee_lines: QuoteFeeRecord[];
 }
 
 export interface AuditEventRecord {

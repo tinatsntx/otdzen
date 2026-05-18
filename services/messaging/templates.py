@@ -211,23 +211,33 @@ def render_counter_request(
     request: VehicleRequest,
     *,
     evaluated_otd: float,
+    counter_otd: float | None = None,
+    flagged_fee_items: tuple[str, ...] = (),
     thread_subject: str | None = None,
 ) -> RenderedTemplate:
+    counter_amount = counter_otd if counter_otd is not None else request.target_otd
+    intro_lines = [
+        f"Thank you for the updated quote. OTDZEN reviewed the current clean out-the-door number of ${evaluated_otd:,.2f}.",
+        f"The buyer is prepared to keep working this unit at ${counter_amount:,.2f} out the door if your store can improve the total and remove or discount optional products.",
+    ]
+    detail_items = [
+        f"Please confirm whether you can reach ${counter_amount:,.2f} out the door",
+        "The revised itemized out-the-door breakdown",
+        "The VIN or stock number for the quoted unit",
+        "Any conditions required to reach the revised number",
+    ]
+    if flagged_fee_items:
+        intro_lines.append("We also flagged the add-on line item(s) below because they appear to be dealer products rather than government taxes, title, or registration fees.")
+        detail_items.extend(flagged_fee_items)
+
     content = EmailTemplateContent(
         template_name="dealer_negotiation_reply",
         subject=thread_subject or f"OTD request: {request.year_range} {request.make} {request.model}",
         preview=f"Negotiation reply for {_request_label(request)}.",
         greeting="Hello Internet Sales Team,",
-        intro_lines=(
-            f"Thank you for the updated quote. OTDZEN reviewed the current clean out-the-door number of ${evaluated_otd:,.2f}.",
-            f"The buyer is prepared to move at ${request.target_otd:,.2f} out the door if you can remove optional products and match the strongest competing pricing.",
-        ),
+        intro_lines=tuple(intro_lines),
         detail_title="Please reply with",
-        detail_items=(
-            "The revised itemized out-the-door breakdown",
-            "The VIN or stock number for the quoted unit",
-            "Any conditions required to reach the revised number",
-        ),
+        detail_items=tuple(detail_items),
         closing_lines=("Thank you for taking another look.",),
         disclosure_text=disclosure_footer(),
         chrome_variant="reply",

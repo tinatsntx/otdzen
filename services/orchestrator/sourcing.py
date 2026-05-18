@@ -61,6 +61,13 @@ from services.orchestrator.inventory import (
 )
 
 logger = logging.getLogger("otdzen.sourcing")
+TRUSTED_EMAIL_CONTACT_DISCOVERY_SOURCES = {
+    "chat_response",
+    "page_scan",
+    "voice_ai",
+    "manual",
+    "operator",
+}
 CHAT_FIRST_RETRY_STATUSES = {
     CONTACT_DISCOVERY_CHAT_ENGAGED,
     CONTACT_DISCOVERY_NO_WIDGET,
@@ -260,7 +267,6 @@ async def _load_matching_dealers(request: VehicleRequest, db: AsyncSession) -> l
         select(Dealer)
         .where(
             Dealer.active.is_(True),
-            Dealer.contact_email.is_not(None),
         )
         .order_by(Dealer.response_score.desc(), Dealer.id.asc())
     )
@@ -521,7 +527,19 @@ def decide_dealer_outreach(
             and not sms_target
         )
 
-    if bootstrap_email_point is not None:
+    def bootstrap_email_point_is_trusted() -> bool:
+        if bootstrap_email_point is None:
+            return False
+        if bootstrap_email_point.last_verified_at is not None:
+            return True
+        source = (bootstrap_email_point.discovery_source or "").strip().lower()
+        return source in TRUSTED_EMAIL_CONTACT_DISCOVERY_SOURCES
+
+    entry_url = default_contact_discovery_entry_url(dealer)
+
+    if bootstrap_email_point is not None and (
+        not contact_discovery_chat_first_enabled() or not entry_url or bootstrap_email_point_is_trusted()
+    ):
         contact_email = _normalize_email(bootstrap_email_point.contact_value)
         if contact_email:
             return DealerOutreachDecision(
@@ -534,7 +552,6 @@ def decide_dealer_outreach(
             )
 
     if contact_discovery_chat_first_enabled():
-        entry_url = default_contact_discovery_entry_url(dealer)
         if entry_url:
             latest_status = (latest_attempt.status or "").strip().lower() if latest_attempt is not None else ""
             if latest_attempt is None:

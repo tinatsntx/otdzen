@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { ArrowRight, ClipboardList, PlusCircle } from "lucide-react";
 import ArchiveRequestAction from "@/components/ArchiveRequestAction";
+import LocalTimestamp from "@/components/LocalTimestamp";
 import RequestBootstrapAction from "@/components/RequestBootstrapAction";
 import { isInternalRequestRecord } from "@/lib/internal-records";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
@@ -25,10 +26,13 @@ export default async function RequestsPage() {
   const cookieStore = await cookies();
   const operatorSession = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
   const requests = await getRequests();
-  const visibleRequests = operatorSession ? requests.filter((request) => !isInternalRequestRecord(request)) : requests;
+  const visibleRequests = [
+    ...(operatorSession ? requests.filter((request) => !isInternalRequestRecord(request)) : requests),
+  ].sort(compareRequestsBySubmittedAtDesc);
   const hiddenRequestCount = requests.length - visibleRequests.length;
   const dealerThreads = visibleRequests.reduce((total, request) => total + (request.dealers_contacted || 0), 0);
   const bestCleanCount = visibleRequests.filter((request) => request.best_clean_otd !== null).length;
+  const mostRecentRequestId = visibleRequests[0]?.id ?? null;
 
   return (
     <div className="space-y-6">
@@ -66,7 +70,7 @@ export default async function RequestsPage() {
           <div>
             <h2 className="text-xl font-semibold text-[var(--brand-navy)]">Request list</h2>
             <p className="text-sm leading-7 text-[var(--brand-slate)]">
-              Select a request to open its dedicated workspace.
+              Newest submitted requests appear first.
             </p>
           </div>
         </div>
@@ -78,7 +82,12 @@ export default async function RequestsPage() {
         ) : (
           <div className="mt-8 grid gap-4">
             {visibleRequests.map((request) => (
-              <RequestListCard key={request.id} request={request} operatorMode={Boolean(operatorSession)} />
+              <RequestListCard
+                key={request.id}
+                request={request}
+                operatorMode={Boolean(operatorSession)}
+                isMostRecent={request.id === mostRecentRequestId}
+              />
             ))}
           </div>
         )}
@@ -99,9 +108,11 @@ function RequestListMetric({ label, value }: { label: string; value: string }) {
 function RequestListCard({
   request,
   operatorMode,
+  isMostRecent,
 }: {
   request: VehicleRequestSummary;
   operatorMode: boolean;
+  isMostRecent: boolean;
 }) {
   const requestHref = `/app/requests/${request.id}`;
   const requestLabel = formatVehicleRequestLabel(request);
@@ -114,9 +125,15 @@ function RequestListCard({
             <h3 className="text-xl font-semibold text-[var(--brand-navy)] transition group-hover:text-[var(--brand-teal)]">
               {requestLabel}
             </h3>
+            {isMostRecent ? (
+              <span className="inline-flex items-center rounded-full border border-[rgba(18,181,203,0.28)] bg-white px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-teal)]">
+                Most recent submission
+              </span>
+            ) : null}
             <StatusChip tone="info">{formatRequestStatusLabel(request.status)}</StatusChip>
           </div>
           <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
+            Submitted <LocalTimestamp value={request.created_at ?? null} fallback="Unknown submission time" /> •{" "}
             {formatRequestSearchArea(request) ?? "Search area not set"} • Target OTD {formatMoney(request.target_otd)} • {request.finance_mode}
           </p>
           {request.status_note ? (
@@ -173,4 +190,20 @@ function formatTrimLabel(model: string, trim: string) {
     return normalizedTrim.slice(normalizedModel.length).trim();
   }
   return normalizedTrim;
+}
+
+function compareRequestsBySubmittedAtDesc(a: VehicleRequestSummary, b: VehicleRequestSummary) {
+  const submittedDiff = submittedAtMs(b) - submittedAtMs(a);
+  if (submittedDiff !== 0) {
+    return submittedDiff;
+  }
+  return b.id - a.id;
+}
+
+function submittedAtMs(request: VehicleRequestSummary) {
+  if (!request.created_at) {
+    return 0;
+  }
+  const submittedAt = new Date(request.created_at).valueOf();
+  return Number.isNaN(submittedAt) ? 0 : submittedAt;
 }

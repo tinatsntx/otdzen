@@ -257,8 +257,22 @@ services:
         value: "true"
       - key: OTDZEN_WORKER_ENABLE_OUTBOUND_RETRY
         value: "true"
+      - key: OTDZEN_OUTBOUND_RETRY_SECONDS
+        value: "15"
       - key: OTDZEN_WORKER_ENABLE_CONTACT_DISCOVERY
         value: "true"
+      - key: OTDZEN_WORKER_ENABLE_VOICE_ESCALATION
+        value: "true"
+      - key: OTDZEN_ENABLE_VOICE_CONTACT_ESCALATION
+        value: "true"
+      - key: OTDZEN_VOICE_ESCALATION_DELAY_SECONDS
+        value: "300"
+      - key: OTDZEN_VOICE_ESCALATION_LOOP_SECONDS
+        value: "30"
+      - key: OTDZEN_VOICE_ESCALATION_BATCH_SIZE
+        value: "2"
+      - key: OTDZEN_VOICE_ESCALATION_MAX_ATTEMPTS
+        value: "1"
       - key: OTDZEN_PLAYWRIGHT_AUTO_INSTALL
         value: "false"
       - key: OTDZEN_CONTACT_DISCOVERY_KILL_SWITCH
@@ -351,6 +365,8 @@ services:
         sync: false
       - key: TWILIO_PHONE_NUMBER
         value: "+14695574929"
+      - key: TWILIO_VOICE_ENABLED
+        value: "true"
       - key: TWILIO_PHONE_NUMBER_SID
         value: "PN0a2243cb764b251d56c7ec295b64350f"
       - key: TWILIO_MESSAGING_SERVICE_SID

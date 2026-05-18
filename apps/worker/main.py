@@ -24,6 +24,12 @@ from services.messaging.webchat_discovery.controls import (
     contact_discovery_chat_first_enabled,
     contact_discovery_loop_seconds,
 )
+from services.orchestrator.voice_escalation import (
+    run_voice_contact_escalation_iteration as run_voice_escalation_iteration,
+    voice_contact_escalation_batch_size,
+    voice_contact_escalation_enabled,
+    voice_contact_escalation_loop_seconds,
+)
 
 
 logger = logging.getLogger("otdzen.worker")
@@ -49,6 +55,10 @@ def worker_outbound_retry_enabled() -> bool:
 
 def worker_contact_discovery_enabled() -> bool:
     return _env_flag("OTDZEN_WORKER_ENABLE_CONTACT_DISCOVERY", default=True)
+
+
+def worker_voice_escalation_enabled() -> bool:
+    return _env_flag("OTDZEN_WORKER_ENABLE_VOICE_ESCALATION", default=True)
 
 
 def configure_logging() -> None:
@@ -105,6 +115,25 @@ async def run_contact_discovery_iteration() -> dict[str, Any]:
                 event_type="messaging.contact_discovery",
                 entity_type="messaging",
                 entity_id="contact_discovery",
+                payload=result,
+            )
+        await db.commit()
+        return result
+
+
+async def run_voice_escalation_worker_iteration() -> dict[str, Any]:
+    async with AsyncSessionLocal() as db:
+        result = await run_voice_escalation_iteration(
+            db,
+            max_runs=voice_contact_escalation_batch_size(),
+        )
+        if result.get("calls_started", 0) > 0 or result.get("queued_candidates", 0) > 0:
+            await record_request_audit_event(
+                db,
+                None,
+                event_type="messaging.voice_contact_escalation",
+                entity_type="messaging",
+                entity_id="voice_contact_escalation",
                 payload=result,
             )
         await db.commit()
@@ -235,6 +264,36 @@ async def run_worker(*, once: bool = False, max_messages: int = 20) -> None:
             logger.warning(
                 "worker.loop_skipped %s",
                 json.dumps({"loop": "contact_discovery", "reason": "chat_first_disabled"}),
+            )
+
+    if worker_voice_escalation_enabled():
+        if voice_contact_escalation_enabled():
+            enabled_loops.append("voice_contact_escalation")
+            if once:
+                voice_result = await run_voice_escalation_worker_iteration()
+                logger.info(
+                    "worker.run_once_result %s",
+                    json.dumps(
+                        {"loop": "voice_contact_escalation", "result": voice_result},
+                        sort_keys=True,
+                        default=str,
+                    ),
+                )
+            else:
+                tasks.append(
+                    asyncio.create_task(
+                        _run_loop(
+                            loop_name="voice_contact_escalation",
+                            stop_event=stop_event,
+                            interval_seconds=voice_contact_escalation_loop_seconds,
+                            iteration=run_voice_escalation_worker_iteration,
+                        )
+                    )
+                )
+        else:
+            logger.warning(
+                "worker.loop_skipped %s",
+                json.dumps({"loop": "voice_contact_escalation", "reason": "disabled"}),
             )
 
     if not enabled_loops:

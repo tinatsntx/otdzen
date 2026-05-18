@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { ArrowLeft, CarFront, ChevronDown, FileStack, Fingerprint, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
 import ArchiveRequestAction from "@/components/ArchiveRequestAction";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
@@ -23,6 +23,7 @@ import type {
   RequestCoverageDealerRecord,
   RequestCoverageRecord,
   RequestPricePlanResponse,
+  QuoteFeeRecord,
   StrategyResponse,
   VehicleRequestSummary,
 } from "@/lib/types";
@@ -460,37 +461,46 @@ export default async function RequestDetailPage({
                     </thead>
                     <tbody className="divide-y divide-[var(--border-soft)] text-sm">
                       {compareTable.map((row, index) => (
-                        <tr key={row.quote_id} className={index === 0 ? "bg-[#f8fafc]" : ""}>
-                          <td className="px-4 py-4">
-                            <p className="font-medium text-[var(--brand-navy)]">{row.dealer_name}</p>
-                            <p className="mt-1 text-xs text-[#7a8697]">
-                              {row.has_suspicious_fees ? "Suspicious fees flagged" : "Clean fee profile"}
-                            </p>
-                          </td>
-                          <td className="px-4 py-4 text-right text-[var(--brand-slate)]">{formatMoney(row.quoted_otd)}</td>
-                          <td className="px-4 py-4 text-right font-semibold text-[var(--brand-navy)]">{formatMoney(row.clean_otd)}</td>
-                          <td className={`px-4 py-4 text-right ${row.has_suspicious_fees ? "text-amber-700" : "text-emerald-700"}`}>
-                            {row.suspicious_fees_total > 0 ? formatMoney(row.suspicious_fees_total) : "Clear"}
-                          </td>
-                          <td className={`px-4 py-4 text-right ${row.delta_to_target <= 0 ? "text-emerald-700" : "text-amber-700"}`}>
-                            {row.delta_to_target <= 0 ? "" : "+"}
-                            {formatMoney(Math.abs(row.delta_to_target))}
-                          </td>
-                          <td className="px-4 py-4 text-right">
-                            {row.source_artifact_id ? (
-                              <Link
-                                href={artifactContentHref(row.source_artifact_id)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center justify-end rounded-full border border-[var(--border-soft)] bg-white px-3 py-1 text-xs font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-teal)]"
-                              >
-                                {formatSourceLinkLabel(row.source_content_type)}
-                              </Link>
-                            ) : (
-                              <span className="text-xs text-[#7a8697]">No file</span>
-                            )}
-                          </td>
-                        </tr>
+                        <Fragment key={row.quote_id}>
+                          <tr className={index === 0 ? "bg-[#f8fafc]" : ""}>
+                            <td className="px-4 py-4">
+                              <p className="font-medium text-[var(--brand-navy)]">{row.dealer_name}</p>
+                              <p className="mt-1 text-xs text-[#7a8697]">
+                                {row.has_suspicious_fees ? `${row.suspicious_fee_lines.length} fee flag${row.suspicious_fee_lines.length === 1 ? "" : "s"}` : "Clean fee profile"}
+                              </p>
+                            </td>
+                            <td className="px-4 py-4 text-right text-[var(--brand-slate)]">{formatMoney(row.quoted_otd)}</td>
+                            <td className="px-4 py-4 text-right font-semibold text-[var(--brand-navy)]">{formatMoney(row.clean_otd)}</td>
+                            <td className={`px-4 py-4 text-right ${row.has_suspicious_fees ? "text-amber-700" : "text-emerald-700"}`}>
+                              {row.suspicious_fees_total > 0 ? formatMoney(row.suspicious_fees_total) : "Clear"}
+                            </td>
+                            <td className={`px-4 py-4 text-right ${row.delta_to_target <= 0 ? "text-emerald-700" : "text-amber-700"}`}>
+                              {row.delta_to_target <= 0 ? "" : "+"}
+                              {formatMoney(Math.abs(row.delta_to_target))}
+                            </td>
+                            <td className="px-4 py-4 text-right">
+                              {row.source_artifact_id ? (
+                                <Link
+                                  href={artifactContentHref(row.source_artifact_id)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center justify-end rounded-full border border-[var(--border-soft)] bg-white px-3 py-1 text-xs font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-teal)]"
+                                >
+                                  {formatSourceLinkLabel(row.source_content_type)}
+                                </Link>
+                              ) : (
+                                <span className="text-xs text-[#7a8697]">No file</span>
+                              )}
+                            </td>
+                          </tr>
+                          {row.suspicious_fee_lines.length > 0 ? (
+                            <tr>
+                              <td colSpan={6} className="bg-amber-50/70 px-4 py-3">
+                                <FlaggedFeeList fees={row.suspicious_fee_lines} compact />
+                              </td>
+                            </tr>
+                          ) : null}
+                        </Fragment>
                       ))}
                     </tbody>
                   </table>
@@ -521,6 +531,7 @@ export default async function RequestDetailPage({
             ) : (
               visibleConversations.map((conversation) => {
                 const latestQuote = conversation.quotes[0] ?? null;
+                const flaggedFees = latestQuote?.fees.filter((fee) => fee.is_suspicious || (fee.type === "addon" && !fee.is_mandatory)) ?? [];
                 const target = resolveConversationTarget(conversation);
                 const duplicateName = duplicateConversationNames.has(conversation.dealer?.rooftop_name || "");
                 return (
@@ -587,12 +598,22 @@ export default async function RequestDetailPage({
                       ) : null}
 
                       {latestQuote ? (
-                        <div className="grid gap-3 rounded-[1.2rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4 md:grid-cols-4">
-                          <Metric label="Vehicle" value={formatMoney(latestQuote.vehicle_price)} />
-                          <Metric label="Quoted OTD" value={formatMoney(latestQuote.out_the_door_total)} />
-                          <Metric label="Clean OTD" value={formatMoney(latestQuote.clean_out_the_door_total)} />
-                          <Metric label="Suspicious fees" value={formatMoney(latestQuote.suspicious_fees_total)} />
-                        </div>
+                        <>
+                          <div className="grid gap-3 rounded-[1.2rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4 md:grid-cols-4">
+                            <Metric label="Vehicle" value={formatMoney(latestQuote.vehicle_price)} />
+                            <Metric label="Quoted OTD" value={formatMoney(latestQuote.out_the_door_total)} />
+                            <Metric label="Clean OTD" value={formatMoney(latestQuote.clean_out_the_door_total)} />
+                            <Metric label="Suspicious fees" value={formatMoney(latestQuote.suspicious_fees_total)} />
+                          </div>
+                          {flaggedFees.length > 0 ? (
+                            <div className="rounded-[1.2rem] border border-amber-200 bg-amber-50/80 p-4">
+                              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-800">Flagged fee details</p>
+                              <div className="mt-3">
+                                <FlaggedFeeList fees={flaggedFees} />
+                              </div>
+                            </div>
+                          ) : null}
+                        </>
                       ) : null}
 
                       {conversation.messages.map((message) => (
@@ -897,6 +918,14 @@ export default async function RequestDetailPage({
                           {entry.latest_sent_at ? <span>Last sent <LocalTimestamp value={entry.latest_sent_at} fallback="Unknown time" /></span> : null}
                           {entry.last_activity_at ? <span>Last activity <LocalTimestamp value={entry.last_activity_at} fallback="Unknown time" /></span> : null}
                           {entry.quote_count > 0 ? <span>{entry.quote_count} quote(s)</span> : null}
+                          {entry.voice_attempt_count > 0 ? (
+                            <span>
+                              {entry.voice_attempt_count} phone attempt{entry.voice_attempt_count === 1 ? "" : "s"}
+                              {entry.voice_status ? ` | ${formatMachineLabel(entry.voice_result || entry.voice_status)}` : ""}
+                            </span>
+                          ) : entry.quote_count === 0 ? (
+                            <span>No phone escalation yet</span>
+                          ) : null}
                         </div>
 
                         {entry.contact_discovery_available && entry.quote_count === 0 ? (
@@ -1095,6 +1124,24 @@ function Metric({ label, value }: { label: string; value: ReactNode }) {
     <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">{label}</p>
       <p className="mt-2 text-sm font-semibold text-[var(--brand-navy)] sm:text-base">{value}</p>
+    </div>
+  );
+}
+
+function FlaggedFeeList({ fees, compact = false }: { fees: QuoteFeeRecord[]; compact?: boolean }) {
+  return (
+    <div className={compact ? "grid gap-2 md:grid-cols-2" : "space-y-2"}>
+      {fees.map((fee) => (
+        <div key={fee.id} className="rounded-2xl border border-amber-200 bg-white px-3 py-2 text-sm text-[var(--brand-slate)]">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
+            <p className="font-semibold text-[var(--brand-navy)]">{fee.label}</p>
+            <p className="font-semibold text-amber-800">{formatMoney(fee.amount)}</p>
+          </div>
+          <p className="mt-1 text-xs leading-5 text-amber-800">
+            {fee.flag_reason ?? formatFeeFlagReason(fee)}
+          </p>
+        </div>
+      ))}
     </div>
   );
 }
@@ -1560,6 +1607,20 @@ function formatMoney(value: number | null | undefined) {
     return "--";
   }
   return `$${value.toLocaleString()}`;
+}
+
+function formatFeeFlagReason(fee: QuoteFeeRecord) {
+  const label = fee.label.toLowerCase();
+  if (label.includes("protection")) {
+    return "Protection products are dealer add-ons, not government taxes, title, or registration fees.";
+  }
+  if (["nitrogen", "etch", "paint", "tint", "coating"].some((token) => label.includes(token))) {
+    return "This looks like a dealer-installed appearance/protection product that can usually be removed or discounted.";
+  }
+  if (fee.type === "addon" && !fee.is_mandatory) {
+    return "Marked optional or removable, so it is excluded from clean OTD.";
+  }
+  return "Flagged as a dealer add-on or non-government fee that needs dealer confirmation.";
 }
 
 function resolveDisplayedMsrp(

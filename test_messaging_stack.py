@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import datetime
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -239,6 +240,89 @@ def test_archive_vehicle_request_hides_it_from_active_list(monkeypatch):
             assert all_response.status_code == 200
             assert len(all_response.json()) == 1
             assert all_response.json()[0]["status"] == "abandoned"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_vehicle_request_list_orders_by_submitted_at(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                session.add(
+                    Buyer(
+                        id=1,
+                        email="buyer@example.com",
+                        legal_name="Buyer",
+                        home_state="TX",
+                        active=True,
+                    )
+                )
+                session.add_all(
+                    [
+                        VehicleRequest(
+                            id=1,
+                            buyer_id=1,
+                            purchase_state="TX",
+                            make="Toyota",
+                            model="4Runner",
+                            trim="TRD Pro",
+                            year_range="2026",
+                            drivetrain="4WD",
+                            msrp_cap=62000,
+                            target_otd=39800,
+                            finance_mode=FinanceMode.CASH,
+                            radius_miles=250,
+                            status=RequestStatus.AWAITING_QUOTES,
+                            created_at=datetime(2026, 5, 1, 9, 0, 0),
+                            updated_at=datetime(2026, 5, 14, 9, 0, 0),
+                        ),
+                        VehicleRequest(
+                            id=2,
+                            buyer_id=1,
+                            purchase_state="TX",
+                            make="Toyota",
+                            model="RAV4",
+                            trim="Hybrid XSE",
+                            year_range="2026",
+                            drivetrain="AWD",
+                            msrp_cap=45000,
+                            target_otd=42000,
+                            finance_mode=FinanceMode.CASH,
+                            radius_miles=150,
+                            status=RequestStatus.AWAITING_QUOTES,
+                            created_at=datetime(2026, 5, 10, 9, 0, 0),
+                            updated_at=datetime(2026, 5, 10, 9, 0, 0),
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            client = _client()
+
+            response = client.get("/api/vehicle-requests", headers=_buyer_headers())
+            assert response.status_code == 200
+            payload = response.json()
+            assert [item["id"] for item in payload] == [2, 1]
+            assert payload[0]["created_at"] == "2026-05-10T09:00:00"
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

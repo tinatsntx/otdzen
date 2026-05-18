@@ -564,7 +564,11 @@ class VoiceRelaySession:
         self.latest_result = transcript_result
 
         if self.pending_contact_email:
-            if _is_negative(caller_text):
+            if transcript_result.do_not_call:
+                self.pending_contact_email = None
+                self.objective_complete = True
+                reply = "Understood. I will mark this number for no further calls. Goodbye."
+            elif _is_negative(caller_text):
                 self.pending_contact_email = None
                 if email_from_current_turn:
                     self.pending_contact_email = email_from_current_turn
