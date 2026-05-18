@@ -107,6 +107,30 @@ export interface VoiceCallAttemptRecord {
   updated_at: string | null;
 }
 
+export interface ConversationVoiceAttemptRecord {
+  id: number;
+  conversation_id: number | null;
+  dealer_id: number | null;
+  vehicle_request_id: number | null;
+  status: string | null;
+  call_result: string | null;
+  answered_by: string | null;
+  started_at: string | null;
+  answered_at: string | null;
+  ended_at: string | null;
+  duration_seconds: number | null;
+  attempt_number: number | null;
+  purpose: string | null;
+  summary: string | null;
+  target_phone_masked: string | null;
+  followup_channel: string | null;
+  followup_contact_name: string | null;
+  followup_contact_email: string | null;
+  invalid_contact_reason: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
 export interface InventoryUnitRecord {
   id: number;
   dealer_id: number;
@@ -195,6 +219,7 @@ export interface MessageRecord {
   sent_at: string | null;
   received_at: string | null;
   policy_status: string | null;
+  invalid_contact_reason: string | null;
   attachments: MessageAttachmentRecord[];
   delivery_events: DeliveryEventRecord[];
   dealer_tags: DealerTagRecord[];
@@ -236,6 +261,7 @@ export interface ConversationRecord {
   dealer: DealerRecord | null;
   messages: MessageRecord[];
   quotes: QuoteRecord[];
+  voice_attempts: ConversationVoiceAttemptRecord[];
   dealer_tags: DealerTagRecord[];
 }
 

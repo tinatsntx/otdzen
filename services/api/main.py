@@ -585,6 +585,43 @@ def serialize_voice_call_attempt(attempt: VoiceCallAttempt) -> dict[str, Any]:
     return payload
 
 
+def mask_phone_number(value: str | None) -> str | None:
+    normalized = normalize_sms_phone(value)
+    if not normalized or len(normalized) < 4:
+        return None
+    return f"***{normalized[-4:]}"
+
+
+def serialize_conversation_voice_attempt(attempt: VoiceCallAttempt) -> dict[str, Any]:
+    structured_result = attempt.structured_result_json if isinstance(attempt.structured_result_json, dict) else {}
+    invalid_contact_reason = structured_result.get("invalid_contact_reason")
+    if not invalid_contact_reason and attempt.call_result == "failed" and not attempt.followup_contact_email:
+        invalid_contact_reason = structured_result.get("rejection_reason")
+    return {
+        "id": attempt.id,
+        "conversation_id": attempt.conversation_id,
+        "dealer_id": attempt.dealer_id,
+        "vehicle_request_id": attempt.vehicle_request_id,
+        "status": attempt.status,
+        "call_result": attempt.call_result,
+        "answered_by": attempt.answered_by,
+        "started_at": attempt.started_at.isoformat() if attempt.started_at else None,
+        "answered_at": attempt.answered_at.isoformat() if attempt.answered_at else None,
+        "ended_at": attempt.ended_at.isoformat() if attempt.ended_at else None,
+        "duration_seconds": attempt.duration_seconds,
+        "attempt_number": attempt.attempt_number,
+        "purpose": attempt.purpose,
+        "summary": attempt.summary,
+        "target_phone_masked": mask_phone_number(attempt.target_phone),
+        "followup_channel": attempt.followup_channel,
+        "followup_contact_name": attempt.followup_contact_name,
+        "followup_contact_email": attempt.followup_contact_email,
+        "invalid_contact_reason": str(invalid_contact_reason) if invalid_contact_reason else None,
+        "created_at": attempt.created_at.isoformat() if attempt.created_at else None,
+        "updated_at": attempt.updated_at.isoformat() if attempt.updated_at else None,
+    }
+
+
 def serialize_webchat_transcript(entry: WebchatTranscript) -> dict[str, Any]:
     payload = serialize_model(entry)
     if payload.get("extracted_emails_json") is None:
@@ -658,6 +695,13 @@ async def serialize_message(db: AsyncSession, message: Message) -> dict[str, Any
     payload = serialize_model(message, exclude={"raw_payload"})
     payload["direction"] = message.direction.value if hasattr(message.direction, "value") else message.direction
     payload["channel"] = message.channel.value if hasattr(message.channel, "value") else message.channel
+    raw_payload = message.raw_payload if isinstance(message.raw_payload, dict) else {}
+    invalid_contact_reason = None
+    if (message.delivery_status or "") == "invalid_contact" or (message.policy_status or "") == "invalid_contact":
+        invalid_contact_reason = raw_payload.get("invalidated_reason") or raw_payload.get("invalid_contact_reason") or "invalid_contact"
+        payload["to_address"] = None
+        payload["external_to"] = None
+    payload["invalid_contact_reason"] = invalid_contact_reason
     attachment_result = await db.execute(
         select(MessageAttachment).where(MessageAttachment.message_id == message.id).order_by(MessageAttachment.id.asc())
     )
@@ -840,6 +884,11 @@ async def serialize_conversation(db: AsyncSession, conversation: Conversation) -
     quote_result = await db.execute(
         select(Quote).where(Quote.conversation_id == conversation.id).order_by(Quote.id.desc())
     )
+    voice_attempt_result = await db.execute(
+        select(VoiceCallAttempt)
+        .where(VoiceCallAttempt.conversation_id == conversation.id)
+        .order_by(VoiceCallAttempt.created_at.desc(), VoiceCallAttempt.id.desc())
+    )
     return {
         "id": conversation.id,
         "state": conversation.state.value if hasattr(conversation.state, "value") else str(conversation.state),
@@ -855,6 +904,9 @@ async def serialize_conversation(db: AsyncSession, conversation: Conversation) -
         "dealer": serialize_dealer(dealer) if dealer else None,
         "messages": [await serialize_message(db, message) for message in message_result.scalars().all()],
         "quotes": [await serialize_quote(db, quote) for quote in quote_result.scalars().all()],
+        "voice_attempts": [
+            serialize_conversation_voice_attempt(attempt) for attempt in voice_attempt_result.scalars().all()
+        ],
         "dealer_tags": await load_conversation_dealer_tags(db, conversation.id),
     }
 

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
-import { ArrowLeft, CarFront, ChevronDown, FileStack, Fingerprint, MessagesSquare, Scale, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CarFront, ChevronDown, FileStack, Fingerprint, MessagesSquare, PhoneCall, Scale, ShieldCheck } from "lucide-react";
 import ArchiveRequestAction from "@/components/ArchiveRequestAction";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
 import ClosingAuditPanel from "@/components/ClosingAuditPanel";
@@ -19,6 +19,7 @@ import type {
   ClosingAuditRecord,
   CompareBoardRow,
   ConversationRecord,
+  ConversationVoiceAttemptRecord,
   MessagingHealthRecord,
   RequestCoverageDealerRecord,
   RequestCoverageRecord,
@@ -191,6 +192,11 @@ export default async function RequestDetailPage({
     (total, entry) => total + entry.contact_discovery_attempt_count,
     0,
   );
+  const visibleCoveragePhoneDealerTotal = visibleCoverageDealers.filter((entry) => entry.voice_attempt_count > 0).length;
+  const visibleCoveragePhoneAttemptTotal = visibleCoverageDealers.reduce(
+    (total, entry) => total + entry.voice_attempt_count,
+    0,
+  );
   const visibleCoverageSuccesses = visibleCoverageDealers.filter((entry) =>
     ["bootstrapped", "completed", "engaged", "discovered_only"].includes(entry.contact_discovery_status ?? ""),
   ).length;
@@ -201,6 +207,7 @@ export default async function RequestDetailPage({
     (visibleCoverageThreadsStarted > 0 ||
       visibleCoverageQueued > 0 ||
       visibleCoverageAttemptTotal > 0 ||
+      visibleCoveragePhoneAttemptTotal > 0 ||
       visibleCoverageDealers.length > 0);
   const shouldShowRestartSourcing = request.retry_sourcing_available || showRecoveryPanel || (!hasLiveQuotes && !sourcingActive);
 
@@ -275,6 +282,7 @@ export default async function RequestDetailPage({
             <p className="mt-3 max-w-3xl text-sm leading-7 text-[var(--brand-slate)]">
               {visibleCoverageThreadsStarted} dealer thread{visibleCoverageThreadsStarted === 1 ? "" : "s"} and{" "}
               {visibleCoverageAttemptTotal} website check{visibleCoverageAttemptTotal === 1 ? "" : "s"} are already in motion.
+              {visibleCoveragePhoneAttemptTotal > 0 ? ` ${visibleCoveragePhoneAttemptTotal} phone escalation${visibleCoveragePhoneAttemptTotal === 1 ? "" : "s"} ${visibleCoveragePhoneAttemptTotal === 1 ? "has" : "have"} also been logged.` : ""}
               Use coverage to see who has a real path, who still needs website contact discovery, and where fallback outreach is being used.
             </p>
             <div className="mt-4 flex flex-wrap gap-3">
@@ -533,6 +541,8 @@ export default async function RequestDetailPage({
                 const latestQuote = conversation.quotes[0] ?? null;
                 const flaggedFees = latestQuote?.fees.filter((fee) => fee.is_suspicious || (fee.type === "addon" && !fee.is_mandatory)) ?? [];
                 const target = resolveConversationTarget(conversation);
+                const voiceAttempts = conversation.voice_attempts ?? [];
+                const latestVoiceAttempt = voiceAttempts[0] ?? null;
                 const duplicateName = duplicateConversationNames.has(conversation.dealer?.rooftop_name || "");
                 return (
                   <div
@@ -567,6 +577,12 @@ export default async function RequestDetailPage({
                               {formatConversationTargetLabel(conversation.channel, target)}
                             </span>
                           ) : null}
+                          {voiceAttempts.length > 0 ? (
+                            <span className={threadMetaBadgeClassName("target")}>
+                              {voiceAttempts.length} phone attempt{voiceAttempts.length === 1 ? "" : "s"}
+                              {latestVoiceAttempt ? ` | ${formatVoiceAttemptResult(latestVoiceAttempt)}` : ""}
+                            </span>
+                          ) : null}
                         </div>
                       </div>
                       <div className="text-left sm:text-right">
@@ -596,6 +612,8 @@ export default async function RequestDetailPage({
                           </div>
                         </div>
                       ) : null}
+
+                      {voiceAttempts.length > 0 ? <VoiceAttemptPanel attempts={voiceAttempts} /> : null}
 
                       {latestQuote ? (
                         <>
@@ -658,6 +676,13 @@ export default async function RequestDetailPage({
                                 </span>
                               ) : null}
                             </div>
+
+                            {message.delivery_status === "invalid_contact" ? (
+                              <div className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-100">
+                                Invalid contact capture. This message is retained for audit only and is not a usable dealer email.
+                                {message.invalid_contact_reason ? ` Reason: ${formatMachineLabel(message.invalid_contact_reason)}.` : ""}
+                              </div>
+                            ) : null}
 
                             {message.dealer_tags.length > 0 ? (
                               <div className="mt-3 flex flex-wrap gap-2">
@@ -803,6 +828,8 @@ export default async function RequestDetailPage({
                   <Metric label="Website checks queued" value={visibleCoverageQueued.toString()} />
                   <Metric label="Website checks started" value={visibleCoverageAttemptTotal.toString()} />
                   <Metric label="Website checks succeeded" value={visibleCoverageSuccesses.toString()} />
+                  <Metric label="Dealers called" value={visibleCoveragePhoneDealerTotal.toString()} />
+                  <Metric label="Phone attempts" value={visibleCoveragePhoneAttemptTotal.toString()} />
                   <Metric label="Remaining plan slots" value={coverage.remaining_outreach_slots.toString()} />
                 </div>
 
@@ -1098,6 +1125,69 @@ function ArtifactSection({
         )}
       </div>
     </section>
+  );
+}
+
+function VoiceAttemptPanel({ attempts }: { attempts: ConversationVoiceAttemptRecord[] }) {
+  const visibleAttempts = attempts.slice(0, 4);
+
+  return (
+    <div className="rounded-[1.2rem] border border-sky-300/20 bg-sky-300/10 p-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-3">
+          <div className="rounded-2xl bg-white/80 p-2 text-sky-700">
+            <PhoneCall className="h-4 w-4" />
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sky-100">Phone escalation</p>
+            <p className="mt-1 text-sm text-[var(--brand-slate)]">
+              {attempts.length} call attempt{attempts.length === 1 ? "" : "s"} logged for this dealer thread.
+            </p>
+          </div>
+        </div>
+        <span className={threadMetaBadgeClassName("strategy")}>
+          Latest {formatVoiceAttemptResult(attempts[0])}
+        </span>
+      </div>
+
+      <div className="mt-4 space-y-2">
+        {visibleAttempts.map((attempt) => (
+          <div key={attempt.id} className="rounded-2xl border border-[var(--border-soft)] bg-white px-3 py-3 text-xs leading-6 text-[var(--brand-slate)]">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <p className="font-semibold text-[var(--brand-navy)]">
+                  Attempt {attempt.attempt_number ?? "-"} · {formatVoiceAttemptResult(attempt)}
+                </p>
+                <p className="text-[#7a8697]">
+                  {attempt.target_phone_masked ? `Called ${attempt.target_phone_masked}` : "Phone target masked"}
+                  {attempt.duration_seconds ? ` · ${attempt.duration_seconds}s` : ""}
+                </p>
+              </div>
+              <p className="text-[#7a8697]">
+                <LocalTimestamp
+                  value={attempt.ended_at ?? attempt.started_at ?? attempt.created_at}
+                  fallback="Unknown time"
+                />
+              </p>
+            </div>
+            {attempt.summary ? (
+              <p className="mt-2 text-[var(--brand-slate)]">{attempt.summary}</p>
+            ) : attempt.invalid_contact_reason ? (
+              <p className="mt-2 text-rose-100">Rejected: {formatMachineLabel(attempt.invalid_contact_reason)}</p>
+            ) : null}
+            {attempt.followup_contact_email ? (
+              <p className="mt-2 text-emerald-700">Captured follow-up email: {attempt.followup_contact_email}</p>
+            ) : null}
+          </div>
+        ))}
+      </div>
+
+      {attempts.length > visibleAttempts.length ? (
+        <p className="mt-3 text-xs text-[#7a8697]">
+          Showing latest {visibleAttempts.length} of {attempts.length} call attempts.
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -1602,6 +1692,13 @@ function formatMachineLabel(value: string) {
     .join(" ");
 }
 
+function formatVoiceAttemptResult(attempt: ConversationVoiceAttemptRecord | undefined) {
+  if (!attempt) {
+    return "Unknown";
+  }
+  return formatMachineLabel(attempt.call_result || attempt.status || "unknown");
+}
+
 function formatMoney(value: number | null | undefined) {
   if (value === null || value === undefined) {
     return "--";
@@ -1905,6 +2002,7 @@ function formatDeliveryStatusLabel(value: string) {
     send_failed: "automatic send retrying",
     approval_required: "approval required",
     blocked: "send blocked",
+    invalid_contact: "invalid contact, not usable",
   };
   return labels[value] ?? value.replace(/_/g, " ");
 }
@@ -1953,6 +2051,7 @@ function statusBadgeClassName(value: string, kind: "delivery" | "parse") {
     send_failed: "border-rose-200 bg-rose-50 text-rose-100",
     approval_required: "border-amber-200 bg-amber-50 text-amber-100",
     blocked: "border-rose-200 bg-rose-50 text-rose-100",
+    invalid_contact: "border-rose-200 bg-rose-50 text-rose-100",
     opened: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     clicked: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     deferred: "border-amber-200 bg-amber-50 text-amber-100",

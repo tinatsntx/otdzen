@@ -20,7 +20,7 @@ from packages.db.models import (
     VehicleRequest,
     VoiceCallAttempt,
 )
-from services.api.main import app, apply_voice_structured_result
+from services.api.main import app, apply_voice_structured_result, serialize_conversation
 from services.messaging.voice_agent import VoiceRelaySession, extract_voice_structured_result, stream_voice_reply
 
 
@@ -682,6 +682,68 @@ def test_voice_structured_result_rejects_phone_tree_email_noise():
 
     assert result.call_result == "failed"
     assert result.contact_email is None
+
+
+def test_conversation_serializer_masks_invalid_contact_and_surfaces_voice_attempts():
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_thread(session)
+                session.add(
+                    Message(
+                        id=1,
+                        conversation_id=1,
+                        direction=MessageDirection.OUTBOUND,
+                        channel=ConversationChannel.EMAIL,
+                        subject="Dealer quote request",
+                        body_text="Please send your best itemized out-the-door quote.",
+                        to_address="extensionyoumaydial@anytime.assistant",
+                        external_to="extensionyoumaydial@anytime.assistant",
+                        delivery_status="invalid_contact",
+                        policy_status="invalid_contact",
+                        raw_payload={"invalidated_reason": "phone_tree_email_noise"},
+                    )
+                )
+                session.add(
+                    VoiceCallAttempt(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        vehicle_request_id=1,
+                        target_phone="+14695550123",
+                        from_phone="+14695574929",
+                        status="completed",
+                        call_result="failed",
+                        summary="Rejected invalid phone-tree email capture.",
+                        structured_result_json={"invalid_contact_reason": "phone_tree_email_noise"},
+                    )
+                )
+                await session.commit()
+
+            async with session_factory() as session:
+                conversation = await session.get(Conversation, 1)
+                assert conversation is not None
+                payload = await serialize_conversation(session, conversation)
+
+            assert payload["messages"][0]["to_address"] is None
+            assert payload["messages"][0]["external_to"] is None
+            assert payload["messages"][0]["invalid_contact_reason"] == "phone_tree_email_noise"
+            assert payload["voice_attempts"][0]["call_result"] == "failed"
+            assert payload["voice_attempts"][0]["target_phone_masked"] == "***0123"
+            assert "target_phone" not in payload["voice_attempts"][0]
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
 
 
 def test_voice_relay_opt_out_marks_suppression(monkeypatch):
