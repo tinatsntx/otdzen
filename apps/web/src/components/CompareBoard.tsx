@@ -64,7 +64,7 @@ export default function CompareBoard({ rows }: { rows: CompareBoardRow[] }) {
 
           <div className="mt-8 overflow-hidden rounded-[1.5rem] border border-[var(--border-soft)]">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[58rem] border-collapse text-left">
+              <table className="w-full min-w-[64rem] border-collapse text-left">
                 <thead className="bg-[var(--surface-muted)] text-[0.72rem] uppercase tracking-[0.18em] text-[var(--brand-slate)]">
                   <tr>
                     <th className="sticky left-0 bg-[var(--surface-muted)] px-4 py-3 font-semibold">Dealer</th>
@@ -75,6 +75,7 @@ export default function CompareBoard({ rows }: { rows: CompareBoardRow[] }) {
                     <th className="px-4 py-3 text-right font-semibold">Vs best</th>
                     <th className="px-4 py-3 text-right font-semibold">Confidence</th>
                     <th className="px-4 py-3 text-right font-semibold">Status</th>
+                    <th className="px-4 py-3 text-right font-semibold">Source</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-soft)] bg-white text-sm">
@@ -127,6 +128,20 @@ export default function CompareBoard({ rows }: { rows: CompareBoardRow[] }) {
                             {row.quote_status.replace(/_/g, " ")}
                           </StatusChip>
                         </td>
+                        <td className="px-4 py-4 text-right">
+                          {row.source_artifact_id ? (
+                            <a
+                              href={artifactContentHref(row.source_artifact_id)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex rounded-full border border-[var(--border-soft)] bg-white px-3 py-1 text-xs font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-teal)]"
+                            >
+                              {formatSourceLinkLabel(row.source_content_type)}
+                            </a>
+                          ) : (
+                            <span className="text-xs text-[var(--brand-slate)]">No file</span>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}
@@ -155,6 +170,17 @@ export default function CompareBoard({ rows }: { rows: CompareBoardRow[] }) {
                 <DetailRow label="Vs target" value={formatDelta(selectedRow.delta_to_target)} />
                 <DetailRow label="Vs best" value={formatDelta(selectedRow.delta_to_best)} />
               </div>
+
+              {selectedRow.source_artifact_id ? (
+                <a
+                  href={artifactContentHref(selectedRow.source_artifact_id)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-5 inline-flex w-full justify-center rounded-full border border-[var(--border-soft)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-teal)]"
+                >
+                  {formatSourceLinkLabel(selectedRow.source_content_type)}
+                </a>
+              ) : null}
 
               <div className="mt-6 flex flex-wrap gap-2">
                 <ConfidencePill value={selectedRow.parse_confidence} />
@@ -202,6 +228,14 @@ function formatMoney(value: number | null | undefined) {
     return "--";
   }
   return `$${value.toLocaleString()}`;
+}
+
+function artifactContentHref(artifactId: string) {
+  return `/api/artifacts/${encodeURIComponent(artifactId)}/content`;
+}
+
+function formatSourceLinkLabel(contentType: string | null | undefined) {
+  return contentType?.toLowerCase().includes("pdf") ? "Open PDF" : "Open source";
 }
 
 function formatDelta(value: number) {

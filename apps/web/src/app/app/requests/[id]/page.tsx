@@ -455,6 +455,7 @@ export default async function RequestDetailPage({
                         <th className="px-4 py-3 text-right font-medium">Clean OTD</th>
                         <th className="px-4 py-3 text-right font-medium">Fee flags</th>
                         <th className="px-4 py-3 text-right font-medium">Vs target</th>
+                        <th className="px-4 py-3 text-right font-medium">Source</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-soft)] text-sm">
@@ -474,6 +475,20 @@ export default async function RequestDetailPage({
                           <td className={`px-4 py-4 text-right ${row.delta_to_target <= 0 ? "text-emerald-700" : "text-amber-700"}`}>
                             {row.delta_to_target <= 0 ? "" : "+"}
                             {formatMoney(Math.abs(row.delta_to_target))}
+                          </td>
+                          <td className="px-4 py-4 text-right">
+                            {row.source_artifact_id ? (
+                              <Link
+                                href={artifactContentHref(row.source_artifact_id)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center justify-end rounded-full border border-[var(--border-soft)] bg-white px-3 py-1 text-xs font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-teal)]"
+                              >
+                                {formatSourceLinkLabel(row.source_content_type)}
+                              </Link>
+                            ) : (
+                              <span className="text-xs text-[#7a8697]">No file</span>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -635,17 +650,35 @@ export default async function RequestDetailPage({
 
                             {message.attachments.length > 0 ? (
                               <div className="mt-3 space-y-2">
-                                {message.attachments.map((attachment) => (
-                                  <div
-                                    key={attachment.id}
-                                    className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2 text-xs text-[var(--brand-slate)]"
-                                  >
-                                    <p className="font-medium text-[var(--brand-navy)]">{attachment.filename}</p>
-                                    <p className="mt-1 text-[var(--brand-slate)]">
-                                      {attachment.content_type} | {formatKilobytes(attachment.size_bytes)}
-                                    </p>
-                                  </div>
-                                ))}
+                                {message.attachments.map((attachment) => {
+                                  const artifactId = attachment.artifact_id ?? attachment.storage_path;
+
+                                  return (
+                                    <div
+                                      key={attachment.id}
+                                      className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2 text-xs text-[var(--brand-slate)]"
+                                    >
+                                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                                        <div>
+                                          <p className="font-medium text-[var(--brand-navy)]">{attachment.filename}</p>
+                                          <p className="mt-1 text-[var(--brand-slate)]">
+                                            {attachment.content_type} | {formatKilobytes(attachment.size_bytes)}
+                                          </p>
+                                        </div>
+                                        {artifactId ? (
+                                          <Link
+                                            href={artifactContentHref(artifactId)}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="inline-flex w-fit items-center rounded-full border border-[var(--border-soft)] bg-white px-3 py-1 text-[11px] font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-teal)]"
+                                          >
+                                            {formatSourceLinkLabel(attachment.content_type)}
+                                          </Link>
+                                        ) : null}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
                               </div>
                             ) : null}
 
@@ -976,7 +1009,7 @@ function ArtifactSection({
           <FileStack className="h-5 w-5" />
         </div>
         <div>
-          <h3 className="text-lg font-semibold text-[var(--brand-navy)]">Artifacts</h3>
+          <h3 className="text-lg font-semibold text-[var(--brand-navy)]">Quote files</h3>
           <p className="text-sm text-[var(--brand-slate)]">
             Upload dealer PDFs, email exports, or text quotes directly alongside the dealer thread they belong to.
           </p>
@@ -1008,9 +1041,19 @@ function ArtifactSection({
                     {(artifact.size_bytes / 1024).toFixed(1)} KB | {artifact.content_type}
                   </p>
                 </div>
-                <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--brand-slate)]">
-                  {artifact.quote_ids.length > 0 ? `Quote ${artifact.quote_ids[0]}` : "Stored"}
-                </span>
+                <div className="flex flex-wrap gap-2 sm:justify-end">
+                  <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--brand-slate)]">
+                    {artifact.quote_ids.length > 0 ? `Quote ${artifact.quote_ids[0]}` : "Stored"}
+                  </span>
+                  <Link
+                    href={artifactContentHref(artifact.id)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center rounded-full border border-[var(--border-soft)] bg-white px-3 py-1 text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-teal)]"
+                  >
+                    {formatSourceLinkLabel(artifact.content_type)}
+                  </Link>
+                </div>
               </div>
               {artifact.extracted_text ? (
                 <p className="mt-3 line-clamp-5 whitespace-pre-wrap text-xs leading-6 text-[var(--brand-slate)]">
@@ -1747,6 +1790,14 @@ function formatDealerDistance(value: number | null) {
 
 function formatKilobytes(value: number) {
   return `${(value / 1024).toFixed(1)} KB`;
+}
+
+function artifactContentHref(artifactId: string) {
+  return `/api/artifacts/${encodeURIComponent(artifactId)}/content`;
+}
+
+function formatSourceLinkLabel(contentType: string | null | undefined) {
+  return contentType?.toLowerCase().includes("pdf") ? "Open PDF" : "Open source";
 }
 
 function summaryNumber(summary: Record<string, unknown>, key: string) {

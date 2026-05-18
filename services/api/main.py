@@ -711,6 +711,13 @@ async def serialize_artifact(db: AsyncSession, artifact: Artifact) -> dict[str, 
     return serialized_artifact
 
 
+def artifact_content_disposition(artifact: Artifact) -> str:
+    content_type = (artifact.content_type or "").split(";", 1)[0].strip().lower()
+    disposition = "inline" if content_type in {"application/pdf", "image/jpeg", "image/png", "text/plain"} else "attachment"
+    filename = re.sub(r"[^A-Za-z0-9._ -]+", "_", artifact.filename or "artifact.bin").strip() or "artifact.bin"
+    return f'{disposition}; filename="{filename}"'
+
+
 def serialize_inventory_unit(unit: InventoryUnit) -> dict[str, Any]:
     serialized = serialize_model(unit)
     if serialized.get("source_metadata") is None:
@@ -1591,6 +1598,11 @@ async def build_compare_rows(
 
     for context in contexts:
         clean_otd = context.quote.clean_out_the_door_total or cents_to_float(context.financials.clean_otd_cents)
+        source_artifact = (
+            await db.get(Artifact, context.quote.source_artifact_id)
+            if context.quote.source_artifact_id
+            else None
+        )
         rows.append(
             {
                 "conversation_id": context.conversation.id,
@@ -1610,6 +1622,9 @@ async def build_compare_rows(
                 "delta_to_best": 0.0,
                 "parse_confidence": context.quote.parse_confidence or 0,
                 "quote_status": context.quote.status.value if hasattr(context.quote.status, "value") else str(context.quote.status),
+                "source_artifact_id": context.quote.source_artifact_id,
+                "source_filename": source_artifact.filename if source_artifact is not None else None,
+                "source_content_type": source_artifact.content_type if source_artifact is not None else None,
                 "conversation_state": (
                     context.conversation.state.value
                     if hasattr(context.conversation.state, "value")
@@ -4081,6 +4096,28 @@ async def list_request_artifacts(
         select(Artifact).where(Artifact.vehicle_request_id == request_id).order_by(Artifact.created_at.desc())
     )
     return [await serialize_artifact(db, artifact) for artifact in artifact_result.scalars().all()]
+
+
+@app.get("/api/artifacts/{artifact_id}/content")
+async def get_artifact_content(
+    artifact_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    artifact = await db.get(Artifact, artifact_id)
+    if artifact is None:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+
+    if artifact.vehicle_request_id is not None:
+        await ensure_request_access(db, request, artifact.vehicle_request_id)
+    else:
+        require_operator(request)
+
+    return Response(
+        content=artifact.blob_bytes or b"",
+        media_type=artifact.content_type or "application/octet-stream",
+        headers={"content-disposition": artifact_content_disposition(artifact)},
+    )
 
 
 @app.get("/api/vehicle-requests/{request_id}/closing-audits")

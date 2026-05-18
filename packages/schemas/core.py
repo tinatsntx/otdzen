@@ -576,6 +576,9 @@ class CompareTableRow(BaseModel):
     quote_status: str
     conversation_state: str
     has_suspicious_fees: bool
+    source_artifact_id: str | None = None
+    source_filename: str | None = None
+    source_content_type: str | None = None
 
 
 class BenchmarkSnapshotOut(BaseModel):
@@ -634,6 +637,7 @@ class EmailDeliveryEventOut(BaseModel):
 
 class MessageAttachmentOut(BaseModel):
     id: int
+    artifact_id: str | None = None
     filename: str
     content_type: str
     size_bytes: int

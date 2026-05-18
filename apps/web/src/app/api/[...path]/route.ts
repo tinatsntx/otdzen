@@ -32,6 +32,7 @@ const ALLOWED_DELETE_PROXY_PATHS = [
 ];
 const ALLOWED_GET_PROXY_PATHS = [
   /^audit-events$/,
+  /^artifacts\/[^/]+\/content$/,
   /^buyers$/,
   /^conversations\/\d+$/,
   /^vehicle-requests\/\d+\/artifacts$/,

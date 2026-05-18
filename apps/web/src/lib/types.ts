@@ -261,6 +261,7 @@ export interface DeliveryEventRecord {
 
 export interface MessageAttachmentRecord {
   id: number;
+  artifact_id: string | null;
   filename: string;
   content_type: string;
   size_bytes: number;
@@ -309,6 +310,9 @@ export interface CompareBoardRow {
   quote_status: string;
   conversation_state: string;
   has_suspicious_fees: boolean;
+  source_artifact_id: string | null;
+  source_filename: string | null;
+  source_content_type: string | null;
 }
 
 export interface AuditEventRecord {
