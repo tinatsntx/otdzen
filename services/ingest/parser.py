@@ -7,12 +7,18 @@ from packages.core.enums import FeeLineType
 from packages.schemas.core import FeeLineOut, QuoteParseResult
 
 MONEY_PATTERN = re.compile(r"\$?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.\d{1,2})?|[0-9]+(?:\.\d{1,2})?)")
+MONEY_WITH_DOLLAR_PATTERN = re.compile(r"\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)")
 OTD_PATTERN = re.compile(
     r"(?:out[\s-]?the[\s-]?door|clean\s+otd|\botd\b)[^$\d]{0,24}\$?\s*([0-9][0-9,]*(?:\.\d{1,2})?)",
     re.IGNORECASE,
 )
 INLINE_OTD_PATTERN = re.compile(
     r"\$?\s*([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:out[\s-]?the[\s-]?door|\botd\b)",
+    re.IGNORECASE,
+)
+NET_AMOUNT_DUE_PATTERN = re.compile(
+    r"\$?\s*([0-9][0-9,]*(?:\.\d{1,2})?)\s+(?:est(?:imated)?\.?\s*)?net\s+amount\s+due\s*\d*"
+    r"|(?:est(?:imated)?\.?\s*)?net\s+amount\s+due\s*\d*(?:\s*[:=-])?\s+\$?\s*([0-9][0-9,]*(?:\.\d{1,2})?)",
     re.IGNORECASE,
 )
 PRICE_LABELS = (
@@ -77,6 +83,7 @@ def _parse_money(value: str) -> float:
 
 def _normalize_lines(raw_text: str) -> list[str]:
     text = raw_text.replace("\r", "\n")
+    text = re.sub(r"\best\.\s+(?=net\s+amount\s+due)", "Est ", text, flags=re.IGNORECASE)
     chunks = re.split(r"[\n;]+", text)
     lines: list[str] = []
     for chunk in chunks:
@@ -131,14 +138,36 @@ def _first_contextual_amount(text: str, labels: Iterable[str]) -> float | None:
             continue
         # Prefer the first amount that appears after the matched label so
         # single-line quotes do not treat model years or trim numbers as prices.
-        amounts = _extract_amounts(text[index : index + 160])
+        window = text[index : index + 160]
+        dollar_amounts = [_parse_money(match.group(1)) for match in MONEY_WITH_DOLLAR_PATTERN.finditer(window)]
+        if dollar_amounts:
+            return next((amount for amount in dollar_amounts if amount >= 100), dollar_amounts[0])
+        amounts = _extract_amounts(window)
         if amounts:
-            return amounts[0]
+            return next((amount for amount in amounts if amount >= 100), amounts[0])
         # Some dealers write the amount before the label, e.g. "$1,000 dealer discount".
         before_match = re.search(r"\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)\s*$", text[max(0, index - 40) : index])
         if before_match:
             return _parse_money(before_match.group(1))
     return None
+
+
+def _append_pattern_amounts(target: list[float], pattern: re.Pattern[str], text: str) -> None:
+    for match in pattern.finditer(text):
+        amount_text = next((group for group in match.groups() if group), None)
+        if amount_text is None:
+            continue
+        amount = _parse_money(amount_text)
+        if amount not in target:
+            target.append(amount)
+
+
+def _extract_explicit_otd_totals(text: str) -> list[float]:
+    totals: list[float] = []
+    for line in _normalize_lines(text):
+        for pattern in (OTD_PATTERN, INLINE_OTD_PATTERN, NET_AMOUNT_DUE_PATTERN):
+            _append_pattern_amounts(totals, pattern, line)
+    return totals
 
 
 def _is_suspicious_addon(label: str) -> bool:
@@ -191,9 +220,8 @@ def _heuristic_parse_quote(raw_text: str) -> QuoteParseResult:
     for line in lines:
         lowered = line.lower()
 
-        for pattern in (OTD_PATTERN, INLINE_OTD_PATTERN):
-            for match in pattern.finditer(line):
-                explicit_otd_totals.append(_parse_money(match.group(1)))
+        for pattern in (OTD_PATTERN, INLINE_OTD_PATTERN, NET_AMOUNT_DUE_PATTERN):
+            _append_pattern_amounts(explicit_otd_totals, pattern, line)
 
         if vehicle_price is None:
             amount = _first_contextual_amount(line, PRICE_LABELS)
@@ -322,14 +350,46 @@ async def _llm_parse_quote(raw_text: str) -> QuoteParseResult | None:
     )
 
 
+def _explicit_total_override(parsed: QuoteParseResult, raw_text: str) -> float | None:
+    explicit_totals = [amount for amount in _extract_explicit_otd_totals(raw_text) if amount >= 10000]
+    if not explicit_totals:
+        return None
+
+    explicit_total = max(explicit_totals)
+    parsed_total = parsed.out_the_door_total or 0
+    vehicle_price = parsed.vehicle_price or 0
+    if parsed_total <= 0:
+        return explicit_total
+    if vehicle_price >= 10000 and parsed_total < vehicle_price * 0.7:
+        return explicit_total
+    if parsed_total < explicit_total * 0.5:
+        return explicit_total
+    return None
+
+
+def _apply_quote_guardrails(parsed: QuoteParseResult, raw_text: str) -> QuoteParseResult:
+    explicit_total = _explicit_total_override(parsed, raw_text)
+    if explicit_total is None:
+        return parsed
+
+    return parsed.model_copy(
+        update={
+            "out_the_door_total": round(explicit_total, 2),
+            "parse_confidence": max(parsed.parse_confidence, 0.85),
+            "comparable_score": max(parsed.comparable_score, 0.85),
+            "is_ambiguous": False,
+        }
+    )
+
+
 async def parse_quote_text(raw_text: str) -> QuoteParseResult:
     heuristic_result = _heuristic_parse_quote(raw_text)
 
     if not heuristic_result.is_ambiguous and heuristic_result.parse_confidence >= 0.8:
-        return heuristic_result
+        return _apply_quote_guardrails(heuristic_result, raw_text)
 
     llm_result = await _llm_parse_quote(raw_text)
-    return llm_result or heuristic_result
+    return _apply_quote_guardrails(llm_result or heuristic_result, raw_text)
 
 
 def llm_parser_has_api_key() -> bool:

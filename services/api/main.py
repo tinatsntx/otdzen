@@ -961,6 +961,21 @@ async def request_dealers_contacted(db: AsyncSession, request_id: int) -> int:
     return len(await load_request_conversation_pairs(db, request_id, exclude_internal_dealers=True))
 
 
+def quote_has_plausible_total(quote: Quote, vehicle_request: VehicleRequest | None) -> bool:
+    total = quote.out_the_door_total
+    if total is None or total <= 0:
+        return False
+
+    if quote.vehicle_price is not None and quote.vehicle_price >= 10000 and total < quote.vehicle_price * 0.7:
+        return False
+
+    target_otd = vehicle_request.target_otd if vehicle_request is not None else None
+    if target_otd is not None and target_otd >= 10000 and total < target_otd * 0.5:
+        return False
+
+    return True
+
+
 async def load_request_quote_contexts(
     db: AsyncSession,
     request_id: int,
@@ -968,6 +983,7 @@ async def load_request_quote_contexts(
     exclude_internal_dealers: bool = False,
 ) -> list[QuoteContext]:
     contexts: list[QuoteContext] = []
+    vehicle_request = await db.get(VehicleRequest, request_id)
 
     for conversation, dealer in await load_request_conversation_pairs(
         db,
@@ -985,6 +1001,8 @@ async def load_request_quote_contexts(
         )
         quote = quote_result.scalar_one_or_none()
         if quote is None:
+            continue
+        if not quote_has_plausible_total(quote, vehicle_request):
             continue
 
         fee_result = await db.execute(select(FeeLine).where(FeeLine.quote_id == quote.id).order_by(FeeLine.id.asc()))
@@ -1775,6 +1793,9 @@ async def parse_and_persist_quote_result(
         return None, None
 
     parsed = await parse_quote_text(normalized_text)
+    if parsed.out_the_door_total <= 0:
+        return None, parsed
+
     quote = await persist_quote_parse(
         db,
         conversation=conversation,
@@ -3009,9 +3030,26 @@ async def parse_inbound_message(
         source_message_id=message.id,
         source_artifact_id=parse_source_artifact_id(message, attachment_artifacts=attachment_artifacts),
     )
-    if created_quote is None or parsed is None:
+    if parsed is None:
         message.parse_status = "skipped"
         return None, None
+    if created_quote is None:
+        message.parse_status = "needs_clarification" if message_needs_clarification(parsed) else "skipped"
+        if message.parse_status == "needs_clarification":
+            await record_request_audit_event(
+                db,
+                request,
+                event_type="message.parse_needs_clarification",
+                entity_type="message",
+                entity_id=str(message.id),
+                payload={
+                    "conversation_id": conversation.id,
+                    "parse_confidence": parsed.parse_confidence,
+                    "is_ambiguous": parsed.is_ambiguous,
+                    "quote_persisted": False,
+                },
+            )
+        return None, parsed
 
     await record_request_audit_event(
         db,
