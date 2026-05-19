@@ -57,6 +57,36 @@ IVR_OPERATOR_PATTERN = re.compile(
     r"(?:an?\s+)?operator|(?:for\s+)?(?:an?\s+)?operator[, ]+\s*press\s+(?P<digit_after>[0-9#*]))",
     flags=re.IGNORECASE,
 )
+IVR_PROMPT_PHRASES = (
+    "all calls may be recorded",
+    "call may be recorded",
+    "for quality",
+    "for service",
+    "for parts",
+    "if you know",
+    "main menu",
+    "hold while",
+    "please listen",
+    "please hold",
+    "press",
+    "representative",
+    "to reach",
+    "you may dial",
+)
+LIVE_HUMAN_HELP_PHRASES = (
+    "can i direct your call",
+    "can i help you",
+    "how can i assist",
+    "how can i help",
+    "how may i assist",
+    "how may i direct",
+    "how may i help",
+)
+DIRECTING_CALL_PHRASES = (
+    "can i direct your call",
+    "how may i direct",
+    "how can i direct",
+)
 EMAIL_CONFIRMATION_PHRASES = (
     "correct",
     "that's correct",
@@ -309,6 +339,38 @@ def select_ivr_menu_digit(text: str) -> IvrMenuSelection | None:
     return candidates[0][1]
 
 
+def _looks_like_live_human(text: str) -> bool:
+    lowered = re.sub(r"[^a-z0-9\s']", " ", text.lower())
+    lowered = re.sub(r"\s+", " ", lowered).strip()
+    if not lowered:
+        return False
+    if _extract_contact_name(text):
+        return True
+    if any(phrase in lowered for phrase in LIVE_HUMAN_HELP_PHRASES):
+        return "press" not in lowered and "extension" not in lowered
+    return bool(re.fullmatch(r"(hello|hi|good morning|good afternoon|yes|speaking)[\s?.!]*", lowered))
+
+
+def _looks_like_ivr_prompt(text: str) -> bool:
+    lowered = re.sub(r"\s+", " ", text.lower()).strip()
+    if not lowered or _looks_like_live_human(text):
+        return False
+    return any(phrase in lowered for phrase in IVR_PROMPT_PHRASES)
+
+
+def _asks_to_direct_call(text: str) -> bool:
+    lowered = re.sub(r"[^a-z0-9\s']", " ", text.lower())
+    lowered = re.sub(r"\s+", " ", lowered).strip()
+    return any(phrase in lowered for phrase in DIRECTING_CALL_PHRASES)
+
+
+def _first_name(value: str | None) -> str | None:
+    if not value:
+        return None
+    match = re.search(r"[A-Za-z][A-Za-z'-]{1,24}", value)
+    return match.group(0).capitalize() if match else None
+
+
 def normalize_voice_contact_email(value: str | None) -> str | None:
     candidate = (value or "").strip().lower()
     if not EMAIL_PATTERN.fullmatch(candidate):
@@ -427,9 +489,16 @@ def _extract_phone(text: str) -> str | None:
 
 
 def _extract_contact_name(text: str) -> str | None:
-    match = re.search(r"\b(?:this is|my name is|speaking with)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\b", text)
+    match = re.search(
+        r"\b(?:this is|my name is|speaking with)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\b",
+        text,
+        flags=re.IGNORECASE,
+    )
     if match:
-        return match.group(1).strip()
+        return " ".join(part.capitalize() for part in match.group(1).strip().split())
+    match = re.search(r"\b([A-Z][a-z]+)\s+speaking\b", text, flags=re.IGNORECASE)
+    if match:
+        return match.group(1).capitalize()
     return None
 
 
@@ -491,6 +560,8 @@ def _summary_for_result(call_result: str, email: str | None, name: str | None, p
         return "Navigating the dealership phone tree toward sales or operator."
     if call_result == "phone_tree_no_human":
         return "Navigated the dealership phone tree but did not reach a human or capture a durable quote contact."
+    if call_result == "live_human_no_contact":
+        return "Reached a dealership staff member but did not capture a durable quote contact before the call ended."
     if phone:
         return f"Captured phone contact {phone}, but no quote email was confirmed."
     return "No durable quote contact was captured."
@@ -533,6 +604,7 @@ def extract_voice_structured_result(transcript_text: str, *, fallback_result: st
     vin = _extract_vin(text)
     do_not_call = _contains_any(text, DO_NOT_CALL_PHRASES)
     navigated_ivr = "ivr_navigation:" in text.lower()
+    reached_live_human = "live_human_detected:" in text.lower()
 
     if do_not_call:
         call_result = "do_not_call"
@@ -546,6 +618,9 @@ def extract_voice_structured_result(transcript_text: str, *, fallback_result: st
     elif _contains_any(text, REFUSAL_PHRASES):
         call_result = "refused"
         confidence = 0.78
+    elif reached_live_human and fallback_result in {"failed", "ivr_navigation", "voicemail", "phone_tree_no_human"}:
+        call_result = "live_human_no_contact"
+        confidence = 0.74
     elif navigated_ivr and fallback_result in {"failed", "ivr_navigation", "voicemail", "phone_tree_no_human"}:
         call_result = "phone_tree_no_human"
         confidence = 0.72
@@ -614,6 +689,11 @@ class VoiceRelaySession:
     error_text: str | None = None
     pending_contact_email: str | None = None
     ivr_digits_sent: list[str] = field(default_factory=list)
+    ivr_turns: int = 0
+    live_human_detected: bool = False
+    live_human_name: str | None = None
+    live_human_turns: int = 0
+    human_contact_request_sent: bool = False
 
     def append_setup(self, message: dict[str, Any]) -> None:
         self.call_sid = str(message.get("callSid") or self.call_sid or "").strip() or None
@@ -641,6 +721,8 @@ class VoiceRelaySession:
     def record_ivr_navigation(self, caller_text: str) -> IvrMenuSelection | None:
         if self.is_general_voice_agent or not voice_ivr_navigation_enabled():
             return None
+        if self.live_human_detected:
+            return None
         if len(self.ivr_digits_sent) >= voice_ivr_max_digits():
             return None
         selection = select_ivr_menu_digit(caller_text)
@@ -648,7 +730,7 @@ class VoiceRelaySession:
             return None
         if self.ivr_digits_sent and self.ivr_digits_sent[-1] == selection.digit:
             return None
-        self.turns += 1
+        self.ivr_turns += 1
         self.transcript.append(f"dealer: {caller_text}")
         self.transcript.append(
             f"ivr_navigation: send_digits={selection.digit} reason={selection.reason} label={selection.label}"
@@ -660,6 +742,21 @@ class VoiceRelaySession:
             confidence=selection.confidence,
         )
         return selection
+
+    def record_ivr_listen(self, caller_text: str) -> bool:
+        if self.is_general_voice_agent or not voice_ivr_navigation_enabled():
+            return False
+        if self.live_human_detected or not _looks_like_ivr_prompt(caller_text):
+            return False
+        self.ivr_turns += 1
+        self.transcript.append(f"dealer: {caller_text}")
+        self.transcript.append("ivr_navigation: listen reason=menu_prompt")
+        self.latest_result = VoiceStructuredResult(
+            call_result="ivr_navigation",
+            short_summary="Listening through the dealership phone tree until a sales, quote, or operator path is available.",
+            confidence=0.62,
+        )
+        return True
 
     def append_error(self, message: dict[str, Any]) -> None:
         self.error_text = str(message.get("description") or message.get("error") or "ConversationRelay error").strip()
@@ -687,11 +784,39 @@ class VoiceRelaySession:
         lowered = caller_text.lower()
         return any(keyword in lowered for keyword in voice_live_handoff_keywords())
 
+    def _mark_live_human_if_detected(self, caller_text: str) -> bool:
+        if not _looks_like_live_human(caller_text):
+            return False
+        name = _extract_contact_name(caller_text)
+        if name:
+            self.live_human_name = name
+        if not self.live_human_detected:
+            label = self.live_human_name or "unknown"
+            self.transcript.append(f"live_human_detected: name={label}")
+        self.live_human_detected = True
+        self.live_human_turns += 1
+        return True
+
+    def _human_contact_request(self, *, directing_call: bool = False) -> str:
+        self.human_contact_request_sent = True
+        name = _first_name(self.live_human_name)
+        greeting = f"Hi {name}, " if name else "Hi, "
+        if directing_call:
+            return (
+                f"{greeting}this is {voice_agent_name()}, an automated buying assistant for a shopper. "
+                "Could you connect me to internet sales, or give me their best email for a written out the door quote request?"
+            )
+        return (
+            f"{greeting}this is {voice_agent_name()}, an automated buying assistant for a shopper. "
+            "What is the best email for internet sales or the quote desk to receive a written out the door quote request?"
+        )
+
     def scripted_reply(self, caller_text: str) -> str:
         self.turns += 1
         self.transcript.append(f"dealer: {caller_text}")
 
         lowered = caller_text.lower()
+        live_human_turn = self._mark_live_human_if_detected(caller_text)
         email_from_current_turn = _extract_email(caller_text)
         transcript_result = extract_voice_structured_result(self.transcript_text, fallback_result="failed")
         self.latest_result = transcript_result
@@ -741,6 +866,17 @@ class VoiceRelaySession:
             self.pending_contact_email = email_from_current_turn
             spoken_email = normalize_tts_text(email_from_current_turn)
             reply = f"Thanks. I heard {spoken_email}. Is that correct?"
+        elif live_human_turn and not self.human_contact_request_sent:
+            reply = self._human_contact_request(directing_call=_asks_to_direct_call(caller_text))
+        elif self.live_human_detected and self.live_human_turns >= min(max(voice_max_turns(), 3), 4):
+            self.objective_complete = True
+            reply = "Thanks for your time. I will stop here and use another written contact path. Goodbye."
+        elif self.live_human_detected:
+            self.human_contact_request_sent = True
+            reply = (
+                "I just need the best email for internet sales or the quote desk so we can send a written "
+                "out the door quote request. What email should I use?"
+            )
         elif self.turns >= voice_max_turns():
             self.objective_complete = True
             reply = "Thanks for your time. I do not want to keep you on the phone. We will use another written contact path. Goodbye."
@@ -879,7 +1015,7 @@ async def stream_inbound_voice_reply(session: VoiceRelaySession, caller_text: st
 async def stream_voice_reply(session: VoiceRelaySession, caller_text: str) -> AsyncIterator[tuple[str, bool]]:
     scripted = session.scripted_reply(caller_text)
     llm_reply = None
-    if not session.objective_complete and not session.pending_contact_email:
+    if not session.objective_complete and not session.pending_contact_email and not session.live_human_detected:
         try:
             llm_reply = await asyncio.wait_for(
                 _openai_reply(session, caller_text),

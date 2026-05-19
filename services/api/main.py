@@ -7832,6 +7832,9 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
                     )
                     await persist_session()
                     continue
+                if session.record_ivr_listen(caller_text):
+                    await persist_session()
+                    continue
                 active_response_task = asyncio.create_task(send_text_stream(caller_text))
             elif message_type == "interrupt":
                 session.append_interrupt(message)

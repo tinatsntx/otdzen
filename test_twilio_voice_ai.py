@@ -302,6 +302,71 @@ def test_outbound_voice_session_records_ivr_navigation_once():
     assert session.ivr_digits_sent == ["2"]
     assert "ivr_navigation: send_digits=2 reason=sales" in session.transcript_text
     assert session.latest_result.call_result == "ivr_navigation"
+    assert session.turns == 0
+    assert session.ivr_turns == 1
+
+
+def test_outbound_voice_session_listens_through_irrelevant_ivr_prompt():
+    session = VoiceRelaySession(attempt_id=1)
+
+    listened = session.record_ivr_listen(
+        "For parts, press 3. For body shop, press 4. For roadside assistance, press 5."
+    )
+
+    assert listened is True
+    assert session.turns == 0
+    assert session.ivr_turns == 1
+    assert "ivr_navigation: listen reason=menu_prompt" in session.transcript_text
+    assert session.latest_result.call_result == "ivr_navigation"
+
+
+def test_outbound_voice_human_after_ivr_gets_direct_email_request():
+    async def scenario():
+        session = VoiceRelaySession(attempt_id=1)
+        session.record_ivr_navigation("For service press 1. For new car sales press 2.")
+        session.record_ivr_listen("Please hold while we connect your call.")
+
+        chunks = [
+            token
+            async for token, _last in stream_voice_reply(
+                session,
+                "Toyota of Plano. This is Mark. How can I help you?",
+            )
+        ]
+        spoken_reply = "".join(chunks)
+
+        assert "Hi Mark" in spoken_reply
+        assert "automated buying assistant" in spoken_reply
+        assert "best email" in spoken_reply
+        assert "Goodbye" not in spoken_reply
+        assert session.live_human_detected is True
+        assert session.live_human_name == "Mark"
+        assert session.turns == 1
+        assert session.live_human_turns == 1
+
+    asyncio.run(scenario())
+
+
+def test_outbound_voice_director_greeting_asks_for_transfer_or_email():
+    async def scenario():
+        session = VoiceRelaySession(attempt_id=1)
+        session.record_ivr_navigation("For sales press 2.")
+
+        chunks = [
+            token
+            async for token, _last in stream_voice_reply(
+                session,
+                "Mike Calvert Toyota. This is Diana. How may I direct your call?",
+            )
+        ]
+        spoken_reply = "".join(chunks)
+
+        assert "Hi Diana" in spoken_reply
+        assert "connect me to internet sales" in spoken_reply
+        assert "best email" in spoken_reply
+        assert "Goodbye" not in spoken_reply
+
+    asyncio.run(scenario())
 
 
 def test_outbound_voice_websocket_sends_digits_for_ivr_menu(monkeypatch):
@@ -769,6 +834,22 @@ def test_voice_structured_result_marks_unresolved_ivr_navigation():
     assert result.call_result == "phone_tree_no_human"
     assert result.contact_email is None
     assert "phone tree" in (result.short_summary or "")
+
+
+def test_voice_structured_result_marks_live_human_without_contact():
+    result = extract_voice_structured_result(
+        "dealer: For sales press 2\n"
+        "ivr_navigation: send_digits=2 reason=sales label=sales\n"
+        "dealer: Toyota of Plano. This is Mark. How can I help you?\n"
+        "live_human_detected: name=Mark\n"
+        "assistant: What is the best email for internet sales?",
+        fallback_result="failed",
+    )
+
+    assert result.call_result == "live_human_no_contact"
+    assert result.contact_name == "Mark"
+    assert result.contact_email is None
+    assert "staff member" in (result.short_summary or "")
 
 
 def test_conversation_serializer_masks_invalid_contact_and_surfaces_voice_attempts():
