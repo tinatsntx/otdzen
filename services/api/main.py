@@ -2798,7 +2798,6 @@ async def persist_voice_contact_result(
 
     if conversation is not None:
         conversation.channel = ConversationChannel.EMAIL
-        conversation.state = ConversationState.DRAFTING
         conversation.dealer_email = email_address
         if vehicle_request is not None and not conversation.subject_line:
             conversation.subject_line = render_initial_quote_request(vehicle_request).subject
@@ -2833,6 +2832,54 @@ async def persist_voice_contact_result(
     if conversation is None or vehicle_request is None:
         return None
 
+    existing_voice_message_result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.direction == MessageDirection.OUTBOUND,
+            Message.channel == ConversationChannel.EMAIL,
+        )
+        .order_by(Message.id.asc())
+    )
+    reusable_pending_message: Message | None = None
+    for message in existing_voice_message_result.scalars().all():
+        raw_payload = message.raw_payload if isinstance(message.raw_payload, dict) else {}
+        raw_attempt_id = raw_payload.get("voice_call_attempt_id")
+        try:
+            message_attempt_id = int(raw_attempt_id) if raw_attempt_id is not None else None
+        except (TypeError, ValueError):
+            message_attempt_id = None
+        message_to = normalize_voice_contact_email(message.to_address)
+        is_voice_capture = raw_payload.get("source") == "voice_ai_contact_capture" or message_attempt_id is not None
+        if message_attempt_id == attempt.id:
+            if message.sent_at is None:
+                message.to_address = email_address
+                message.raw_payload = {
+                    **raw_payload,
+                    "voice_call_attempt_id": attempt.id,
+                    "source": "voice_ai_contact_capture",
+                }
+                conversation.state = ConversationState.DRAFTING
+            return message
+        if message.sent_at is not None and is_voice_capture and message_to == email_address:
+            return message
+        if reusable_pending_message is None and message.sent_at is None and (message.delivery_status or "") in {
+            "draft",
+            "send_failed",
+        }:
+            reusable_pending_message = message
+
+    if reusable_pending_message is not None:
+        reusable_pending_message.to_address = email_address
+        reusable_pending_message.provider = reusable_pending_message.provider or "voice_contact_capture"
+        reusable_pending_message.raw_payload = {
+            **(reusable_pending_message.raw_payload if isinstance(reusable_pending_message.raw_payload, dict) else {}),
+            "voice_call_attempt_id": attempt.id,
+            "source": "voice_ai_contact_capture",
+        }
+        conversation.state = ConversationState.DRAFTING
+        return reusable_pending_message
+
     existing_message_result = await db.execute(
         select(Message)
         .where(
@@ -2847,6 +2894,12 @@ async def persist_voice_contact_result(
     existing_message = existing_message_result.scalar_one_or_none()
     if existing_message is not None:
         existing_message.to_address = email_address
+        existing_message.raw_payload = {
+            **(existing_message.raw_payload if isinstance(existing_message.raw_payload, dict) else {}),
+            "voice_call_attempt_id": attempt.id,
+            "source": "voice_ai_contact_capture",
+        }
+        conversation.state = ConversationState.DRAFTING
         return existing_message
 
     rendered = render_initial_quote_request(vehicle_request)
@@ -2870,7 +2923,69 @@ async def persist_voice_contact_result(
     )
     db.add(draft)
     await db.flush()
+    conversation.state = ConversationState.DRAFTING
     return draft
+
+
+async def send_voice_contact_message_if_ready(
+    db: AsyncSession,
+    request: Request | None,
+    *,
+    message: Message | None,
+) -> None:
+    if message is None or message.sent_at is not None:
+        return
+    if (message.delivery_status or "") not in {"draft", "send_failed"}:
+        return
+    channel_name = message.channel.value if hasattr(message.channel, "value") else str(message.channel)
+    if channel_name != ConversationChannel.EMAIL.value:
+        return
+    if not email_adapter.is_configured():
+        return
+
+    conversation = await db.get(Conversation, message.conversation_id)
+    if conversation is None:
+        return
+    dealer = await db.get(Dealer, conversation.dealer_id)
+    if dealer is None:
+        return
+    try:
+        await send_message_via_policy(db, request, message=message, conversation=conversation, dealer=dealer)
+    except HTTPException:
+        return
+    except RuntimeError as exc:
+        message.delivery_status = "send_failed"
+        message.policy_status = "send_failed"
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="voice_contact_capture.auto_send_failed",
+            entity_type="message",
+            entity_id=str(message.id),
+            payload={
+                "conversation_id": conversation.id,
+                "dealer_id": dealer.id,
+                "dealer_name": dealer.rooftop_name,
+                "error": str(exc),
+            },
+        )
+    except Exception:
+        logger.exception("Voice contact capture automatic send failed for message %s", message.id)
+        message.delivery_status = "send_failed"
+        message.policy_status = "send_failed"
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="voice_contact_capture.auto_send_failed",
+            entity_type="message",
+            entity_id=str(message.id),
+            payload={
+                "conversation_id": conversation.id,
+                "dealer_id": dealer.id,
+                "dealer_name": dealer.rooftop_name,
+                "error": "Unhandled automatic send failure",
+            },
+        )
 
 
 async def apply_voice_structured_result(
@@ -2904,6 +3019,7 @@ async def apply_voice_structured_result(
         attempt.do_not_call_requested_at = attempt.do_not_call_requested_at or now
     draft = await persist_voice_contact_result(db, attempt=attempt, request=request)
     attempt.updated_at = now
+    await send_voice_contact_message_if_ready(db, request, message=draft)
     return draft
 
 

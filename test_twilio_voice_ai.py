@@ -9,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 from twilio.request_validator import RequestValidator
 
 from services.messaging import twilio_gateway, voice_agent
+from packages.core.time import utc_now
 from packages.core.enums import ConversationChannel, ConversationState, FinanceMode, MessageDirection, RequestStatus
 from packages.db.database import Base, get_db
 from packages.db.models import (
@@ -846,6 +847,178 @@ def test_apply_voice_structured_result_does_not_persist_unconfirmed_email():
                 assert dealer.contact_email is None
                 assert drafts == []
                 assert evidence == []
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_apply_voice_structured_result_auto_sends_confirmed_voice_email(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+        sent_message_ids: list[int] = []
+
+        async def fake_send_message(db, request, *, message, conversation, dealer):
+            sent_message_ids.append(message.id)
+            message.sent_at = utc_now()
+            message.delivery_status = "queued"
+            message.policy_status = "allowed"
+            message.provider = "fake_email"
+            conversation.state = ConversationState.AWAITING_DEALER
+            conversation.last_message_at = message.sent_at
+            return {
+                "status": "success",
+                "sent_at": message.sent_at.isoformat(),
+                "provider_message_id": "fake-message-id",
+                "internet_message_id": "fake-internet-message-id",
+                "provider": "fake_email",
+                "to_address": message.to_address,
+            }
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_thread(session)
+                session.add(
+                    VoiceCallAttempt(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        vehicle_request_id=1,
+                        target_phone="+14695550123",
+                        from_phone="+14695574929",
+                        status="completed",
+                    )
+                )
+                await session.commit()
+
+            monkeypatch.setattr("services.api.main.email_adapter.is_configured", lambda: True)
+            monkeypatch.setattr("services.api.main.send_message_via_policy", fake_send_message)
+
+            structured = {
+                "call_result": "human_contact_captured",
+                "contact_name": "Sam",
+                "contact_email": "internet@citytoyota.com",
+                "preferred_followup_channel": "email",
+                "short_summary": "Captured Sam email internet@citytoyota.com for emailed OTD quote coordination.",
+                "confidence": 0.92,
+            }
+            async with session_factory() as session:
+                attempt = await session.get(VoiceCallAttempt, 1)
+                assert attempt is not None
+                await apply_voice_structured_result(
+                    session,
+                    attempt=attempt,
+                    structured=structured,
+                    transcript_text="dealer_confirmed_email: internet@citytoyota.com",
+                    request=None,
+                )
+                await session.commit()
+
+            async with session_factory() as session:
+                messages = (await session.execute(select(Message))).scalars().all()
+                conversation = await session.get(Conversation, 1)
+                assert len(messages) == 1
+                assert messages[0].to_address == "internet@citytoyota.com"
+                assert messages[0].sent_at is not None
+                assert messages[0].delivery_status == "queued"
+                assert messages[0].raw_payload["voice_call_attempt_id"] == 1
+                assert sent_message_ids == [messages[0].id]
+                assert conversation is not None
+                assert conversation.state == ConversationState.AWAITING_DEALER
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_apply_voice_structured_result_is_idempotent_after_voice_send(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+        send_count = 0
+
+        async def fail_if_called(*_args, **_kwargs):
+            nonlocal send_count
+            send_count += 1
+            raise AssertionError("already-sent voice contact message should not be sent again")
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_thread(session)
+                session.add(
+                    VoiceCallAttempt(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        vehicle_request_id=1,
+                        target_phone="+14695550123",
+                        from_phone="+14695574929",
+                        status="completed",
+                    )
+                )
+                session.add(
+                    Message(
+                        id=1,
+                        conversation_id=1,
+                        direction=MessageDirection.OUTBOUND,
+                        channel=ConversationChannel.EMAIL,
+                        provider="fake_email",
+                        subject="OTD request",
+                        body_text="Please send your best quote.",
+                        to_address="internet@citytoyota.com",
+                        raw_payload={
+                            "voice_call_attempt_id": 1,
+                            "source": "voice_ai_contact_capture",
+                        },
+                        delivery_status="queued",
+                        parse_status="not_applicable",
+                        policy_status="allowed",
+                        sent_at=utc_now(),
+                    )
+                )
+                await session.commit()
+
+            monkeypatch.setattr("services.api.main.email_adapter.is_configured", lambda: True)
+            monkeypatch.setattr("services.api.main.send_message_via_policy", fail_if_called)
+
+            structured = {
+                "call_result": "human_contact_captured",
+                "contact_name": "Sam",
+                "contact_email": "internet@citytoyota.com",
+                "preferred_followup_channel": "email",
+                "short_summary": "Captured Sam email internet@citytoyota.com for emailed OTD quote coordination.",
+                "confidence": 0.92,
+            }
+            async with session_factory() as session:
+                attempt = await session.get(VoiceCallAttempt, 1)
+                assert attempt is not None
+                await apply_voice_structured_result(
+                    session,
+                    attempt=attempt,
+                    structured=structured,
+                    transcript_text="dealer_confirmed_email: internet@citytoyota.com",
+                    request=None,
+                )
+                await session.commit()
+
+            async with session_factory() as session:
+                messages = (await session.execute(select(Message))).scalars().all()
+                assert len(messages) == 1
+                assert messages[0].sent_at is not None
+                assert send_count == 0
         finally:
             await engine.dispose()
 
