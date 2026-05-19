@@ -7822,6 +7822,16 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
                 if session.is_general_voice_agent and session.live_handoff_requested_by_text(caller_text):
                     await send_live_handoff_end("keyword")
                     continue
+                ivr_selection = session.record_ivr_navigation(caller_text)
+                if ivr_selection is not None:
+                    await send_relay_json(
+                        {
+                            "type": "sendDigits",
+                            "digits": ivr_selection.send_digits,
+                        }
+                    )
+                    await persist_session()
+                    continue
                 active_response_task = asyncio.create_task(send_text_stream(caller_text))
             elif message_type == "interrupt":
                 session.append_interrupt(message)

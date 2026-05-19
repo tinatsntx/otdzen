@@ -22,7 +22,12 @@ from packages.db.models import (
 )
 from packages.schemas.core import RequestCoverageOut
 from services.api.main import app, apply_voice_structured_result, serialize_conversation
-from services.messaging.voice_agent import VoiceRelaySession, extract_voice_structured_result, stream_voice_reply
+from services.messaging.voice_agent import (
+    VoiceRelaySession,
+    extract_voice_structured_result,
+    select_ivr_menu_digit,
+    stream_voice_reply,
+)
 
 
 def _client() -> TestClient:
@@ -265,6 +270,74 @@ def test_voice_relay_dtmf_zero_triggers_live_handoff(monkeypatch):
         "trigger": "dtmf-0",
         "attempt_id": None,
     }
+
+
+def test_voice_ivr_menu_selection_prefers_sales_path():
+    selection = select_ivr_menu_digit(
+        "To reach service press 1. To reach new car sales, press 2. For parts press 3."
+    )
+
+    assert selection is not None
+    assert selection.digit == "2"
+    assert selection.reason == "new_car_sales"
+
+
+def test_voice_ivr_menu_selection_uses_operator_fallback():
+    selection = select_ivr_menu_digit("For parts press 3. For all other inquiries, press 0.")
+
+    assert selection is not None
+    assert selection.digit == "0"
+    assert selection.reason == "operator"
+
+
+def test_outbound_voice_session_records_ivr_navigation_once():
+    session = VoiceRelaySession(attempt_id=1)
+
+    first = session.record_ivr_navigation("For service press 1. For sales press 2.")
+    duplicate = session.record_ivr_navigation("For service press 1. For sales press 2.")
+
+    assert first is not None
+    assert first.send_digits == "w2"
+    assert duplicate is None
+    assert session.ivr_digits_sent == ["2"]
+    assert "ivr_navigation: send_digits=2 reason=sales" in session.transcript_text
+    assert session.latest_result.call_result == "ivr_navigation"
+
+
+def test_outbound_voice_websocket_sends_digits_for_ivr_menu(monkeypatch):
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def commit(self):
+            return None
+
+    async def no_attempt(*_args, **_kwargs):
+        return None
+
+    _configure_voice_env(monkeypatch)
+    monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "false")
+    monkeypatch.setattr("services.api.main.AsyncSessionLocal", lambda: FakeSession())
+    monkeypatch.setattr("services.api.main.voice_attempt_for_call", no_attempt)
+    client = _client()
+
+    with client.websocket_connect("wss://api.otdzen.app/ws/twilio/conversation-relay?attempt_id=1") as websocket:
+        websocket.send_json(
+            {"type": "setup", "sessionId": "VX1", "callSid": "CA-IVR-1", "customParameters": {"attempt_id": "1"}}
+        )
+        websocket.send_json(
+            {
+                "type": "prompt",
+                "last": True,
+                "voicePrompt": "For service press 1. For new car sales press 2. For parts press 3.",
+            }
+        )
+        message = websocket.receive_json()
+
+    assert message == {"type": "sendDigits", "digits": "w2"}
 
 
 def test_admin_voice_call_creation_validation_and_twilio_payload(monkeypatch):
@@ -683,6 +756,19 @@ def test_voice_structured_result_rejects_phone_tree_email_noise():
 
     assert result.call_result == "failed"
     assert result.contact_email is None
+
+
+def test_voice_structured_result_marks_unresolved_ivr_navigation():
+    result = extract_voice_structured_result(
+        "dealer: For service press 1. For sales press 2.\n"
+        "ivr_navigation: send_digits=2 reason=sales label=sales\n"
+        "dealer: Please continue to hold.",
+        fallback_result="ivr_navigation",
+    )
+
+    assert result.call_result == "phone_tree_no_human"
+    assert result.contact_email is None
+    assert "phone tree" in (result.short_summary or "")
 
 
 def test_conversation_serializer_masks_invalid_contact_and_surfaces_voice_attempts():

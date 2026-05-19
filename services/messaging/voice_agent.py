@@ -45,6 +45,18 @@ REFUSAL_PHRASES = (
 )
 TRANSFER_PHRASES = ("transfer", "connect you", "hold on", "one moment")
 ROBOT_QUESTION_PHRASES = ("are you a robot", "are you ai", "is this ai", "automated")
+IVR_DIGIT_PATTERN = re.compile(
+    r"(?:(?:for|to reach|to speak with|to connect to)\s+"
+    r"(?P<label_before>[a-z0-9\s&/-]{2,80})[, ]+\s*press\s+(?P<digit_after>[0-9#*])|"
+    r"press\s+(?P<digit_before>[0-9#*])\s+(?:for|to reach|to speak with|to connect to)\s+"
+    r"(?P<label_after>[a-z0-9\s&/-]{2,80}))",
+    flags=re.IGNORECASE,
+)
+IVR_OPERATOR_PATTERN = re.compile(
+    r"(?:press\s+(?P<digit_before>[0-9#*])\s+(?:for|to reach|to speak with|to connect to)\s+"
+    r"(?:an?\s+)?operator|(?:for\s+)?(?:an?\s+)?operator[, ]+\s*press\s+(?P<digit_after>[0-9#*]))",
+    flags=re.IGNORECASE,
+)
 EMAIL_CONFIRMATION_PHRASES = (
     "correct",
     "that's correct",
@@ -207,6 +219,31 @@ def voice_enable_transcript_logging() -> bool:
     return _env_flag("VOICE_ENABLE_TRANSCRIPT_LOGGING", default=False)
 
 
+def voice_ivr_navigation_enabled() -> bool:
+    return _env_flag("OTDZEN_AI_VOICE_IVR_NAVIGATION_ENABLED", default=True)
+
+
+def voice_ivr_max_digits() -> int:
+    return _env_int("OTDZEN_AI_VOICE_IVR_MAX_DIGITS", default=3, minimum=1)
+
+
+def voice_ivr_digit_wait_prefix() -> str:
+    configured = os.getenv("OTDZEN_AI_VOICE_IVR_DIGIT_WAIT_PREFIX", "w").strip().lower()
+    return "".join(character for character in configured if character == "w")[:4]
+
+
+@dataclass(frozen=True)
+class IvrMenuSelection:
+    digit: str
+    reason: str
+    label: str
+    confidence: float = 0.75
+
+    @property
+    def send_digits(self) -> str:
+        return f"{voice_ivr_digit_wait_prefix()}{self.digit}"
+
+
 @dataclass(frozen=True)
 class VoiceTurnInput:
     session_id: str
@@ -226,6 +263,50 @@ class VoiceTurnChunk:
 class VoiceAgentResponder(Protocol):
     def stream_reply(self, input: VoiceTurnInput, signal: Any | None = None) -> AsyncIterator[VoiceTurnChunk]:
         ...
+
+
+def _normalize_ivr_label(value: str | None) -> str:
+    label = re.sub(r"[^a-z0-9&/\-\s]", " ", (value or "").lower())
+    return re.sub(r"\s+", " ", label).strip()
+
+
+def _ivr_label_score(label: str) -> tuple[int, str] | None:
+    if any(token in label for token in ("internet sales", "quote desk", "quote", "equote", "internet department", "bdc")):
+        return (100, "internet_sales")
+    if any(token in label for token in ("new car sales", "new vehicle sales", "new sales", "sales department")):
+        return (90, "new_car_sales")
+    if "sales" in label:
+        return (80, "sales")
+    if any(token in label for token in ("operator", "receptionist", "representative", "all other", "other inquiries")):
+        return (50, "operator")
+    if any(token in label for token in ("service", "parts", "collision", "body shop", "finance", "accounting")):
+        return None
+    return None
+
+
+def select_ivr_menu_digit(text: str) -> IvrMenuSelection | None:
+    normalized_text = _normalize_ivr_label(text)
+    if "press" not in normalized_text:
+        return None
+
+    candidates: list[tuple[int, IvrMenuSelection]] = []
+    for match in IVR_DIGIT_PATTERN.finditer(text):
+        digit = (match.group("digit_after") or match.group("digit_before") or "").strip()
+        label = _normalize_ivr_label(match.group("label_before") or match.group("label_after"))
+        score_reason = _ivr_label_score(label)
+        if digit and score_reason:
+            score, reason = score_reason
+            candidates.append((score, IvrMenuSelection(digit=digit, reason=reason, label=label)))
+
+    for match in IVR_OPERATOR_PATTERN.finditer(text):
+        digit = (match.group("digit_after") or match.group("digit_before") or "").strip()
+        if digit:
+            candidates.append((50, IvrMenuSelection(digit=digit, reason="operator", label="operator", confidence=0.7)))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates[0][1]
 
 
 def normalize_voice_contact_email(value: str | None) -> str | None:
@@ -406,6 +487,10 @@ def _summary_for_result(call_result: str, email: str | None, name: str | None, p
         return "Dealer refused the requested contact-acquisition workflow."
     if call_result == "voicemail":
         return "Call reached voicemail or machine detection."
+    if call_result == "ivr_navigation":
+        return "Navigating the dealership phone tree toward sales or operator."
+    if call_result == "phone_tree_no_human":
+        return "Navigated the dealership phone tree but did not reach a human or capture a durable quote contact."
     if phone:
         return f"Captured phone contact {phone}, but no quote email was confirmed."
     return "No durable quote contact was captured."
@@ -447,6 +532,7 @@ def extract_voice_structured_result(transcript_text: str, *, fallback_result: st
     stock_number = _extract_stock(text)
     vin = _extract_vin(text)
     do_not_call = _contains_any(text, DO_NOT_CALL_PHRASES)
+    navigated_ivr = "ivr_navigation:" in text.lower()
 
     if do_not_call:
         call_result = "do_not_call"
@@ -460,6 +546,9 @@ def extract_voice_structured_result(transcript_text: str, *, fallback_result: st
     elif _contains_any(text, REFUSAL_PHRASES):
         call_result = "refused"
         confidence = 0.78
+    elif navigated_ivr and fallback_result in {"failed", "ivr_navigation", "voicemail", "phone_tree_no_human"}:
+        call_result = "phone_tree_no_human"
+        confidence = 0.72
     else:
         call_result = fallback_result
         confidence = 0.45
@@ -524,6 +613,7 @@ class VoiceRelaySession:
     last_assistant_text: str | None = None
     error_text: str | None = None
     pending_contact_email: str | None = None
+    ivr_digits_sent: list[str] = field(default_factory=list)
 
     def append_setup(self, message: dict[str, Any]) -> None:
         self.call_sid = str(message.get("callSid") or self.call_sid or "").strip() or None
@@ -547,6 +637,29 @@ class VoiceRelaySession:
         if digit:
             self.transcript.append(f"dtmf: {digit}")
         return digit
+
+    def record_ivr_navigation(self, caller_text: str) -> IvrMenuSelection | None:
+        if self.is_general_voice_agent or not voice_ivr_navigation_enabled():
+            return None
+        if len(self.ivr_digits_sent) >= voice_ivr_max_digits():
+            return None
+        selection = select_ivr_menu_digit(caller_text)
+        if selection is None:
+            return None
+        if self.ivr_digits_sent and self.ivr_digits_sent[-1] == selection.digit:
+            return None
+        self.turns += 1
+        self.transcript.append(f"dealer: {caller_text}")
+        self.transcript.append(
+            f"ivr_navigation: send_digits={selection.digit} reason={selection.reason} label={selection.label}"
+        )
+        self.ivr_digits_sent.append(selection.digit)
+        self.latest_result = VoiceStructuredResult(
+            call_result="ivr_navigation",
+            short_summary=f"Pressed {selection.digit} for {selection.label} while navigating the dealership phone tree.",
+            confidence=selection.confidence,
+        )
+        return selection
 
     def append_error(self, message: dict[str, Any]) -> None:
         self.error_text = str(message.get("description") or message.get("error") or "ConversationRelay error").strip()
