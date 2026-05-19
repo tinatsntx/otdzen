@@ -649,7 +649,7 @@ export default async function RequestDetailPage({
                           <div
                             className={`max-w-full rounded-2xl p-4 sm:max-w-[88%] ${
                               message.direction === "outbound"
-                                ? "rounded-tr-sm border border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/12 text-slate-100"
+                                ? "rounded-tr-sm border border-[var(--brand-teal)]/25 bg-[#e9f8fb] text-[var(--brand-navy)]"
                                 : "rounded-tl-sm border border-[var(--border-soft)] bg-[#f3f6f9] text-[var(--brand-slate)]"
                             }`}
                           >
