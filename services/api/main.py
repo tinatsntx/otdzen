@@ -2761,6 +2761,9 @@ async def persist_voice_contact_result(
             dealer.voice_suppressed_at = attempt.do_not_call_requested_at or utc_now()
         return None
 
+    if attempt.call_result != "human_contact_captured":
+        return None
+
     email_address = normalize_voice_contact_email(attempt.followup_contact_email or structured.get("contact_email"))
     if not email_address or not attempt.dealer_id:
         return None
@@ -2885,9 +2888,11 @@ async def apply_voice_structured_result(
     attempt.summary = str(structured.get("short_summary") or attempt.summary or "").strip() or None
     attempt.followup_channel = str(structured.get("preferred_followup_channel") or attempt.followup_channel or "").strip() or None
     attempt.followup_contact_name = str(structured.get("contact_name") or attempt.followup_contact_name or "").strip() or None
-    attempt.followup_contact_email = normalize_voice_contact_email(
-        str(structured.get("contact_email") or attempt.followup_contact_email or "").strip()
-    )
+    structured_email = normalize_voice_contact_email(str(structured.get("contact_email") or "").strip())
+    if structured_email:
+        attempt.followup_contact_email = structured_email
+    elif call_result != "human_contact_captured":
+        attempt.followup_contact_email = None
     attempt.followup_contact_phone = normalize_voice_phone(
         str(structured.get("contact_phone") or attempt.followup_contact_phone or "").strip()
     )

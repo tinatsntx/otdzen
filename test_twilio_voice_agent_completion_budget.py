@@ -70,22 +70,26 @@ def test_tts_normalization_replaces_brand_before_speech(monkeypatch):
     assert normalized == "the buying desk and the buying desk both need an out the door quote."
 
 
-def test_spoken_email_is_extracted_from_transcript():
+def test_spoken_email_candidate_requires_confirmation():
     result = voice_agent.extract_voice_structured_result(
         "dealer: Send it to sales at city toyota dot com please.",
         fallback_result="failed",
     )
 
-    assert result.call_result == "human_contact_captured"
-    assert result.contact_email == "sales@citytoyota.com"
+    assert result.call_result == "email_confirmation_pending"
+    assert result.contact_email is None
 
 
-def test_spoken_email_handles_dot_co():
+def test_confirmed_spoken_email_handles_dot_co():
     result = voice_agent.extract_voice_structured_result(
-        "dealer: The email is tinatsntx at gmail dot co.",
+        "dealer: The email is tinatsntx at gmail dot co.\n"
+        "assistant: I heard tinatsntx at gmail dot co. Is that correct?\n"
+        "dealer: Yes.\n"
+        "dealer_confirmed_email: tinatsntx@gmail.co",
         fallback_result="failed",
     )
 
+    assert result.call_result == "human_contact_captured"
     assert result.contact_email == "tinatsntx@gmail.co"
 
 

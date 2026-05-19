@@ -45,16 +45,24 @@ REFUSAL_PHRASES = (
 )
 TRANSFER_PHRASES = ("transfer", "connect you", "hold on", "one moment")
 ROBOT_QUESTION_PHRASES = ("are you a robot", "are you ai", "is this ai", "automated")
+IVR_ACTION_WORD = r"(?:press|dial)"
 IVR_DIGIT_PATTERN = re.compile(
     r"(?:(?:for|to reach|to speak with|to connect to)\s+"
-    r"(?P<label_before>[a-z0-9\s&/-]{2,80})[, ]+\s*press\s+(?P<digit_after>[0-9#*])|"
-    r"press\s+(?P<digit_before>[0-9#*])\s+(?:for|to reach|to speak with|to connect to)\s+"
+    r"(?P<label_before>[a-z0-9\s&/-]{2,80})[, ]+\s*" + IVR_ACTION_WORD + r"\s+(?P<digit_after>[0-9#*])|"
+    + IVR_ACTION_WORD + r"\s+(?P<digit_before>[0-9#*])\s+(?:for|to reach|to speak with|to connect to)\s+"
     r"(?P<label_after>[a-z0-9\s&/-]{2,80}))",
     flags=re.IGNORECASE,
 )
 IVR_OPERATOR_PATTERN = re.compile(
-    r"(?:press\s+(?P<digit_before>[0-9#*])\s+(?:for|to reach|to speak with|to connect to)\s+"
-    r"(?:an?\s+)?operator|(?:for\s+)?(?:an?\s+)?operator[, ]+\s*press\s+(?P<digit_after>[0-9#*]))",
+    IVR_ACTION_WORD
+    + r"\s+(?P<digit_before>[0-9#*])\s+(?:for|to reach|to speak with|to connect to)\s+"
+    r"(?:an?\s+)?operator|(?:for\s+)?(?:an?\s+)?operator[, ]+\s*"
+    + IVR_ACTION_WORD
+    + r"\s+(?P<digit_after>[0-9#*])",
+    flags=re.IGNORECASE,
+)
+CONFIRMED_EMAIL_PATTERN = re.compile(
+    r"\bdealer_confirmed_email:\s*(?P<email>[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b",
     flags=re.IGNORECASE,
 )
 IVR_PROMPT_PHRASES = (
@@ -66,10 +74,14 @@ IVR_PROMPT_PHRASES = (
     "if you know",
     "main menu",
     "hold while",
+    "parts department",
     "please listen",
     "please hold",
     "press",
     "representative",
+    "service department",
+    "sales department",
+    "thank you for calling",
     "to reach",
     "you may dial",
 )
@@ -79,11 +91,13 @@ LIVE_HUMAN_HELP_PHRASES = (
     "how can i assist",
     "how can i help",
     "how may i assist",
+    "how may direct",
     "how may i direct",
     "how may i help",
 )
 DIRECTING_CALL_PHRASES = (
     "can i direct your call",
+    "how may direct",
     "how may i direct",
     "how can i direct",
 )
@@ -316,7 +330,7 @@ def _ivr_label_score(label: str) -> tuple[int, str] | None:
 
 def select_ivr_menu_digit(text: str) -> IvrMenuSelection | None:
     normalized_text = _normalize_ivr_label(text)
-    if "press" not in normalized_text:
+    if "press" not in normalized_text and "dial" not in normalized_text:
         return None
 
     candidates: list[tuple[int, IvrMenuSelection]] = []
@@ -369,6 +383,14 @@ def _first_name(value: str | None) -> str | None:
         return None
     match = re.search(r"[A-Za-z][A-Za-z'-]{1,24}", value)
     return match.group(0).capitalize() if match else None
+
+
+def _extract_confirmed_email(text: str) -> str | None:
+    for match in reversed(list(CONFIRMED_EMAIL_PATTERN.finditer(text))):
+        normalized = normalize_voice_contact_email(match.group("email"))
+        if normalized:
+            return normalized
+    return None
 
 
 def normalize_voice_contact_email(value: str | None) -> str | None:
@@ -483,6 +505,25 @@ def _extract_spoken_email(text: str) -> str | None:
     return None
 
 
+def _extract_spoken_domain(text: str) -> str | None:
+    tokens = re.findall(r"[a-z0-9]+|[._-]", text.lower())
+    if not tokens:
+        return None
+    best: str | None = None
+    for start in range(len(tokens)):
+        pieces: list[str] = []
+        for token in tokens[start : start + 10]:
+            value = _spoken_email_token_value(token, local=False)
+            if not value:
+                break
+            pieces.append(token)
+            domain = _normalize_spoken_email_tokens(pieces, local=False).strip(".-")
+            if re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", domain):
+                if best is None or len(domain) > len(best):
+                    best = domain
+    return best
+
+
 def _extract_phone(text: str) -> str | None:
     match = PHONE_PATTERN.search(text)
     return normalize_sms_phone(match.group(0)) if match else None
@@ -495,7 +536,8 @@ def _extract_contact_name(text: str) -> str | None:
         flags=re.IGNORECASE,
     )
     if match:
-        return " ".join(part.capitalize() for part in match.group(1).strip().split())
+        raw_name = re.split(r"\b(?:with|from|at)\b", match.group(1).strip(), maxsplit=1, flags=re.IGNORECASE)[0]
+        return " ".join(part.capitalize() for part in raw_name.strip().split()) or None
     match = re.search(r"\b([A-Z][a-z]+)\s+speaking\b", text, flags=re.IGNORECASE)
     if match:
         return match.group(1).capitalize()
@@ -548,6 +590,8 @@ def _summary_for_result(call_result: str, email: str | None, name: str | None, p
     if call_result == "human_contact_captured" and email:
         contact = name or "dealer contact"
         return f"Captured {contact} email {email} for emailed OTD quote coordination."
+    if call_result == "email_confirmation_pending":
+        return "Captured an email candidate by voice, but the dealer did not confirm it."
     if call_result == "do_not_call":
         return "Dealer explicitly requested no further voice calls."
     if call_result == "transferred":
@@ -597,7 +641,9 @@ class VoiceStructuredResult:
 
 def extract_voice_structured_result(transcript_text: str, *, fallback_result: str = "failed") -> VoiceStructuredResult:
     text = transcript_text.strip()
-    email = _extract_email(text)
+    confirmed_email = _extract_confirmed_email(text)
+    email_candidate = _extract_email(text)
+    email = confirmed_email
     phone = _extract_phone(text)
     name = _extract_contact_name(text)
     stock_number = _extract_stock(text)
@@ -609,9 +655,12 @@ def extract_voice_structured_result(transcript_text: str, *, fallback_result: st
     if do_not_call:
         call_result = "do_not_call"
         confidence = 0.98
-    elif email:
+    elif confirmed_email:
         call_result = "human_contact_captured"
         confidence = 0.92
+    elif email_candidate:
+        call_result = "email_confirmation_pending"
+        confidence = 0.55
     elif _contains_any(text, TRANSFER_PHRASES):
         call_result = "transferred"
         confidence = 0.65
@@ -842,9 +891,10 @@ class VoiceRelaySession:
                 self.objective_complete = True
                 confirmed_email = self.pending_contact_email
                 self.pending_contact_email = None
+                self.transcript.append(f"dealer_confirmed_email: {confirmed_email}")
                 spoken_email = normalize_tts_text(confirmed_email)
                 self.latest_result = extract_voice_structured_result(
-                    f"{self.transcript_text}\ndealer_confirmed_email: {confirmed_email}",
+                    self.transcript_text,
                     fallback_result="failed",
                 )
                 reply = (
@@ -852,6 +902,12 @@ class VoiceRelaySession:
                     "I will send the request there. Goodbye."
                 )
             else:
+                domain_correction = _extract_spoken_domain(caller_text)
+                if domain_correction:
+                    local_part = self.pending_contact_email.rsplit("@", 1)[0]
+                    corrected_email = normalize_voice_contact_email(f"{local_part}@{domain_correction}")
+                    if corrected_email:
+                        self.pending_contact_email = corrected_email
                 spoken_email = normalize_tts_text(self.pending_contact_email)
                 reply = f"I heard {spoken_email}. Is that correct?"
         elif transcript_result.do_not_call:

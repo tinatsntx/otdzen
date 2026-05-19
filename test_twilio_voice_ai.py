@@ -369,6 +369,14 @@ def test_outbound_voice_director_greeting_asks_for_transfer_or_email():
     asyncio.run(scenario())
 
 
+def test_voice_ivr_menu_selection_understands_dial_operator_prompt():
+    selection = select_ivr_menu_digit("For all other callers, please dial 0 for operator assistance.")
+
+    assert selection is not None
+    assert selection.digit == "0"
+    assert selection.reason == "operator"
+
+
 def test_outbound_voice_websocket_sends_digits_for_ivr_menu(monkeypatch):
     class FakeSession:
         async def __aenter__(self):
@@ -780,6 +788,102 @@ def test_voice_relay_spoken_email_confirms_without_waiting_on_llm(monkeypatch):
     asyncio.run(asyncio.wait_for(scenario(), timeout=2))
 
 
+def test_apply_voice_structured_result_does_not_persist_unconfirmed_email():
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_thread(session)
+                session.add(
+                    VoiceCallAttempt(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        vehicle_request_id=1,
+                        target_phone="+14695550123",
+                        from_phone="+14695574929",
+                        status="completed",
+                    )
+                )
+                await session.commit()
+
+            transcript = (
+                "dealer: Diana_hernandez@ticketupearning.com.\n"
+                "assistant: Thanks. I heard diana underscore hernandez at ticketupearning dot com. Is that correct?\n"
+                "dealer: Toyota of Irving dot com."
+            )
+            structured = extract_voice_structured_result(transcript, fallback_result="failed")
+
+            async with session_factory() as session:
+                attempt = await session.get(VoiceCallAttempt, 1)
+                assert attempt is not None
+                await apply_voice_structured_result(
+                    session,
+                    attempt=attempt,
+                    structured=structured.to_dict(),
+                    transcript_text=transcript,
+                    request=None,
+                )
+                await session.commit()
+
+            async with session_factory() as session:
+                attempt = await session.get(VoiceCallAttempt, 1)
+                dealer = await session.get(Dealer, 1)
+                drafts = (await session.execute(select(Message))).scalars().all()
+                evidence = (await session.execute(select(ContactEvidence))).scalars().all()
+                assert attempt is not None
+                assert dealer is not None
+                assert attempt.call_result == "email_confirmation_pending"
+                assert attempt.followup_contact_email is None
+                assert dealer.contact_email is None
+                assert drafts == []
+                assert evidence == []
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_voice_relay_domain_correction_updates_pending_email():
+    async def scenario():
+        session = VoiceRelaySession(attempt_id=1)
+        first_reply = "".join(
+            [
+                token
+                async for token, _last in stream_voice_reply(
+                    session,
+                    "Diana underscore hernandez at ticket up earning dot com.",
+                )
+            ]
+        )
+        assert "ticketupearning" in first_reply
+        assert session.pending_contact_email == "diana_hernandez@ticketupearning.com"
+
+        corrected_reply = "".join(
+            [
+                token
+                async for token, _last in stream_voice_reply(
+                    session,
+                    "Toyota of Irving dot com.",
+                )
+            ]
+        )
+
+        assert session.pending_contact_email == "diana_hernandez@toyotaofirving.com"
+        assert "toyotaofirving dot com" in corrected_reply
+        assert session.objective_complete is False
+
+    asyncio.run(scenario())
+
+
 def test_voice_relay_do_not_call_overrides_pending_email_confirmation():
     async def scenario():
         session = VoiceRelaySession(attempt_id=1)
@@ -821,6 +925,19 @@ def test_voice_structured_result_rejects_phone_tree_email_noise():
 
     assert result.call_result == "failed"
     assert result.contact_email is None
+
+
+def test_voice_structured_result_requires_email_confirmation_marker():
+    result = extract_voice_structured_result(
+        "dealer: Diana_hernandez@ticketupearning.com.\n"
+        "assistant: Thanks. I heard diana underscore hernandez at ticketupearning dot com. Is that correct?\n"
+        "dealer: Toyota of Irving dot com.",
+        fallback_result="failed",
+    )
+
+    assert result.call_result == "email_confirmation_pending"
+    assert result.contact_email is None
+    assert "did not confirm" in (result.short_summary or "")
 
 
 def test_voice_structured_result_marks_unresolved_ivr_navigation():
