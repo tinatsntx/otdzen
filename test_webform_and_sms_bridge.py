@@ -571,6 +571,66 @@ def test_auto_send_bootstrapped_messages_supports_sms(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_auto_send_bootstrapped_messages_does_not_retry_failed_sms(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                await _seed_request_thread(session)
+                conversation = await session.get(Conversation, 1)
+                conversation.channel = ConversationChannel.SMS
+                conversation.subject_line = "SMS bridge"
+                conversation.thread_token = "request-1-dealer-1"
+                session.add(
+                    SmsBridgeState(
+                        conversation_id=1,
+                        state="awaiting_dealer_sms",
+                        dealer_phone="+15554441212",
+                    )
+                )
+                session.add(
+                    Message(
+                        id=1,
+                        conversation_id=1,
+                        provider="twilio_sms",
+                        direction=MessageDirection.OUTBOUND,
+                        channel=ConversationChannel.SMS,
+                        subject="SMS bridge",
+                        body_text="Reply with your email.",
+                        to_address="+15554441212",
+                        delivery_status="send_failed",
+                    )
+                )
+                await session.commit()
+
+            send_calls = {"count": 0}
+
+            def fail_if_called(**_kwargs):
+                send_calls["count"] += 1
+                raise AssertionError("send_failed SMS should not be retried automatically")
+
+            monkeypatch.setattr("services.api.main.twilio_outbound_configured", lambda: True)
+            monkeypatch.setattr("services.api.main.send_outbound_sms", fail_if_called)
+
+            async with session_factory() as session:
+                sent_count = await auto_send_bootstrapped_messages(session, request=None, request_id=None)
+                assert sent_count == 0
+
+            assert send_calls["count"] == 0
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_webform_submit_persists_attempt_and_evidence(monkeypatch):
     async def scenario():
         engine = create_async_engine(

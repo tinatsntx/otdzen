@@ -134,6 +134,8 @@ services:
         value: "+14695574929"
       - key: TWILIO_PHONE_NUMBER_SID
         value: "PN0a2243cb764b251d56c7ec295b64350f"
+      - key: OTDZEN_SMS_OUTBOUND_ENABLED
+        value: "true"
       - key: TWILIO_MESSAGING_SERVICE_SID
         sync: false
       - key: TWILIO_MASKED_NUMBER_POOL
@@ -256,11 +258,11 @@ services:
       - key: OTDZEN_WORKER_ENABLE_IMAP
         value: "true"
       - key: OTDZEN_WORKER_ENABLE_OUTBOUND_RETRY
-        value: "true"
+        value: "false"
       - key: OTDZEN_OUTBOUND_RETRY_SECONDS
         value: "15"
       - key: OTDZEN_WORKER_ENABLE_CONTACT_DISCOVERY
-        value: "true"
+        value: "false"
       - key: OTDZEN_WORKER_ENABLE_VOICE_ESCALATION
         value: "true"
       - key: OTDZEN_ENABLE_VOICE_CONTACT_ESCALATION
@@ -369,6 +371,8 @@ services:
         value: "true"
       - key: TWILIO_PHONE_NUMBER_SID
         value: "PN0a2243cb764b251d56c7ec295b64350f"
+      - key: OTDZEN_SMS_OUTBOUND_ENABLED
+        value: "true"
       - key: TWILIO_MESSAGING_SERVICE_SID
         sync: false
       - key: TWILIO_MASKED_NUMBER_POOL

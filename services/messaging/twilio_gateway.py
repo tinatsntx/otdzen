@@ -62,8 +62,17 @@ def twilio_validate_signature() -> bool:
     return _env_flag("TWILIO_VALIDATE_SIGNATURE", default=True)
 
 
+def twilio_sms_outbound_enabled() -> bool:
+    return _env_flag("OTDZEN_SMS_OUTBOUND_ENABLED", default=True)
+
+
 def twilio_outbound_configured() -> bool:
-    return bool(twilio_account_sid() and twilio_auth_token() and (twilio_messaging_service_sid() or twilio_phone_number()))
+    return bool(
+        twilio_sms_outbound_enabled()
+        and twilio_account_sid()
+        and twilio_auth_token()
+        and (twilio_messaging_service_sid() or twilio_phone_number())
+    )
 
 
 def twilio_voice_enabled() -> bool:

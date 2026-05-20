@@ -16,7 +16,7 @@ from typing import Any
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -3756,7 +3756,13 @@ async def auto_send_bootstrapped_messages(
         .where(
             Message.direction == MessageDirection.OUTBOUND,
             Message.sent_at.is_(None),
-            Message.delivery_status.in_(["draft", "send_failed"]),
+            or_(
+                Message.delivery_status == "draft",
+                and_(
+                    Message.channel != ConversationChannel.SMS,
+                    Message.delivery_status == "send_failed",
+                ),
+            ),
         )
         .order_by(Message.id.asc())
     )
@@ -3790,6 +3796,13 @@ async def auto_send_bootstrapped_messages(
         except RuntimeError as exc:
             message.delivery_status = "send_failed"
             message.policy_status = "send_failed"
+            if channel_name == "sms":
+                message.raw_payload = {
+                    **(message.raw_payload if isinstance(message.raw_payload, dict) else {}),
+                    "auto_send_retry_blocked": True,
+                    "last_auto_send_error": str(exc)[:500],
+                    "last_auto_send_failed_at": utc_now().isoformat(),
+                }
             await record_request_audit_event(
                 db,
                 request,
@@ -3809,6 +3822,13 @@ async def auto_send_bootstrapped_messages(
             logger.exception("Automatic outbound send failed for message %s", message.id)
             message.delivery_status = "send_failed"
             message.policy_status = "send_failed"
+            if channel_name == "sms":
+                message.raw_payload = {
+                    **(message.raw_payload if isinstance(message.raw_payload, dict) else {}),
+                    "auto_send_retry_blocked": True,
+                    "last_auto_send_error": "Unhandled automatic send failure",
+                    "last_auto_send_failed_at": utc_now().isoformat(),
+                }
             await record_request_audit_event(
                 db,
                 request,
