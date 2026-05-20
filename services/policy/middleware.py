@@ -189,7 +189,7 @@ class PolicyService:
                     matched_terms=["stop"],
                     reasons=["sms_opt_out"],
                 )
-            if not has_prior_inbound and not sms_cold_outreach_allowed:
+            if not has_prior_inbound:
                 return PolicyEvalResponse(
                     allowed=False,
                     reason="Cold outbound SMS is not allowed",

@@ -24,6 +24,7 @@ from packages.db.models import (
     WebformRecipe,
 )
 from services.api.main import app, auto_send_bootstrapped_messages
+from services.messaging.sms_bridge import parse_sms_bridge_entities
 from services.messaging.twilio_gateway import send_outbound_sms
 from services.messaging.webforms import WebformExecutionResult
 from services.policy.middleware import policy_service
@@ -181,8 +182,8 @@ def test_sms_policy_blocks_cold_outbound_and_opt_out():
     assert "sms_opt_out" in opted_out.reasons
 
 
-def test_sms_policy_allows_audited_cold_bridge_outreach():
-    allowed = asyncio.run(
+def test_sms_policy_blocks_legacy_cold_bridge_outreach_flag():
+    blocked = asyncio.run(
         policy_service.evaluate_outbound_message(
             subject=None,
             body="Please reply with your salesperson email for written OTD quotes.",
@@ -191,7 +192,15 @@ def test_sms_policy_allows_audited_cold_bridge_outreach():
             sms_cold_outreach_allowed=True,
         )
     )
-    assert allowed.allowed is True
+    assert blocked.allowed is False
+    assert "sms_prior_inbound_required" in blocked.reasons
+
+
+def test_sms_bridge_parses_dealer_opt_in_keywords():
+    parsed = parse_sms_bridge_entities("QUOTE")
+    assert parsed["intent"] == "opt_in"
+    assert parsed["contains_opt_in"] is True
+    assert parsed["opt_in_keyword"] == "quote"
 
 
 def test_twilio_inbound_sms_bootstraps_email_handoff(monkeypatch):
@@ -269,6 +278,113 @@ def test_twilio_inbound_sms_bootstraps_email_handoff(monkeypatch):
                 outbound = outbound_result.scalar_one()
                 assert outbound.to_address == "cam@citytoyota.com"
                 assert outbound.sent_at is None
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_twilio_inbound_sms_opt_in_releases_pending_sms_draft(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_request_thread(session)
+                session.add(
+                    MaskedNumberBinding(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        buyer_id=1,
+                        phone_number="+15551230001",
+                        external_number="+15554441212",
+                        status="active",
+                    )
+                )
+                session.add(
+                    SmsBridgeState(
+                        conversation_id=1,
+                        masked_number_binding_id=1,
+                        state="awaiting_dealer_opt_in",
+                        dealer_phone="+15554441212",
+                    )
+                )
+                session.add(
+                    Message(
+                        id=1,
+                        conversation_id=1,
+                        provider="twilio_sms",
+                        direction=MessageDirection.OUTBOUND,
+                        channel=ConversationChannel.SMS,
+                        subject="SMS bridge",
+                        body_text="Thanks for opting in. Reply with your email.",
+                        to_address="+15554441212",
+                        delivery_status="opt_in_required",
+                        policy_status="opt_in_required",
+                        raw_payload={
+                            "sms_bridge_cold_outreach": True,
+                            "sms_bridge_requires_dealer_opt_in": True,
+                        },
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+            monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
+            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.app")
+            client = _client()
+            payload = {
+                "From": "+1 (555) 444-1212",
+                "To": "+1 (555) 123-0001",
+                "Body": "QUOTE",
+                "MessageSid": "SM-OPT-IN-1",
+                "NumMedia": "0",
+            }
+            response = client.post(
+                "/twilio/sms/inbound",
+                headers=_twilio_headers("/twilio/sms/inbound", payload),
+                data=payload,
+            )
+            assert response.status_code == 200
+
+            async with session_factory() as session:
+                state = (await session.execute(select(SmsBridgeState))).scalar_one()
+                assert state.state == "opted_in"
+                assert state.opt_out_at is None
+                assert state.last_inbound_at is not None
+                assert state.metadata_json["dealer_sms_opt_in_keyword"] == "quote"
+
+                outbound = await session.get(Message, 1)
+                assert outbound is not None
+                assert outbound.delivery_status == "draft"
+                assert outbound.policy_status == "pending"
+                assert outbound.raw_payload["sms_bridge_requires_dealer_opt_in"] is False
+                assert outbound.raw_payload["dealer_sms_opt_in_source"] == "dealer_inbound_sms_keyword"
+                assert "sms_bridge_cold_outreach" not in outbound.raw_payload
+
+                inbound = (
+                    await session.execute(
+                        select(Message)
+                        .where(Message.direction == MessageDirection.INBOUND)
+                        .order_by(Message.id.asc())
+                    )
+                ).scalar_one()
+                assert inbound.intent == "opt_in"
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

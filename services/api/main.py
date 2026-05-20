@@ -2333,7 +2333,7 @@ async def send_message_via_policy(
         has_prior_inbound=bool(sms_state and sms_state.last_inbound_at),
         sms_opted_out=bool(sms_state and sms_state.opt_out_at),
         sms_handoff_complete=bool(sms_state and sms_state.handoff_completed_at),
-        sms_cold_outreach_allowed=bool((message.raw_payload or {}).get("sms_bridge_cold_outreach")),
+        sms_cold_outreach_allowed=False,
     )
     audit_event = await record_request_audit_event(
         db,
@@ -6805,6 +6805,46 @@ async def active_masked_binding_for_number(
     return result.scalar_one_or_none()
 
 
+async def activate_sms_opt_in_drafts(
+    db: AsyncSession,
+    *,
+    conversation_id: int,
+    opted_in_at: datetime,
+    opt_in_keyword: str | None,
+) -> list[Message]:
+    result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.direction == MessageDirection.OUTBOUND,
+            Message.channel == ConversationChannel.SMS,
+            Message.sent_at.is_(None),
+            Message.delivery_status == "opt_in_required",
+        )
+        .order_by(Message.id.asc())
+    )
+    activated: list[Message] = []
+    for message in result.scalars().all():
+        raw_payload = dict(message.raw_payload or {}) if isinstance(message.raw_payload, dict) else {}
+        raw_payload.pop("sms_bridge_cold_outreach", None)
+        raw_payload.update(
+            {
+                "sms_bridge_requires_dealer_opt_in": False,
+                "dealer_sms_opted_in_at": opted_in_at.isoformat(),
+                "dealer_sms_opt_in_source": "dealer_inbound_sms_keyword",
+            }
+        )
+        if opt_in_keyword:
+            raw_payload["dealer_sms_opt_in_keyword"] = opt_in_keyword
+        message.raw_payload = raw_payload
+        message.delivery_status = "draft"
+        message.policy_status = "pending"
+        activated.append(message)
+    if activated:
+        await db.flush()
+    return activated
+
+
 async def load_sms_bridge_payload(db: AsyncSession, conversation: Conversation) -> dict[str, Any]:
     binding = await active_masked_binding_for_conversation(db, conversation.id)
     state = await latest_sms_bridge_state(db, conversation.id)
@@ -7118,9 +7158,25 @@ async def process_twilio_sms_inbound(
     if entities.get("stock_number"):
         state.captured_stock_number = entities["stock_number"]
 
+    activated_sms_drafts: list[Message] = []
     if entities.get("contains_stop"):
         state.opt_out_at = now
         state.state = "opted_out"
+    elif entities.get("contains_opt_in"):
+        state.opt_out_at = None
+        state.state = "opted_in"
+        state.metadata_json = {
+            **(state.metadata_json or {}),
+            "dealer_sms_opted_in_at": now.isoformat(),
+            "dealer_sms_opt_in_keyword": entities.get("opt_in_keyword"),
+            "dealer_sms_opt_in_source": "dealer_inbound_sms_keyword",
+        }
+        activated_sms_drafts = await activate_sms_opt_in_drafts(
+            db,
+            conversation_id=conversation.id,
+            opted_in_at=now,
+            opt_in_keyword=entities.get("opt_in_keyword"),
+        )
     elif entities.get("contains_help"):
         state.state = "help_requested"
     elif state.handoff_completed_at:
@@ -7192,6 +7248,7 @@ async def process_twilio_sms_inbound(
             "intent": message.intent,
             "bootstrapped_email": bootstrapped_email,
             "dealer_phone": from_number,
+            "activated_sms_draft_ids": [draft.id for draft in activated_sms_drafts],
         },
     )
     await db.commit()

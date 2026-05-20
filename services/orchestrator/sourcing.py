@@ -895,10 +895,12 @@ async def bootstrap_sms_conversation_for_request_dealer(
     )
     existing_conversation.masked_number_binding_id = binding.id
     state.dealer_phone = normalized_phone
-    state.state = "awaiting_dealer_sms"
+    state.state = "awaiting_dealer_opt_in"
     state.metadata_json = {
         **(state.metadata_json or {}),
         "handoff_goal": "capture_salesperson_email",
+        "dealer_sms_consent_required": True,
+        "dealer_sms_opt_in_keyword": "QUOTE",
     }
 
     existing_message_result = await db.execute(
@@ -914,6 +916,21 @@ async def bootstrap_sms_conversation_for_request_dealer(
     )
     existing_message = existing_message_result.scalar_one_or_none()
     if existing_message is not None:
+        if existing_message.sent_at is None:
+            raw_payload = dict(existing_message.raw_payload or {}) if isinstance(existing_message.raw_payload, dict) else {}
+            raw_payload.pop("sms_bridge_cold_outreach", None)
+            raw_payload.update(
+                {
+                    "sms_bridge_requires_dealer_opt_in": True,
+                    "sms_bridge_goal": "capture_salesperson_email",
+                    "dealer_sms_opt_in_keyword": "QUOTE",
+                }
+            )
+            existing_message.raw_payload = raw_payload
+            if existing_message.delivery_status == "draft":
+                existing_message.delivery_status = "opt_in_required"
+            if existing_message.policy_status in (None, "pending", "allowed"):
+                existing_message.policy_status = "opt_in_required"
         return existing_conversation, existing_message, False
 
     draft = Message(
@@ -933,12 +950,13 @@ async def bootstrap_sms_conversation_for_request_dealer(
             "binding_id": binding.id,
             "masked_number": binding.phone_number,
             "dealer_phone": normalized_phone,
-            "sms_bridge_cold_outreach": True,
+            "sms_bridge_requires_dealer_opt_in": True,
             "sms_bridge_goal": "capture_salesperson_email",
+            "dealer_sms_opt_in_keyword": "QUOTE",
         },
-        delivery_status="draft",
+        delivery_status="opt_in_required",
         parse_status="not_applicable",
-        policy_status="pending",
+        policy_status="opt_in_required",
     )
     if contact_point is not None:
         draft.raw_payload = {

@@ -26,6 +26,7 @@ VIN_PATTERN = re.compile(r"\b[A-HJ-NPR-Z0-9]{17}\b", flags=re.IGNORECASE)
 STOCK_PATTERN = re.compile(r"\b(?:stock|stk|unit|#)\s*[:#-]?\s*([A-Z0-9-]{3,16})\b", flags=re.IGNORECASE)
 STOP_WORDS = {"stop", "stopall", "unsubscribe", "cancel", "quit", "end"}
 HELP_WORDS = {"help", "info", "support"}
+OPT_IN_WORDS = {"start", "unstop", "join", "yes", "y", "subscribe", "quote", "quotes"}
 
 
 def normalize_sms_phone(value: str | None) -> str | None:
@@ -52,12 +53,15 @@ def parse_sms_bridge_entities(body_text: str | None) -> dict[str, Any]:
     email_match = EMAIL_PATTERN.search(raw_text)
     vin_match = VIN_PATTERN.search(raw_text.upper())
     stock_match = STOCK_PATTERN.search(raw_text.upper())
+    opt_in_tokens = tokens & OPT_IN_WORDS
 
     intent = "message"
     if tokens & STOP_WORDS:
         intent = "opt_out"
     elif tokens & HELP_WORDS:
         intent = "help"
+    elif opt_in_tokens:
+        intent = "opt_in"
     elif email_match:
         intent = "email_capture"
     elif vin_match or stock_match:
@@ -70,6 +74,8 @@ def parse_sms_bridge_entities(body_text: str | None) -> dict[str, Any]:
         "stock_number": stock_match.group(1).upper() if stock_match else None,
         "contains_stop": bool(tokens & STOP_WORDS),
         "contains_help": bool(tokens & HELP_WORDS),
+        "contains_opt_in": bool(opt_in_tokens),
+        "opt_in_keyword": sorted(opt_in_tokens)[0] if opt_in_tokens else None,
     }
 
 

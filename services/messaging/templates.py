@@ -126,8 +126,7 @@ def render_sms_contact_request(
 ) -> RenderedTemplate:
     request_label = _inventory_label(request, inventory_unit)
     body_lines = [
-        f"OTDZEN Buying Desk for a real buyer shopping {request_label}.",
-        "We checked your website first.",
+        f"Thanks for opting in to OTDZEN texts for this quote request about {request_label}.",
         "Please reply with the best direct salesperson or internet-sales email for written OTD quotes.",
         "If easier, text MSRP, selling price, fees/add-ons, and your email.",
         "Reply STOP to opt out.",
@@ -138,14 +137,15 @@ def render_sms_contact_request(
         subject=f"SMS bridge: {request.year_range} {request.make} {request.model}",
         body_text=body_text,
         body_html=None,
-        template_version="sms-bridge-v1-2026-04",
+        template_version="sms-bridge-opt-in-v2-2026-05",
         render_metadata={
             "template_name": "dealer_sms_contact_request",
-            "template_version": "sms-bridge-v1-2026-04",
+            "template_version": "sms-bridge-opt-in-v2-2026-05",
             "request_label": request_label,
             "inventory_vin": inventory_unit.vin if inventory_unit is not None else None,
             "inventory_stock_number": inventory_unit.stock_number if inventory_unit is not None else None,
             "handoff_goal": "capture_salesperson_email",
+            "consent_model": "dealer_inbound_sms_keyword_required",
         },
     )
 
