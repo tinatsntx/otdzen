@@ -511,6 +511,7 @@ def test_inbound_parse_webhook_creates_message_and_attachment_records(monkeypatc
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             monkeypatch.setenv("SENDGRID_PARSE_ALLOW_UNSIGNED", "true")
             client = _client()
             response = client.post(
@@ -570,6 +571,7 @@ def test_direct_quotes_mailbox_pdf_from_dealer_domain_matches_thread(monkeypatch
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             monkeypatch.setenv("SENDGRID_PARSE_ALLOW_UNSIGNED", "true")
             client = _client()
             response = client.post(
@@ -637,6 +639,7 @@ def test_direct_quotes_mailbox_dealer_question_drafts_follow_up(monkeypatch):
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             monkeypatch.setenv("SENDGRID_PARSE_ALLOW_UNSIGNED", "true")
             client = _client()
             response = client.post(
@@ -900,6 +903,7 @@ def test_inbound_match_offer_claim_persists_tags_and_drafts_follow_up(monkeypatc
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             monkeypatch.setenv("OTDZEN_INBOUND_WEBHOOK_SECRET", "webhooksecret")
             client = _client()
             response = client.post(
@@ -966,6 +970,7 @@ def test_inbound_ai_authenticity_question_with_quoted_disclosure_drafts_identity
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             monkeypatch.setenv("OTDZEN_INBOUND_WEBHOOK_SECRET", "webhooksecret")
             client = _client()
             response = client.post(

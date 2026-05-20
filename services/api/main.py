@@ -238,16 +238,10 @@ from services.messaging.webchat_discovery.controls import (
 from services.messaging.webchat_discovery.models import (
     BrowserDiscoveryResult,
     CONTACT_DISCOVERY_CHAT_ENGAGED,
-    CONTACT_DISCOVERY_ANTI_BOT_SUSPECTED,
     CONTACT_DISCOVERY_CAPTCHA_BLOCKED,
-    CONTACT_DISCOVERY_EMAIL_NOT_PROVIDED,
     CONTACT_DISCOVERY_FAILURE_STATUSES,
     CONTACT_DISCOVERY_FOUND_EMAIL,
-    CONTACT_DISCOVERY_NO_AGENT_AVAILABLE,
-    CONTACT_DISCOVERY_NO_WIDGET,
-    CONTACT_DISCOVERY_PHONE_REQUIRED,
     CONTACT_DISCOVERY_POLICY_BLOCKED,
-    CONTACT_DISCOVERY_REDIRECTED_TO_FORM,
     CONTACT_DISCOVERY_REQUIRES_LOGIN,
     CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT,
 )
@@ -766,12 +760,36 @@ async def serialize_quote(db: AsyncSession, quote: Quote) -> dict[str, Any]:
     return serialized_quote
 
 
-async def serialize_artifact(db: AsyncSession, artifact: Artifact) -> dict[str, Any]:
-    serialized_artifact = serialize_model(artifact, exclude={"blob_bytes"})
+async def load_quote_ids_by_artifact_id(
+    db: AsyncSession,
+    artifact_ids: list[str],
+) -> dict[str, list[int]]:
+    unique_ids = list(dict.fromkeys(artifact_id for artifact_id in artifact_ids if artifact_id))
+    if not unique_ids:
+        return {}
+
     quote_result = await db.execute(
-        select(Quote.id).where(Quote.source_artifact_id == artifact.id).order_by(Quote.id.desc())
+        select(Quote.source_artifact_id, Quote.id)
+        .where(Quote.source_artifact_id.in_(unique_ids))
+        .order_by(Quote.source_artifact_id.asc(), Quote.id.desc())
     )
-    serialized_artifact["quote_ids"] = quote_result.scalars().all()
+    quote_ids_by_artifact: dict[str, list[int]] = {artifact_id: [] for artifact_id in unique_ids}
+    for artifact_id, quote_id in quote_result.all():
+        if artifact_id:
+            quote_ids_by_artifact.setdefault(artifact_id, []).append(quote_id)
+    return quote_ids_by_artifact
+
+
+async def serialize_artifact(
+    db: AsyncSession,
+    artifact: Artifact,
+    *,
+    quote_ids: list[int] | None = None,
+) -> dict[str, Any]:
+    serialized_artifact = serialize_model(artifact, exclude={"blob_bytes"})
+    if quote_ids is None:
+        quote_ids = (await load_quote_ids_by_artifact_id(db, [artifact.id])).get(artifact.id, [])
+    serialized_artifact["quote_ids"] = quote_ids
     return serialized_artifact
 
 
@@ -1011,6 +1029,41 @@ def has_operator_session(request: Request) -> bool:
     return bool(normalize_operator_email(request.headers.get(OPERATOR_EMAIL_HEADER, "")))
 
 
+async def load_buyers_by_id(db: AsyncSession, buyer_ids: list[int]) -> dict[int, Buyer]:
+    unique_ids = list(dict.fromkeys(buyer_id for buyer_id in buyer_ids if buyer_id))
+    if not unique_ids:
+        return {}
+    result = await db.execute(select(Buyer).where(Buyer.id.in_(unique_ids)))
+    return {buyer.id: buyer for buyer in result.scalars().all()}
+
+
+async def load_dealers_by_id(db: AsyncSession, dealer_ids: list[int]) -> dict[int, Dealer]:
+    unique_ids = list(dict.fromkeys(dealer_id for dealer_id in dealer_ids if dealer_id))
+    if not unique_ids:
+        return {}
+    result = await db.execute(select(Dealer).where(Dealer.id.in_(unique_ids)))
+    return {dealer.id: dealer for dealer in result.scalars().all()}
+
+
+async def load_vehicle_requests_by_id(
+    db: AsyncSession,
+    request_ids: list[int],
+) -> dict[int, VehicleRequest]:
+    unique_ids = list(dict.fromkeys(request_id for request_id in request_ids if request_id))
+    if not unique_ids:
+        return {}
+    result = await db.execute(select(VehicleRequest).where(VehicleRequest.id.in_(unique_ids)))
+    return {vehicle_request.id: vehicle_request for vehicle_request in result.scalars().all()}
+
+
+async def load_artifacts_by_id(db: AsyncSession, artifact_ids: list[str]) -> dict[str, Artifact]:
+    unique_ids = list(dict.fromkeys(artifact_id for artifact_id in artifact_ids if artifact_id))
+    if not unique_ids:
+        return {}
+    result = await db.execute(select(Artifact).where(Artifact.id.in_(unique_ids)))
+    return {artifact.id: artifact for artifact in result.scalars().all()}
+
+
 async def load_request_conversation_pairs(
     db: AsyncSession,
     request_id: int,
@@ -1020,9 +1073,14 @@ async def load_request_conversation_pairs(
     conversation_result = await db.execute(
         select(Conversation).where(Conversation.vehicle_request_id == request_id).order_by(Conversation.id.asc())
     )
+    conversations = conversation_result.scalars().all()
+    dealers_by_id = await load_dealers_by_id(
+        db,
+        [conversation.dealer_id for conversation in conversations if conversation.dealer_id],
+    )
     pairs: list[tuple[Conversation, Dealer | None]] = []
-    for conversation in conversation_result.scalars().all():
-        dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+    for conversation in conversations:
+        dealer = dealers_by_id.get(conversation.dealer_id) if conversation.dealer_id else None
         if exclude_internal_dealers and is_internal_dealer_record(dealer):
             continue
         pairs.append((conversation, dealer))
@@ -1180,11 +1238,19 @@ async def summarize_request_status(
     vehicle_request: VehicleRequest,
     *,
     dealers_contacted: int,
+    buyer: Buyer | None = None,
+    buyer_loaded: bool = False,
 ) -> tuple[RequestStatus, str | None, str | None, DealerCoverageSummary]:
-    purchase_state = await resolve_request_purchase_state(vehicle_request, db)
+    purchase_state = await resolve_request_purchase_state(
+        vehicle_request,
+        db,
+        buyer=buyer,
+        buyer_loaded=buyer_loaded,
+    )
     search_city = normalize_market_city(vehicle_request.search_city)
     coverage = await summarize_request_dealer_coverage(vehicle_request, db)
-    buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+    if not buyer_loaded:
+        buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
     membership_plan = get_buyer_membership_plan(buyer)
 
     effective_status = vehicle_request.status
@@ -1249,14 +1315,20 @@ async def summarize_request_status(
 async def serialize_vehicle_request_summary(
     db: AsyncSession,
     vehicle_request: VehicleRequest,
+    *,
+    buyer: Buyer | None = None,
+    buyer_loaded: bool = False,
 ) -> dict[str, Any]:
     serialized_request = serialize_model(vehicle_request)
-    buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+    if not buyer_loaded:
+        buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
     dealers_contacted = await request_dealers_contacted(db, vehicle_request.id)
     effective_status, purchase_state, status_note, coverage = await summarize_request_status(
         db,
         vehicle_request,
         dealers_contacted=dealers_contacted,
+        buyer=buyer,
+        buyer_loaded=True,
     )
     serialized_request["status"] = effective_status.value
     serialized_request["purchase_state"] = purchase_state
@@ -4131,9 +4203,13 @@ async def get_dashboard_stats(request: Request, db: AsyncSession = Depends(get_d
     active_request_result = await db.execute(active_request_query)
     active_requests_list = active_request_result.scalars().all()
     if buyer is None and has_operator_session(request):
+        buyers_by_id = await load_buyers_by_id(
+            db,
+            [vehicle_request.buyer_id for vehicle_request in active_requests_list if vehicle_request.buyer_id],
+        )
         filtered_requests: list[VehicleRequest] = []
         for vehicle_request in active_requests_list:
-            buyer_record = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+            buyer_record = buyers_by_id.get(vehicle_request.buyer_id) if vehicle_request.buyer_id else None
             if is_internal_buyer_record(buyer_record):
                 continue
             filtered_requests.append(vehicle_request)
@@ -4184,7 +4260,19 @@ async def list_vehicle_requests(
         )
     result = await db.execute(request_query)
     requests = result.scalars().all()
-    return [await serialize_vehicle_request_summary(db, vehicle_request) for vehicle_request in requests]
+    buyers_by_id = await load_buyers_by_id(
+        db,
+        [vehicle_request.buyer_id for vehicle_request in requests if vehicle_request.buyer_id],
+    )
+    return [
+        await serialize_vehicle_request_summary(
+            db,
+            vehicle_request,
+            buyer=buyers_by_id.get(vehicle_request.buyer_id) if vehicle_request.buyer_id else None,
+            buyer_loaded=True,
+        )
+        for vehicle_request in requests
+    ]
 
 
 async def serialize_created_vehicle_request_response(db: AsyncSession, vehicle_request: VehicleRequest) -> dict[str, Any]:
@@ -4503,7 +4591,16 @@ async def list_request_artifacts(
     artifact_result = await db.execute(
         select(Artifact).where(Artifact.vehicle_request_id == request_id).order_by(Artifact.created_at.desc())
     )
-    return [await serialize_artifact(db, artifact) for artifact in artifact_result.scalars().all()]
+    artifacts = artifact_result.scalars().all()
+    quote_ids_by_artifact = await load_quote_ids_by_artifact_id(db, [artifact.id for artifact in artifacts])
+    return [
+        await serialize_artifact(
+            db,
+            artifact,
+            quote_ids=quote_ids_by_artifact.get(artifact.id, []),
+        )
+        for artifact in artifacts
+    ]
 
 
 @app.get("/api/artifacts/{artifact_id}/content")
@@ -5487,8 +5584,9 @@ async def run_contact_discovery_queue_iteration(
 
     fallback_bootstrapped = 0
     fallback_auto_sent = 0
+    vehicle_requests_by_id = await load_vehicle_requests_by_id(db, sorted(request_ids_to_reconcile))
     for request_id in sorted(request_ids_to_reconcile):
-        vehicle_request = await db.get(VehicleRequest, request_id)
+        vehicle_request = vehicle_requests_by_id.get(request_id)
         if vehicle_request is None:
             continue
         newly_bootstrapped = await source_dealers_for_request(vehicle_request, db)
@@ -5635,14 +5733,24 @@ async def get_contact_discovery_artifacts(
         .order_by(ContactEvidence.id.asc())
     )
     payload: list[dict[str, Any]] = []
-    for evidence in evidence_result.scalars().all():
-        artifact = await db.get(Artifact, evidence.artifact_id)
+    evidence_items = evidence_result.scalars().all()
+    artifacts_by_id = await load_artifacts_by_id(
+        db,
+        [str(evidence.artifact_id) for evidence in evidence_items if evidence.artifact_id],
+    )
+    quote_ids_by_artifact = await load_quote_ids_by_artifact_id(db, list(artifacts_by_id.keys()))
+    for evidence in evidence_items:
+        artifact = artifacts_by_id.get(evidence.artifact_id)
         if artifact is None:
             continue
         payload.append(
             {
                 "evidence": serialize_contact_evidence(evidence),
-                "artifact": await serialize_artifact(db, artifact),
+                "artifact": await serialize_artifact(
+                    db,
+                    artifact,
+                    quote_ids=quote_ids_by_artifact.get(artifact.id, []),
+                ),
             }
         )
     return payload
@@ -8257,10 +8365,15 @@ async def reprocess_inbound_message(
     attachment_result = await db.execute(
         select(MessageAttachment).where(MessageAttachment.message_id == message.id).order_by(MessageAttachment.id.asc())
     )
+    attachments = attachment_result.scalars().all()
+    artifacts_by_id = await load_artifacts_by_id(
+        db,
+        [attachment.artifact_id for attachment in attachments if attachment.artifact_id],
+    )
     attachment_artifacts: list[Artifact] = []
-    for attachment in attachment_result.scalars().all():
+    for attachment in attachments:
         if attachment.artifact_id:
-            artifact = await db.get(Artifact, attachment.artifact_id)
+            artifact = artifacts_by_id.get(attachment.artifact_id)
             if artifact is not None:
                 attachment_artifacts.append(artifact)
 

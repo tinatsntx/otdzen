@@ -1,7 +1,10 @@
+from types import SimpleNamespace
+
 from fastapi.testclient import TestClient
 
 from packages.db.database import get_db
 from services.api.main import app
+from services.api.security import _authorize_request, _client_ip
 
 
 class _DummyResult:
@@ -23,6 +26,10 @@ async def _fake_db():
 
 def _client() -> TestClient:
     return TestClient(app, base_url="https://api.otdzen.app")
+
+
+def _local_client() -> TestClient:
+    return TestClient(app, base_url="http://127.0.0.1:8000")
 
 
 def test_health_remains_public(monkeypatch):
@@ -59,6 +66,58 @@ def test_api_routes_allow_internal_key(monkeypatch):
         assert response.json() == []
     finally:
         app.dependency_overrides.clear()
+
+
+def test_api_routes_reject_unkeyed_nonlocal_fallback(monkeypatch):
+    monkeypatch.delenv("OTDZEN_API_INTERNAL_KEY", raising=False)
+
+    client = _client()
+    response = client.get("/api/vehicle-requests", headers={"origin": "https://otdzen.app"})
+
+    assert response.status_code == 403
+
+
+def test_unkeyed_local_fallback_does_not_trust_spoofed_host(monkeypatch):
+    monkeypatch.delenv("OTDZEN_API_INTERNAL_KEY", raising=False)
+    request = SimpleNamespace(
+        headers={"origin": "https://otdzen.app"},
+        url=SimpleNamespace(path="/api/vehicle-requests", hostname="localhost"),
+        client=SimpleNamespace(host="203.0.113.45"),
+    )
+
+    assert _authorize_request(request) is False
+
+
+def test_api_routes_allow_unkeyed_local_development_origin(monkeypatch):
+    monkeypatch.delenv("OTDZEN_API_INTERNAL_KEY", raising=False)
+    app.dependency_overrides[get_db] = _fake_db
+
+    try:
+        client = _local_client()
+        response = client.get("/api/vehicle-requests", headers={"origin": "http://localhost:3000"})
+
+        assert response.status_code == 200
+        assert response.json() == []
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_client_ip_ignores_forwarded_for_from_untrusted_peer():
+    request = SimpleNamespace(
+        headers={"x-forwarded-for": "198.51.100.20"},
+        client=SimpleNamespace(host="203.0.113.45"),
+    )
+
+    assert _client_ip(request) == "203.0.113.45"
+
+
+def test_client_ip_uses_forwarded_for_from_trusted_proxy():
+    request = SimpleNamespace(
+        headers={"x-forwarded-for": "198.51.100.20, 10.0.0.8"},
+        client=SimpleNamespace(host="10.0.0.9"),
+    )
+
+    assert _client_ip(request) == "198.51.100.20"
 
 
 def test_public_quote_audit_route_is_public(monkeypatch):

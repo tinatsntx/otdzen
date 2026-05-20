@@ -31,7 +31,6 @@ from packages.db.models import (
     DealerEventTag,
     InventoryUnit,
     Message,
-    Quote,
     VehicleRequest,
 )
 from services.billing.membership import get_buyer_membership_plan
@@ -176,7 +175,13 @@ def brand_matches_make(dealer_brand: str | None, request_make: str | None) -> bo
     )
 
 
-async def resolve_request_purchase_state(request: VehicleRequest, db: AsyncSession) -> str | None:
+async def resolve_request_purchase_state(
+    request: VehicleRequest,
+    db: AsyncSession,
+    *,
+    buyer: Buyer | None = None,
+    buyer_loaded: bool = False,
+) -> str | None:
     explicit_state = normalize_us_state_code(getattr(request, "purchase_state", None))
     if explicit_state:
         return explicit_state
@@ -185,7 +190,8 @@ async def resolve_request_purchase_state(request: VehicleRequest, db: AsyncSessi
     if buyer_id is None:
         return None
 
-    buyer = await db.get(Buyer, buyer_id)
+    if not buyer_loaded:
+        buyer = await db.get(Buyer, buyer_id)
     return normalize_us_state_code(buyer.home_state if buyer is not None else None)
 
 
@@ -689,12 +695,19 @@ async def load_pending_contact_discovery_candidates(
         )
         .order_by(VehicleRequest.created_at.asc(), VehicleRequest.id.asc())
     )
+    vehicle_requests = request_result.scalars().all()
+    buyer_ids = {vehicle_request.buyer_id for vehicle_request in vehicle_requests if vehicle_request.buyer_id}
+    buyers_by_id: dict[int, Buyer] = {}
+    if buyer_ids:
+        buyer_result = await db.execute(select(Buyer).where(Buyer.id.in_(buyer_ids)))
+        buyers_by_id = {buyer.id: buyer for buyer in buyer_result.scalars().all()}
+
     candidates: list[PendingContactDiscoveryCandidate] = []
-    for vehicle_request in request_result.scalars().all():
+    for vehicle_request in vehicle_requests:
         if len(candidates) >= max_candidates:
             break
 
-        buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+        buyer = buyers_by_id.get(vehicle_request.buyer_id) if vehicle_request.buyer_id else None
         if buyer is None:
             continue
 

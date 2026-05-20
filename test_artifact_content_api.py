@@ -10,7 +10,7 @@ from packages.db.models import Artifact, Buyer, VehicleRequest
 from services.api.main import app
 
 
-def test_request_artifact_content_endpoint_streams_pdf():
+def test_request_artifact_content_endpoint_streams_pdf(monkeypatch):
     async def scenario():
         engine = create_async_engine(
             "sqlite+aiosqlite://",
@@ -60,10 +60,12 @@ def test_request_artifact_content_endpoint_streams_pdf():
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             client = TestClient(app, base_url="https://api.otdzen.app")
             response = client.get(
                 "/api/artifacts/artifact_pdf_source/content",
                 headers={
+                    "x-otdzen-internal-key": "topsecret",
                     "x-otdzen-buyer-id": "1",
                     "x-otdzen-buyer-email": "buyer@example.com",
                     "x-otdzen-buyer-name": "Buyer",

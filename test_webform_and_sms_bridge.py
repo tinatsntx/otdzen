@@ -110,7 +110,7 @@ async def _seed_request_thread(session, *, dealer_email: str | None = "sales@cit
     await session.flush()
 
 
-def test_route_strategy_selects_webform_when_only_webform_route_exists():
+def test_route_strategy_selects_webform_when_only_webform_route_exists(monkeypatch):
     async def scenario():
         engine = create_async_engine(
             "sqlite+aiosqlite://",
@@ -142,6 +142,7 @@ def test_route_strategy_selects_webform_when_only_webform_route_exists():
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             client = _client()
             response = client.post(
                 "/api/conversations/1/route-strategy/select",

@@ -10,6 +10,7 @@ from packages.db.models import AuditEvent, OperatorUser
 from services.api.audit import serialize_audit_event
 from services.api.operator_accounts import (
     hash_operator_password,
+    parse_stored_password_hash,
     parse_operator_users_env,
     sync_operator_users_from_env,
     verify_operator_password_hash,
@@ -55,6 +56,19 @@ def test_parse_operator_users_env_normalizes_records(monkeypatch):
 def test_verify_operator_password_hash_accepts_known_password():
     assert verify_operator_password_hash(KNOWN_PASSWORD, KNOWN_HASH) is True
     assert verify_operator_password_hash("wrong-password", KNOWN_HASH) is False
+
+
+def test_parse_stored_password_hash_rejects_malformed_values():
+    assert parse_stored_password_hash("pbkdf2_sha256$600000$salt$digest") == (
+        "pbkdf2_sha256",
+        600000,
+        "salt",
+        "digest",
+    )
+    assert parse_stored_password_hash("pbkdf2_sha256$not-int$salt$digest") is None
+    assert parse_stored_password_hash("pbkdf2_sha256$0$salt$digest") is None
+    assert parse_stored_password_hash("pbkdf2_sha256$600000$$digest") is None
+    assert parse_stored_password_hash("pbkdf2_sha256$600000$salt") is None
 
 
 def test_hash_operator_password_round_trips():

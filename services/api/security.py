@@ -3,6 +3,7 @@ import secrets
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 from threading import Lock
 
 from fastapi import Request
@@ -41,6 +42,21 @@ DEFAULT_ALLOWED_HOSTS = [
 
 _rate_limit_store: dict[str, deque[float]] = defaultdict(deque)
 _rate_limit_lock = Lock()
+_LOCAL_HOSTS = {"localhost"}
+_TEST_CLIENT_HOSTS = {"testclient", "testserver"}
+_DEFAULT_TRUSTED_PROXY_CIDRS = [
+    "127.0.0.0/8",
+    "::1/128",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "fc00::/7",
+    "fe80::/10",
+]
+
+IPAddress = IPv4Address | IPv6Address
+IPNetwork = IPv4Network | IPv6Network
 
 
 def _csv_env(name: str, default: list[str]) -> list[str]:
@@ -86,12 +102,73 @@ def _catalog_read_rate_limit() -> int:
     return int(os.getenv("OTDZEN_CATALOG_READ_RATE_LIMIT", "90"))
 
 
+def _truthy_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _parse_ip(value: str | None) -> IPAddress | None:
+    candidate = (value or "").strip().strip('"')
+    if not candidate:
+        return None
+    if candidate.startswith("[") and "]" in candidate:
+        candidate = candidate[1 : candidate.index("]")]
+    elif candidate.count(":") == 1:
+        host_part, maybe_port = candidate.rsplit(":", 1)
+        if maybe_port.isdigit():
+            candidate = host_part
+    try:
+        return ip_address(candidate)
+    except ValueError:
+        return None
+
+
+def _trusted_proxy_networks() -> list[IPNetwork]:
+    raw_networks = [*_DEFAULT_TRUSTED_PROXY_CIDRS, *_csv_env("OTDZEN_TRUSTED_PROXY_IPS", [])]
+    networks: list[IPNetwork] = []
+    for raw in raw_networks:
+        try:
+            networks.append(ip_network(raw, strict=False))
+        except ValueError:
+            continue
+    return networks
+
+
+def _is_trusted_proxy_ip(candidate: IPAddress) -> bool:
+    return any(candidate in network for network in _trusted_proxy_networks())
+
+
+def _is_trusted_proxy_host(host: str | None) -> bool:
+    normalized = (host or "").strip().lower()
+    if normalized in _TEST_CLIENT_HOSTS:
+        return True
+    parsed = _parse_ip(normalized)
+    return bool(parsed and _is_trusted_proxy_ip(parsed))
+
+
+def _forwarded_for_ips(header_value: str) -> list[IPAddress]:
+    parsed: list[IPAddress] = []
+    for raw_part in header_value.split(","):
+        candidate = _parse_ip(raw_part)
+        if candidate is not None:
+            parsed.append(candidate)
+    return parsed
+
+
 def _client_ip(request: Request) -> str:
+    peer_host = request.client.host if request.client and request.client.host else ""
     forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    if request.client and request.client.host:
-        return request.client.host
+    if forwarded and _is_trusted_proxy_host(peer_host):
+        forwarded_ips = _forwarded_for_ips(forwarded)
+        for candidate in reversed(forwarded_ips):
+            if not _is_trusted_proxy_ip(candidate):
+                return str(candidate)
+        if forwarded_ips:
+            return str(forwarded_ips[-1])
+    if peer_host:
+        return peer_host
     return "unknown"
 
 
@@ -118,12 +195,30 @@ def _authorize_request(request: Request) -> bool:
     if request.url.path in WEBHOOK_PATHS:
         return True
 
-    # Local development fallback when no internal key is configured.
     if not internal_key:
+        if not _truthy_env("OTDZEN_ALLOW_UNKEYED_LOCAL_API", True) or not _is_local_request(request):
+            return False
         origin = request.headers.get("origin", "")
         return not origin or origin in get_allowed_origins()
 
     return False
+
+
+def _is_local_request(request: Request) -> bool:
+    client_host = request.client.host if request.client else None
+    if _is_loopback_host(client_host):
+        return True
+    if (client_host or "").strip().lower() in _TEST_CLIENT_HOSTS and _is_loopback_host(request.url.hostname):
+        return True
+    return False
+
+
+def _is_loopback_host(host: str | None) -> bool:
+    normalized = (host or "").strip().lower()
+    if normalized in _LOCAL_HOSTS:
+        return True
+    parsed = _parse_ip(normalized)
+    return bool(parsed and parsed.is_loopback)
 
 
 class ApiAccessMiddleware(BaseHTTPMiddleware):
