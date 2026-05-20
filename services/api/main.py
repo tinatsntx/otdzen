@@ -6805,6 +6805,44 @@ async def active_masked_binding_for_number(
     return result.scalar_one_or_none()
 
 
+async def active_masked_binding_for_sms_inbound(
+    db: AsyncSession,
+    *,
+    to_number: str | None,
+    from_number: str | None,
+) -> MaskedNumberBinding | None:
+    normalized_to = normalize_sms_phone(to_number)
+    normalized_from = normalize_sms_phone(from_number)
+    if normalized_to is None:
+        return None
+
+    result = await db.execute(
+        select(MaskedNumberBinding)
+        .where(
+            MaskedNumberBinding.phone_number == normalized_to,
+            MaskedNumberBinding.status == "active",
+        )
+        .order_by(MaskedNumberBinding.id.desc())
+    )
+    bindings = list(result.scalars().all())
+    if not bindings:
+        return None
+
+    if normalized_from is not None:
+        exact_match = next(
+            (binding for binding in bindings if normalize_sms_phone(binding.external_number) == normalized_from),
+            None,
+        )
+        if exact_match is not None:
+            return exact_match
+
+    unclaimed_bindings = [binding for binding in bindings if not normalize_sms_phone(binding.external_number)]
+    if len(bindings) == 1 and len(unclaimed_bindings) == 1:
+        return unclaimed_bindings[0]
+
+    return None
+
+
 async def activate_sms_opt_in_drafts(
     db: AsyncSession,
     *,
@@ -7100,7 +7138,13 @@ async def process_twilio_sms_inbound(
         },
     )
 
-    binding = await active_masked_binding_for_number(db, payload.get("To") or payload.get("to"))
+    from_number = normalize_sms_phone(payload.get("From") or payload.get("from"))
+    to_number = normalize_sms_phone(payload.get("To") or payload.get("to"))
+    binding = await active_masked_binding_for_sms_inbound(
+        db,
+        to_number=to_number,
+        from_number=from_number,
+    )
     if binding is None:
         await record_request_audit_event(
             db,
@@ -7109,10 +7153,11 @@ async def process_twilio_sms_inbound(
             entity_type="twilio_sms",
             entity_id=message_sid or "unknown",
             payload={
-                "from": normalize_sms_phone(payload.get("From") or payload.get("from")),
-                "to": normalize_sms_phone(payload.get("To") or payload.get("to")),
+                "from": from_number,
+                "to": to_number,
                 "body": str(payload.get("Body") or payload.get("body") or "").strip() or None,
                 "media_count": len(media_items),
+                "reason": "no_active_binding_for_sender",
             },
         )
         await db.commit()
@@ -7142,8 +7187,6 @@ async def process_twilio_sms_inbound(
         masked_number_binding_id=binding.id,
     )
     body_text = str(payload.get("Body") or payload.get("body") or "").strip()
-    from_number = normalize_sms_phone(payload.get("From") or payload.get("from"))
-    to_number = normalize_sms_phone(payload.get("To") or payload.get("to"))
     entities = parse_sms_bridge_entities(body_text)
     entities["media"] = media_items
     now = utc_now()

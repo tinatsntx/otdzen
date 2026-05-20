@@ -392,6 +392,108 @@ def test_twilio_inbound_sms_opt_in_releases_pending_sms_draft(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_twilio_inbound_sms_opt_in_from_wrong_sender_stays_unmatched(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_request_thread(session)
+                session.add(
+                    MaskedNumberBinding(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        buyer_id=1,
+                        phone_number="+15551230001",
+                        external_number="+15554441212",
+                        status="active",
+                    )
+                )
+                session.add(
+                    SmsBridgeState(
+                        conversation_id=1,
+                        masked_number_binding_id=1,
+                        state="awaiting_dealer_opt_in",
+                        dealer_phone="+15554441212",
+                    )
+                )
+                session.add(
+                    Message(
+                        id=1,
+                        conversation_id=1,
+                        provider="twilio_sms",
+                        direction=MessageDirection.OUTBOUND,
+                        channel=ConversationChannel.SMS,
+                        subject="SMS bridge",
+                        body_text="Thanks for opting in. Reply with your email.",
+                        to_address="+15554441212",
+                        delivery_status="opt_in_required",
+                        policy_status="opt_in_required",
+                        raw_payload={"sms_bridge_requires_dealer_opt_in": True},
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+            monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
+            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.app")
+            client = _client()
+            payload = {
+                "From": "+1 (555) 000-9999",
+                "To": "+1 (555) 123-0001",
+                "Body": "QUOTE",
+                "MessageSid": "SM-WRONG-SENDER-1",
+                "NumMedia": "0",
+            }
+            response = client.post(
+                "/twilio/sms/inbound",
+                headers=_twilio_headers("/twilio/sms/inbound", payload),
+                data=payload,
+            )
+            assert response.status_code == 200
+
+            async with session_factory() as session:
+                state = (await session.execute(select(SmsBridgeState))).scalar_one()
+                assert state.state == "awaiting_dealer_opt_in"
+                assert state.last_inbound_at is None
+
+                outbound = await session.get(Message, 1)
+                assert outbound is not None
+                assert outbound.delivery_status == "opt_in_required"
+                assert outbound.policy_status == "opt_in_required"
+
+                inbound_messages = (
+                    await session.execute(select(Message).where(Message.direction == MessageDirection.INBOUND))
+                ).scalars().all()
+                assert inbound_messages == []
+
+                unmatched = (
+                    await session.execute(
+                        select(AuditEvent).where(AuditEvent.event_type == "sms_bridge.unmatched")
+                    )
+                ).scalar_one()
+                assert unmatched.payload_json["reason"] == "no_active_binding_for_sender"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_twilio_status_callback_updates_sms_delivery(monkeypatch):
     async def scenario():
         engine = create_async_engine(
