@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from packages.db.models import InventoryUnit, VehicleRequest
 from services.messaging.email_renderer import render_transactional_email
 from services.messaging.models import DEFAULT_TEMPLATE_VERSION, EmailField, EmailTemplateContent, RenderedTemplate
@@ -36,6 +38,33 @@ def ensure_disclosure(body_text: str | None) -> str:
     return f"{normalized}\n\n---\n{DISCLOSURE_FOOTER}"
 
 
+def dealer_sms_opt_in_number() -> str | None:
+    raw_number = (
+        os.getenv("OTDZEN_DEALER_SMS_OPT_IN_NUMBER", "").strip()
+        or os.getenv("TWILIO_PHONE_NUMBER", "").strip()
+        or os.getenv("TWILIO_MASKED_NUMBER_POOL", "").split(",")[0].strip()
+    )
+    if not raw_number:
+        return None
+
+    digits = "".join(character for character in raw_number if character.isdigit())
+    if len(digits) == 10:
+        digits = f"1{digits}"
+    if len(digits) == 11 and digits.startswith("1"):
+        return f"+{digits[0]} {digits[1:4]} {digits[4:7]} {digits[7:]}"
+    return raw_number
+
+
+def dealer_sms_opt_in_instruction() -> str | None:
+    number = dealer_sms_opt_in_number()
+    if not number:
+        return None
+    return (
+        f"If text is easier, please have the salesperson text QUOTE to {number}. "
+        "That opens a request-specific OTDZEN SMS dialogue for this quote; they can reply STOP anytime."
+    )
+
+
 def render_initial_quote_request(
     request: VehicleRequest,
     *,
@@ -66,6 +95,10 @@ def render_initial_quote_request(
         "Doc fee, tax, registration, and any other mandatory fees",
         "Dealer-installed products, accessories, or conditions tied to the quoted price",
     ]
+    action_lines = [
+        "If any discount depends on financing, trade, lease structure, or another condition, please call that out clearly in writing.",
+        dealer_sms_opt_in_instruction(),
+    ]
     content = EmailTemplateContent(
         template_name="dealer_quote_request_initial",
         subject=subject,
@@ -79,9 +112,7 @@ def render_initial_quote_request(
         summary_fields=tuple(summary_fields),
         detail_title="Buyer requirements and quote checklist",
         detail_items=tuple(detail_items),
-        action_text=(
-            "If any discount depends on financing, trade, lease structure, or another condition, please call that out clearly in writing."
-        ),
+        action_text=" ".join(line for line in action_lines if line),
         closing_lines=("Thank you for the help on this request.",),
         disclosure_text=disclosure_footer(),
         chrome_variant="initial",
@@ -91,16 +122,18 @@ def render_initial_quote_request(
 
 def render_contact_discovery_request(request: VehicleRequest) -> RenderedTemplate:
     request_label = _request_label(request)
+    intro_lines = [
+        f"OTDZEN is an automated purchase assistant authorized by a buyer interested in {request_label}.",
+        "We prefer a clean written record for the client. If email is best, please share the direct sales or internet department email for the itemized out-the-door quote request.",
+        "If you can help in chat right now, please send the stock or VIN, MSRP if available, selling price, dealer-installed items, fees, total out-the-door, and your direct email or extension.",
+        dealer_sms_opt_in_instruction(),
+    ]
     content = EmailTemplateContent(
         template_name="dealer_contact_discovery_handoff",
         subject=f"Contact discovery: {request.year_range} {request.make} {request.model}",
         preview=f"Contact discovery handoff for {request_label}.",
         greeting="Hello,",
-        intro_lines=(
-            f"OTDZEN is an automated purchase assistant authorized by a buyer interested in {request_label}.",
-            "We prefer a clean written record for the client. If email is best, please share the direct sales or internet department email for the itemized out-the-door quote request.",
-            "If you can help in chat right now, please send the stock or VIN, MSRP if available, selling price, dealer-installed items, fees, total out-the-door, and your direct email or extension.",
-        ),
+        intro_lines=tuple(line for line in intro_lines if line),
         closing_lines=("Thank you for the direction.",),
         disclosure_text=disclosure_footer(),
         chrome_variant="reply",

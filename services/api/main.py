@@ -7194,6 +7194,7 @@ async def process_twilio_sms_inbound(
     binding.external_number = from_number or binding.external_number
     state.dealer_phone = from_number or state.dealer_phone
     state.last_inbound_at = now
+    conversation.last_message_at = now
     if entities.get("salesperson_email"):
         state.salesperson_email = entities["salesperson_email"]
     if entities.get("vin"):
@@ -7205,31 +7206,38 @@ async def process_twilio_sms_inbound(
     if entities.get("contains_stop"):
         state.opt_out_at = now
         state.state = "opted_out"
-    elif entities.get("contains_opt_in"):
-        state.opt_out_at = None
-        state.state = "opted_in"
-        state.metadata_json = {
-            **(state.metadata_json or {}),
-            "dealer_sms_opted_in_at": now.isoformat(),
-            "dealer_sms_opt_in_keyword": entities.get("opt_in_keyword"),
-            "dealer_sms_opt_in_source": "dealer_inbound_sms_keyword",
-        }
-        activated_sms_drafts = await activate_sms_opt_in_drafts(
-            db,
-            conversation_id=conversation.id,
-            opted_in_at=now,
-            opt_in_keyword=entities.get("opt_in_keyword"),
-        )
-    elif entities.get("contains_help"):
-        state.state = "help_requested"
-    elif state.handoff_completed_at:
-        state.state = "handoff_complete"
-    elif state.salesperson_email:
-        state.state = "email_captured"
-    elif state.captured_vin or state.captured_stock_number:
-        state.state = "identifiers_captured"
     else:
-        state.state = "awaiting_email"
+        if entities.get("contains_opt_in"):
+            state.opt_out_at = None
+            state.metadata_json = {
+                **(state.metadata_json or {}),
+                "dealer_sms_opted_in_at": now.isoformat(),
+                "dealer_sms_opt_in_keyword": entities.get("opt_in_keyword"),
+                "dealer_sms_opt_in_source": "dealer_inbound_sms_keyword",
+            }
+            activated_sms_drafts = await activate_sms_opt_in_drafts(
+                db,
+                conversation_id=conversation.id,
+                opted_in_at=now,
+                opt_in_keyword=entities.get("opt_in_keyword"),
+            )
+        if entities.get("contains_help"):
+            state.state = "help_requested"
+        elif entities.get("contains_quote_dialogue"):
+            state.state = "quote_dialogue"
+            conversation.channel_strategy = "sms_bridge"
+            conversation.preferred_record_channel = "sms"
+            conversation.state = ConversationState.AWAITING_PARSE
+        elif state.handoff_completed_at:
+            state.state = "handoff_complete"
+        elif state.salesperson_email:
+            state.state = "email_captured"
+        elif state.captured_vin or state.captured_stock_number:
+            state.state = "identifiers_captured"
+        elif entities.get("contains_opt_in"):
+            state.state = "opted_in"
+        else:
+            state.state = "awaiting_email"
 
     raw_artifact = await persist_blob_artifact(
         db,
@@ -7256,7 +7264,7 @@ async def process_twilio_sms_inbound(
         raw_payload_path=raw_artifact.id,
         raw_payload=payload,
         delivery_status="received",
-        parse_status="not_applicable",
+        parse_status="queued" if entities.get("contains_quote_dialogue") else "not_applicable",
         received_at=now,
         policy_status="ingested",
         intent=entities.get("intent"),
@@ -7264,6 +7272,52 @@ async def process_twilio_sms_inbound(
     )
     db.add(message)
     await db.flush()
+
+    created_quote = None
+    parsed_quote = None
+    if entities.get("contains_quote_dialogue") and not entities.get("contains_stop"):
+        quote_history = list((state.metadata_json or {}).get("quote_dialogue_messages") or [])[-9:]
+        quote_history.append(
+            {
+                "message_id": message.id,
+                "received_at": now.isoformat(),
+                "body_preview": body_text[:240],
+                "money_amounts": entities.get("money_amounts") or [],
+                "quote_terms": entities.get("quote_terms") or [],
+                "media_count": len(media_items),
+            }
+        )
+        state.metadata_json = {
+            **(state.metadata_json or {}),
+            "last_quote_dialogue": quote_history[-1],
+            "quote_dialogue_messages": quote_history,
+        }
+        created_quote, parsed_quote = await parse_inbound_message(
+            db,
+            request=request,
+            conversation=conversation,
+            message=message,
+            attachment_artifacts=[],
+            parse_source_text=body_text,
+        )
+        db.add(
+            ContactEvidence(
+                conversation_id=conversation.id,
+                artifact_id=raw_artifact.id,
+                evidence_type="sms_quote_dialogue",
+                payload_json={
+                    "message_id": message.id,
+                    "from": from_number,
+                    "to": to_number,
+                    "intent": message.intent,
+                    "quote_id": created_quote.id if created_quote is not None else None,
+                    "parse_status": message.parse_status,
+                    "money_amounts": entities.get("money_amounts") or [],
+                    "quote_terms": entities.get("quote_terms") or [],
+                    "body_preview": body_text[:240],
+                },
+            )
+        )
 
     drafted_email = None
     bootstrapped_email = False
@@ -7292,6 +7346,10 @@ async def process_twilio_sms_inbound(
             "bootstrapped_email": bootstrapped_email,
             "dealer_phone": from_number,
             "activated_sms_draft_ids": [draft.id for draft in activated_sms_drafts],
+            "quote_dialogue": bool(entities.get("contains_quote_dialogue")),
+            "quote_id": created_quote.id if created_quote is not None else None,
+            "quote_parse_status": message.parse_status,
+            "quote_parse_confidence": parsed_quote.parse_confidence if parsed_quote is not None else None,
         },
     )
     await db.commit()

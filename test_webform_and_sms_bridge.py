@@ -18,12 +18,14 @@ from packages.db.models import (
     EmailDeliveryEvent,
     MaskedNumberBinding,
     Message,
+    Quote,
     SmsBridgeState,
     VehicleRequest,
     WebformAttempt,
     WebformRecipe,
 )
 from services.api.main import app, auto_send_bootstrapped_messages
+from services.messaging.templates import render_contact_discovery_request, render_initial_quote_request
 from services.messaging.sms_bridge import parse_sms_bridge_entities
 from services.messaging.twilio_gateway import send_outbound_sms
 from services.messaging.webforms import WebformExecutionResult
@@ -203,6 +205,39 @@ def test_sms_bridge_parses_dealer_opt_in_keywords():
     assert parsed["opt_in_keyword"] == "quote"
 
 
+def test_contact_templates_include_dealer_sms_opt_in_instruction(monkeypatch):
+    monkeypatch.setenv("TWILIO_PHONE_NUMBER", "+14695574929")
+    vehicle_request = VehicleRequest(
+        buyer_id=1,
+        purchase_state="TX",
+        make="Toyota",
+        model="RAV4",
+        trim="XLE Premium",
+        year_range="2026",
+        finance_mode=FinanceMode.CASH,
+        status=RequestStatus.AWAITING_QUOTES,
+    )
+
+    initial = render_initial_quote_request(vehicle_request)
+    discovery = render_contact_discovery_request(vehicle_request)
+
+    assert "text QUOTE to +1 469 557 4929" in initial.body_text
+    assert "request-specific OTDZEN SMS dialogue" in initial.body_text
+    assert "text QUOTE to +1 469 557 4929" in discovery.body_text
+
+
+def test_sms_bridge_parses_quote_dialogue_pricing():
+    parsed = parse_sms_bridge_entities(
+        "QUOTE MSRP $42,150 selling price $39,800 doc fee $225 tax $3,100 OTD $43,120 stock AB12"
+    )
+
+    assert parsed["intent"] == "quote_dialogue"
+    assert parsed["contains_opt_in"] is True
+    assert parsed["contains_quote_dialogue"] is True
+    assert parsed["stock_number"] == "AB12"
+    assert 43120.0 in parsed["money_amounts"]
+
+
 def test_twilio_inbound_sms_bootstraps_email_handoff(monkeypatch):
     async def scenario():
         engine = create_async_engine(
@@ -278,6 +313,105 @@ def test_twilio_inbound_sms_bootstraps_email_handoff(monkeypatch):
                 outbound = outbound_result.scalar_one()
                 assert outbound.to_address == "cam@citytoyota.com"
                 assert outbound.sent_at is None
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_twilio_inbound_sms_quote_dialogue_persists_quote_evidence(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_request_thread(session)
+                session.add(
+                    MaskedNumberBinding(
+                        id=1,
+                        conversation_id=1,
+                        dealer_id=1,
+                        buyer_id=1,
+                        phone_number="+15551230001",
+                        external_number="+15554441212",
+                        status="active",
+                    )
+                )
+                session.add(
+                    SmsBridgeState(
+                        conversation_id=1,
+                        masked_number_binding_id=1,
+                        state="awaiting_dealer_opt_in",
+                        dealer_phone="+15554441212",
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("TWILIO_AUTH_TOKEN", "twilio-auth-token")
+            monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
+            monkeypatch.setenv("TWILIO_WEBHOOK_BASE_URL", "https://api.otdzen.app")
+            monkeypatch.delenv("OTDZEN_ENABLE_LLM_PARSER", raising=False)
+            client = _client()
+            payload = {
+                "From": "+1 (555) 444-1212",
+                "To": "+1 (555) 123-0001",
+                "Body": "QUOTE MSRP $42,150 selling price $39,800 doc fee $225 tax $3,100 registration $275 OTD $43,120 stock AB12",
+                "MessageSid": "SM-QUOTE-DIALOGUE-1",
+                "NumMedia": "0",
+            }
+            response = client.post(
+                "/twilio/sms/inbound",
+                headers=_twilio_headers("/twilio/sms/inbound", payload),
+                data=payload,
+            )
+            assert response.status_code == 200
+
+            async with session_factory() as session:
+                state = (await session.execute(select(SmsBridgeState))).scalar_one()
+                assert state.state == "quote_dialogue"
+                assert state.metadata_json["dealer_sms_opt_in_keyword"] == "quote"
+                assert state.metadata_json["last_quote_dialogue"]["money_amounts"]
+
+                conversation = await session.get(Conversation, 1)
+                assert conversation is not None
+                assert conversation.preferred_record_channel == "sms"
+                assert conversation.channel_strategy == "sms_bridge"
+                assert conversation.state == ConversationState.AWAITING_BUYER
+
+                inbound = (
+                    await session.execute(
+                        select(Message)
+                        .where(Message.direction == MessageDirection.INBOUND)
+                        .order_by(Message.id.asc())
+                    )
+                ).scalar_one()
+                assert inbound.intent == "quote_dialogue"
+                assert inbound.parse_status == "parsed"
+                assert inbound.parsed_entities_json["contains_quote_dialogue"] is True
+
+                quote = (await session.execute(select(Quote))).scalar_one()
+                assert quote.source_message_id == inbound.id
+                assert quote.out_the_door_total == 43120.0
+
+                evidence = (
+                    await session.execute(select(ContactEvidence).where(ContactEvidence.evidence_type == "sms_quote_dialogue"))
+                ).scalar_one()
+                assert evidence.payload_json["message_id"] == inbound.id
+                assert evidence.payload_json["quote_id"] == quote.id
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

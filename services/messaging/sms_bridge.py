@@ -24,6 +24,26 @@ from services.messaging.templates import render_initial_quote_request
 EMAIL_PATTERN = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", flags=re.IGNORECASE)
 VIN_PATTERN = re.compile(r"\b[A-HJ-NPR-Z0-9]{17}\b", flags=re.IGNORECASE)
 STOCK_PATTERN = re.compile(r"\b(?:stock|stk|unit|#)\s*[:#-]?\s*([A-Z0-9-]{3,16})\b", flags=re.IGNORECASE)
+MONEY_WITH_DOLLAR_PATTERN = re.compile(r"\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)")
+LABELED_QUOTE_AMOUNT_PATTERN = re.compile(
+    r"(?:out[\s-]?the[\s-]?door|\botd\b|msrp|selling(?:\s+price)?|sale\s+price|vehicle\s+price|"
+    r"doc(?:umentation)?\s+fee|tax|title|registration|license|fees?|add[-\s]?ons?|accessor(?:y|ies)|"
+    r"discount|rebate|incentive|total)"
+    r"[^0-9$]{0,32}\$?\s*([0-9][0-9,]*(?:\.\d{1,2})?)",
+    flags=re.IGNORECASE,
+)
+AMOUNT_BEFORE_QUOTE_LABEL_PATTERN = re.compile(
+    r"\$?\s*([0-9][0-9,]*(?:\.\d{1,2})?)\s*"
+    r"(?:out[\s-]?the[\s-]?door|\botd\b|msrp|selling(?:\s+price)?|sale\s+price|"
+    r"doc(?:umentation)?\s+fee|tax|title|registration|license|fees?|add[-\s]?ons?|total)",
+    flags=re.IGNORECASE,
+)
+QUOTE_DIALOGUE_PATTERN = re.compile(
+    r"\b(?:out[\s-]?the[\s-]?door|otd|msrp|selling\s+price|sale\s+price|vehicle\s+price|"
+    r"doc(?:umentation)?\s+fee|tax|title|registration|license|fees?|add[-\s]?ons?|accessories|"
+    r"dealer[-\s]?installed|discount|rebate|incentive|total)\b",
+    flags=re.IGNORECASE,
+)
 STOP_WORDS = {"stop", "stopall", "unsubscribe", "cancel", "quit", "end"}
 HELP_WORDS = {"help", "info", "support"}
 OPT_IN_WORDS = {"start", "unstop", "join", "yes", "y", "subscribe", "quote", "quotes"}
@@ -42,6 +62,19 @@ def normalize_sms_phone(value: str | None) -> str | None:
     return f"+{digits}"
 
 
+def _money_amounts_from_text(raw_text: str) -> list[float]:
+    amounts: list[float] = []
+    for pattern in (MONEY_WITH_DOLLAR_PATTERN, LABELED_QUOTE_AMOUNT_PATTERN, AMOUNT_BEFORE_QUOTE_LABEL_PATTERN):
+        for match in pattern.finditer(raw_text):
+            try:
+                amount = float(match.group(1).replace(",", "").strip())
+            except (TypeError, ValueError):
+                continue
+            if amount not in amounts:
+                amounts.append(amount)
+    return amounts
+
+
 def parse_sms_bridge_entities(body_text: str | None) -> dict[str, Any]:
     raw_text = (body_text or "").strip()
     lowered = raw_text.lower()
@@ -54,12 +87,17 @@ def parse_sms_bridge_entities(body_text: str | None) -> dict[str, Any]:
     vin_match = VIN_PATTERN.search(raw_text.upper())
     stock_match = STOCK_PATTERN.search(raw_text.upper())
     opt_in_tokens = tokens & OPT_IN_WORDS
+    quote_terms = sorted({match.group(0).lower() for match in QUOTE_DIALOGUE_PATTERN.finditer(raw_text)})
+    money_amounts = _money_amounts_from_text(raw_text)
+    contains_quote_dialogue = bool(quote_terms and money_amounts)
 
     intent = "message"
     if tokens & STOP_WORDS:
         intent = "opt_out"
     elif tokens & HELP_WORDS:
         intent = "help"
+    elif contains_quote_dialogue:
+        intent = "quote_dialogue"
     elif opt_in_tokens:
         intent = "opt_in"
     elif email_match:
@@ -76,6 +114,9 @@ def parse_sms_bridge_entities(body_text: str | None) -> dict[str, Any]:
         "contains_help": bool(tokens & HELP_WORDS),
         "contains_opt_in": bool(opt_in_tokens),
         "opt_in_keyword": sorted(opt_in_tokens)[0] if opt_in_tokens else None,
+        "contains_quote_dialogue": contains_quote_dialogue,
+        "quote_terms": quote_terms,
+        "money_amounts": money_amounts,
     }
 
 
