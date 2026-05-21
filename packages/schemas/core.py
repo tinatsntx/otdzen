@@ -339,6 +339,131 @@ class InventoryUnitOut(BaseModel):
     last_seen_at: datetime | None = None
 
 
+class SourcingJobCreate(BaseModel):
+    radius_miles: int = Field(default=50, ge=1, le=1000)
+    sources: List[str] = Field(default_factory=lambda: ["licensed_api"])
+    max_candidates: int = Field(default=25, ge=1, le=100)
+    new_only: bool = True
+
+
+class SourcingJobOut(BaseModel):
+    sourcing_job_id: int
+    status: str
+    created_snapshots: int = 0
+
+
+class InventorySourceOut(BaseModel):
+    id: int
+    source_type: str
+    provider_name: str
+    base_url: str | None = None
+    domain: str | None = None
+    terms_review_status: str = "unknown"
+    robots_status: str = "unknown"
+
+
+class InventorySnapshotOut(BaseModel):
+    id: int
+    vehicle_request_id: int
+    dealer_id: int | None = None
+    inventory_unit_id: int | None = None
+    source_id: int
+    source_url: str
+    observed_at: datetime | None = None
+    freshness_hours: float = 0
+    year: int | None = None
+    make: str | None = None
+    model: str | None = None
+    trim: str | None = None
+    condition: str = "new"
+    vin: str | None = None
+    stock_number: str | None = None
+    msrp: float | None = None
+    advertised_price: float | None = None
+    dealer_discount: float | None = None
+    incentives_total: float | None = None
+    doc_fee: float | None = None
+    availability_status: str = "unknown"
+    exterior_color: str | None = None
+    interior_color: str | None = None
+    drivetrain: str | None = None
+    engine: str | None = None
+    transmission: str | None = None
+    extraction_confidence: float = 0
+    inventory_confidence_score: float = 0
+    conflict_flags_json: List[str] = Field(default_factory=list)
+    created_at: datetime | None = None
+
+
+class MarketGapSummaryOut(BaseModel):
+    market_comparable_set_id: int | None = None
+    comparable_count: int = 0
+    dealer_count: int = 0
+    median_advertised_price: float | None = None
+    target_price_gap: float | None = None
+    confidence_score: float = 0
+    allowed_claim_level: str = "none"
+
+
+class InventoryCandidateOut(BaseModel):
+    inventory_snapshot_id: int
+    dealer: Dict[str, Any] | None = None
+    vin: str | None = None
+    stock_number: str | None = None
+    year: int | None = None
+    make: str | None = None
+    model: str | None = None
+    trim: str | None = None
+    advertised_price: float | None = None
+    msrp: float | None = None
+    availability_status: str = "unknown"
+    freshness_hours: float = 0
+    inventory_confidence_score: float = 0
+    market_gap_summary: MarketGapSummaryOut | None = None
+    source_badge: str
+    policy_status: str = "pending"
+    can_use_for_outreach: bool = False
+
+
+class MarketComparableCreate(BaseModel):
+    radius_miles: int | None = Field(default=None, ge=1, le=1000)
+    comparables: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class MarketComparableSetOut(BaseModel):
+    market_comparable_set_id: int
+    comparable_count: int
+    dealer_count: int
+    median_advertised_price: float | None = None
+    median_msrp: float | None = None
+    median_discount_from_msrp: float | None = None
+    target_price_gap: float | None = None
+    target_discount_gap: float | None = None
+    confidence_score: float
+    allowed_claim_level: str
+
+
+class BootstrapInventoryHookRequest(BaseModel):
+    vehicle_request_id: int
+    dealer_id: int
+    inventory_snapshot_id: int
+    market_comparable_set_id: int | None = None
+    preferred_hook_type: str = "stock_specific"
+    create_conversation: bool = True
+
+
+class OutreachHookOut(BaseModel):
+    conversation_id: int | None = None
+    message_id: int | None = None
+    outreach_hook_id: int
+    policy_status: str
+    subject: str
+    body_text: str
+    hook_type: str
+    claim_level: str
+    reasons: List[str] = Field(default_factory=list)
+
+
 class RequestCoverageDealerOut(BaseModel):
     dealer: Dict[str, Any]
     within_search_area: bool

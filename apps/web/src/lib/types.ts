@@ -151,6 +151,48 @@ export interface InventoryUnitRecord {
   last_seen_at: string | null;
 }
 
+export interface MarketGapSummaryRecord {
+  market_comparable_set_id: number | null;
+  comparable_count: number;
+  dealer_count: number;
+  median_advertised_price: number | null;
+  target_price_gap: number | null;
+  confidence_score: number;
+  allowed_claim_level: string;
+}
+
+export interface InventoryCandidateRecord {
+  inventory_snapshot_id: number;
+  dealer: DealerRecord | null;
+  vin: string | null;
+  stock_number: string | null;
+  year: number | null;
+  make: string | null;
+  model: string | null;
+  trim: string | null;
+  advertised_price: number | null;
+  msrp: number | null;
+  availability_status: string;
+  freshness_hours: number;
+  inventory_confidence_score: number;
+  market_gap_summary: MarketGapSummaryRecord | null;
+  source_badge: string;
+  policy_status: string;
+  can_use_for_outreach: boolean;
+}
+
+export interface OutreachHookResponse {
+  conversation_id: number | null;
+  message_id: number | null;
+  outreach_hook_id: number;
+  policy_status: string;
+  subject: string;
+  body_text: string;
+  hook_type: string;
+  claim_level: string;
+  reasons: string[];
+}
+
 export interface RequestCoverageDealerRecord {
   dealer: DealerRecord;
   within_search_area: boolean;

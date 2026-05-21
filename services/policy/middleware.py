@@ -249,4 +249,142 @@ class PolicyService:
 
         return PolicyEvalResponse(allowed=True, severity="allow", reasons=["policy_passed"])
 
+    async def evaluate_inventory_outreach_hook(
+        self,
+        *,
+        subject: str,
+        body: str,
+        claim_level: str,
+        source_type: str | None,
+        source_terms_status: str | None,
+        source_robots_status: str | None,
+        freshness_hours: float | None,
+        buyer_authorized: bool,
+        comparable_count: int | None = None,
+        dealer_count: int | None = None,
+        market_gap_confidence: float | None = None,
+        channel: str = "email",
+    ) -> PolicyEvalResponse:
+        if not buyer_authorized:
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Inventory outreach requires an active authorized buyer request",
+                severity="block",
+                reasons=["buyer_authorization_present_required"],
+            )
+
+        normalized_source_type = (source_type or "").strip().lower()
+        normalized_claim_level = (claim_level or "none").strip().lower()
+        if normalized_source_type == "search_snippet" and normalized_claim_level != "none":
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Search snippets cannot be the sole evidence for outbound inventory claims",
+                severity="block",
+                matched_terms=["search_snippet"],
+                reasons=["search_snippet_only_claim_blocked"],
+            )
+
+        if (source_terms_status or "").strip().lower() in {"restricted", "blocked"}:
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Inventory source terms status blocks this outreach claim",
+                severity="block",
+                matched_terms=[source_terms_status or "restricted"],
+                reasons=["inventory_source_terms_blocked"],
+            )
+
+        if (source_robots_status or "").strip().lower() == "disallowed" and normalized_source_type == "dealer_vdp":
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Dealer VDP source is disallowed by robots policy",
+                severity="block",
+                matched_terms=["robots_disallowed"],
+                reasons=["no_unapproved_domain_scrape"],
+            )
+
+        max_freshness_hours = _int_env("MARKET_GAP_MAX_FRESHNESS_HOURS", 48, 1)
+        if normalized_claim_level in {"stock_vin_price", "market_gap"} and (freshness_hours is None or freshness_hours > max_freshness_hours):
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Price or market claims require fresh inventory evidence",
+                severity="block",
+                matched_terms=["stale_inventory"],
+                reasons=["no_stale_price_claims"],
+            )
+
+        if normalized_claim_level == "market_gap":
+            min_comparables = _int_env("MARKET_GAP_MIN_COMPARABLES", 5, 1)
+            min_dealers = _int_env("MARKET_GAP_MIN_DEALERS", 3, 1)
+            if (comparable_count or 0) < min_comparables:
+                return PolicyEvalResponse(
+                    allowed=False,
+                    reason="Market-gap claims require a larger comparable set",
+                    severity="block",
+                    matched_terms=["comparable_count"],
+                    reasons=["market_gap_comparable_count_too_low"],
+                )
+            if (dealer_count or 0) < min_dealers:
+                return PolicyEvalResponse(
+                    allowed=False,
+                    reason="Market-gap claims require at least three dealers",
+                    severity="block",
+                    matched_terms=["dealer_count"],
+                    reasons=["market_gap_dealer_count_too_low"],
+                )
+            if (market_gap_confidence or 0) < 0.80:
+                return PolicyEvalResponse(
+                    allowed=False,
+                    reason="Market-gap confidence is below the allowed threshold",
+                    severity="block",
+                    matched_terms=["market_gap_confidence"],
+                    reasons=["unsupported_market_gap_claim"],
+                )
+
+        forbidden_claim_patterns = (
+            r"\bdeceptive\b",
+            r"\billegal\b",
+            r"\bftc violation\b",
+            r"\bviolating (?:the )?law\b",
+            r"\bguaranteed savings\b",
+            r"\bsave \$?[0-9]",
+        )
+        combined_text = f"{subject}\n{body}"
+        matched_forbidden = [
+            match.group(0)
+            for pattern in forbidden_claim_patterns
+            for match in re.finditer(pattern, combined_text, flags=re.IGNORECASE)
+        ]
+        if matched_forbidden:
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Outbound inventory hook contains a legally unsupported or savings claim",
+                severity="block",
+                matched_terms=matched_forbidden,
+                reasons=["no_dealer_deception_accusation", "no_unverified_savings_claim"],
+            )
+
+        message_decision = await self.evaluate_outbound_message(
+            subject=subject,
+            body=body,
+            channel=channel,
+        )
+        if not message_decision.allowed:
+            return message_decision
+        return PolicyEvalResponse(
+            allowed=True,
+            severity=message_decision.severity,
+            reasons=["inventory_claim_policy_passed", *message_decision.reasons],
+            injected_disclosure=message_decision.injected_disclosure,
+        )
+
 policy_service = PolicyService()
+
+
+def _int_env(name: str, default: int, minimum: int) -> int:
+    raw_value = os.getenv(name, "").strip()
+    if not raw_value:
+        return default
+    try:
+        return max(int(raw_value), minimum)
+    except ValueError:
+        return default

@@ -337,6 +337,125 @@ class InventoryUnit(Base):
     first_seen_at = Column(DateTime, default=utc_now)
     last_seen_at = Column(DateTime, default=utc_now)
 
+
+class InventorySource(Base):
+    __tablename__ = "inventory_sources"
+    id = Column(Integer, primary_key=True, index=True)
+    source_type = Column(String, nullable=False, index=True)
+    provider_name = Column(String, nullable=False)
+    base_url = Column(String, nullable=True)
+    domain = Column(String, nullable=True, index=True)
+    terms_review_status = Column(String, nullable=False, default="unknown")
+    robots_status = Column(String, nullable=False, default="unknown")
+    rate_limit_policy_json = Column(JSON, default=dict)
+    active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class DealerDomainPolicy(Base):
+    __tablename__ = "dealer_domain_policies"
+    id = Column(Integer, primary_key=True, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
+    domain = Column(String, nullable=False, index=True)
+    terms_review_status = Column(String, nullable=False, default="unknown")
+    robots_status = Column(String, nullable=False, default="unknown")
+    allowed_ingestion_methods = Column(JSON, default=list)
+    max_requests_per_hour = Column(Integer, default=12)
+    requires_manual_terms_review = Column(Boolean, default=True)
+    notes = Column(Text, nullable=True)
+    active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class InventorySnapshot(Base):
+    __tablename__ = "inventory_snapshots"
+    id = Column(Integer, primary_key=True, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
+    inventory_unit_id = Column(Integer, ForeignKey("inventory_units.id"), nullable=True, index=True)
+    source_id = Column(Integer, ForeignKey("inventory_sources.id"), nullable=False, index=True)
+    source_url = Column(String, nullable=False)
+    observed_at = Column(DateTime, nullable=False, default=utc_now)
+    freshness_hours = Column(Float, default=0.0)
+    year = Column(Integer, nullable=True)
+    make = Column(String, nullable=True)
+    model = Column(String, nullable=True)
+    trim = Column(String, nullable=True)
+    condition = Column(String, nullable=False, default="new")
+    vin = Column(String, nullable=True, index=True)
+    stock_number = Column(String, nullable=True)
+    msrp = Column(Float, nullable=True)
+    advertised_price = Column(Float, nullable=True)
+    dealer_discount = Column(Float, nullable=True)
+    incentives_total = Column(Float, nullable=True)
+    doc_fee = Column(Float, nullable=True)
+    availability_status = Column(String, nullable=False, default="unknown")
+    exterior_color = Column(String, nullable=True)
+    interior_color = Column(String, nullable=True)
+    drivetrain = Column(String, nullable=True)
+    engine = Column(String, nullable=True)
+    transmission = Column(String, nullable=True)
+    raw_payload_json = Column(JSON, default=dict)
+    extraction_confidence = Column(Float, default=0.0)
+    inventory_confidence_score = Column(Float, default=0.0)
+    conflict_flags_json = Column(JSON, default=list)
+    created_at = Column(DateTime, default=utc_now)
+
+
+class MarketComparableSet(Base):
+    __tablename__ = "market_comparable_sets"
+    id = Column(Integer, primary_key=True, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    target_inventory_snapshot_id = Column(Integer, ForeignKey("inventory_snapshots.id"), nullable=False, index=True)
+    source_id = Column(Integer, ForeignKey("inventory_sources.id"), nullable=False, index=True)
+    computed_at = Column(DateTime, nullable=False, default=utc_now)
+    radius_miles = Column(Integer, default=50)
+    comparable_count = Column(Integer, default=0)
+    dealer_count = Column(Integer, default=0)
+    median_advertised_price = Column(Float, nullable=True)
+    median_msrp = Column(Float, nullable=True)
+    median_discount_from_msrp = Column(Float, nullable=True)
+    target_price_gap = Column(Float, nullable=True)
+    target_discount_gap = Column(Float, nullable=True)
+    normalized_gap_basis = Column(String, nullable=False, default="advertised_price")
+    confidence_score = Column(Float, default=0.0)
+    exclusion_reasons_json = Column(JSON, default=list)
+    raw_comparables_json = Column(JSON, default=list)
+    created_at = Column(DateTime, default=utc_now)
+
+
+class OutreachHook(Base):
+    __tablename__ = "outreach_hooks"
+    id = Column(Integer, primary_key=True, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=False, index=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
+    inventory_snapshot_id = Column(Integer, ForeignKey("inventory_snapshots.id"), nullable=True, index=True)
+    market_comparable_set_id = Column(Integer, ForeignKey("market_comparable_sets.id"), nullable=True, index=True)
+    hook_type = Column(String, nullable=False, default="generic_itemized_otd")
+    claim_level = Column(String, nullable=False, default="none")
+    subject = Column(String, nullable=False)
+    body_text = Column(Text, nullable=False)
+    evidence_json = Column(JSON, default=dict)
+    policy_decision_id = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="draft")
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class SourcingJob(Base):
+    __tablename__ = "sourcing_jobs"
+    id = Column(Integer, primary_key=True, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    status = Column(String, nullable=False, default="queued", index=True)
+    source_plan_json = Column(JSON, default=dict)
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    error_message = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+
 class Conversation(Base):
     __tablename__ = "conversations"
     id = Column(Integer, primary_key=True, index=True)

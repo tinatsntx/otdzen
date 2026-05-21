@@ -47,16 +47,22 @@ from packages.db.models import (
     DealerEventTag,
     Dealer,
     DealerContactPoint,
+    DealerDomainPolicy,
     EmailDeliveryEvent,
     FeeLine,
+    InventorySnapshot,
+    InventorySource,
     InventoryUnit,
     MaskedNumberBinding,
+    MarketComparableSet,
     Message,
     MessageAttachment,
     OperatorUser,
+    OutreachHook,
     Quote,
     RouteStrategy,
     SmsBridgeState,
+    SourcingJob,
     VehicleRequest,
     VoiceCallAttempt,
     WebchatTranscript,
@@ -67,9 +73,14 @@ from packages.schemas.core import (
     BuyerLoginRequest,
     BuyerPasswordResetRequest,
     BuyerRegisterRequest,
+    BootstrapInventoryHookRequest,
     ClosingAuditOut,
     ContactDiscoveryRunRequest,
+    InventoryCandidateOut,
+    MarketComparableCreate,
+    MarketComparableSetOut,
     MaskedNumberAllocateRequest,
+    OutreachHookOut,
     PublicQuoteAuditOut,
     RouteStrategySelectRequest,
     ComputeTargetPriceRequest,
@@ -85,6 +96,8 @@ from packages.schemas.core import (
     VehicleCatalogOptionsOut,
     VehiclePricingGuidanceOut,
     VehicleRequestCreate,
+    SourcingJobCreate,
+    SourcingJobOut,
     WebformPrepareRequest,
     WebformRecipeCreate,
     WebformSubmitRequest,
@@ -140,6 +153,7 @@ from services.ingest.quote_review import (
     message_needs_clarification,
     request_vehicle_label,
 )
+from services.inventory.sourcing import inventory_sourcing_service
 from services.messaging.adapter import email_adapter
 from services.messaging.dealer_tags import (
     dealer_tag_definition,
@@ -216,6 +230,7 @@ from services.messaging.templates import (
     render_clarification_request,
     render_initial_quote_request,
 )
+from services.messaging.inventory_hooks import generate_inventory_outreach_hook
 from services.messaging.webchat_discovery import (
     evaluate_email_trust,
     increment_metric,
@@ -270,6 +285,7 @@ from services.pricing.intelligence import (
     resolve_msrp_payload,
     resolve_vehicle_payload,
 )
+from services.pricing.market_gap import compute_market_comparable_set
 from services.pricing.intake_guidance import intake_pricing_guidance_service
 from services.pricing.money import cents_to_float
 
@@ -805,6 +821,51 @@ def serialize_inventory_unit(unit: InventoryUnit) -> dict[str, Any]:
     if serialized.get("source_metadata") is None:
         serialized["source_metadata"] = {}
     return serialized
+
+
+async def load_inventory_source(db: AsyncSession, source_id: int | None) -> InventorySource | None:
+    if source_id is None:
+        return None
+    return await db.get(InventorySource, source_id)
+
+
+def serialize_market_comparable_set(
+    comparable_set: MarketComparableSet,
+    *,
+    allowed_claim_level: str,
+) -> dict[str, Any]:
+    return {
+        "market_comparable_set_id": comparable_set.id,
+        "comparable_count": comparable_set.comparable_count,
+        "dealer_count": comparable_set.dealer_count,
+        "median_advertised_price": comparable_set.median_advertised_price,
+        "median_msrp": comparable_set.median_msrp,
+        "median_discount_from_msrp": comparable_set.median_discount_from_msrp,
+        "target_price_gap": comparable_set.target_price_gap,
+        "target_discount_gap": comparable_set.target_discount_gap,
+        "confidence_score": comparable_set.confidence_score,
+        "allowed_claim_level": allowed_claim_level,
+    }
+
+
+def serialize_outreach_hook_response(
+    hook: OutreachHook,
+    *,
+    policy_status: str,
+    reasons: list[str] | None = None,
+    message_id: int | None = None,
+) -> dict[str, Any]:
+    return {
+        "conversation_id": hook.conversation_id,
+        "message_id": message_id,
+        "outreach_hook_id": hook.id,
+        "policy_status": policy_status,
+        "subject": hook.subject,
+        "body_text": hook.body_text,
+        "hook_type": hook.hook_type,
+        "claim_level": hook.claim_level,
+        "reasons": reasons or [],
+    }
 
 
 async def persist_blob_artifact(
@@ -4521,6 +4582,393 @@ async def get_request_coverage(
     vehicle_request = await ensure_request_access(db, request, request_id)
     payload = await build_request_coverage_payload(db, vehicle_request)
     return RequestCoverageOut.model_validate(payload)
+
+
+@app.post("/api/vehicle-requests/{request_id}/sourcing-jobs")
+async def create_request_sourcing_job(
+    request_id: int,
+    req: SourcingJobCreate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> SourcingJobOut:
+    vehicle_request = await ensure_request_access(db, request, request_id)
+    if not req.new_only:
+        raise HTTPException(status_code=400, detail="Only new-vehicle sourcing is supported")
+    source_plan = {
+        "radius_miles": req.radius_miles,
+        "sources": req.sources,
+        "max_candidates": req.max_candidates,
+        "new_only": req.new_only,
+    }
+    job = SourcingJob(
+        vehicle_request_id=vehicle_request.id,
+        status="queued",
+        source_plan_json=source_plan,
+    )
+    db.add(job)
+    await db.flush()
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="inventory.source_checked",
+        entity_type="vehicle_request",
+        entity_id=str(vehicle_request.id),
+        payload={"sourcing_job_id": job.id, "source_plan": source_plan},
+    )
+
+    try:
+        snapshots = await inventory_sourcing_service.run_sourcing_job(
+            db,
+            job=job,
+            vehicle_request=vehicle_request,
+        )
+    except Exception as exc:
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="inventory.sourcing_failed",
+            entity_type="sourcing_job",
+            entity_id=str(job.id),
+            payload={"vehicle_request_id": vehicle_request.id, "error": str(exc)[:300]},
+        )
+        await db.commit()
+        raise HTTPException(status_code=500, detail="Inventory sourcing failed") from exc
+
+    for snapshot in snapshots:
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="inventory.snapshot_created",
+            entity_type="inventory_snapshot",
+            entity_id=str(snapshot.id),
+            payload={
+                "vehicle_request_id": vehicle_request.id,
+                "dealer_id": snapshot.dealer_id,
+                "source_id": snapshot.source_id,
+                "vin": snapshot.vin,
+                "stock_number": snapshot.stock_number,
+                "inventory_confidence_score": snapshot.inventory_confidence_score,
+            },
+        )
+        if snapshot.vin:
+            await record_request_audit_event(
+                db,
+                request,
+                event_type="inventory.vin_validated",
+                entity_type="inventory_snapshot",
+                entity_id=str(snapshot.id),
+                payload={
+                    "vehicle_request_id": vehicle_request.id,
+                    "vin": snapshot.vin,
+                    "conflict_flags": snapshot.conflict_flags_json or [],
+                },
+            )
+    await db.commit()
+    return SourcingJobOut(sourcing_job_id=job.id, status=job.status, created_snapshots=len(snapshots))
+
+
+@app.get("/api/vehicle-requests/{request_id}/inventory-candidates")
+async def list_request_inventory_candidates(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> list[InventoryCandidateOut]:
+    await ensure_request_access(db, request, request_id)
+    candidates = await inventory_sourcing_service.list_candidates(db, vehicle_request_id=request_id)
+    return [InventoryCandidateOut.model_validate(candidate) for candidate in candidates]
+
+
+@app.post("/api/inventory-snapshots/{snapshot_id}/market-comparables")
+async def create_inventory_market_comparables(
+    snapshot_id: int,
+    request: Request,
+    req: MarketComparableCreate | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> MarketComparableSetOut:
+    snapshot = await db.get(InventorySnapshot, snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Inventory snapshot not found")
+    vehicle_request = await ensure_request_access(db, request, snapshot.vehicle_request_id)
+    payload = req or MarketComparableCreate()
+    comparable_set, allowed_claim_level = await compute_market_comparable_set(
+        db,
+        target_snapshot=snapshot,
+        radius_miles=payload.radius_miles or vehicle_request.radius_miles or 50,
+        explicit_comparables=payload.comparables or None,
+    )
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="market.comparables_computed",
+        entity_type="market_comparable_set",
+        entity_id=str(comparable_set.id),
+        payload={
+            "vehicle_request_id": snapshot.vehicle_request_id,
+            "target_inventory_snapshot_id": snapshot.id,
+            "comparable_count": comparable_set.comparable_count,
+            "dealer_count": comparable_set.dealer_count,
+            "confidence_score": comparable_set.confidence_score,
+            "allowed_claim_level": allowed_claim_level,
+        },
+    )
+    await db.commit()
+    return MarketComparableSetOut.model_validate(
+        serialize_market_comparable_set(comparable_set, allowed_claim_level=allowed_claim_level)
+    )
+
+
+@app.post("/api/conversations/bootstrap-with-inventory-hook")
+async def bootstrap_conversation_with_inventory_hook(
+    req: BootstrapInventoryHookRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> OutreachHookOut:
+    vehicle_request = await ensure_request_access(db, request, req.vehicle_request_id)
+    dealer = await db.get(Dealer, req.dealer_id)
+    if dealer is None:
+        raise HTTPException(status_code=404, detail="Dealer not found")
+    snapshot = await db.get(InventorySnapshot, req.inventory_snapshot_id)
+    if snapshot is None or snapshot.vehicle_request_id != vehicle_request.id:
+        raise HTTPException(status_code=404, detail="Inventory snapshot not found")
+    if snapshot.dealer_id is not None and snapshot.dealer_id != dealer.id:
+        raise HTTPException(status_code=400, detail="Inventory snapshot does not belong to this dealer")
+    source = await load_inventory_source(db, snapshot.source_id)
+    comparable_set = None
+    if req.market_comparable_set_id is not None:
+        comparable_set = await db.get(MarketComparableSet, req.market_comparable_set_id)
+        if comparable_set is None or comparable_set.target_inventory_snapshot_id != snapshot.id:
+            raise HTTPException(status_code=404, detail="Market comparable set not found")
+
+    generated = generate_inventory_outreach_hook(
+        vehicle_request=vehicle_request,
+        dealer=dealer,
+        snapshot=snapshot,
+        source=source,
+        market_comparable_set=comparable_set,
+        preferred_hook_type=req.preferred_hook_type,
+    )
+    decision = await policy_service.evaluate_inventory_outreach_hook(
+        subject=generated.subject,
+        body=generated.body_text,
+        claim_level=generated.claim_level,
+        source_type=source.source_type if source is not None else None,
+        source_terms_status=source.terms_review_status if source is not None else None,
+        source_robots_status=source.robots_status if source is not None else None,
+        freshness_hours=snapshot.freshness_hours,
+        buyer_authorized=vehicle_request.buyer_id is not None and vehicle_request.status != RequestStatus.ABANDONED,
+        comparable_count=comparable_set.comparable_count if comparable_set is not None else None,
+        dealer_count=comparable_set.dealer_count if comparable_set is not None else None,
+        market_gap_confidence=comparable_set.confidence_score if comparable_set is not None else None,
+        channel=ConversationChannel.EMAIL.value,
+    )
+    body_text = generated.body_text
+    if decision.injected_disclosure:
+        body_text = ensure_disclosure(body_text)
+
+    hook = OutreachHook(
+        vehicle_request_id=vehicle_request.id,
+        dealer_id=dealer.id,
+        inventory_snapshot_id=snapshot.id,
+        market_comparable_set_id=comparable_set.id if comparable_set is not None else None,
+        hook_type=generated.hook_type,
+        claim_level=generated.claim_level,
+        subject=generated.subject,
+        body_text=body_text,
+        evidence_json=generated.evidence,
+        policy_decision_id="inventory_claim_policy",
+        status="approved" if decision.allowed else "blocked",
+    )
+    db.add(hook)
+    await db.flush()
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="outreach.hook_generated",
+        entity_type="outreach_hook",
+        entity_id=str(hook.id),
+        payload={
+            "vehicle_request_id": vehicle_request.id,
+            "dealer_id": dealer.id,
+            "inventory_snapshot_id": snapshot.id,
+            "hook_type": hook.hook_type,
+            "claim_level": hook.claim_level,
+        },
+    )
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="outreach.claim_policy_checked",
+        entity_type="outreach_hook",
+        entity_id=str(hook.id),
+        payload={
+            "allowed": decision.allowed,
+            "severity": decision.severity,
+            "reasons": decision.reasons,
+            "matched_terms": decision.matched_terms,
+        },
+    )
+    if not decision.allowed:
+        await db.commit()
+        return OutreachHookOut.model_validate(
+            serialize_outreach_hook_response(
+                hook,
+                policy_status="blocked",
+                reasons=decision.reasons or ([decision.reason] if decision.reason else []),
+            )
+        )
+
+    message_id = None
+    if req.create_conversation:
+        normalized_email = (dealer.contact_email or "").strip().lower()
+        if not normalized_email:
+            raise HTTPException(status_code=400, detail="Dealer contact email is not configured")
+        conversation, message, created_draft = await create_inventory_hook_conversation_draft(
+            db,
+            vehicle_request=vehicle_request,
+            dealer=dealer,
+            dealer_email=normalized_email,
+            hook=hook,
+        )
+        hook.conversation_id = conversation.id
+        message_id = message.id
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="outreach.hook_drafted",
+            entity_type="outreach_hook",
+            entity_id=str(hook.id),
+            payload={
+                "vehicle_request_id": vehicle_request.id,
+                "dealer_id": dealer.id,
+                "conversation_id": conversation.id,
+                "message_id": message.id,
+                "created_draft": created_draft,
+            },
+        )
+    await db.commit()
+    return OutreachHookOut.model_validate(
+        serialize_outreach_hook_response(
+            hook,
+            policy_status="approved",
+            reasons=decision.reasons,
+            message_id=message_id,
+        )
+    )
+
+
+async def create_inventory_hook_conversation_draft(
+    db: AsyncSession,
+    *,
+    vehicle_request: VehicleRequest,
+    dealer: Dealer,
+    dealer_email: str,
+    hook: OutreachHook,
+) -> tuple[Conversation, Message, bool]:
+    existing_result = await db.execute(
+        select(Conversation)
+        .where(
+            Conversation.vehicle_request_id == vehicle_request.id,
+            Conversation.dealer_id == dealer.id,
+        )
+        .order_by(Conversation.id.asc())
+    )
+    conversations = existing_result.scalars().all()
+    conversation = conversations[-1] if conversations else None
+    if conversation is None:
+        conversation = Conversation(
+            buyer_id=vehicle_request.buyer_id,
+            dealer_id=dealer.id,
+            vehicle_request_id=vehicle_request.id,
+            channel=ConversationChannel.EMAIL,
+            state=ConversationState.DRAFTING,
+            subject_line=hook.subject,
+            thread_token=f"request-{vehicle_request.id}-dealer-{dealer.id}",
+            external_thread_key=f"request-{vehicle_request.id}-dealer-{dealer.id}",
+            dealer_email=dealer_email,
+            last_message_at=utc_now(),
+            disclosure_version=OUTBOUND_TEMPLATE_VERSION,
+            policy_snapshot_id="inventory-hook-v1",
+        )
+        db.add(conversation)
+        await db.flush()
+    else:
+        conversation.channel = ConversationChannel.EMAIL
+        conversation.state = ConversationState.DRAFTING
+        conversation.subject_line = hook.subject
+        conversation.dealer_email = dealer_email
+        conversation.last_message_at = utc_now()
+        conversation.disclosure_version = conversation.disclosure_version or OUTBOUND_TEMPLATE_VERSION
+        conversation.policy_snapshot_id = conversation.policy_snapshot_id or "inventory-hook-v1"
+
+    pending_result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.direction == MessageDirection.OUTBOUND,
+            Message.channel == ConversationChannel.EMAIL,
+            Message.sent_at.is_(None),
+            Message.delivery_status.in_(["draft", "send_failed"]),
+        )
+        .order_by(Message.id.asc())
+    )
+    for pending in pending_result.scalars().all():
+        raw_payload = pending.raw_payload if isinstance(pending.raw_payload, dict) else {}
+        if (
+            raw_payload.get("inventory_snapshot_id") == hook.inventory_snapshot_id
+            and raw_payload.get("hook_type") == hook.hook_type
+        ):
+            pending.subject = hook.subject
+            pending.body_text = hook.body_text
+            pending.body_html = render_freeform_html_fallback(
+                subject=hook.subject,
+                body_text=hook.body_text,
+                chrome_variant="initial",
+            )
+            pending.raw_payload = {
+                **raw_payload,
+                "inventory_hook_id": hook.id,
+                "inventory_snapshot_id": hook.inventory_snapshot_id,
+                "market_comparable_set_id": hook.market_comparable_set_id,
+                "hook_type": hook.hook_type,
+                "claim_level": hook.claim_level,
+                "evidence": hook.evidence_json or {},
+            }
+            pending.policy_status = "approved"
+            pending.delivery_status = "draft"
+            return conversation, pending, False
+
+    message = Message(
+        conversation_id=conversation.id,
+        provider="sendgrid",
+        direction=MessageDirection.OUTBOUND,
+        channel=ConversationChannel.EMAIL,
+        subject=hook.subject,
+        body_text=hook.body_text,
+        body_html=render_freeform_html_fallback(
+            subject=hook.subject,
+            body_text=hook.body_text,
+            chrome_variant="initial",
+        ),
+        to_address=dealer_email,
+        raw_payload={
+            "render": {
+                "template_name": "dealer_inventory_hook",
+                "template_version": "inventory-hook-v1",
+            },
+            "inventory_hook_id": hook.id,
+            "inventory_snapshot_id": hook.inventory_snapshot_id,
+            "market_comparable_set_id": hook.market_comparable_set_id,
+            "hook_type": hook.hook_type,
+            "claim_level": hook.claim_level,
+            "evidence": hook.evidence_json or {},
+        },
+        delivery_status="draft",
+        parse_status="not_applicable",
+        policy_status="approved",
+    )
+    db.add(message)
+    await db.flush()
+    return conversation, message, True
 
 
 @app.get("/api/vehicle-requests/{request_id}/conversations")

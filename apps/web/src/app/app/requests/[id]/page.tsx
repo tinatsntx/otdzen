@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
-import { ArrowLeft, CarFront, ChevronDown, FileStack, Fingerprint, MessagesSquare, PhoneCall, Scale, ShieldCheck } from "lucide-react";
+import { ArrowLeft, BadgeDollarSign, CarFront, ChevronDown, FileStack, Fingerprint, MessagesSquare, PhoneCall, Scale, ShieldCheck } from "lucide-react";
 import ArchiveRequestAction from "@/components/ArchiveRequestAction";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
 import ClosingAuditPanel from "@/components/ClosingAuditPanel";
 import ContactDiscoveryAction from "@/components/ContactDiscoveryAction";
+import InventoryHookActions from "@/components/InventoryHookActions";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import MessageReprocessAction from "@/components/MessageReprocessAction";
 import RequestBootstrapAction from "@/components/RequestBootstrapAction";
@@ -20,6 +21,7 @@ import type {
   CompareBoardRow,
   ConversationRecord,
   ConversationVoiceAttemptRecord,
+  InventoryCandidateRecord,
   MessagingHealthRecord,
   RequestCoverageDealerRecord,
   RequestCoverageRecord,
@@ -94,6 +96,15 @@ async function getRequestCoverage(id: string) {
   }
 }
 
+async function getRequestInventoryCandidates(id: string) {
+  try {
+    return (await fetchApiJson<InventoryCandidateRecord[]>(`/api/vehicle-requests/${id}/inventory-candidates`)) ?? [];
+  } catch (error) {
+    console.error("Failed to fetch inventory candidates:", error);
+    return [];
+  }
+}
+
 async function getRequestActivity(id: string) {
   try {
     return (await fetchApiJson<AuditEventRecord[]>(`/api/vehicle-requests/${id}/activity`)) ?? [];
@@ -127,7 +138,7 @@ export default async function RequestDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [request, conversations, artifacts, compareTable, strategy, pricePlan, coverage, activity, messagingHealth, closingAudits] = await Promise.all([
+  const [request, conversations, artifacts, compareTable, strategy, pricePlan, coverage, inventoryCandidates, activity, messagingHealth, closingAudits] = await Promise.all([
     getRequestDetail(id),
     getRequestConversations(id),
     getRequestArtifacts(id),
@@ -135,6 +146,7 @@ export default async function RequestDetailPage({
     getStrategy(id),
     getRequestPricePlan(id),
     getRequestCoverage(id),
+    getRequestInventoryCandidates(id),
     getRequestActivity(id),
     getMessagingHealth(),
     getClosingAudits(id),
@@ -178,6 +190,9 @@ export default async function RequestDetailPage({
   const hiddenArtifactCount = artifacts.length - visibleArtifacts.length;
   const visibleCoverageDealers = (coverage?.dealers ?? []).filter((entry) => !isInternalDealerRecord(entry.dealer));
   const hiddenCoverageDealerCount = coverage ? coverage.dealers.length - visibleCoverageDealers.length : 0;
+  const visibleInventoryCandidates = inventoryCandidates.filter((candidate) => !candidate.dealer || !isInternalDealerRecord(candidate.dealer));
+  const highConfidenceInventoryCandidates = visibleInventoryCandidates.filter((candidate) => candidate.inventory_confidence_score >= 0.8).length;
+  const outreachReadyInventoryCandidates = visibleInventoryCandidates.filter((candidate) => candidate.can_use_for_outreach).length;
   const duplicateConversationNames = duplicateConversationNameSet(visibleConversations);
   const visibleCoverageDirectEmailReady = visibleCoverageDealers.filter((entry) => entry.contact_email_available).length;
   const visibleCoveragePreferredMarket = visibleCoverageDealers.filter((entry) => entry.within_search_area).length;
@@ -433,6 +448,100 @@ export default async function RequestDetailPage({
 
       <div className="grid grid-cols-1 gap-8 xl:grid-cols-[1.65fr_0.95fr]">
         <div className="space-y-8">
+          <section
+            id="sourcing-tab"
+            className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6"
+          >
+            <div className="mb-5 flex items-center gap-3">
+              <div className="rounded-2xl bg-[#f3f6f9] p-3 text-[var(--brand-slate)]">
+                <BadgeDollarSign className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-xl font-semibold text-[var(--brand-navy)] sm:text-2xl">Sourcing</h2>
+                <p className="text-sm text-[var(--brand-slate)]">
+                  Stock-level inventory candidates and first-contact hook status.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-3">
+              <Metric label="Candidates" value={visibleInventoryCandidates.length.toString()} />
+              <Metric label="High confidence" value={highConfidenceInventoryCandidates.toString()} />
+              <Metric label="Outreach ready" value={outreachReadyInventoryCandidates.toString()} />
+            </div>
+
+            {visibleInventoryCandidates.length === 0 ? (
+              <div className="mt-4 rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-6 text-sm text-[#7a8697]">
+                No stock-level candidates are stored yet. Restart sourcing to run the licensed-provider inventory pass.
+              </div>
+            ) : (
+              <div className="mt-4 grid gap-3">
+                {visibleInventoryCandidates.map((candidate) => (
+                  <article key={candidate.inventory_snapshot_id} className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+                    <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                      <div>
+                        <p className="text-sm font-semibold text-[var(--brand-navy)]">
+                          {candidate.dealer?.rooftop_name ?? "Dealer pending"}
+                        </p>
+                        <p className="mt-1 text-xs text-[var(--brand-slate)]">
+                          {candidate.dealer ? `${candidate.dealer.city}, ${candidate.dealer.state}` : "Dealer record not linked"}
+                        </p>
+                        <p className="mt-2 text-base font-semibold text-[var(--brand-navy)]">
+                          {formatInventoryCandidateTitle(candidate)}
+                        </p>
+                        <p className="mt-1 text-xs text-[var(--brand-slate)]">
+                          {candidate.vin ? `VIN ${candidate.vin}` : "VIN not shown"}
+                          {candidate.stock_number ? ` | Stock ${candidate.stock_number}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2 md:justify-end">
+                        <span className={confidenceBadgeClassName(candidate.inventory_confidence_score)}>
+                          {confidenceLabel(candidate.inventory_confidence_score)}
+                        </span>
+                        <span className={freshnessBadgeClassName(candidate.freshness_hours)}>
+                          {freshnessLabel(candidate.freshness_hours)}
+                        </span>
+                        <span className="rounded-full border border-[var(--border-soft)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--brand-slate)]">
+                          {candidate.source_badge}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 grid gap-3 md:grid-cols-4">
+                      <Metric label="Advertised" value={formatMoney(candidate.advertised_price)} />
+                      <Metric label="MSRP" value={formatMoney(candidate.msrp)} />
+                      <Metric label="Availability" value={formatMachineLabel(candidate.availability_status)} />
+                      <Metric label="Policy" value={formatMachineLabel(candidate.policy_status)} />
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                      {candidate.market_gap_summary ? (
+                        <span className={marketGapBadgeClassName(candidate.market_gap_summary.allowed_claim_level)}>
+                          Market gap {candidate.market_gap_summary.allowed_claim_level === "market_gap" ? "allowed" : "blocked"} | {candidate.market_gap_summary.comparable_count} comps / {candidate.market_gap_summary.dealer_count} dealers
+                        </span>
+                      ) : (
+                        <span className="rounded-full border border-[var(--border-soft)] bg-white px-2.5 py-1 font-medium text-[var(--brand-slate)]">
+                          Market gap not computed
+                        </span>
+                      )}
+                      {candidate.market_gap_summary?.target_price_gap !== null && candidate.market_gap_summary?.target_price_gap !== undefined ? (
+                        <span className="rounded-full border border-[var(--border-soft)] bg-white px-2.5 py-1 font-medium text-[var(--brand-slate)]">
+                          Target gap {formatMoney(candidate.market_gap_summary.target_price_gap)}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <InventoryHookActions
+                      requestId={request.id}
+                      dealerId={candidate.dealer?.id ?? null}
+                      candidate={candidate}
+                    />
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
           <section
             id="compare-board"
             className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6"
@@ -1786,6 +1895,63 @@ function formatRequestList(values: string[] | null | undefined) {
 function formatVehicleRequestLabel(request: VehicleRequestSummary) {
   const trim = formatTrimLabel(request.model, request.trim);
   return [request.year_range ?? "New", request.make, request.model, trim].filter(Boolean).join(" ");
+}
+
+function formatInventoryCandidateTitle(candidate: InventoryCandidateRecord) {
+  return [candidate.year ?? "New", candidate.make, candidate.model, candidate.trim].filter(Boolean).join(" ");
+}
+
+function confidenceLabel(score: number) {
+  if (score >= 0.8) {
+    return "High confidence";
+  }
+  if (score >= 0.6) {
+    return "Medium confidence";
+  }
+  return "Low confidence";
+}
+
+function confidenceBadgeClassName(score: number) {
+  const base = "rounded-full border px-2.5 py-1 text-xs font-medium";
+  if (score >= 0.8) {
+    return `${base} border-emerald-200 bg-emerald-50 text-emerald-700`;
+  }
+  if (score >= 0.6) {
+    return `${base} border-amber-200 bg-amber-50 text-amber-700`;
+  }
+  return `${base} border-rose-200 bg-rose-50 text-rose-700`;
+}
+
+function freshnessLabel(hours: number) {
+  if (hours <= 1) {
+    return "Fresh now";
+  }
+  if (hours <= 48) {
+    return `${Math.round(hours)}h fresh`;
+  }
+  if (hours <= 168) {
+    return "Confirm price";
+  }
+  return "Stale";
+}
+
+function freshnessBadgeClassName(hours: number) {
+  const base = "rounded-full border px-2.5 py-1 text-xs font-medium";
+  if (hours <= 48) {
+    return `${base} border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
+  }
+  if (hours <= 168) {
+    return `${base} border-amber-200 bg-amber-50 text-amber-700`;
+  }
+  return `${base} border-rose-200 bg-rose-50 text-rose-700`;
+}
+
+function marketGapBadgeClassName(claimLevel: string) {
+  const base = "rounded-full border px-2.5 py-1 font-medium";
+  if (claimLevel === "market_gap") {
+    return `${base} border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
+  }
+  return `${base} border-[var(--border-soft)] bg-white text-[var(--brand-slate)]`;
 }
 
 function formatTrimLabel(model: string, trim: string) {
