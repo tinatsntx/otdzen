@@ -15,6 +15,8 @@ PRO_TIER = "pro"
 CONCIERGE_TIER = "concierge"
 
 
+# Keep these as operational entitlement buckets for existing buyer records.
+# Public founding launch package copy lives in packages/core/launch_pricing.json.
 @dataclass(frozen=True)
 class MembershipPlan:
     tier: str

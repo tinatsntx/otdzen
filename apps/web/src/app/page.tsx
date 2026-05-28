@@ -16,6 +16,7 @@ import { JsonLd } from "@/components/JsonLd";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
 import { getFeaturedArticles } from "@/lib/articles";
+import { launchPricing, publicLaunchPricingPackages } from "@/lib/launch-pricing";
 import { buildPageMetadata } from "@/lib/seo";
 import { buildSoftwareApplicationJsonLd } from "@/lib/structured-data";
 import {
@@ -84,42 +85,6 @@ const trustModules = [
   {
     title: "Audit trail and quote evidence",
     body: "Messages, pricing changes, and approvals remain attributable and reviewable instead of disappearing into a chatbot transcript.",
-  },
-];
-
-const pricingTiers = [
-  {
-    name: "Free quote audit",
-    detail: "Paste or upload a written quote and get the clean OTD teardown before you create an account.",
-    price: "$0",
-    included: [
-      "Public quote paste and upload",
-      "Clean OTD vs quoted OTD",
-      "Fee, add-on, and confidence flags",
-      "Copyable written reply",
-    ],
-  },
-  {
-    name: "Buyer workspace",
-    detail: "Structured comparison and approval-gated buyer control once the quote is worth chasing.",
-    price: "$19/month",
-    included: [
-      "Protected buyer workspace",
-      "Structured dealer threads and compare board",
-      "Approval queue for money, credit, identity, and paperwork",
-      "Signed-in quote and closing review",
-    ],
-  },
-  {
-    name: "Autopilot Buy",
-    detail: "Website-first outreach plus structured digital negotiation without crossing buyer approval boundaries.",
-    price: "$299 / vehicle",
-    included: [
-      "Dealer sourcing and outreach",
-      "AI-led written negotiation",
-      "Buyer-controlled approval wall",
-      "One-vehicle execution fee",
-    ],
   },
 ];
 
@@ -407,17 +372,27 @@ export default async function LandingPage() {
         <section id="pricing" className="mx-auto max-w-[80rem] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
           <SectionHeader
             eyebrow="Pricing"
-            title="Start with a free audit. Decide on the paid workflow after the quote is worth chasing."
-            description="Each tier is buyer-paid and dealer-independent. Paid plans keep money, credit, identity, title, and signature steps behind explicit buyer approval."
+            title="Start free. Pay once only if this car is worth chasing."
+            description={`${launchPricing.headline} ${launchPricing.subheadline} Every package is buyer-paid, dealer-independent, and guarded by explicit buyer approvals.`}
           />
-          <div className="mt-10 grid gap-5 lg:grid-cols-3">
-            {pricingTiers.map((tier, index) => (
-              <Surface key={tier.name} tone={index === 1 ? "accent" : "default"} padding="lg">
+          <div className="mt-6 flex flex-wrap gap-2">
+            {launchPricing.assurances.map((assurance) => (
+              <StatusChip key={assurance} tone="info">
+                {assurance}
+              </StatusChip>
+            ))}
+          </div>
+          <div className="mt-10 grid gap-5 lg:grid-cols-4">
+            {publicLaunchPricingPackages.map((tier) => (
+              <Surface key={tier.id} tone={tier.is_primary ? "accent" : "default"} padding="lg">
                 <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
                   {tier.name}
                 </p>
-                <p className="mt-4 text-3xl font-semibold text-[var(--brand-navy)]">{tier.price}</p>
-                <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)]">{tier.detail}</p>
+                <p className="mt-4 text-3xl font-semibold text-[var(--brand-navy)]">{tier.price_label}</p>
+                <p className="mt-2 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
+                  {tier.billing_label}
+                </p>
+                <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)]">{tier.short_description}</p>
                 <ul className="mt-5 space-y-2 text-sm leading-7 text-[var(--brand-slate)]">
                   {tier.included.map((item) => (
                     <li key={item} className="rounded-[1rem] border border-[var(--border-soft)] bg-white/70 px-3 py-2">
@@ -428,6 +403,10 @@ export default async function LandingPage() {
               </Surface>
             ))}
           </div>
+          <p className="mt-6 max-w-3xl text-sm leading-7 text-[var(--brand-slate)]">
+            Complex lease, trade-payoff, extra-paperwork, or larger-dealer-set work is reserved
+            for a later optional add-on. Pricing v0 does not add checkout or payment-provider code.
+          </p>
         </section>
       </main>
 

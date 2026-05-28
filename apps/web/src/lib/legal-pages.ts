@@ -52,7 +52,7 @@ This may include:
 - vehicle preferences, target out-the-door price, financing mode, trade-in details you choose to provide, deal-breakers, and other request information;
 - communications you send to us or through the service;
 - support inquiries, survey responses, or feedback;
-- billing or subscription details you provide through checkout or account management interfaces; and
+- billing details you provide through checkout or account management interfaces; and
 - any other information you choose to submit.
 
 B. Uploaded documents and files
@@ -108,7 +108,7 @@ We use information for the following purposes:
 - to manage, log, route, and document communications related to active vehicle quote requests;
 - to enforce buyer approval gates around deposits, financing applications, identity release, title actions, contract steps, and signatures;
 - to provide support, respond to questions, and communicate with you;
-- to process billing, subscriptions, cancellations, and refunds;
+- to process billing, one-time purchases, cancellations, and refunds;
 - to monitor security, detect abuse, prevent fraud, and enforce our Terms and Conditions;
 - to perform analytics, debugging, quality assurance, and product improvement;
 - to create audit trails, maintain business records, and support compliance obligations; and
@@ -327,22 +327,20 @@ If you authorize OTDZEN to assist with an active request, OTDZEN may facilitate 
 
 6. Fees, Billing, Cancellations, and Refunds
 
-Certain OTDZEN features may require payment, subscription enrollment, per-request fees, or other charges. Pricing, billing cadence, and any service-specific terms will be disclosed at checkout, on the order page, or in the product interface at the time of purchase.
+Certain OTDZEN features may require payment, one-time workflow fees, per-vehicle fees, or other charges. Current founding launch packages are intended to be one-time offers for a specific vehicle workflow, and no subscription is required unless a separate offer clearly says otherwise. Pricing, billing cadence, and any service-specific terms will be disclosed at checkout, on the order page, or in the product interface at the time of purchase.
 
 By purchasing paid features, you authorize OTDZEN and its payment processors to charge the amounts you agree to pay, plus applicable taxes and fees.
 
 Unless otherwise required by law or expressly stated on the order page:
-- subscriptions automatically renew until canceled;
-- subscriptions may be canceled at any time and remain active through the end of the paid billing period;
-- subscription fees are generally non-refundable once billed, except where required by law or where OTDZEN expressly grants a refund or service credit;
 - per-vehicle or one-time workflow fees are refundable before OTDZEN materially begins work on the specific paid request;
 - once material work begins on a per-vehicle workflow, those fees are generally non-refundable; and
 - billing errors, duplicate charges, or service-side technical failures may be reviewed for a full or partial refund or service credit at OTDZEN's discretion.
 
+If OTDZEN later offers a recurring subscription, the applicable order page will state the renewal cadence, cancellation terms, and refund rules before purchase.
+
 Refund Policy
 
 Unless a different offer, order page, or plan term says otherwise, the following refund rules apply:
-- monthly or recurring subscriptions may be canceled at any time, but cancellation takes effect at the end of the current billing period and previously charged subscription fees are not prorated or refunded unless required by law or expressly granted by OTDZEN;
 - a one-time or per-vehicle service fee is fully refundable if you cancel before OTDZEN materially begins work on the specific paid request;
 - for refund purposes, material work begins when OTDZEN starts dealer outreach, sends request-specific communications, performs request-specific quote analysis, or otherwise begins the paid negotiation workflow for that request;
 - if you cancel after material work has begun, the applicable one-time or per-vehicle fee is generally non-refundable;

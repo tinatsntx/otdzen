@@ -1,4 +1,5 @@
 import type { Article, ArticleFaqItem, ArticleSummary } from "@/lib/articles";
+import { publicLaunchPricingPackages } from "@/lib/launch-pricing";
 import { absoluteUrl, DEFAULT_OG_IMAGE_PATH, SITE_NAME, SITE_URL, SUPPORT_EMAIL } from "@/lib/seo";
 
 type JsonLdObject = Record<string, unknown>;
@@ -62,29 +63,13 @@ export function buildSoftwareApplicationJsonLd(): JsonLdObject {
     ],
     inLanguage: "en-US",
     name: SITE_NAME,
-    offers: [
-      {
-        "@type": "Offer",
-        category: "Free quote audit",
-        price: "0",
-        priceCurrency: "USD",
-        url: absoluteUrl("/audit"),
-      },
-      {
-        "@type": "Offer",
-        category: "Buyer workspace",
-        price: "19",
-        priceCurrency: "USD",
-        url: absoluteUrl("/#pricing"),
-      },
-      {
-        "@type": "Offer",
-        category: "Autopilot Buy",
-        price: "299",
-        priceCurrency: "USD",
-        url: absoluteUrl("/#pricing"),
-      },
-    ],
+    offers: publicLaunchPricingPackages.map((pricingPackage) => ({
+      "@type": "Offer",
+      category: pricingPackage.name,
+      price: String(pricingPackage.price_cents / 100),
+      priceCurrency: "USD",
+      url: absoluteUrl(pricingPackage.href),
+    })),
     operatingSystem: "Web",
     publisher: {
       "@id": organizationId,
