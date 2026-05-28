@@ -11,6 +11,7 @@ Buyer API endpoints resolve the authenticated buyer through the existing OIDC/Au
 - `GET /api/vehicle-requests/{id}/leaderboard`, `GET /api/vehicle-requests/{id}/compare-table`
 - `POST /api/conversations/bootstrap`, `GET /api/conversations/{id}`, `POST /api/conversations/{id}/send-next`, pause/resume endpoints
 - `GET /api/vehicle-requests/{id}/approvals`, `POST /api/approvals/{id}/approve`, `POST /api/approvals/{id}/reject`
+- `GET /api/vehicle-requests/{id}/automation-health`, `GET /api/admin/automation-health`
 - `GET /api/policies`
 
 All buyer reads and writes are scoped to the authenticated buyer. Cross-buyer records return not found.
@@ -32,6 +33,28 @@ Run the golden parser harness:
 ## Email stub
 
 Production dealer email delivery remains disabled for the buyer vertical slice. Outbound actions create or update `Message` rows with stub/draft/blocked state and are audited. A real provider can replace the adapter later, but delivery must still pass policy middleware first.
+
+## Channel automation health
+
+`GET /api/vehicle-requests/{id}/automation-health` returns a buyer-scoped,
+buyer-safe status summary for existing email, website form, SMS bridge, voice,
+and contact-discovery/live-chat records. It reports configuration status, last
+attempt/success/failure timestamps, recent success/failure counts, pending and
+blocked counts, policy holds, stuck counts, latest safe error reason, stuck
+reasons, and a recommended next action. It is observational only and never
+sends, retries, disables, or mutates channel automation.
+
+`GET /api/admin/automation-health` returns the same channel summary across the
+database for operators with admin access. It uses the existing operator header
+guard and does not expose secrets, raw tokens, raw transcripts, or full raw
+dealer documents.
+
+Stuck-state detection currently covers outbound messages in draft/queued state
+too long, dealer response waits too long, contact discovery running too long,
+webform attempts prepared/running too long, SMS bridge waits too long, voice
+attempts active too long, and repeated failures for the same voice dealer route.
+Policy-blocked outbound states remain policy holds, not automatic recovery
+actions.
 
 ## Launch pricing
 

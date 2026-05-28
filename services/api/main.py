@@ -77,6 +77,7 @@ from packages.db.models import (
 )
 from packages.schemas.core import (
     ApprovalDecisionRequest,
+    AutomationHealthOut,
     BuyerLoginRequest,
     BuyerPasswordResetRequest,
     BuyerRegisterRequest,
@@ -120,6 +121,7 @@ from packages.schemas.core import (
     WebformRecipeCreate,
     WebformSubmitRequest,
 )
+from services.automation.health import ChannelRuntimeConfig, build_automation_health
 from services.api.audit import record_audit_event, record_request_audit_event, serialize_audit_event
 from services.api.buyer_accounts import (
     authenticate_buyer,
@@ -5414,6 +5416,38 @@ async def get_vehicle_request(
     return await serialize_vehicle_request_summary(db, vehicle_request)
 
 
+def automation_runtime_config() -> ChannelRuntimeConfig:
+    email_configured = email_adapter.is_configured()
+    return ChannelRuntimeConfig(
+        email_provider=email_adapter.provider,
+        email_configured=email_configured,
+        email_enabled=bool(email_configured or email_adapter.parse_enabled or email_adapter.imap_enabled),
+        webform_configured=True,
+        webform_enabled=True,
+        sms_configured=twilio_outbound_configured(),
+        sms_enabled=twilio_outbound_configured(),
+        voice_configured=twilio_voice_outbound_configured(),
+        voice_enabled=twilio_voice_enabled(),
+        contact_discovery_configured=True,
+        contact_discovery_enabled=not contact_discovery_kill_switch_enabled(),
+        live_chat_enabled=contact_discovery_chat_fallback_enabled() or contact_discovery_rep_chat_enabled(),
+    )
+
+
+@app.get("/api/vehicle-requests/{request_id}/automation-health", response_model=AutomationHealthOut)
+async def get_request_automation_health(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutomationHealthOut:
+    vehicle_request = await ensure_request_access(db, request, request_id)
+    return await build_automation_health(
+        db,
+        vehicle_request=vehicle_request,
+        config=automation_runtime_config(),
+    )
+
+
 @app.patch("/api/vehicle-requests/{request_id}")
 async def patch_vehicle_request(
     request_id: int,
@@ -10343,6 +10377,15 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
         for key, value in list(_voice_relay_sessions.items()):
             if value is session:
                 _voice_relay_sessions.pop(key, None)
+
+
+@app.get("/api/admin/automation-health", response_model=AutomationHealthOut)
+async def get_admin_automation_health(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutomationHealthOut:
+    require_admin_operator(request)
+    return await build_automation_health(db, config=automation_runtime_config())
 
 
 @app.get("/api/admin/messaging/health")
