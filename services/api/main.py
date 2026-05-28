@@ -10615,12 +10615,12 @@ async def execute_automation_recovery_action(
         await db.refresh(action)
         return serialize_recovery_action(action)
 
-    if plan.action_type == "retry_failed_email_or_draft":
+    if plan.action_type == "prepare_email_retry_draft":
         if conversation is None and req.message_id is not None:
             message_for_context = await db.get(Message, req.message_id)
             conversation = await db.get(Conversation, message_for_context.conversation_id) if message_for_context else None
         if conversation is None:
-            return await block_recovery_action(db, request, action, reason="retry_failed_email_or_draft requires a conversation or message")
+            return await block_recovery_action(db, request, action, reason="prepare_email_retry_draft requires a conversation or message")
         dealer = dealer or await db.get(Dealer, conversation.dealer_id)
         message = await db.get(Message, req.message_id or action.message_id) if (req.message_id or action.message_id) is not None else None
         if message is None:
@@ -10685,7 +10685,7 @@ async def execute_automation_recovery_action(
         await db.refresh(action)
         return serialize_recovery_action(action)
 
-    if plan.action_type in {"mark_policy_blocked_no_action", "wait_for_dealer", "operator_review"}:
+    if plan.action_type in {"policy_blocked_no_action", "wait_for_dealer", "operator_review"}:
         action.vehicle_request_id = vehicle_request.id if vehicle_request is not None else action.vehicle_request_id
         action.conversation_id = conversation.id if conversation is not None else action.conversation_id
         action.dealer_id = dealer.id if dealer is not None else action.dealer_id

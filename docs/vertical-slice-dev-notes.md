@@ -71,23 +71,31 @@ Endpoints:
 - `GET /api/admin/automation-health/recovery-actions`
 
 Supported recovery action types are `refresh_route_strategy`,
-`retry_failed_email_or_draft`, `rerun_contact_discovery`,
-`prepare_webform_retry`, `prepare_sms_bridge_followup`,
-`prepare_voice_contact_retry`, `mark_policy_blocked_no_action`,
-`wait_for_dealer`, and `operator_review`.
+`prepare_email_retry_draft`, `prepare_webform_retry_plan`,
+`prepare_sms_followup_plan`, `prepare_voice_contact_plan`,
+`prepare_contact_discovery_plan`, `policy_blocked_no_action`,
+`wait_for_dealer`, and `operator_review`. Legacy recovery action names are
+normalized to those canonical names for compatibility.
 
 The current executable actions are:
 
 - `refresh_route_strategy`: recomputes the best existing contact route for a conversation.
-- `retry_failed_email_or_draft`: reuses an existing failed/draft outbound message and runs the existing policy middleware before leaving it draft/blocked.
-- `mark_policy_blocked_no_action`, `wait_for_dealer`, and `operator_review`: record-only operator decisions.
+- `prepare_email_retry_draft`: reuses an existing failed/draft outbound message and runs the existing policy middleware before leaving it draft/blocked.
+- `policy_blocked_no_action`, `wait_for_dealer`, and `operator_review`: record-only operator decisions.
 
-`rerun_contact_discovery`, `prepare_webform_retry`,
-`prepare_sms_bridge_followup`, and `prepare_voice_contact_retry` are plan-only
-or blocked unless a future pass selects a safe existing execution hook. Recovery
+`prepare_contact_discovery_plan`, `prepare_webform_retry_plan`,
+`prepare_sms_followup_plan`, and `prepare_voice_contact_plan` are plan-only or
+blocked unless a future pass selects a safe existing execution hook. Recovery
 actions require an `idempotency_key`; duplicate execution requests return the
 existing recovery action instead of duplicating sends, route strategies, or
 attempts.
+
+The protected operator console at `/app/admin/automation` sits on top of these
+APIs. It shows global automation health, recent recovery actions, request-scoped
+health lookup, dry-run planning, and the supported recovery controls. Console
+copy distinguishes route refresh, prepare-only, plan-only, and record-only
+actions; it does not add buyer-facing recovery controls or live channel
+execution.
 
 ## Launch pricing
 

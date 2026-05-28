@@ -85,6 +85,13 @@ function resolveTopBarCopy(pathname: string, mode: "buyer" | "operator") {
     };
   }
 
+  if (pathname.startsWith("/app/admin/automation")) {
+    return {
+      title: "Automation",
+      subtitle: "Inspect channel health and use safe, policy-bound recovery controls.",
+    };
+  }
+
   if (pathname.startsWith("/app/voice")) {
     return {
       title: "Voice calls",

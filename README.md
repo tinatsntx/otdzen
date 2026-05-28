@@ -520,8 +520,20 @@ Production worker rollout:
 - `POST /api/public/quote-audit`
 - `GET /api/vehicle-requests/:id/closing-audits`
 - `POST /api/vehicle-requests/:id/closing-audits`
+- `GET /api/vehicle-requests/:id/automation-health`
+- `GET /api/admin/automation-health`
+- `POST /api/admin/automation-health/recovery-plan`
+- `POST /api/admin/automation-health/recovery-actions`
+- `GET /api/admin/automation-health/recovery-actions`
 - `GET /api/admin/messaging/health`
 - `POST /api/admin/messaging/reprocess-inbound/:messageId`
+
+The operator automation console lives at `/app/admin/automation`. It is an
+operator-only visibility and safe recovery surface over the automation-health
+and recovery-action APIs. It can refresh route strategy, prepare/check an
+existing email draft through policy, record no-op operator decisions, and plan
+webform/SMS/voice/contact-discovery recovery without performing live channel
+execution.
 
 ## Tests
 
