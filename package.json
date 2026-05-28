@@ -7,10 +7,16 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "python -m pytest -q",
+    "test:python": "python -m pytest -q",
+    "eval:quotes": "python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json",
+    "eval:closing": "python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json",
+    "web:lint": "pnpm --dir apps/web lint",
+    "web:build": "pnpm --dir apps/web build"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
+  "packageManager": "pnpm@10.32.1",
   "type": "commonjs"
 }
