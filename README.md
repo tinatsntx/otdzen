@@ -114,6 +114,9 @@ The API routes are:
 
 - `GET /api/vehicle-requests/:id/closing-audits`
 - `POST /api/vehicle-requests/:id/closing-audits`
+- `GET /api/closing-audits/:id`
+- `POST /api/closing-audits/:id/acknowledge`
+- `POST /api/closing-audits/:id/request-clarification`
 
 Supported first-pass paperwork:
 
@@ -128,8 +131,25 @@ The closing audit currently flags:
 - down payment drift
 - finance terms appearing on a cash deal
 - add-on insertion at close
+- deposit/payment authorization language
+- contract/signature/acceptance language
+- title/registration commitment language
+- trade payoff/assignment language
+- identity/credit-sensitive language
+- warranty/GAP/VSC/service-contract/product insertion
+- rebate removal or finance-conditioned rebate changes
+- doc fee and tax/title/registration drift
+- low-confidence ambiguous paperwork
 
-Material drift automatically opens a contract approval gate for the buyer.
+Sensitive drift opens non-binding buyer approval gates by gate type.
+Closing reviews are stored as durable `ClosingAudit` and `ClosingDriftItem` records linked to the uploaded artifact, quote, approval gate, and audit trail.
+Buyers can acknowledge non-blocking findings, but acknowledgement does not resolve approval gates. Clarification requests create a stub policy-checked draft and keep production email delivery disabled.
+
+Closing Shield golden evaluation:
+
+```bash
+.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json
+```
 
 ## Mail providers
 

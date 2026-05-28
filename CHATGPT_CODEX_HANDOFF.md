@@ -1,0 +1,179 @@
+# ChatGPT / Codex Handoff
+
+## Session started
+
+- Date: 2026-05-28
+- Repository: `C:\Users\mstin\code\otdzen`
+- Active branch: `closing-shield-final-paperwork`
+- Baseline commit: `54ff8c340326c21af8f6f9706dd8a44ba00521b9`
+- Baseline tag: `quote-audit-baseline-2026-05-28`
+
+## Operational setup
+
+- Pushed `main` to `origin/main`.
+- Pushed annotated tag `quote-audit-baseline-2026-05-28` to origin.
+- Created branch `closing-shield-final-paperwork` from the baseline commit.
+- Left unrelated untracked `AGENTS.md` and `output/` untouched.
+
+## Repository summary
+
+- Backend: FastAPI service in `services/api/main.py`.
+- Database: SQLAlchemy models in `packages/db/models.py`; Alembic migrations in `packages/db/alembic/versions`.
+- Frontend: Next.js / React / TypeScript app in `apps/web`.
+- Package manager: `pnpm` for the web app.
+- Python dependencies: `requirements.txt`.
+- Deployment target: Render via `render.yaml` with API, worker, web, Postgres, and Redis services.
+- Auth: existing OIDC buyer auth and AuthIdentity mapping are in place and must not be reworked.
+- Email: dealer email has provider abstractions, but Closing Shield work must keep production delivery disabled or draft/stub-only through existing policy gates.
+
+## Standard verification commands
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe seed_db.py
+.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json
+.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json
+.\.venv\Scripts\python.exe -m pytest -q
+pnpm --dir apps/web lint
+pnpm --dir apps/web build
+git diff --check
+```
+
+## Existing Closing Shield evidence
+
+The repo already has a first-pass Closing Shield implementation:
+
+- `services/closing/audit.py` extracts closing terms and computes drift.
+- `services/api/main.py` exposes `GET/POST /api/vehicle-requests/{request_id}/closing-audits`.
+- `packages/schemas/core.py` defines `ClosingAuditOut` and `ClosingDriftItemOut`.
+- `apps/web/src/components/ClosingAuditPanel.tsx` renders request-detail closing upload and audit results.
+- `test_public_quote_and_closing_audit.py` covers public quote audit and a closing audit path that creates an approval gate and dealer truth tags.
+- README documents current Closing Shield behavior.
+
+Known first-pass gaps from quick inspection:
+
+- Closing audits appear to be persisted as audit-event payloads rather than dedicated `ClosingAudit` / `ClosingDriftItem` domain tables.
+- Only list/create endpoints were found; dedicated detail, acknowledge, and request-clarification endpoints still need verification or implementation.
+- Parser currently covers total due, monthly payment, APR, term, down payment, cash-deal finance terms, and dealer add-ons, but likely needs broader final-paperwork drift coverage.
+- The UI is present but appears to be a compact inline panel rather than a full detail drawer with document type, approval-gate links, confidence/low-confidence states, and clarification draft CTA.
+- Closing-specific golden fixtures/evaluation harness were not found during the quick scan.
+
+## Current instruction for ChatGPT Pro
+
+Codex should ask ChatGPT Pro for the next single highest-value implementation step for Closing Shield hardening/productization, with the above repo context included.
+
+## ChatGPT Pro instruction 1
+
+Goal: turn Closing Shield into a first-class persisted subsystem before broadening parser rules or UI.
+
+Requested acceptance:
+
+- Add `ClosingAudit` and `ClosingDriftItem` SQLAlchemy models.
+- Add an Alembic migration for the new tables and indexes.
+- Persist closing audit create results into domain records instead of only audit-event payloads.
+- Add buyer-scoped `GET /api/closing-audits/{id}` detail route.
+- Keep `GET/POST /api/vehicle-requests/{id}/closing-audits` compatible with the existing UI.
+- Preserve approval gates as non-binding and production email as disabled/draft-only.
+- Add focused tests for persistence, buyer scoping, quote ownership, failed parse persistence, and audit evidence.
+
+## Codex implementation notes
+
+- Added closing audit enums, models, schemas, migration, API serialization, and buyer-scoped detail route.
+- Existing upload route now accepts optional `quote_id` and `document_type`, validates quote/request ownership, creates durable `ClosingAudit` / `ClosingDriftItem` rows, links material drift items to the generated approval gate, and keeps audit payloads structured without raw document bodies.
+- Failed text extraction now persists a failed `ClosingAudit` and parse-failed `AuditEvent` before returning `400`.
+- The request-detail Closing Shield panel now sends document type and handles `critical` severity.
+- Seed data now includes clean and drifted closing audits, drift items, a closing approval gate, and closing audit event evidence.
+- Focused closing tests passed: `.\.venv\Scripts\python.exe -m pytest -q test_public_quote_and_closing_audit.py`.
+- Migration and seed repeatability checks passed locally.
+
+## ChatGPT Pro instruction 2
+
+Goal: harden the Closing Shield analyzer and add a closing-specific golden-fixture evaluation harness now that durable persistence exists.
+
+Requested acceptance:
+
+- Detect deposit/payment authorization, contract/signature acceptance, title/registration commitment, trade payoff/assignment, identity/credit sensitivity, warranty/GAP/VSC/product insertion, rebate removal/conditioning, doc fee drift, tax/title/registration drift, finance terms on cash deals, and low-confidence ambiguous paperwork.
+- Persist detections as durable `ClosingDriftItem` rows.
+- Create/link non-binding approval gates by sensitive gate type.
+- Add `services.evaluation.closing_audit` and `tests/fixtures/closing/golden_closing_audits.json`.
+- Add focused regression tests.
+- Keep OIDC, quote-audit, production email, signing, deposits, credit submission, title commitments, trade transfer, used-car flow, voice expansion, dealer CRM, loan marketplace, and human fallback unchanged.
+
+## Codex implementation notes 2
+
+- Extended `services/closing/audit.py` with deterministic phrase and amount detection for all requested sensitive final-paperwork categories.
+- Added analyzer confidence/status output so ambiguous paperwork becomes `needs_clarification` with a low confidence score.
+- Updated API persistence to create one non-binding `ApprovalGate` per detected sensitive gate type and link required drift items to the correct gate.
+- Added structured `closing_audit.approval_gate_created` audit events without raw document bodies.
+- Added closing golden fixtures and CLI: `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`.
+- Added `test_closing_audit_evaluation.py` and expanded closing API tests for distinct approval gates, failed parse persistence, buyer scoping, quote ownership, and durable drift rows.
+- Updated README and vertical-slice dev notes with the Closing Shield evaluator and rule coverage.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe seed_db.py`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `276 passed`
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+
+## ChatGPT Pro instruction 3
+
+Goal: add the buyer-facing Closing Shield review workflow now that parsing, persistence, approval gates, and evaluation coverage exist.
+
+Requested acceptance:
+
+- Add buyer-scoped `POST /api/closing-audits/{id}/acknowledge`.
+- Add buyer-scoped `POST /api/closing-audits/{id}/request-clarification`.
+- Acknowledgement may mark informational/warning findings reviewed, but must not resolve approval gates or make critical approval-required drift safe.
+- Clarification requests must create a stub/draft/blocked outbound message through existing policy middleware and never send production email.
+- Detail responses and UI should expose acknowledgement and clarification state.
+- Add focused tests for buyer scoping, policy checks, draft behavior, audit events, and non-binding gate handling.
+
+## Codex implementation notes 3
+
+- Added closing audit workflow columns for acknowledgement and clarification draft tracking.
+- Added acknowledgement and request-clarification request schemas plus serialized state on `ClosingAuditOut` and `ClosingDriftItemOut`.
+- Implemented `POST /api/closing-audits/{id}/acknowledge` and `POST /api/closing-audits/{id}/request-clarification`.
+- Request clarification creates a stub outbound `Message`, runs `prepare_outbound_message_via_policy`, records policy evidence, and leaves delivery as draft/blocked only.
+- The request-detail Closing Shield panel now opens a detail review, shows evidence/amounts/approval gates/acknowledgement state, and supports acknowledgement plus clarification draft CTA.
+- Hardened closing term matching so short contract abbreviations such as `RIC` no longer match inside unrelated words such as `registration`.
+- Added focused tests for cross-buyer acknowledgement/clarification denial, non-blocking acknowledgement, approval-gate preservation, and policy-checked stub clarification drafts.
+
+## ChatGPT Pro instruction 4
+
+Goal: perform a Closing Shield release-candidate readiness pass before commit, fixing only release-blocking safety, auth, migration, schema, UI copy, or test issues.
+
+Requested acceptance:
+
+- Recheck Alembic heads/current and migration application.
+- Recheck seed data can be rerun safely.
+- Recheck buyer scoping for detail, acknowledge, and clarification endpoints.
+- Recheck acknowledgement remains non-binding.
+- Recheck clarification drafts are policy-checked and draft/stub/blocked only.
+- Recheck UI copy does not imply signing, payment, credit submission, acceptance, title commitment, trade transfer, or production dealer email send.
+- Run focused tests, full tests, both evaluators, web lint/build, and diff check.
+- Leave unrelated `AGENTS.md` and `output/` untouched.
+
+## Codex readiness pass notes
+
+- Fixed clarification preview behavior for audits with no linked conversation: preview drafts now still run policy middleware and record `closing_audit.policy_checked`.
+- Tightened fallback conversation lookup to require the authenticated buyer.
+- Switched persisted closing drift evidence to per-finding snippets rather than the first raw document prefix.
+- Updated clarification copy to ask whether deposit/payment/signature/credit/title/registration/trade language requires buyer action.
+- Updated UI copy to say nothing has been signed, submitted, paid, accepted, or sent as production email.
+- Added tests for idempotent repeated clarification requests and policy-checked no-conversation preview mode.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m alembic heads` -> `e0a4b7c6d9f2 (head)`
+  - `.\.venv\Scripts\python.exe -m alembic current` -> `e0a4b7c6d9f2 (head)`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe seed_db.py` twice
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_public_quote_and_closing_audit.py test_closing_audit_evaluation.py` -> `11 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `279 passed`
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+- Manual browser smoke was attempted with local API/web servers and seeded buyer session; Chrome automation timed out on the local tab and the temporary servers were stopped. Product verification remains covered by tests, evaluators, lint, and build.

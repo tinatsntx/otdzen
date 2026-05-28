@@ -6,6 +6,8 @@ import { FileWarning, Loader2, ShieldCheck } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
 import type { ClosingAuditRecord, ConversationRecord } from "@/lib/types";
 
+type ApiErrorPayload = { detail?: string };
+
 export default function ClosingAuditPanel({
   requestId,
   conversations,
@@ -17,6 +19,7 @@ export default function ClosingAuditPanel({
 }) {
   const router = useRouter();
   const [conversationId, setConversationId] = useState<string>(conversations[0] ? String(conversations[0].id) : "");
+  const [documentType, setDocumentType] = useState("buyers_order");
   const [expectedTotalDue, setExpectedTotalDue] = useState("");
   const [expectedMonthlyPayment, setExpectedMonthlyPayment] = useState("");
   const [expectedAprPercent, setExpectedAprPercent] = useState("");
@@ -25,6 +28,11 @@ export default function ClosingAuditPanel({
   const [file, setFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [selectedAudit, setSelectedAudit] = useState<ClosingAuditRecord | null>(audits[0] ?? null);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [isAcknowledging, setIsAcknowledging] = useState(false);
+  const [isRequestingClarification, setIsRequestingClarification] = useState(false);
+  const [detailMessage, setDetailMessage] = useState<string | null>(null);
 
   async function uploadClosingAudit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -39,6 +47,7 @@ export default function ClosingAuditPanel({
     try {
       const formData = new FormData();
       formData.set("file", file);
+      formData.set("document_type", documentType);
       if (conversationId) {
         formData.set("conversation_id", conversationId);
       }
@@ -79,6 +88,93 @@ export default function ClosingAuditPanel({
     }
   }
 
+  async function openAudit(audit: ClosingAuditRecord) {
+    setSelectedAudit(audit);
+    setDetailMessage(null);
+    if (typeof audit.id !== "number") {
+      return;
+    }
+    setIsLoadingDetail(true);
+    try {
+      const response = await fetch(getApiUrl(`/api/closing-audits/${audit.id}`), { cache: "no-store" });
+      const payload = (await response.json().catch(() => null)) as ClosingAuditRecord | { detail?: string } | null;
+      if (!response.ok || !payload || isApiErrorPayload(payload)) {
+        setDetailMessage((isApiErrorPayload(payload) ? payload.detail : null) ?? "Could not load this review.");
+        return;
+      }
+      setSelectedAudit(payload);
+    } catch (error) {
+      console.error(error);
+      setDetailMessage("Could not load this review.");
+    } finally {
+      setIsLoadingDetail(false);
+    }
+  }
+
+  async function acknowledgeAudit() {
+    if (!selectedAudit || typeof selectedAudit.id !== "number") {
+      return;
+    }
+    setIsAcknowledging(true);
+    setDetailMessage(null);
+    try {
+      const response = await fetch(getApiUrl(`/api/closing-audits/${selectedAudit.id}/acknowledge`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const payload = (await response.json().catch(() => null)) as ClosingAuditRecord | { detail?: string } | null;
+      if (!response.ok || !payload || isApiErrorPayload(payload)) {
+        setDetailMessage((isApiErrorPayload(payload) ? payload.detail : null) ?? "Could not acknowledge this review.");
+        return;
+      }
+      setSelectedAudit(payload);
+      setDetailMessage("Informational findings acknowledged. Approval-required items are still gated.");
+      router.refresh();
+    } catch (error) {
+      console.error(error);
+      setDetailMessage("Could not acknowledge this review.");
+    } finally {
+      setIsAcknowledging(false);
+    }
+  }
+
+  async function requestClarification() {
+    if (!selectedAudit || typeof selectedAudit.id !== "number") {
+      return;
+    }
+    setIsRequestingClarification(true);
+    setDetailMessage(null);
+    try {
+      const response = await fetch(getApiUrl(`/api/closing-audits/${selectedAudit.id}/request-clarification`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const payload = (await response.json().catch(() => null)) as
+        | { status?: string; closing_audit?: ClosingAuditRecord; detail?: string }
+        | null;
+      if (!response.ok || !payload || payload.detail) {
+        setDetailMessage(payload?.detail ?? "Could not prepare a clarification draft.");
+        return;
+      }
+      if (payload.closing_audit) {
+        setSelectedAudit(payload.closing_audit);
+      }
+      setDetailMessage(
+        payload.status === "blocked"
+          ? "Clarification was policy-blocked and kept from sending."
+          : "Clarification draft prepared. No production email has been sent."
+      );
+      router.refresh();
+    } catch (error) {
+      console.error(error);
+      setDetailMessage("Could not prepare a clarification draft.");
+    } finally {
+      setIsRequestingClarification(false);
+    }
+  }
+
   return (
     <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
       <div className="mb-5 flex items-center gap-3">
@@ -108,6 +204,21 @@ export default function ClosingAuditPanel({
                   {conversation.dealer?.rooftop_name ?? `Conversation ${conversation.id}`}
                 </option>
               ))}
+            </select>
+          </label>
+
+          <label className="block space-y-2">
+            <span className="text-sm font-medium text-[var(--brand-navy)]">Document type</span>
+            <select value={documentType} onChange={(event) => setDocumentType(event.target.value)} className={inputClassName}>
+              <option value="buyers_order">Buyer&apos;s order</option>
+              <option value="purchase_worksheet">Purchase worksheet</option>
+              <option value="retail_installment_contract">Retail installment contract</option>
+              <option value="lease_worksheet">Lease worksheet</option>
+              <option value="dealer_addendum">Dealer addendum</option>
+              <option value="cash_due_summary">Cash due summary</option>
+              <option value="final_fee_sheet">Final fee sheet</option>
+              <option value="trade_payoff_summary">Trade payoff summary</option>
+              <option value="other">Other</option>
             </select>
           </label>
 
@@ -169,8 +280,18 @@ export default function ClosingAuditPanel({
 
                 <div className="mt-4 grid gap-3 text-sm text-[var(--brand-slate)] sm:grid-cols-2">
                   <p>Uploaded: {formatLocalTime(audit.created_at)}</p>
+                  <p>Document: {formatDocumentType(audit.document_type)}</p>
                   <p>Latest clean OTD baseline: {formatMoney(audit.latest_quote_clean_otd)}</p>
+                  <p>Review ID: {audit.id}</p>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => openAudit(audit)}
+                  className="mt-4 inline-flex items-center justify-center rounded-xl border border-[var(--brand-navy)] px-4 py-2 text-sm font-semibold text-[var(--brand-navy)] transition hover:bg-[var(--brand-navy)] hover:text-white"
+                >
+                  Open review
+                </button>
 
                 <div className="mt-4 space-y-3">
                   {audit.drift_items.length > 0 ? (
@@ -178,11 +299,16 @@ export default function ClosingAuditPanel({
                       <div key={`${audit.id}-${item.label}`} className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <p className="text-sm font-semibold text-[var(--brand-navy)]">{item.label}</p>
-                          <span className={item.severity === "block" ? dangerBadgeClassName : warnBadgeClassName}>
+                          <span className={isCriticalSeverity(item.severity) ? dangerBadgeClassName : warnBadgeClassName}>
                             {item.severity}
                           </span>
                         </div>
                         <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">{item.explanation}</p>
+                        {item.requires_approval ? (
+                          <p className="mt-2 text-xs font-semibold uppercase tracking-[0.14em] text-rose-700">
+                            Requires explicit buyer approval. Nothing has been signed, submitted, paid, or accepted.
+                          </p>
+                        ) : null}
                         {(item.expected_value || item.observed_value || item.delta_value) ? (
                           <div className="mt-3 grid gap-2 text-xs uppercase tracking-[0.14em] text-[var(--brand-slate)] sm:grid-cols-3">
                             <span>Expected: {item.expected_value ?? "--"}</span>
@@ -201,9 +327,155 @@ export default function ClosingAuditPanel({
               </article>
             ))
           )}
+
+          {selectedAudit ? (
+            <ClosingAuditDetail
+              audit={selectedAudit}
+              isLoading={isLoadingDetail}
+              isAcknowledging={isAcknowledging}
+              isRequestingClarification={isRequestingClarification}
+              detailMessage={detailMessage}
+              onAcknowledge={acknowledgeAudit}
+              onRequestClarification={requestClarification}
+            />
+          ) : null}
         </div>
       </div>
     </section>
+  );
+}
+
+function isApiErrorPayload(payload: unknown): payload is ApiErrorPayload {
+  return typeof payload === "object" && payload !== null && "detail" in payload;
+}
+
+function ClosingAuditDetail({
+  audit,
+  isLoading,
+  isAcknowledging,
+  isRequestingClarification,
+  detailMessage,
+  onAcknowledge,
+  onRequestClarification,
+}: {
+  audit: ClosingAuditRecord;
+  isLoading: boolean;
+  isAcknowledging: boolean;
+  isRequestingClarification: boolean;
+  detailMessage: string | null;
+  onAcknowledge: () => void;
+  onRequestClarification: () => void;
+}) {
+  const hasApprovalRequired = audit.drift_items.some((item) => item.requires_approval);
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">Closing Shield review</p>
+          <h3 className="mt-1 text-lg font-semibold text-[var(--brand-navy)]">Review before you sign.</h3>
+          <p className="mt-1 text-sm leading-7 text-[var(--brand-slate)]">
+            Nothing has been signed, submitted, paid, accepted, or sent as production email.
+          </p>
+        </div>
+        <span className={hasApprovalRequired ? dangerBadgeClassName : audit.material_drift ? warnBadgeClassName : safeBadgeClassName}>
+          {hasApprovalRequired ? "Approval required" : audit.material_drift ? "Review needed" : "Looks clear"}
+        </span>
+      </div>
+
+      {isLoading ? (
+        <div className="mt-4 inline-flex items-center gap-2 text-sm text-[var(--brand-slate)]">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading review...
+        </div>
+      ) : null}
+
+      <div className="mt-4 grid gap-3 text-sm text-[var(--brand-slate)] sm:grid-cols-2">
+        <DetailStat label="Document" value={formatDocumentType(audit.document_type)} />
+        <DetailStat label="Status" value={formatDocumentType(audit.status)} />
+        <DetailStat label="Confidence" value={formatPercentScore(audit.confidence_score)} />
+        <DetailStat label="Expected total" value={formatMoney(audit.expected_total_otd ?? audit.latest_quote_clean_otd)} />
+        <DetailStat label="Detected total" value={formatMoney(audit.detected_total_due)} />
+        <DetailStat label="Clarification" value={audit.clarification_message_id ? `Draft ${audit.clarification_message_id}` : "Not requested"} />
+      </div>
+
+      {audit.drift_items.length > 0 ? (
+        <div className="mt-4 space-y-3">
+          {audit.drift_items.map((item) => (
+            <div key={`${audit.id}-${item.id ?? item.label}`} className="rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-[var(--brand-navy)]">{item.label}</p>
+                <span className={isCriticalSeverity(item.severity) ? dangerBadgeClassName : item.severity === "info" ? safeBadgeClassName : warnBadgeClassName}>
+                  {item.severity}
+                </span>
+              </div>
+              <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">{item.explanation}</p>
+              {item.evidence_text ? (
+                <p className="mt-2 rounded-lg bg-[#eef6f8] px-3 py-2 text-xs leading-6 text-[var(--brand-slate)]">
+                  {item.evidence_text}
+                </p>
+              ) : null}
+              <div className="mt-3 grid gap-2 text-xs uppercase tracking-[0.14em] text-[var(--brand-slate)] sm:grid-cols-3">
+                <span>Expected: {item.expected_value ?? formatMoney(item.expected_amount) ?? "--"}</span>
+                <span>Detected: {item.observed_value ?? formatMoney(item.detected_amount) ?? "--"}</span>
+                <span>Delta: {item.delta_value ?? formatMoney(item.delta_amount) ?? "--"}</span>
+              </div>
+              {item.requires_approval ? (
+                <p className="mt-3 text-xs font-semibold uppercase tracking-[0.14em] text-rose-700">
+                  This requires explicit buyer approval. Gate: {item.approval_gate_status ?? "pending"}.
+                </p>
+              ) : item.acknowledged_at ? (
+                <p className="mt-3 text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">Acknowledged</p>
+              ) : (
+                <p className="mt-3 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">
+                  Informational or non-blocking review item
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm text-[var(--brand-slate)]">
+          No drift items were found in this review.
+        </div>
+      )}
+
+      {detailMessage ? (
+        <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm text-[var(--brand-slate)]">
+          {detailMessage}
+        </div>
+      ) : null}
+
+      <div className="mt-4 flex flex-wrap gap-3">
+        <button
+          type="button"
+          disabled={!audit.acknowledgement_available || isAcknowledging}
+          onClick={onAcknowledge}
+          className="inline-flex items-center justify-center rounded-xl border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-navy)] disabled:opacity-50"
+        >
+          {isAcknowledging ? "Acknowledging..." : "Acknowledge non-blocking items"}
+        </button>
+        <button
+          type="button"
+          disabled={isRequestingClarification}
+          onClick={onRequestClarification}
+          className="inline-flex items-center justify-center rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+        >
+          {isRequestingClarification ? "Preparing draft..." : "Prepare clarification draft"}
+        </button>
+      </div>
+      <p className="mt-3 text-xs leading-6 text-[var(--brand-slate)]">
+        Ask the dealer to clarify this in writing. This creates a policy-checked draft only.
+      </p>
+    </div>
+  );
+}
+
+function DetailStat({ label, value }: { label: string; value: string | null | undefined }) {
+  return (
+    <div className="rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">{label}</p>
+      <p className="mt-1 text-sm font-semibold text-[var(--brand-navy)]">{value ?? "--"}</p>
+    </div>
   );
 }
 
@@ -231,6 +503,13 @@ function formatMoney(value: number | null | undefined) {
   return `$${value.toLocaleString()}`;
 }
 
+function formatPercentScore(value: number | null | undefined) {
+  if (value === null || value === undefined) {
+    return "--";
+  }
+  return `${Math.round(value * 100)}%`;
+}
+
 function formatLocalTime(value: string | null) {
   if (!value) {
     return "Unknown time";
@@ -243,6 +522,22 @@ function formatLocalTime(value: string | null) {
   } catch {
     return value;
   }
+}
+
+function formatDocumentType(value: string | null | undefined) {
+  if (!value) {
+    return "Closing paperwork";
+  }
+  return value
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function isCriticalSeverity(value: string | null | undefined) {
+  const normalized = (value ?? "").toLowerCase();
+  return normalized === "block" || normalized === "critical";
 }
 
 const inputClassName =

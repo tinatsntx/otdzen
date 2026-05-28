@@ -21,6 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from packages.core.enums import (
+    ClosingAuditStatus,
+    ClosingDocumentType,
+    ClosingDriftSeverity,
+    ClosingDriftType,
     ConversationChannel,
     ConversationState,
     FinanceMode,
@@ -41,6 +45,8 @@ from packages.db.models import (
     AuditEvent,
     BenchmarkSnapshot,
     Buyer,
+    ClosingAudit,
+    ClosingDriftItem,
     ContactDiscoveryAttempt,
     ContactEvidence,
     Conversation,
@@ -75,7 +81,10 @@ from packages.schemas.core import (
     BuyerPasswordResetRequest,
     BuyerRegisterRequest,
     BootstrapInventoryHookRequest,
+    ClosingAuditAcknowledgeRequest,
+    ClosingAuditClarificationRequest,
     ClosingAuditOut,
+    ClosingDriftItemOut,
     ConversationBootstrapRequest,
     ContactDiscoveryRunRequest,
     InventoryCandidateOut,
@@ -561,6 +570,251 @@ def serialize_closing_audit_event(event: AuditEvent) -> dict[str, Any]:
     payload.setdefault("id", f"closing-audit-{event.id}")
     payload.setdefault("created_at", event.created_at.isoformat() if event.created_at else None)
     return closing_audit_from_payload(payload).model_dump()
+
+
+def enum_value(value: Any) -> Any:
+    return value.value if hasattr(value, "value") else value
+
+
+def parse_closing_document_type(value: str | None) -> ClosingDocumentType:
+    normalized = (value or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if not normalized:
+        return ClosingDocumentType.OTHER
+    aliases = {
+        "buyers_order": ClosingDocumentType.BUYERS_ORDER,
+        "buyer_order": ClosingDocumentType.BUYERS_ORDER,
+        "purchase_order": ClosingDocumentType.BUYERS_ORDER,
+        "purchase_worksheet": ClosingDocumentType.PURCHASE_WORKSHEET,
+        "worksheet": ClosingDocumentType.PURCHASE_WORKSHEET,
+        "ric": ClosingDocumentType.RETAIL_INSTALLMENT_CONTRACT,
+        "risc": ClosingDocumentType.RETAIL_INSTALLMENT_CONTRACT,
+        "retail_installment_contract": ClosingDocumentType.RETAIL_INSTALLMENT_CONTRACT,
+        "lease": ClosingDocumentType.LEASE_WORKSHEET,
+        "lease_worksheet": ClosingDocumentType.LEASE_WORKSHEET,
+        "dealer_addendum": ClosingDocumentType.DEALER_ADDENDUM,
+        "cash_due": ClosingDocumentType.CASH_DUE_SUMMARY,
+        "cash_due_summary": ClosingDocumentType.CASH_DUE_SUMMARY,
+        "final_fee_sheet": ClosingDocumentType.FINAL_FEE_SHEET,
+        "fee_sheet": ClosingDocumentType.FINAL_FEE_SHEET,
+        "trade_payoff": ClosingDocumentType.TRADE_PAYOFF_SUMMARY,
+        "trade_payoff_summary": ClosingDocumentType.TRADE_PAYOFF_SUMMARY,
+    }
+    if normalized in aliases:
+        return aliases[normalized]
+    for document_type in ClosingDocumentType:
+        if normalized in {document_type.value, document_type.name.lower()}:
+            return document_type
+    return ClosingDocumentType.OTHER
+
+
+def map_closing_drift_type(label: str) -> ClosingDriftType:
+    normalized = label.strip().lower()
+    if "total" in normalized:
+        return ClosingDriftType.TOTAL_DUE_CHANGED
+    if "monthly" in normalized:
+        return ClosingDriftType.MONTHLY_PAYMENT_CHANGED
+    if "apr" in normalized:
+        return ClosingDriftType.APR_CHANGED
+    if "term" in normalized:
+        return ClosingDriftType.TERM_CHANGED
+    if "down payment" in normalized:
+        return ClosingDriftType.DOWN_PAYMENT_CHANGED
+    if "finance terms on cash" in normalized:
+        return ClosingDriftType.FINANCE_TERMS_ON_CASH_DEAL
+    if "add-on" in normalized or "add-ons" in normalized:
+        return ClosingDriftType.ADD_ON_REINSERTED
+    return ClosingDriftType.OTHER
+
+
+def map_closing_drift_severity(severity: str | None) -> ClosingDriftSeverity:
+    normalized = (severity or "").strip().lower()
+    if normalized in {"block", "critical"}:
+        return ClosingDriftSeverity.CRITICAL
+    if normalized in {"warn", "warning"}:
+        return ClosingDriftSeverity.WARNING
+    return ClosingDriftSeverity.INFO
+
+
+def closing_drift_requires_approval(item: ClosingDriftItemOut, material_drift: bool) -> bool:
+    return bool(item.requires_approval) or (item.severity or "").lower() in {"block", "critical"}
+
+
+def map_closing_approval_gate_type(value: str | None, item: ClosingDriftItemOut) -> GateType:
+    normalized = (value or "").strip().lower()
+    by_value = {gate_type.value: gate_type for gate_type in GateType}
+    by_name = {gate_type.name.lower(): gate_type for gate_type in GateType}
+    if normalized in by_value:
+        return by_value[normalized]
+    if normalized in by_name:
+        return by_name[normalized]
+    drift_type = (item.drift_type or "").lower()
+    if drift_type == ClosingDriftType.DEPOSIT_OR_PAYMENT_REQUESTED.value:
+        return GateType.DEPOSIT
+    if drift_type == ClosingDriftType.TITLE_REGISTRATION_COMMITMENT.value:
+        return GateType.TITLE_REGISTRATION
+    if drift_type in {ClosingDriftType.TRADE_VALUE_CHANGED.value, ClosingDriftType.TRADE_PAYOFF_CHANGED.value}:
+        return GateType.TRADE
+    if drift_type == ClosingDriftType.IDENTITY_OR_CREDIT_SENSITIVE.value:
+        return GateType.CREDIT_APP
+    return GateType.CONTRACT
+
+
+async def serialize_closing_drift_item(
+    db: AsyncSession,
+    item: ClosingDriftItem,
+    *,
+    gate_status_by_id: dict[int, str] | None = None,
+    gates_by_id: dict[int, ApprovalGate] | None = None,
+) -> dict[str, Any]:
+    gate_status = None
+    gate = None
+    if item.approval_gate_id is not None:
+        if gate_status_by_id is not None:
+            gate_status = gate_status_by_id.get(item.approval_gate_id)
+        else:
+            gate = await db.get(ApprovalGate, item.approval_gate_id)
+            gate_status = enum_value(gate.status) if gate is not None else None
+    gate_type = None
+    gate_summary = None
+    if item.approval_gate_id is not None:
+        gate = gates_by_id.get(item.approval_gate_id) if gates_by_id is not None else gate
+        if gate is None:
+            gate = await db.get(ApprovalGate, item.approval_gate_id)
+        gate_type = enum_value(gate.gate_type) if gate is not None else None
+        gate_summary = gate.summary if gate is not None else None
+    return ClosingDriftItemOut(
+        id=item.id,
+        closing_audit_id=item.closing_audit_id,
+        drift_type=enum_value(item.drift_type),
+        label=item.label,
+        severity=enum_value(item.severity),
+        explanation=item.explanation or "",
+        expected_amount=item.expected_amount,
+        detected_amount=item.detected_amount,
+        delta_amount=item.delta_amount,
+        expected_value=item.expected_value or format_money_value(item.expected_amount),
+        observed_value=item.observed_value or format_money_value(item.detected_amount),
+        delta_value=item.delta_value or format_money_value(item.delta_amount),
+        requires_approval=bool(item.requires_approval),
+        approval_gate_id=item.approval_gate_id,
+        approval_gate_type=gate_type,
+        approval_gate_status=gate_status,
+        approval_gate_summary=gate_summary,
+        evidence_text=item.evidence_text,
+        acknowledged_at=item.acknowledged_at,
+        acknowledged_by_buyer_id=item.acknowledged_by_buyer_id,
+        created_at=item.created_at,
+    ).model_dump()
+
+
+async def serialize_closing_audit_record(
+    db: AsyncSession,
+    audit: ClosingAudit,
+    *,
+    include_detail: bool = False,
+) -> dict[str, Any]:
+    drift_result = await db.execute(
+        select(ClosingDriftItem)
+        .where(ClosingDriftItem.closing_audit_id == audit.id)
+        .order_by(ClosingDriftItem.id.asc())
+    )
+    drift_items = drift_result.scalars().all()
+
+    gate_ids = sorted({item.approval_gate_id for item in drift_items if item.approval_gate_id is not None})
+    gates_by_id: dict[int, ApprovalGate] = {}
+    if gate_ids:
+        gate_result = await db.execute(select(ApprovalGate).where(ApprovalGate.id.in_(gate_ids)))
+        gates_by_id = {gate.id: gate for gate in gate_result.scalars().all()}
+    gate_status_by_id = {gate_id: enum_value(gate.status) for gate_id, gate in gates_by_id.items()}
+    approval_gate_id = gate_ids[0] if gate_ids else None
+
+    artifact = await db.get(Artifact, audit.upload_artifact_id) if audit.upload_artifact_id else None
+    latest_quote = await db.get(Quote, audit.quote_id) if audit.quote_id is not None else None
+    raw_parser_output = audit.raw_parser_output if isinstance(audit.raw_parser_output, dict) else {}
+    detected_terms = raw_parser_output.get("detected_terms")
+    if not isinstance(detected_terms, dict):
+        detected_terms = {
+            "total_due": audit.detected_total_due,
+            "cash_due": audit.detected_cash_due,
+            "monthly_payment": audit.detected_monthly_payment,
+            "apr_percent": audit.detected_apr,
+            "term_months": audit.detected_term_months,
+            "down_payment": audit.detected_down_payment,
+            "trade_value": audit.detected_trade_allowance,
+            "payoff": audit.detected_trade_payoff,
+        }
+    recommended_action = raw_parser_output.get("recommended_action")
+    if not isinstance(recommended_action, str) or not recommended_action:
+        recommended_action = (
+            "Do not sign yet. Review the flagged drift items and require the dealer to correct the paperwork or explain the change in writing."
+            if audit.material_drift
+            else "Proceed carefully, but keep the paperwork attached to the request record."
+        )
+    clarification_message = await db.get(Message, audit.clarification_message_id) if audit.clarification_message_id else None
+    acknowledgeable_count = sum(1 for item in drift_items if not item.requires_approval)
+    acknowledged_count = sum(1 for item in drift_items if not item.requires_approval and item.acknowledged_at is not None)
+
+    payload = ClosingAuditOut(
+        id=audit.id,
+        request_id=audit.vehicle_request_id,
+        conversation_id=audit.conversation_id,
+        quote_id=audit.quote_id,
+        artifact_id=audit.upload_artifact_id,
+        upload_artifact_id=audit.upload_artifact_id,
+        document_type=enum_value(audit.document_type),
+        status=enum_value(audit.status),
+        filename=artifact.filename if artifact is not None else None,
+        uploaded_by_email=artifact.uploaded_by_email if artifact is not None else None,
+        created_at=audit.created_at,
+        updated_at=audit.updated_at,
+        summary=audit.drift_summary or "Closing paperwork review recorded.",
+        recommended_action=recommended_action,
+        material_drift=bool(audit.material_drift),
+        approval_gate_id=approval_gate_id,
+        approval_gate_status=gate_status_by_id.get(approval_gate_id) if approval_gate_id is not None else None,
+        latest_quote_clean_otd=latest_quote.clean_out_the_door_total if latest_quote is not None else None,
+        expected_total_otd=audit.expected_total_otd,
+        detected_total_due=audit.detected_total_due,
+        detected_cash_due=audit.detected_cash_due,
+        detected_monthly_payment=audit.detected_monthly_payment,
+        detected_apr=audit.detected_apr,
+        detected_term_months=audit.detected_term_months,
+        detected_down_payment=audit.detected_down_payment,
+        detected_trade_allowance=audit.detected_trade_allowance,
+        detected_trade_payoff=audit.detected_trade_payoff,
+        detected_doc_fee=audit.detected_doc_fee,
+        detected_tax=audit.detected_tax,
+        detected_title_registration=audit.detected_title_registration,
+        detected_add_ons_total=audit.detected_add_ons_total,
+        detected_other_fees_total=audit.detected_other_fees_total,
+        confidence_score=audit.confidence_score,
+        needs_buyer_review=bool(audit.needs_buyer_review),
+        acknowledged_at=audit.acknowledged_at,
+        acknowledged_by_buyer_id=audit.acknowledged_by_buyer_id,
+        acknowledgement_note=audit.acknowledgement_note,
+        acknowledgement_available=acknowledgeable_count > acknowledged_count,
+        acknowledged_drift_item_count=acknowledged_count,
+        acknowledgeable_drift_item_count=acknowledgeable_count,
+        clarification_message_id=audit.clarification_message_id,
+        clarification_requested_at=audit.clarification_requested_at,
+        clarification_delivery_status=clarification_message.delivery_status if clarification_message is not None else None,
+        clarification_policy_status=clarification_message.policy_status if clarification_message is not None else None,
+        clarification_policy_decision=(
+            clarification_message.policy_decision_json
+            if clarification_message is not None and isinstance(clarification_message.policy_decision_json, dict)
+            else None
+        ),
+        extracted_text_preview=(artifact.extracted_text or "")[:2500] if artifact is not None and include_detail else None,
+        detected_terms=detected_terms,
+        drift_items=[
+            ClosingDriftItemOut.model_validate(
+                await serialize_closing_drift_item(db, item, gate_status_by_id=gate_status_by_id, gates_by_id=gates_by_id)
+            )
+            for item in drift_items
+        ],
+        source_artifact=await serialize_artifact(db, artifact) if artifact is not None and include_detail else None,
+    )
+    return payload.model_dump()
 
 
 def serialize_dealer_contact_point(point: DealerContactPoint) -> dict[str, Any]:
@@ -1081,6 +1335,15 @@ async def list_closing_audit_events_for_request(
     *,
     request_id: int,
 ) -> list[dict[str, Any]]:
+    audit_result = await db.execute(
+        select(ClosingAudit)
+        .where(ClosingAudit.vehicle_request_id == request_id)
+        .order_by(ClosingAudit.created_at.desc(), ClosingAudit.id.desc())
+    )
+    audits = audit_result.scalars().all()
+    if audits:
+        return [await serialize_closing_audit_record(db, audit, include_detail=False) for audit in audits]
+
     result = await db.execute(
         select(AuditEvent)
         .where(
@@ -5820,12 +6083,29 @@ async def list_request_closing_audits(
     return await list_closing_audit_events_for_request(db, request_id=request_id)
 
 
+@app.get("/api/closing-audits/{closing_audit_id}", response_model=ClosingAuditOut)
+async def get_closing_audit_detail(
+    closing_audit_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> ClosingAuditOut:
+    closing_audit = await db.get(ClosingAudit, closing_audit_id)
+    if closing_audit is None:
+        raise HTTPException(status_code=404, detail="Closing audit not found")
+    await ensure_request_access(db, request, closing_audit.vehicle_request_id)
+    return ClosingAuditOut.model_validate(
+        await serialize_closing_audit_record(db, closing_audit, include_detail=True)
+    )
+
+
 @app.post("/api/vehicle-requests/{request_id}/closing-audits", response_model=ClosingAuditOut)
 async def create_request_closing_audit(
     request_id: int,
     request: Request,
     file: UploadFile = File(...),
     conversation_id: int | None = Form(default=None),
+    quote_id: int | None = Form(default=None),
+    document_type: str | None = Form(default=None),
     expected_total_due: float | None = Form(default=None),
     expected_monthly_payment: float | None = Form(default=None),
     expected_apr_percent: float | None = Form(default=None),
@@ -5845,6 +6125,8 @@ async def create_request_closing_audit(
         conversation = await db.get(Conversation, conversation_id)
         if conversation is None or conversation.vehicle_request_id != request_id:
             raise HTTPException(status_code=404, detail="Conversation not found")
+        if conversation.buyer_id != vehicle_request.buyer_id:
+            raise HTTPException(status_code=404, detail="Conversation not found")
 
     actor_email = request_actor_email(request)
     artifact = await persist_blob_artifact(
@@ -5858,13 +6140,61 @@ async def create_request_closing_audit(
         enable_image_ocr=True,
     )
     if not artifact.extracted_text:
+        closing_audit = ClosingAudit(
+            buyer_id=vehicle_request.buyer_id,
+            vehicle_request_id=request_id,
+            conversation_id=conversation.id if conversation is not None else None,
+            upload_artifact_id=artifact.id,
+            document_type=parse_closing_document_type(document_type),
+            status=ClosingAuditStatus.FAILED,
+            expected_total_otd=expected_total_due,
+            material_drift=False,
+            drift_summary="Could not read usable text from the uploaded closing document.",
+            confidence_score=0.0,
+            needs_buyer_review=True,
+            raw_parser_output={
+                "error": "no_extracted_text",
+                "artifact_id": artifact.id,
+                "filename": artifact.filename,
+            },
+        )
+        db.add(closing_audit)
+        await db.flush()
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="closing_audit.parse_failed",
+            entity_type="closing_audit",
+            entity_id=str(closing_audit.id),
+            payload={
+                "request_id": request_id,
+                "artifact_id": artifact.id,
+                "filename": artifact.filename,
+                "reason": "no_extracted_text",
+            },
+        )
+        await db.commit()
         raise HTTPException(
             status_code=400,
             detail="Could not read usable text from the uploaded closing document.",
         )
 
     latest_quote: Quote | None = None
-    if conversation is not None:
+    if quote_id is not None:
+        selected_quote = await db.get(Quote, quote_id)
+        if selected_quote is None:
+            raise HTTPException(status_code=404, detail="Quote not found")
+        quote_conversation = await db.get(Conversation, selected_quote.conversation_id)
+        quote_request_id = selected_quote.vehicle_request_id or (
+            quote_conversation.vehicle_request_id if quote_conversation is not None else None
+        )
+        quote_buyer_id = selected_quote.buyer_id or (
+            quote_conversation.buyer_id if quote_conversation is not None else None
+        )
+        if quote_request_id != request_id or quote_buyer_id != vehicle_request.buyer_id:
+            raise HTTPException(status_code=404, detail="Quote not found")
+        latest_quote = selected_quote
+    elif conversation is not None:
         latest_quote = await latest_quote_for_conversation(db, conversation.id)
     else:
         latest_quote_result = await db.execute(
@@ -5887,24 +6217,125 @@ async def create_request_closing_audit(
         expected_down_payment=expected_down_payment,
     )
 
-    approval_gate: ApprovalGate | None = None
-    if computation.material_drift:
+    baseline_total_due = expected_total_due
+    if baseline_total_due is None and latest_quote is not None:
+        baseline_total_due = latest_quote.clean_out_the_door_total or latest_quote.out_the_door_total
+    if baseline_total_due is None:
+        baseline_total_due = vehicle_request.target_otd
+
+    detected_terms = computation.detected_terms
+    closing_audit = ClosingAudit(
+        buyer_id=vehicle_request.buyer_id,
+        vehicle_request_id=request_id,
+        quote_id=latest_quote.id if latest_quote is not None else None,
+        conversation_id=conversation.id if conversation is not None else None,
+        upload_artifact_id=artifact.id,
+        document_type=parse_closing_document_type(document_type),
+        status=computation.status,
+        expected_total_otd=baseline_total_due,
+        detected_total_due=detected_terms.get("total_due"),
+        detected_cash_due=detected_terms.get("cash_due") or detected_terms.get("total_due"),
+        detected_monthly_payment=detected_terms.get("monthly_payment"),
+        detected_apr=detected_terms.get("apr_percent"),
+        detected_term_months=detected_terms.get("term_months"),
+        detected_down_payment=detected_terms.get("down_payment"),
+        detected_trade_allowance=detected_terms.get("trade_value"),
+        detected_trade_payoff=detected_terms.get("payoff"),
+        detected_doc_fee=detected_terms.get("doc_fee"),
+        detected_tax=detected_terms.get("tax"),
+        detected_title_registration=detected_terms.get("title_registration"),
+        detected_add_ons_total=detected_terms.get("dealer_addons_total"),
+        detected_other_fees_total=detected_terms.get("other_fees_total"),
+        material_drift=computation.material_drift,
+        drift_summary=computation.summary,
+        confidence_score=computation.confidence_score,
+        needs_buyer_review=computation.material_drift or computation.needs_clarification,
+        raw_parser_output={
+            "parser_version": "closing_audit_stub_v1",
+            "artifact_id": artifact.id,
+            "filename": artifact.filename,
+            "detected_terms": detected_terms,
+            "recommended_action": computation.recommended_action,
+            "drift_item_count": len(computation.drift_items),
+        },
+    )
+    db.add(closing_audit)
+    await db.flush()
+
+    approval_gates_by_type: dict[GateType, ApprovalGate] = {}
+    for item in computation.drift_items:
+        if not closing_drift_requires_approval(item, computation.material_drift):
+            continue
+        gate_type = map_closing_approval_gate_type(item.approval_gate_type, item)
+        if gate_type in approval_gates_by_type:
+            continue
         approval_gate = ApprovalGate(
             buyer_id=vehicle_request.buyer_id,
+            vehicle_request_id=request_id,
             conversation_id=conversation.id if conversation is not None else None,
-            gate_type=GateType.CONTRACT,
-            summary="Closing paperwork drift detected before signature",
+            gate_type=gate_type,
+            summary=f"Closing paperwork requires buyer approval: {gate_type.value}",
             metadata_json={
                 "request_id": request_id,
+                "closing_audit_id": closing_audit.id,
                 "artifact_id": artifact.id,
                 "filename": artifact.filename,
-                "drift_items": [item.model_dump() for item in computation.drift_items],
+                "drift_items": [
+                    drift_item.model_dump()
+                    for drift_item in computation.drift_items
+                    if closing_drift_requires_approval(drift_item, computation.material_drift)
+                    and map_closing_approval_gate_type(drift_item.approval_gate_type, drift_item) == gate_type
+                ],
             },
             status=GateStatus.PENDING,
         )
         db.add(approval_gate)
+        approval_gates_by_type[gate_type] = approval_gate
+
+    if approval_gates_by_type:
         vehicle_request.status = RequestStatus.BUYER_APPROVAL_NEEDED
         await db.flush()
+        for gate_type, gate in approval_gates_by_type.items():
+            await record_request_audit_event(
+                db,
+                request,
+                event_type="closing_audit.approval_gate_created",
+                entity_type="approval_gate",
+                entity_id=str(gate.id),
+                payload={
+                    "request_id": request_id,
+                    "closing_audit_id": closing_audit.id,
+                    "gate_type": gate_type.value,
+                    "artifact_id": artifact.id,
+                    "drift_item_count": len(gate.metadata_json.get("drift_items", []))
+                    if isinstance(gate.metadata_json, dict)
+                    else None,
+                },
+            )
+
+    for item in computation.drift_items:
+        requires_approval = closing_drift_requires_approval(item, computation.material_drift)
+        gate_type = map_closing_approval_gate_type(item.approval_gate_type, item) if requires_approval else None
+        approval_gate = approval_gates_by_type.get(gate_type) if gate_type is not None else None
+        drift_type = item.drift_type or map_closing_drift_type(item.label).value
+        db.add(
+            ClosingDriftItem(
+                closing_audit_id=closing_audit.id,
+                drift_type=ClosingDriftType(drift_type) if drift_type in {value.value for value in ClosingDriftType} else map_closing_drift_type(item.label),
+                label=item.label,
+                explanation=item.explanation,
+                expected_amount=item.expected_amount,
+                detected_amount=item.detected_amount,
+                delta_amount=item.delta_amount,
+                expected_value=item.expected_value,
+                observed_value=item.observed_value,
+                delta_value=item.delta_value,
+                severity=map_closing_drift_severity(item.severity),
+                requires_approval=requires_approval,
+                approval_gate_id=approval_gate.id if approval_gate is not None and requires_approval else None,
+                evidence_text=(item.evidence_text or "")[:500] or None,
+            )
+        )
 
     if conversation is not None:
         if computation.material_drift:
@@ -5932,37 +6363,283 @@ async def create_request_closing_audit(
                 evidence_ref=artifact.filename,
             )
 
-    response_payload = {
-        "id": artifact.id,
-        "request_id": request_id,
-        "conversation_id": conversation.id if conversation is not None else None,
-        "quote_id": latest_quote.id if latest_quote is not None else None,
-        "artifact_id": artifact.id,
-        "filename": artifact.filename,
-        "uploaded_by_email": actor_email,
-        "created_at": artifact.created_at.isoformat() if artifact.created_at else utc_now().isoformat(),
-        "summary": computation.summary,
-        "recommended_action": computation.recommended_action,
-        "material_drift": computation.material_drift,
-        "approval_gate_id": approval_gate.id if approval_gate is not None else None,
-        "latest_quote_clean_otd": (
-            latest_quote.clean_out_the_door_total if latest_quote is not None else None
-        ),
-        "extracted_text_preview": artifact.extracted_text[:2500],
-        "detected_terms": computation.detected_terms,
-        "drift_items": [item.model_dump() for item in computation.drift_items],
-    }
+    await db.flush()
+    response_payload = await serialize_closing_audit_record(db, closing_audit, include_detail=True)
 
     await record_request_audit_event(
         db,
         request,
         event_type="closing_audit.completed",
-        entity_type="vehicle_request",
-        entity_id=str(request_id),
-        payload=response_payload,
+        entity_type="closing_audit",
+        entity_id=str(closing_audit.id),
+        payload={
+            "id": closing_audit.id,
+            "request_id": request_id,
+            "conversation_id": conversation.id if conversation is not None else None,
+            "quote_id": latest_quote.id if latest_quote is not None else None,
+            "artifact_id": artifact.id,
+            "filename": artifact.filename,
+            "document_type": enum_value(closing_audit.document_type),
+            "status": enum_value(closing_audit.status),
+            "summary": computation.summary,
+            "material_drift": computation.material_drift,
+            "approval_gate_ids": [gate.id for gate in approval_gates_by_type.values()],
+            "drift_item_count": len(computation.drift_items),
+        },
     )
     await db.commit()
     return ClosingAuditOut.model_validate(response_payload)
+
+
+@app.post("/api/closing-audits/{closing_audit_id}/acknowledge", response_model=ClosingAuditOut)
+async def acknowledge_closing_audit(
+    closing_audit_id: int,
+    request: Request,
+    payload: ClosingAuditAcknowledgeRequest | None = Body(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> ClosingAuditOut:
+    buyer = await require_buyer(request, db)
+    closing_audit = await db.get(ClosingAudit, closing_audit_id)
+    if closing_audit is None or closing_audit.buyer_id != buyer.id:
+        raise HTTPException(status_code=404, detail="Closing audit not found")
+    await ensure_request_access(db, request, closing_audit.vehicle_request_id)
+
+    drift_result = await db.execute(
+        select(ClosingDriftItem)
+        .where(ClosingDriftItem.closing_audit_id == closing_audit.id)
+        .order_by(ClosingDriftItem.id.asc())
+    )
+    drift_items = drift_result.scalars().all()
+    acknowledgeable_items = [item for item in drift_items if not item.requires_approval]
+    if not acknowledgeable_items and any(item.requires_approval for item in drift_items):
+        raise HTTPException(
+            status_code=409,
+            detail="Approval-required closing findings cannot be acknowledged here.",
+        )
+
+    now = utc_now()
+    for item in acknowledgeable_items:
+        if item.acknowledged_at is None:
+            item.acknowledged_at = now
+            item.acknowledged_by_buyer_id = buyer.id
+    closing_audit.acknowledged_at = now
+    closing_audit.acknowledged_by_buyer_id = buyer.id
+    closing_audit.acknowledgement_note = (payload.note if payload is not None else None) or None
+    closing_audit.updated_at = now
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="closing_audit.acknowledged",
+        entity_type="closing_audit",
+        entity_id=str(closing_audit.id),
+        payload={
+            "request_id": closing_audit.vehicle_request_id,
+            "buyer_id": buyer.id,
+            "acknowledged_drift_item_ids": [item.id for item in acknowledgeable_items],
+            "approval_required_item_count": sum(1 for item in drift_items if item.requires_approval),
+            "note_present": bool(payload and payload.note),
+        },
+    )
+    await db.commit()
+    return ClosingAuditOut.model_validate(
+        await serialize_closing_audit_record(db, closing_audit, include_detail=True)
+    )
+
+
+def build_closing_clarification_copy(closing_audit: ClosingAudit, drift_items: list[ClosingDriftItem]) -> tuple[str, str]:
+    critical_labels = [item.label for item in drift_items if item.requires_approval]
+    review_labels = [item.label for item in drift_items if not item.requires_approval]
+    subject = "Clarification needed on final paperwork"
+    body_lines = [
+        "Hello,",
+        "",
+        "Please clarify the final paperwork for this vehicle before the buyer reviews any next step.",
+        "",
+        f"OTDZEN review ID: {closing_audit.id}",
+    ]
+    if closing_audit.expected_total_otd is not None or closing_audit.detected_total_due is not None:
+        body_lines.extend(
+            [
+                f"Expected total: {format_money_value(closing_audit.expected_total_otd) or 'not available'}",
+                f"Detected total: {format_money_value(closing_audit.detected_total_due) or 'not available'}",
+            ]
+        )
+    if critical_labels:
+        body_lines.extend(["", "Items requiring buyer review:", *[f"- {label}" for label in critical_labels[:8]]])
+    if review_labels:
+        body_lines.extend(["", "Other items needing explanation:", *[f"- {label}" for label in review_labels[:8]]])
+    body_lines.extend(
+        [
+            "",
+            "Please confirm the final out-the-door total, explain any changed fees or products, and identify whether any added products are optional.",
+            "Please also identify whether any deposit, payment, signature, credit, title, registration, or trade language requires buyer action.",
+            "Nothing is accepted, signed, paid, submitted, or authorized until the buyer confirms in writing.",
+            "",
+            "Thank you,",
+            "OTDZEN Buying Desk",
+        ]
+    )
+    return subject, "\n".join(body_lines)
+
+
+@app.post("/api/closing-audits/{closing_audit_id}/request-clarification")
+async def request_closing_audit_clarification(
+    closing_audit_id: int,
+    request: Request,
+    payload: ClosingAuditClarificationRequest | None = Body(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    buyer = await require_buyer(request, db)
+    closing_audit = await db.get(ClosingAudit, closing_audit_id)
+    if closing_audit is None or closing_audit.buyer_id != buyer.id:
+        raise HTTPException(status_code=404, detail="Closing audit not found")
+    await ensure_request_access(db, request, closing_audit.vehicle_request_id)
+
+    drift_result = await db.execute(
+        select(ClosingDriftItem)
+        .where(ClosingDriftItem.closing_audit_id == closing_audit.id)
+        .order_by(ClosingDriftItem.id.asc())
+    )
+    drift_items = drift_result.scalars().all()
+
+    existing_message = await db.get(Message, closing_audit.clarification_message_id) if closing_audit.clarification_message_id else None
+    if existing_message is not None:
+        return {
+            "status": existing_message.delivery_status or "draft",
+            "closing_audit": await serialize_closing_audit_record(db, closing_audit, include_detail=True),
+            "message": await serialize_message(db, existing_message),
+            "policy_decision": existing_message.policy_decision_json if isinstance(existing_message.policy_decision_json, dict) else None,
+        }
+
+    conversation = await db.get(Conversation, closing_audit.conversation_id) if closing_audit.conversation_id else None
+    if conversation is None:
+        conversation_result = await db.execute(
+            select(Conversation)
+            .where(
+                Conversation.vehicle_request_id == closing_audit.vehicle_request_id,
+                Conversation.buyer_id == buyer.id,
+            )
+            .order_by(Conversation.id.asc())
+            .limit(1)
+        )
+        conversation = conversation_result.scalar_one_or_none()
+
+    subject, body_text = build_closing_clarification_copy(closing_audit, drift_items)
+    if payload is not None and payload.note:
+        body_text = f"{body_text}\n\nBuyer note for context: {payload.note.strip()[:500]}"
+
+    if conversation is None:
+        policy_decision = await policy_service.evaluate_outbound_message(
+            subject=subject,
+            body=body_text,
+            channel=ConversationChannel.EMAIL.value,
+        )
+        decision_payload = policy_decision_payload(policy_decision)
+        closing_audit.clarification_requested_at = utc_now()
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="closing_audit.clarification_requested",
+            entity_type="closing_audit",
+            entity_id=str(closing_audit.id),
+            payload={
+                "request_id": closing_audit.vehicle_request_id,
+                "buyer_id": buyer.id,
+                "mode": "preview",
+            },
+        )
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="closing_audit.policy_checked",
+            entity_type="closing_audit",
+            entity_id=str(closing_audit.id),
+            payload={
+                "request_id": closing_audit.vehicle_request_id,
+                "buyer_id": buyer.id,
+                "mode": "preview",
+                "policy_status": "blocked" if not policy_decision.allowed else "draft",
+                "policy_decision": decision_payload,
+            },
+        )
+        await db.commit()
+        return {
+            "status": "preview_blocked" if not policy_decision.allowed else "preview",
+            "closing_audit": await serialize_closing_audit_record(db, closing_audit, include_detail=True),
+            "draft_preview": {"subject": subject, "body_text": body_text},
+            "policy_decision": decision_payload,
+        }
+
+    dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+    message = Message(
+        conversation_id=conversation.id,
+        buyer_id=buyer.id,
+        provider="stub",
+        direction=MessageDirection.OUTBOUND,
+        channel=ConversationChannel.EMAIL,
+        subject=subject,
+        body_text=body_text,
+        body_html=None,
+        to_address=resolve_conversation_email_target(conversation, dealer) if dealer is not None else conversation.dealer_email,
+        raw_payload={
+            "closing_audit_id": closing_audit.id,
+            "prepared_by": "closing_audit_clarification",
+            "delivery_adapter": "stub",
+            "note_present": bool(payload and payload.note),
+        },
+        delivery_status="draft",
+        parse_status="not_applicable",
+        policy_status="pending",
+    )
+    db.add(message)
+    await db.flush()
+    closing_audit.clarification_message_id = message.id
+    closing_audit.clarification_requested_at = utc_now()
+    closing_audit.updated_at = utc_now()
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="closing_audit.clarification_requested",
+        entity_type="closing_audit",
+        entity_id=str(closing_audit.id),
+        payload={
+            "request_id": closing_audit.vehicle_request_id,
+            "buyer_id": buyer.id,
+            "conversation_id": conversation.id,
+            "message_id": message.id,
+            "mode": "draft",
+        },
+    )
+    policy_result = await prepare_outbound_message_via_policy(
+        db,
+        request,
+        message=message,
+        conversation=conversation,
+        dealer=dealer,
+    )
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="closing_audit.policy_checked",
+        entity_type="closing_audit",
+        entity_id=str(closing_audit.id),
+        payload={
+            "request_id": closing_audit.vehicle_request_id,
+            "buyer_id": buyer.id,
+            "conversation_id": conversation.id,
+            "message_id": message.id,
+            "policy_status": policy_result.get("status"),
+            "policy_decision": policy_result.get("policy_decision"),
+        },
+    )
+    await db.commit()
+    return {
+        "status": policy_result.get("status"),
+        "closing_audit": await serialize_closing_audit_record(db, closing_audit, include_detail=True),
+        "message": policy_result.get("message"),
+        "policy_decision": policy_result.get("policy_decision"),
+    }
 
 
 @app.get("/api/vehicle-requests/{request_id}/compare-table")

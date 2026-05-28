@@ -1177,28 +1177,84 @@ class AuditEventOut(BaseModel):
 
 
 class ClosingDriftItemOut(BaseModel):
+    id: int | None = None
+    closing_audit_id: int | None = None
+    drift_type: str = "other"
     label: str
     severity: str = "info"
     explanation: str
+    expected_amount: float | None = None
+    detected_amount: float | None = None
+    delta_amount: float | None = None
     expected_value: str | None = None
     observed_value: str | None = None
     delta_value: str | None = None
+    requires_approval: bool = False
+    approval_gate_id: int | None = None
+    approval_gate_type: str | None = None
+    approval_gate_status: str | None = None
+    approval_gate_summary: str | None = None
+    evidence_text: str | None = None
+    acknowledged_at: datetime | None = None
+    acknowledged_by_buyer_id: int | None = None
+    created_at: datetime | None = None
+
+
+class ClosingAuditAcknowledgeRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class ClosingAuditClarificationRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=1000)
 
 
 class ClosingAuditOut(BaseModel):
-    id: str
+    id: int | str
     request_id: int
     conversation_id: int | None = None
     quote_id: int | None = None
     artifact_id: str | None = None
+    upload_artifact_id: str | None = None
+    document_type: str = "other"
+    status: str = "parsed"
     filename: str | None = None
     uploaded_by_email: str | None = None
     created_at: datetime | None = None
+    updated_at: datetime | None = None
     summary: str
     recommended_action: str
     material_drift: bool = False
     approval_gate_id: int | None = None
+    approval_gate_status: str | None = None
     latest_quote_clean_otd: float | None = None
+    expected_total_otd: float | None = None
+    detected_total_due: float | None = None
+    detected_cash_due: float | None = None
+    detected_monthly_payment: float | None = None
+    detected_apr: float | None = None
+    detected_term_months: int | None = None
+    detected_down_payment: float | None = None
+    detected_trade_allowance: float | None = None
+    detected_trade_payoff: float | None = None
+    detected_doc_fee: float | None = None
+    detected_tax: float | None = None
+    detected_title_registration: float | None = None
+    detected_add_ons_total: float | None = None
+    detected_other_fees_total: float | None = None
+    confidence_score: float = 0.0
+    needs_buyer_review: bool = False
+    acknowledged_at: datetime | None = None
+    acknowledged_by_buyer_id: int | None = None
+    acknowledgement_note: str | None = None
+    acknowledgement_available: bool = False
+    acknowledged_drift_item_count: int = 0
+    acknowledgeable_drift_item_count: int = 0
+    clarification_message_id: int | None = None
+    clarification_requested_at: datetime | None = None
+    clarification_delivery_status: str | None = None
+    clarification_policy_status: str | None = None
+    clarification_policy_decision: Dict[str, Any] | None = None
     extracted_text_preview: str | None = None
     detected_terms: Dict[str, Any] = Field(default_factory=dict)
     drift_items: List[ClosingDriftItemOut] = Field(default_factory=list)
+    source_artifact: ArtifactOut | None = None
