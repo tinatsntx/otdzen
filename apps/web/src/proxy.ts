@@ -10,6 +10,7 @@ import {
   OPERATOR_ACCESS_PATH,
   OPERATOR_SESSION_COOKIE,
   isValidOperatorSession,
+  sanitizeNextPath as sanitizeOperatorNextPath,
 } from "@/lib/operator-auth";
 
 function getPublicOrigin(request: NextRequest): string {
@@ -45,6 +46,10 @@ function requiresAuthenticatedSession(pathname: string): boolean {
   return pathname.startsWith("/app") || pathname.startsWith("/api/");
 }
 
+function requiresOperatorSession(pathname: string): boolean {
+  return pathname.startsWith("/app/admin");
+}
+
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
@@ -60,6 +65,15 @@ export async function proxy(request: NextRequest) {
 
   if (request.nextUrl.pathname.startsWith("/api/")) {
     return NextResponse.json({ detail: "Unauthorized" }, { status: 401 });
+  }
+
+  if (requiresOperatorSession(request.nextUrl.pathname)) {
+    const redirectUrl = new URL(OPERATOR_ACCESS_PATH, getPublicOrigin(request));
+    const nextPath = sanitizeOperatorNextPath(
+      `${request.nextUrl.pathname}${request.nextUrl.search || ""}`,
+    );
+    redirectUrl.searchParams.set("next", nextPath);
+    return NextResponse.redirect(redirectUrl);
   }
 
   const redirectUrl = new URL(BUYER_ACCESS_PATH, getPublicOrigin(request));
