@@ -15,8 +15,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.core.local_market import approximate_city_distance_miles, cities_share_local_market, normalize_market_city
 from packages.core.time import utc_now
+from packages.core.us_states import approximate_state_distance_miles, normalize_us_state_code
 from packages.db.models import (
+    Buyer,
     Dealer,
     DealerDomainPolicy,
     InventorySnapshot,
@@ -530,6 +533,15 @@ class InventorySourcingService:
         sources = [str(source).strip().lower() for source in plan.get("sources", ["licensed_api"]) if str(source).strip()]
         max_candidates = int(plan.get("max_candidates") or 25)
         new_only = bool(plan.get("new_only", True))
+        radius_miles = effective_sourcing_radius_miles(
+            plan.get("radius_miles"),
+            getattr(vehicle_request, "radius_miles", None),
+        )
+        eligible_dealer_ids = await self._eligible_dealer_ids_for_request(
+            db,
+            vehicle_request=vehicle_request,
+            radius_miles=radius_miles,
+        )
 
         job.status = "running"
         job.started_at = utc_now()
@@ -543,6 +555,7 @@ class InventorySourcingService:
                         db,
                         vehicle_request=vehicle_request,
                         max_candidates=max_candidates,
+                        eligible_dealer_ids=eligible_dealer_ids,
                     )
                 )
             if any(source in {"allowlisted_dealer_vdp", "dealer_vdp", "public_vdp"} for source in sources):
@@ -551,6 +564,7 @@ class InventorySourcingService:
                         db,
                         vehicle_request=vehicle_request,
                         max_candidates=max_candidates,
+                        eligible_dealer_ids=eligible_dealer_ids,
                     )
                 )
 
@@ -577,6 +591,7 @@ class InventorySourcingService:
         *,
         vehicle_request: VehicleRequest,
         max_candidates: int,
+        eligible_dealer_ids: set[int] | None,
     ) -> list[InventoryCandidateSnapshot]:
         result = await db.execute(
             select(InventoryUnit)
@@ -586,6 +601,8 @@ class InventorySourcingService:
         )
         candidates: list[InventoryCandidateSnapshot] = []
         for unit in result.scalars().all():
+            if eligible_dealer_ids is not None and unit.dealer_id not in eligible_dealer_ids:
+                continue
             if not inventory_unit_matches_request(unit, vehicle_request):
                 continue
             domain = domain_from_url(unit.listing_url)
@@ -625,6 +642,7 @@ class InventorySourcingService:
         *,
         vehicle_request: VehicleRequest,
         max_candidates: int,
+        eligible_dealer_ids: set[int] | None,
     ) -> list[InventoryCandidateSnapshot]:
         if not truthy_env("INVENTORY_ENABLE_PUBLIC_VDP", False):
             return []
@@ -646,6 +664,8 @@ class InventorySourcingService:
         )
         candidates: list[InventoryCandidateSnapshot] = []
         for unit in unit_result.scalars().all():
+            if eligible_dealer_ids is not None and unit.dealer_id not in eligible_dealer_ids:
+                continue
             domain = domain_from_url(unit.listing_url)
             if domain not in allowed_domains or not inventory_unit_matches_request(unit, vehicle_request):
                 continue
@@ -743,6 +763,33 @@ class InventorySourcingService:
         db.add(snapshot)
         await db.flush()
         return snapshot
+
+    async def _eligible_dealer_ids_for_request(
+        self,
+        db: AsyncSession,
+        *,
+        vehicle_request: VehicleRequest,
+        radius_miles: int,
+    ) -> set[int] | None:
+        preferred_state = normalize_us_state_code(getattr(vehicle_request, "purchase_state", None))
+        if preferred_state is None and getattr(vehicle_request, "buyer_id", None) is not None:
+            buyer = await db.get(Buyer, vehicle_request.buyer_id)
+            preferred_state = normalize_us_state_code(buyer.home_state if buyer is not None else None)
+        if preferred_state is None:
+            return None
+
+        dealer_result = await db.execute(select(Dealer).where(Dealer.active.is_(True)))
+        return {
+            dealer.id
+            for dealer in dealer_result.scalars().all()
+            if dealer.id is not None
+            and dealer_within_request_search_area(
+                vehicle_request,
+                preferred_state=preferred_state,
+                dealer=dealer,
+                radius_miles=radius_miles,
+            )
+        }
 
     async def _dealer_domain_matches(self, db: AsyncSession, *, dealer_id: int | None, domain: str | None) -> bool:
         if dealer_id is None or not domain:
@@ -969,6 +1016,48 @@ def hours_since(value: datetime | None) -> float:
     if value is None:
         return 9999.0
     return max((utc_now() - value).total_seconds() / 3600, 0.0)
+
+
+def effective_sourcing_radius_miles(plan_radius: Any, request_radius: Any) -> int:
+    planned = positive_int(plan_radius, 50)
+    buyer_allowed = positive_int(request_radius, planned)
+    return min(planned, buyer_allowed)
+
+
+def positive_int(value: Any, default: int) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    return parsed if parsed > 0 else default
+
+
+def dealer_within_request_search_area(
+    request: VehicleRequest,
+    *,
+    preferred_state: str | None,
+    dealer: Dealer,
+    radius_miles: int,
+) -> bool:
+    if preferred_state is None:
+        return True
+    dealer_state = normalize_us_state_code(dealer.state)
+    if dealer_state is None:
+        return False
+
+    preferred_city = normalize_market_city(getattr(request, "search_city", None))
+    if preferred_city is None:
+        return dealer_state == preferred_state
+
+    city_distance = approximate_city_distance_miles(preferred_state, preferred_city, dealer_state, dealer.city)
+    if city_distance is not None:
+        return radius_miles > 0 and city_distance <= radius_miles
+
+    if dealer_state == preferred_state:
+        return cities_share_local_market(preferred_state, preferred_city, dealer.city)
+
+    state_distance = approximate_state_distance_miles(preferred_state, dealer_state)
+    return bool(state_distance is not None and radius_miles > 0 and state_distance <= radius_miles)
 
 
 def truthy_env(name: str, default: bool) -> bool:

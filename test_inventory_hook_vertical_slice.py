@@ -192,6 +192,18 @@ def test_inventory_hook_api_vertical_slice(monkeypatch):
                     response_score=0.9,
                     active=True,
                 )
+                outside_radius_dealer = Dealer(
+                    id=2,
+                    rooftop_name="Houston Chevrolet",
+                    group_name="Houston Auto",
+                    state="TX",
+                    city="Houston",
+                    franchise_brand="Chevrolet",
+                    primary_domain="houstonchevrolet.example",
+                    contact_email="internet@houstonchevrolet.example",
+                    response_score=0.8,
+                    active=True,
+                )
                 request = VehicleRequest(
                     id=1,
                     buyer_id=1,
@@ -223,7 +235,22 @@ def test_inventory_hook_api_vertical_slice(monkeypatch):
                     availability_status="in_stock",
                     source="marketcheck_seed",
                 )
-                session.add_all([buyer, dealer, request, unit])
+                outside_radius_unit = InventoryUnit(
+                    dealer_id=2,
+                    year_range="2026",
+                    make="Chevrolet",
+                    model="Silverado 1500",
+                    trim="LT",
+                    drivetrain="RWD",
+                    vin="1GCPACED4TZ302501",
+                    stock_number="HTX302501",
+                    msrp=55890,
+                    advertised_price=51990,
+                    listing_url="https://houstonchevrolet.example/new/Chevrolet/2026-Chevrolet-Silverado-1500-HTX302501",
+                    availability_status="in_stock",
+                    source="marketcheck_seed",
+                )
+                session.add_all([buyer, dealer, outside_radius_dealer, request, unit, outside_radius_unit])
                 await session.commit()
 
             app.dependency_overrides[get_db] = override_db
@@ -248,6 +275,7 @@ def test_inventory_hook_api_vertical_slice(monkeypatch):
             assert candidates_response.status_code == 200
             candidates = candidates_response.json()
             assert len(candidates) == 1
+            assert candidates[0]["dealer"]["id"] == 1
             assert candidates[0]["can_use_for_outreach"] is True
             assert candidates[0]["source_badge"] == "licensed API"
             snapshot_id = candidates[0]["inventory_snapshot_id"]
