@@ -401,3 +401,9 @@ Requested acceptance:
   - `git diff --check` -> passed with LF-to-CRLF warnings only
   - `rg "github/workflows|workflow_dispatch|quote_parser|closing_audit|pnpm --dir apps/web" .github README.md docs package.json`
   - `rg "OPENAI_API_KEY|SENDGRID|TWILIO|OIDC|DATABASE_URL" .github README.md docs`
+
+## Codex post-merge follow-up 8a
+
+- PR #7 and the push-to-main CI run passed.
+- GitHub emitted a runner annotation that JavaScript actions are moving from Node 20 to Node 24 on June 2, 2026.
+- Added workflow-level `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true` so the CI scaffold opts into the upcoming action runtime now.
