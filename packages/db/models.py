@@ -735,6 +735,23 @@ class AuditEvent(Base):
     created_at = Column(DateTime, default=utc_now)
 
 
+class ProductEvent(Base):
+    __tablename__ = "product_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_name = Column(String, nullable=False, index=True)
+    actor_type = Column(String, nullable=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
+    anonymous_id = Column(String, nullable=True, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    entity_type = Column(String, nullable=True, index=True)
+    entity_id = Column(String, nullable=True, index=True)
+    source = Column(String, nullable=True)
+    route = Column(String, nullable=True)
+    properties_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=utc_now, index=True)
+
+
 class BenchmarkSnapshot(Base):
     __tablename__ = "benchmark_snapshots"
     id = Column(Integer, primary_key=True, index=True)

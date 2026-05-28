@@ -413,3 +413,39 @@ Requested acceptance:
 - The Node 24 opt-in run passed but still showed annotations because `actions/checkout@v4`, `actions/setup-node@v4`, and `actions/setup-python@v5` target Node 20 internally.
 - Verified official latest action releases with `gh api`: `actions/checkout@v6.0.2`, `actions/setup-node@v6.4.0`, and `actions/setup-python@v6.2.0`.
 - Updated the workflow to use `actions/checkout@v6`, `actions/setup-node@v6`, and `actions/setup-python@v6`.
+
+## ChatGPT Pro instruction 9
+
+Goal: implement Product Analytics Event Ledger v1.
+
+Requested acceptance:
+
+- Add first-party `ProductEvent` persistence with indexes for event name, buyer, vehicle request, created time, and entity lookup.
+- Keep `ProductEvent` separate from `AuditEvent`; product events are funnel metrics, audit events are compliance/evidence trail.
+- Add `services.analytics.events` with product event recording and property sanitization.
+- Strip analytics property keys that look like contact info, credentials, raw message/document content, blobs, files, transcripts, or webhook payloads.
+- Emit server-side events for public quote audit, buyer account creation, vehicle request creation, quote parse/verify, Closing Shield, approval gates, and automation recovery action creation.
+- Add protected `GET /api/admin/product-events/summary`.
+- Do not add an external analytics provider, public client-side tracking endpoint, billing provider, OIDC rework, quote-audit rebuild, production send behavior, or channel automation weakening.
+- Leave unrelated untracked `AGENTS.md` and `output/` untouched.
+
+## Codex implementation notes 9
+
+- Created branch `codex/product-analytics-event-ledger` from merged `main`.
+- Claimed the existing OTDZEN ChatGPT Pro tab through the extension-backed Chrome client and confirmed the current instruction is Product Analytics Event Ledger v1.
+- Added `ProductEvent` model and Alembic migration `c7a1d4e9f2b3_add_product_events.py`.
+- Added product analytics service with `record_product_event`, `sanitize_product_event_properties`, and admin summary aggregation.
+- Added summary schemas and protected `/api/admin/product-events/summary`.
+- Wired product events into public quote audit, buyer account registration, vehicle request creation, quote parse, quote verification, Closing Shield audit creation, approval gate creation/decision, and automation recovery action creation.
+- Added focused product analytics tests for persistence, sanitization, admin protection/summary counts, public quote audit emission, vehicle request emission, and recovery action emission.
+- Updated README and vertical-slice notes with event taxonomy, privacy constraints, and the admin summary endpoint.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_product_analytics.py` -> `6 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `295 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - Required `rg` checks for analytics hooks, sanitizer-sensitive terms, and channel automation terms completed.

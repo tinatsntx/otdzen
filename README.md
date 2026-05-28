@@ -177,6 +177,37 @@ Closing Shield golden evaluation:
 .\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json
 ```
 
+## Product analytics event ledger
+
+OTDZEN stores first-party product funnel events in `ProductEvent`. These records
+are intentionally separate from `AuditEvent`: product events measure activation,
+conversion, and workflow health, while audit events remain the compliance and
+evidence trail.
+
+Current server-side product events:
+
+- `public_quote_audit_started`
+- `public_quote_audit_completed`
+- `public_quote_audit_needs_clarification`
+- `buyer_account_created`
+- `vehicle_request_created`
+- `quote_parsed`
+- `quote_verified`
+- `closing_audit_created`
+- `approval_gate_created`
+- `approval_gate_decided`
+- `automation_recovery_action_created`
+
+The protected operator summary endpoint is:
+
+- `GET /api/admin/product-events/summary?since_hours=168&event_name=quote_verified`
+
+It returns total counts, counts by event, and counts by day. The first pass does
+not add a public client-side tracking endpoint and does not send events to any
+external analytics provider. Event properties are sanitized before persistence;
+keys that look like contact info, credentials, raw messages, raw documents,
+files, blobs, transcripts, or webhook payloads are stripped.
+
 ## Mail providers
 
 OTDZEN now routes outbound and inbound mail through a provider facade:
