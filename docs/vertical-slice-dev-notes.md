@@ -167,6 +167,36 @@ CI uses placeholder/local values for `DATABASE_URL`, `OTDZEN_API_INTERNAL_KEY`,
 require `OPENAI_API_KEY`, SendGrid, Twilio, production OIDC secrets, Render
 credentials, production `DATABASE_URL`, or mailbox credentials.
 
+## Product analytics event ledger
+
+`ProductEvent` is the first-party product metrics ledger. It is separate from
+`AuditEvent`: product events answer funnel and workflow questions, while audit
+events remain the evidence/compliance record.
+
+The product ledger records server-side events for public quote audit start,
+completion, and clarification; buyer account creation; vehicle request creation;
+quote parse and verification; Closing Shield audit creation; approval gate
+creation and decisions; and operator automation recovery action creation.
+
+Operator-only summary:
+
+- `GET /api/admin/product-events/summary`
+
+Query parameters:
+
+- `since_hours`, default `168`, bounded to positive values
+- optional `event_name`
+
+The response includes `since`, `until`, `total_count`, `counts_by_event`, and
+`counts_by_day`. V1 deliberately has no public browser tracking endpoint and no
+external analytics provider.
+
+`services.analytics.events.sanitize_product_event_properties` strips keys that
+contain contact-info, credential, raw-message, raw-document, file/blob,
+transcript, or webhook-payload terms. Product events must not store raw uploaded
+documents, full message bodies, tokens, secrets, SSNs, phone numbers, or email
+addresses.
+
 ## Seed data
 
 Development seed data is safe to rerun and includes multiple buyers, OIDC identities, vehicle requests, dealers, quotes, suspicious/low-confidence fee lines, conversations/messages, pending/approved/rejected approval gates, artifacts, closing audits with drift items, delivery events, and audit events.

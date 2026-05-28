@@ -1255,6 +1255,19 @@ class AuditEventOut(BaseModel):
     created_at: datetime | None = None
 
 
+class ProductEventDayCount(BaseModel):
+    day: str
+    count: int
+
+
+class ProductEventSummaryOut(BaseModel):
+    since: datetime
+    until: datetime
+    total_count: int
+    counts_by_event: Dict[str, int] = Field(default_factory=dict)
+    counts_by_day: List[ProductEventDayCount] = Field(default_factory=list)
+
+
 class ClosingDriftItemOut(BaseModel):
     id: int | None = None
     closing_audit_id: int | None = None

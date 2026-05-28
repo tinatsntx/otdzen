@@ -106,6 +106,7 @@ from packages.schemas.core import (
     PricePlanOut,
     PolicyEvalRequest,
     PolicyRuleOut,
+    ProductEventSummaryOut,
     QuoteParseArtifactRequest,
     QuoteParseResult,
     NormalizedQuoteOut,
@@ -125,6 +126,7 @@ from packages.schemas.core import (
     WebformRecipeCreate,
     WebformSubmitRequest,
 )
+from services.analytics.events import build_product_event_summary, record_product_event
 from services.automation.health import ChannelRuntimeConfig, build_automation_health
 from services.automation.recovery import (
     build_recovery_plan,
@@ -2589,6 +2591,27 @@ async def parse_and_persist_quote_result(
         source_message_id=source_message_id,
         source_artifact_id=source_artifact_id,
     )
+    await record_product_event(
+        db,
+        event_name="quote_parsed",
+        actor_type="parser",
+        buyer_id=conversation.buyer_id,
+        vehicle_request_id=conversation.vehicle_request_id,
+        entity_type="quote",
+        entity_id=quote.id,
+        source=quote.source_type or "parser_stub",
+        properties={
+            "conversation_id": conversation.id,
+            "dealer_id": conversation.dealer_id,
+            "source_message_present": source_message_id is not None,
+            "source_artifact_present": source_artifact_id is not None,
+            "out_the_door_total": quote.out_the_door_total,
+            "clean_out_the_door_total": quote.clean_out_the_door_total,
+            "parse_confidence": quote.parse_confidence,
+            "needs_clarification": bool(parsed.is_ambiguous),
+            "fee_line_count": len(parsed.fees),
+        },
+    )
     return quote, parsed
 
 
@@ -3027,6 +3050,22 @@ async def create_or_update_approval_gate(
     )
     db.add(gate)
     await db.flush()
+    await record_product_event(
+        db,
+        event_name="approval_gate_created",
+        actor_type="policy",
+        buyer_id=buyer_id,
+        vehicle_request_id=vehicle_request_id,
+        entity_type="approval_gate",
+        entity_id=gate.id,
+        source="policy_gate",
+        properties={
+            "conversation_id": conversation_id,
+            "message_id": message_id,
+            "gate_type": gate_type.value,
+            "metadata_keys": sorted(metadata.keys()),
+        },
+    )
     return gate
 
 
@@ -5002,6 +5041,21 @@ async def register_buyer(
             "sms_opt_in_text_version": buyer.sms_opt_in_text_version,
         },
     )
+    await record_product_event(
+        db,
+        event_name="buyer_account_created",
+        actor_type="buyer",
+        buyer_id=buyer.id,
+        entity_type="buyer",
+        entity_id=buyer.id,
+        source="auth",
+        route=request.url.path,
+        properties={
+            "home_state_present": bool(buyer.home_state),
+            "sms_opt_in": bool(buyer.sms_opt_in),
+            "subscription_tier": buyer.subscription_tier,
+        },
+    )
     await db.commit()
     await db.refresh(buyer)
     if subscriber_alerts_enabled():
@@ -5389,6 +5443,26 @@ async def create_vehicle_request(
             "make": db_request.make,
             "model": db_request.model,
             "finance_mode": db_request.finance_mode.value if hasattr(db_request.finance_mode, "value") else str(db_request.finance_mode),
+        },
+    )
+    await record_product_event(
+        db,
+        event_name="vehicle_request_created",
+        actor_type="buyer",
+        buyer_id=buyer_record.id,
+        vehicle_request_id=db_request.id,
+        entity_type="vehicle_request",
+        entity_id=db_request.id,
+        source="buyer_workspace",
+        route=request.url.path,
+        properties={
+            "purchase_state": db_request.purchase_state,
+            "make": db_request.make,
+            "model": db_request.model,
+            "finance_mode": enum_value(db_request.finance_mode),
+            "public_audit_imported": imported_public_audit is not None,
+            "sms_opt_in": bool(db_request.sms_opt_in),
+            "pricing_mode": db_request.pricing_mode,
         },
     )
     await record_request_audit_event(
@@ -6204,6 +6278,24 @@ async def create_request_closing_audit(
         )
         db.add(closing_audit)
         await db.flush()
+        await record_product_event(
+            db,
+            event_name="closing_audit_created",
+            actor_type="buyer",
+            buyer_id=vehicle_request.buyer_id,
+            vehicle_request_id=request_id,
+            entity_type="closing_audit",
+            entity_id=closing_audit.id,
+            source="closing_shield",
+            route=request.url.path,
+            properties={
+                "status": enum_value(closing_audit.status),
+                "paperwork_type": enum_value(closing_audit.document_type),
+                "material_drift": False,
+                "needs_buyer_review": True,
+                "reason": "no_extracted_text",
+            },
+        )
         await record_request_audit_event(
             db,
             request,
@@ -6305,6 +6397,27 @@ async def create_request_closing_audit(
     )
     db.add(closing_audit)
     await db.flush()
+    await record_product_event(
+        db,
+        event_name="closing_audit_created",
+        actor_type="buyer",
+        buyer_id=vehicle_request.buyer_id,
+        vehicle_request_id=request_id,
+        entity_type="closing_audit",
+        entity_id=closing_audit.id,
+        source="closing_shield",
+        route=request.url.path,
+        properties={
+            "status": enum_value(closing_audit.status),
+            "paperwork_type": enum_value(closing_audit.document_type),
+            "quote_id": latest_quote.id if latest_quote is not None else None,
+            "conversation_id": conversation.id if conversation is not None else None,
+            "material_drift": computation.material_drift,
+            "needs_buyer_review": computation.material_drift or computation.needs_clarification,
+            "confidence_score": computation.confidence_score,
+            "drift_item_count": len(computation.drift_items),
+        },
+    )
 
     approval_gates_by_type: dict[GateType, ApprovalGate] = {}
     for item in computation.drift_items:
@@ -6334,6 +6447,23 @@ async def create_request_closing_audit(
             status=GateStatus.PENDING,
         )
         db.add(approval_gate)
+        await db.flush()
+        await record_product_event(
+            db,
+            event_name="approval_gate_created",
+            actor_type="policy",
+            buyer_id=vehicle_request.buyer_id,
+            vehicle_request_id=request_id,
+            entity_type="approval_gate",
+            entity_id=approval_gate.id,
+            source="closing_shield",
+            route=request.url.path,
+            properties={
+                "closing_audit_id": closing_audit.id,
+                "gate_type": gate_type.value,
+                "conversation_id": conversation.id if conversation is not None else None,
+            },
+        )
         approval_gates_by_type[gate_type] = approval_gate
 
     if approval_gates_by_type:
@@ -8482,6 +8612,24 @@ async def verify_quote(
             "previous_status": previous_status,
         },
     )
+    await record_product_event(
+        db,
+        event_name="quote_verified",
+        actor_type="buyer",
+        buyer_id=vehicle_request.buyer_id,
+        vehicle_request_id=vehicle_request.id,
+        entity_type="quote",
+        entity_id=quote.id,
+        source="buyer_workspace",
+        route=request.url.path,
+        properties={
+            "previous_status": previous_status,
+            "dealer_id": quote.dealer_id,
+            "out_the_door_total": quote.out_the_door_total,
+            "clean_out_the_door_total": quote.clean_out_the_door_total,
+            "parse_confidence": quote.parse_confidence,
+        },
+    )
     await db.commit()
     await db.refresh(quote)
     return await serialize_normalized_quote(db, quote)
@@ -8517,6 +8665,21 @@ async def public_quote_audit(
         payload={
             "source_kind": source_kind,
             "vehicle_hint": vehicle_hint,
+        },
+    )
+    await record_product_event(
+        db,
+        event_name="public_quote_audit_started",
+        actor_type="system",
+        anonymous_id=session_id,
+        entity_type="public_audit_session",
+        entity_id=session_id,
+        source="public_quote_audit",
+        route=request.url.path,
+        properties={
+            "pasted_text_present": bool(raw_text and raw_text.strip()),
+            "upload_present": file is not None,
+            "vehicle_hint_present": bool(vehicle_hint),
         },
     )
 
@@ -8589,6 +8752,26 @@ async def public_quote_audit(
             "snapshot": snapshot_payload,
         },
     )
+    await record_product_event(
+        db,
+        event_name="public_quote_audit_completed",
+        actor_type="system",
+        anonymous_id=session_id,
+        entity_type="public_audit_session",
+        entity_id=session_id,
+        source="public_quote_audit",
+        route=request.url.path,
+        properties={
+            "artifact_present": artifact_id is not None,
+            "source_kind": source_kind,
+            "confidence_tier": audit.confidence.tier,
+            "verdict": audit.verdict,
+            "quoted_otd_present": audit.quoted_otd is not None,
+            "clean_otd_present": audit.clean_otd is not None,
+            "suspicious_flag_count": len(audit.suspicious_flags),
+            "missing_line_count": len(audit.missing_lines),
+        },
+    )
     await record_audit_event(
         db,
         actor_type="system",
@@ -8613,6 +8796,21 @@ async def public_quote_audit(
                 "artifact_id": artifact_id,
                 "question": audit.clarification.question,
                 "fields_blocked": audit.clarification.fields_blocked,
+            },
+        )
+        await record_product_event(
+            db,
+            event_name="public_quote_audit_needs_clarification",
+            actor_type="system",
+            anonymous_id=session_id,
+            entity_type="public_audit_session",
+            entity_id=session_id,
+            source="public_quote_audit",
+            route=request.url.path,
+            properties={
+                "confidence_tier": audit.confidence.tier,
+                "fields_blocked": audit.clarification.fields_blocked,
+                "missing_line_count": len(audit.missing_lines),
             },
         )
 
@@ -10398,6 +10596,18 @@ async def get_admin_automation_health(
     return await build_automation_health(db, config=automation_runtime_config())
 
 
+@app.get("/api/admin/product-events/summary", response_model=ProductEventSummaryOut)
+async def get_admin_product_event_summary(
+    request: Request,
+    since_hours: int = Query(default=168, ge=1, le=8760),
+    event_name: str | None = Query(default=None, min_length=1, max_length=128),
+    db: AsyncSession = Depends(get_db),
+) -> ProductEventSummaryOut:
+    require_admin_operator(request)
+    summary = await build_product_event_summary(db, since_hours=since_hours, event_name=event_name)
+    return ProductEventSummaryOut.model_validate(summary)
+
+
 async def record_recovery_action_audit(
     db: AsyncSession,
     request: Request,
@@ -10512,6 +10722,26 @@ async def plan_automation_recovery(
         message_id=req.message_id,
     )
     if created:
+        await record_product_event(
+            db,
+            event_name="automation_recovery_action_created",
+            actor_type="operator",
+            vehicle_request_id=action.vehicle_request_id,
+            entity_type="automation_recovery_action",
+            entity_id=action.id,
+            source="operator_automation",
+            route=request.url.path,
+            properties={
+                "action_type": action.action_type,
+                "channel": action.channel,
+                "status": action.status,
+                "dry_run": True,
+                "conversation_id": action.conversation_id,
+                "dealer_id": action.dealer_id,
+                "message_id": action.message_id,
+                "idempotency_key_present": bool(action.idempotency_key),
+            },
+        )
         await record_recovery_action_audit(
             db,
             request,
@@ -10566,6 +10796,27 @@ async def execute_automation_recovery_action(
         dealer_id=req.dealer_id,
         message_id=req.message_id,
     )
+    if created:
+        await record_product_event(
+            db,
+            event_name="automation_recovery_action_created",
+            actor_type="operator",
+            vehicle_request_id=action.vehicle_request_id,
+            entity_type="automation_recovery_action",
+            entity_id=action.id,
+            source="operator_automation",
+            route=request.url.path,
+            properties={
+                "action_type": action.action_type,
+                "channel": action.channel,
+                "status": action.status,
+                "dry_run": False,
+                "conversation_id": action.conversation_id,
+                "dealer_id": action.dealer_id,
+                "message_id": action.message_id,
+                "idempotency_key_present": bool(action.idempotency_key),
+            },
+        )
     if not created and action.status in {"executed", "blocked", "failed"}:
         return serialize_recovery_action(action)
 
@@ -10930,6 +11181,24 @@ async def resolve_gate(
             "conversation_id": gate.conversation_id,
             "message_id": gate.message_id,
             "gate_type": gate.gate_type.value if hasattr(gate.gate_type, "value") else str(gate.gate_type),
+        },
+    )
+    await record_product_event(
+        db,
+        event_name="approval_gate_decided",
+        actor_type="buyer" if buyer is not None else "operator",
+        buyer_id=gate.buyer_id,
+        vehicle_request_id=gate.vehicle_request_id,
+        entity_type="approval_gate",
+        entity_id=gate.id,
+        source="approval_center",
+        route=request.url.path,
+        properties={
+            "action": req.action,
+            "status": enum_value(gate.status),
+            "gate_type": enum_value(gate.gate_type),
+            "conversation_id": gate.conversation_id,
+            "message_id": gate.message_id,
         },
     )
     await db.commit()
