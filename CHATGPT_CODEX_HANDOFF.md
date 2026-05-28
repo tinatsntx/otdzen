@@ -407,3 +407,9 @@ Requested acceptance:
 - PR #7 and the push-to-main CI run passed.
 - GitHub emitted a runner annotation that JavaScript actions are moving from Node 20 to Node 24 on June 2, 2026.
 - Added workflow-level `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true` so the CI scaffold opts into the upcoming action runtime now.
+
+## Codex post-merge follow-up 8b
+
+- The Node 24 opt-in run passed but still showed annotations because `actions/checkout@v4`, `actions/setup-node@v4`, and `actions/setup-python@v5` target Node 20 internally.
+- Verified official latest action releases with `gh api`: `actions/checkout@v6.0.2`, `actions/setup-node@v6.4.0`, and `actions/setup-python@v6.2.0`.
+- Updated the workflow to use `actions/checkout@v6`, `actions/setup-node@v6`, and `actions/setup-python@v6`.
