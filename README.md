@@ -535,6 +535,33 @@ existing email draft through policy, record no-op operator decisions, and plan
 webform/SMS/voice/contact-discovery recovery without performing live channel
 execution.
 
+## CI verification
+
+GitHub Actions runs `.github/workflows/ci.yml` on pull requests, pushes to
+`main`, and manual `workflow_dispatch` runs. The workflow uses disposable local
+configuration only: SQLite for Alembic, a placeholder internal API key, local
+web URLs, and no production OpenAI, SendGrid, Twilio, OIDC, Render, database, or
+mailbox secrets.
+
+CI currently includes:
+
+- `python -m alembic upgrade head`
+- `python -m pytest -q`
+- `python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`
+- `python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`
+- `pnpm --dir apps/web lint`
+- `pnpm --dir apps/web build`
+
+Root package scripts mirror the main local checks:
+
+```bash
+pnpm test
+pnpm run eval:quotes
+pnpm run eval:closing
+pnpm run web:lint
+pnpm run web:build
+```
+
 ## Tests
 
 Focused messaging coverage:

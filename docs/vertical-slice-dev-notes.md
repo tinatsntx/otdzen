@@ -147,6 +147,26 @@ Run the golden closing harness:
 .\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json
 ```
 
+## CI verification scaffold
+
+The repository has a GitHub Actions workflow at `.github/workflows/ci.yml`.
+It runs on pull requests, pushes to `main`, and manual dispatch. CI is meant to
+catch regressions in the committed vertical slices without requiring production
+secrets or live provider credentials.
+
+The backend job installs Python dependencies, installs Chromium for existing
+Playwright-backed tests, applies Alembic migrations to a disposable SQLite
+database, runs `python -m pytest -q`, and runs the quote-parser and closing-audit
+golden evaluation harnesses.
+
+The web job enables Corepack, installs pnpm dependencies with the frozen lockfile,
+then runs `pnpm --dir apps/web lint` and `pnpm --dir apps/web build`.
+
+CI uses placeholder/local values for `DATABASE_URL`, `OTDZEN_API_INTERNAL_KEY`,
+`NEXT_PUBLIC_OTDZEN_API_URL`, `OTDZEN_API_URL`, and session secrets. It does not
+require `OPENAI_API_KEY`, SendGrid, Twilio, production OIDC secrets, Render
+credentials, production `DATABASE_URL`, or mailbox credentials.
+
 ## Seed data
 
 Development seed data is safe to rerun and includes multiple buyers, OIDC identities, vehicle requests, dealers, quotes, suspicious/low-confidence fee lines, conversations/messages, pending/approved/rejected approval gates, artifacts, closing audits with drift items, delivery events, and audit events.

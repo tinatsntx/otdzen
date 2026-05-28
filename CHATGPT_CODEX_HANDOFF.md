@@ -367,3 +367,37 @@ Requested acceptance:
   - `pnpm --dir apps/web build`
   - `git diff --check` -> passed with LF-to-CRLF warning only
   - Local production-start smoke for `/app/admin/automation` returned `307` to `/access?next=%2Fapp%2Fadmin%2Fautomation`.
+
+## ChatGPT Pro instruction 8
+
+Goal: implement CI Verification Scaffold v1.
+
+Requested acceptance:
+
+- Add GitHub Actions workflow coverage for backend tests, quote parser evaluation, closing audit evaluation, web lint, and web build.
+- Keep CI Linux-compatible and free of production secrets.
+- Include Alembic upgrade with a disposable CI database if it is stable.
+- Replace the root placeholder npm test script with useful check scripts if appropriate.
+- Update README/docs with CI and local verification instructions.
+- Do not change runtime Voice/SMS/webform/email/live-chat automation, OIDC, quote audit, billing, or production send behavior.
+
+## Codex implementation notes 8
+
+- Created branch `codex/ci-verification-scaffold` from merged `main`.
+- Added `.github/workflows/ci.yml` with backend/evaluation and web jobs.
+- Backend CI uses Python 3.12, installs `requirements.txt`, installs Chromium for existing Playwright-backed tests, applies Alembic to disposable SQLite, runs full pytest, and runs quote/closing golden evaluators.
+- Web CI uses Node 20, Corepack, frozen pnpm install, web lint, and web build.
+- CI env values are placeholder/local only and do not require OpenAI, SendGrid, Twilio, OIDC, Render, production DB, internal API, or mailbox secrets.
+- Replaced the root placeholder `npm test` script with useful check scripts.
+- Updated README and vertical-slice dev notes with CI and local verification instructions.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `289 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm install --frozen-lockfile`
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - `rg "github/workflows|workflow_dispatch|quote_parser|closing_audit|pnpm --dir apps/web" .github README.md docs package.json`
+  - `rg "OPENAI_API_KEY|SENDGRID|TWILIO|OIDC|DATABASE_URL" .github README.md docs`
