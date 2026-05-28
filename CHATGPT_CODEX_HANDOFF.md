@@ -356,3 +356,14 @@ Requested acceptance:
   - Browser automation could not attach: the Codex in-app browser reported no active browser pane, and Chrome reported an extension UI blocking automation on the local tab.
   - HTTP smoke against the running Next app passed: operator passcode route returned `307` to `/app/admin/automation`, protected page returned `200` and rendered the operator console, `POST /api/admin/automation-health/recovery-plan` returned a planned `operator_review` dry-run record, `POST /api/admin/automation-health/recovery-actions` returned `200`, and recent recovery actions returned `200`.
 - Unrelated untracked `AGENTS.md` and `output/` remain untouched.
+
+## Codex post-merge follow-up 7a
+
+- Production smoke after PR #5 initially showed unauthenticated `/app/admin/automation` redirecting to buyer auth (`/auth`) before the page-level staff redirect could run.
+- Root cause: the shared web proxy treated all `/app` routes as buyer-or-operator protected routes and used buyer auth as the default unauthenticated redirect.
+- Minimal fix: `/app/admin/*` now redirects unauthenticated users to the existing operator access gate at `/access?next=...` while preserving the existing API unauthorized response behavior.
+- Verification:
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warning only
+  - Local production-start smoke for `/app/admin/automation` returned `307` to `/access?next=%2Fapp%2Fadmin%2Fautomation`.
