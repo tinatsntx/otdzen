@@ -106,6 +106,32 @@ curl -X POST http://127.0.0.1:8000/api/public/quote-audit \
   -F "raw_text=2026 Lexus LX 600 Luxury sale price \$116,950 paint protection package \$1,995 doc fee \$225 tax \$7,600 registration \$225 OTD \$127,000"
 ```
 
+## Launch pricing
+
+Pricing v0 uses founding one-time packages instead of subscription-first copy. The
+canonical static definition is `packages/core/launch_pricing.json` and is consumed
+by the public homepage and structured data.
+
+- Free Quote Audit: `$0`, one public quote or worksheet audit with clean OTD
+  analysis, suspicious fee flags, and a copyable reply.
+- Deal Check Pass: `$19` one-time, one vehicle workspace with up to five quote or
+  final-paperwork scans, saved leaderboard, fee flags, Closing Shield lite, and no
+  dealer outreach.
+- Closing Shield Only: `$29` one-time, final paperwork review against the verified
+  deal before signing, payment, credit submission, title commitment, or trade
+  transfer.
+- Autopilot Buy: `$99` founding price, one-time per vehicle, with buyer-authorized
+  and policy-safe email, webform, SMS, and voice surfaces, quote comparison,
+  countering, approval gates, and Closing Shield included.
+- Complex Deal Add-On: `$49` later/optional for lease complexity, trade payoff
+  review, extra paperwork, or a larger dealer set. Do not overbuild this yet.
+
+No subscription is required at launch. OTDZEN remains buyer-paid and
+dealer-independent, with no dealer kickbacks and no savings-share fee. Pricing v0
+does not add Stripe or any other payment provider. Existing `subscription_tier`
+values remain operational entitlement buckets for buyer records; do not infer
+public package copy from those legacy fields.
+
 ## Closing shield
 
 OTDZEN can now audit closing paperwork against the negotiated quote on the request detail page.

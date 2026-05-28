@@ -33,6 +33,24 @@ Run the golden parser harness:
 
 Production dealer email delivery remains disabled for the buyer vertical slice. Outbound actions create or update `Message` rows with stub/draft/blocked state and are audited. A real provider can replace the adapter later, but delivery must still pass policy middleware first.
 
+## Launch pricing
+
+Founding pricing is defined in `packages/core/launch_pricing.json` as one-time,
+per-vehicle package copy. The public homepage and structured data consume that
+static definition so launch copy does not drift back to subscription-first
+language.
+
+Current public packages are Free Quote Audit (`$0`), Deal Check Pass (`$19`
+one-time), Closing Shield Only (`$29` one-time), and Autopilot Buy (`$99`
+founding price, one-time per vehicle). The later Complex Deal Add-On (`$49`) is
+documented as optional future scope only. Pricing v0 does not add a billing
+provider or checkout flow.
+
+Existing `subscription_tier` values remain compatibility fields for buyer records
+and operational entitlement limits. They are not OIDC claims and they do not move
+approval, consent, policy, quote, request, conversation, closing, or audit state
+out of OTDZEN domain tables.
+
 ## Policy gates
 
 Every outbound action is evaluated by policy middleware before it can be drafted or queued. Sensitive actions remain gated by `ApprovalGate`, including credit applications, deposits/payments, title/registration commitments, trade transfer decisions, contract acceptance, identity release, unsupported savings claims, autonomous voice, and human impersonation.

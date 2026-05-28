@@ -1,0 +1,111 @@
+{
+  "version": "founding-pricing-v0-2026-05-28",
+  "model": "one_time_per_vehicle",
+  "headline": "No subscription required.",
+  "subheadline": "One car, one clear price.",
+  "assurances": [
+    "No dealer kickbacks.",
+    "Buyer-paid and dealer-independent.",
+    "Nothing involving money, credit, title, trade, or signature happens without buyer approval."
+  ],
+  "packages": [
+    {
+      "id": "free_quote_audit",
+      "name": "Free Quote Audit",
+      "price_cents": 0,
+      "price_label": "$0",
+      "billing_label": "Free first teardown",
+      "short_description": "One public quote or worksheet audit before a buyer account is required.",
+      "included": [
+        "1 public quote or worksheet audit",
+        "Clean OTD analysis",
+        "Suspicious fee flags",
+        "Copyable dealer reply"
+      ],
+      "cta_label": "Audit my quote",
+      "href": "/audit",
+      "availability": "available",
+      "is_primary": false
+    },
+    {
+      "id": "deal_check_pass",
+      "name": "Deal Check Pass",
+      "price_cents": 1900,
+      "price_label": "$19",
+      "billing_label": "One-time",
+      "short_description": "A saved workspace for one vehicle when the buyer wants structured quote comparison without dealer outreach.",
+      "included": [
+        "One vehicle workspace",
+        "Up to 5 quote or final-paperwork scans",
+        "Saved leaderboard and fee flags",
+        "Closing Shield lite",
+        "Counter suggestions",
+        "No dealer outreach"
+      ],
+      "cta_label": "Start deal check",
+      "href": "/auth?mode=create&next=/app/requests/new",
+      "availability": "available",
+      "is_primary": true
+    },
+    {
+      "id": "closing_shield_only",
+      "name": "Closing Shield Only",
+      "price_cents": 2900,
+      "price_label": "$29",
+      "billing_label": "One-time",
+      "short_description": "Final paperwork protection before signing, paying, applying for credit, or accepting binding terms.",
+      "included": [
+        "Buyer's order and final worksheet review",
+        "RIC/RISC or lease worksheet comparison",
+        "Payment, APR, and term drift flags",
+        "Add-on reinsertion detection",
+        "No signing, payment, credit submission, title commitment, or trade transfer"
+      ],
+      "cta_label": "Review paperwork",
+      "href": "/auth?mode=create&next=/app",
+      "availability": "available",
+      "is_primary": false
+    },
+    {
+      "id": "autopilot_buy",
+      "name": "Autopilot Buy",
+      "price_cents": 9900,
+      "price_label": "$99",
+      "billing_label": "Founding price, one-time per vehicle",
+      "short_description": "OTDZEN digitally contacts dealers for one vehicle using buyer-authorized, policy-safe channels.",
+      "included": [
+        "Digital dealer outreach for this vehicle",
+        "Email, webform, SMS, and voice surfaces where buyer-authorized and policy-safe",
+        "Quote comparison and countering",
+        "Approval gates",
+        "Closing Shield included",
+        "No dealer kickbacks or savings-share fee"
+      ],
+      "cta_label": "Start Autopilot Buy",
+      "href": "/auth?mode=create&next=/app/requests/new",
+      "availability": "available",
+      "is_primary": false
+    }
+  ],
+  "optional_add_ons": [
+    {
+      "id": "complex_deal_add_on",
+      "name": "Complex Deal Add-On",
+      "price_cents": 4900,
+      "price_label": "$49",
+      "billing_label": "Later optional add-on",
+      "short_description": "Reserved for lease complexity, trade payoff review, extra paperwork, or a larger dealer set.",
+      "included": [
+        "Lease complexity",
+        "Trade payoff review",
+        "Extra paperwork",
+        "Larger dealer set"
+      ],
+      "cta_label": "Coming later",
+      "href": "/#pricing",
+      "availability": "later",
+      "is_primary": false
+    }
+  ],
+  "compatibility_note": "Existing subscription_tier values remain operational entitlement buckets for buyer records. Launch packages are founding one-time offers and do not add a billing provider in pricing v0."
+}

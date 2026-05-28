@@ -4,7 +4,7 @@
 
 - Date: 2026-05-28
 - Repository: `C:\Users\mstin\code\otdzen`
-- Active branch: `closing-shield-final-paperwork`
+- Active branch: `codex/autonomous-chatgpt-loop`
 - Baseline commit: `54ff8c340326c21af8f6f9706dd8a44ba00521b9`
 - Baseline tag: `quote-audit-baseline-2026-05-28`
 
@@ -60,7 +60,54 @@ Known first-pass gaps from quick inspection:
 
 ## Current instruction for ChatGPT Pro
 
-Codex should ask ChatGPT Pro for the next single highest-value implementation step for Closing Shield hardening/productization, with the above repo context included.
+Codex reviewed the existing OTDZEN ChatGPT Pro project thread at `https://chatgpt.com/g/g-p-69b6f6f762b08191bf0887d72fb1d9a5/c/6a18546d-c27c-8325-949c-2cd70295adee` through the extension-backed Chrome route. The latest product-lead instruction is Pricing & Packaging v0, replacing subscription-first public copy with one-time founding package copy while preserving existing quote audit, Closing Shield, OIDC, policy, and messaging behavior.
+
+## ChatGPT Pro instruction 5
+
+Goal: implement Pricing & Packaging v0 for founding launch pricing.
+
+Requested acceptance:
+
+- Do not disable or remove Voice/SMS/webform automation surfaces.
+- Replace `$19/mo Core` / subscription-first positioning with one-time founding package copy.
+- Add a small shared/static pricing package definition.
+- Reflect Free Quote Audit (`$0`), Deal Check Pass (`$19` one-time), Closing Shield Only (`$29` one-time), and Autopilot Buy (`$99` founding price, one-time per vehicle) in docs/public copy/config.
+- Keep compatibility with existing membership/subscription_tier fields.
+- Add clear copy: "No subscription required.", "One car, one clear price.", "No dealer kickbacks.", and "Nothing involving money, credit, title, trade, or signature happens without buyer approval."
+- Do not integrate Stripe or any payment provider.
+- Do not change runtime behavior for Voice/SMS/webform/email automation.
+- Leave unrelated untracked `AGENTS.md` and `output/` untouched.
+
+Verification requested:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json
+.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json
+pnpm --dir apps/web lint
+pnpm --dir apps/web build
+git diff --check
+```
+
+## Codex implementation notes 5
+
+- Added canonical founding package data in `packages/core/launch_pricing.json`.
+- Added typed web accessors in `apps/web/src/lib/launch-pricing.ts`.
+- Replaced homepage pricing cards and software JSON-LD offers with Free Quote Audit, Deal Check Pass, Closing Shield Only, and Autopilot Buy one-time founding prices.
+- Updated public legal billing language away from subscription-first defaults while preserving future recurring-offer flexibility if separately disclosed.
+- Documented launch pricing and compatibility with existing `subscription_tier` entitlement fields in `README.md` and `docs/vertical-slice-dev-notes.md`.
+- Left Voice/SMS/webform/email runtime behavior unchanged; only public copy/config/docs changed.
+- Added `test_launch_pricing.py` to pin the package definitions and non-binding approval language.
+- Browser smoke verified the homepage pricing section renders all four packages and no `$19/month` copy at `http://127.0.0.1:3100/#pricing`.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> `1 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `280 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm --dir apps/web lint` -> passed
+  - `pnpm --dir apps/web build` -> passed
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+- Unrelated untracked `AGENTS.md` and `output/` remain untouched.
 
 ## ChatGPT Pro instruction 1
 
