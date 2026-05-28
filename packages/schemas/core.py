@@ -936,6 +936,53 @@ class AutomationHealthOut(BaseModel):
     channels: list[AutomationChannelHealthOut] = Field(default_factory=list)
 
 
+class AutomationRecoveryPlanRequest(BaseModel):
+    idempotency_key: str = Field(min_length=8, max_length=128)
+    action_type: str | None = None
+    channel: str | None = None
+    vehicle_request_id: int | None = None
+    conversation_id: int | None = None
+    dealer_id: int | None = None
+    message_id: int | None = None
+    reason: str | None = Field(default=None, max_length=500)
+    dry_run: bool = True
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AutomationRecoveryExecuteRequest(BaseModel):
+    idempotency_key: str = Field(min_length=8, max_length=128)
+    action_type: str
+    channel: str | None = None
+    vehicle_request_id: int | None = None
+    conversation_id: int | None = None
+    dealer_id: int | None = None
+    message_id: int | None = None
+    reason: str | None = Field(default=None, max_length=500)
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AutomationRecoveryActionOut(BaseModel):
+    id: int
+    idempotency_key: str
+    action_type: str
+    channel: str | None = None
+    status: str
+    vehicle_request_id: int | None = None
+    conversation_id: int | None = None
+    dealer_id: int | None = None
+    message_id: int | None = None
+    requested_by_operator: str | None = None
+    dry_run: bool = True
+    reason: str | None = None
+    plan_json: Dict[str, Any] = Field(default_factory=dict)
+    result_json: Dict[str, Any] = Field(default_factory=dict)
+    policy_decision_json: Dict[str, Any] = Field(default_factory=dict)
+    audit_event_id: int | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    executed_at: datetime | None = None
+
+
 class EmailDeliveryEventOut(BaseModel):
     id: int
     provider: str

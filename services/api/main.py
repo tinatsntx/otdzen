@@ -42,6 +42,7 @@ from packages.db.database import AsyncSessionLocal, get_db
 from packages.db.models import (
     ApprovalGate,
     Artifact,
+    AutomationRecoveryAction,
     AuditEvent,
     BenchmarkSnapshot,
     Buyer,
@@ -78,6 +79,9 @@ from packages.db.models import (
 from packages.schemas.core import (
     ApprovalDecisionRequest,
     AutomationHealthOut,
+    AutomationRecoveryActionOut,
+    AutomationRecoveryExecuteRequest,
+    AutomationRecoveryPlanRequest,
     BuyerLoginRequest,
     BuyerPasswordResetRequest,
     BuyerRegisterRequest,
@@ -122,6 +126,12 @@ from packages.schemas.core import (
     WebformSubmitRequest,
 )
 from services.automation.health import ChannelRuntimeConfig, build_automation_health
+from services.automation.recovery import (
+    build_recovery_plan,
+    create_or_get_recovery_action,
+    recovery_plan_payload,
+    serialize_recovery_action,
+)
 from services.api.audit import record_audit_event, record_request_audit_event, serialize_audit_event
 from services.api.buyer_accounts import (
     authenticate_buyer,
@@ -10386,6 +10396,314 @@ async def get_admin_automation_health(
 ) -> AutomationHealthOut:
     require_admin_operator(request)
     return await build_automation_health(db, config=automation_runtime_config())
+
+
+async def record_recovery_action_audit(
+    db: AsyncSession,
+    request: Request,
+    action: AutomationRecoveryAction,
+    *,
+    event_type: str,
+    payload: dict[str, Any] | None = None,
+) -> None:
+    event = await record_request_audit_event(
+        db,
+        request,
+        event_type=event_type,
+        entity_type="automation_recovery_action",
+        entity_id=str(action.id),
+        payload={
+            "action_type": action.action_type,
+            "channel": action.channel,
+            "status": action.status,
+            "vehicle_request_id": action.vehicle_request_id,
+            "conversation_id": action.conversation_id,
+            "dealer_id": action.dealer_id,
+            "message_id": action.message_id,
+            "idempotency_key": action.idempotency_key,
+            **(payload or {}),
+        },
+    )
+    action.audit_event_id = event.id
+
+
+async def load_recovery_context(
+    db: AsyncSession,
+    *,
+    vehicle_request_id: int | None,
+    conversation_id: int | None,
+    dealer_id: int | None,
+) -> tuple[VehicleRequest | None, Conversation | None, Dealer | None]:
+    conversation = await db.get(Conversation, conversation_id) if conversation_id is not None else None
+    if conversation is not None:
+        vehicle_request_id = vehicle_request_id or conversation.vehicle_request_id
+        dealer_id = dealer_id or conversation.dealer_id
+    vehicle_request = await db.get(VehicleRequest, vehicle_request_id) if vehicle_request_id is not None else None
+    dealer = await db.get(Dealer, dealer_id) if dealer_id is not None else None
+    return vehicle_request, conversation, dealer
+
+
+async def latest_recoverable_outbound_message(
+    db: AsyncSession,
+    *,
+    conversation_id: int,
+) -> Message | None:
+    result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.direction == MessageDirection.OUTBOUND,
+            Message.sent_at.is_(None),
+            Message.delivery_status.in_(["draft", "queued", "send_failed", "failed", "retrying"]),
+        )
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def block_recovery_action(
+    db: AsyncSession,
+    request: Request,
+    action: AutomationRecoveryAction,
+    *,
+    reason: str,
+    policy_decision: dict[str, Any] | None = None,
+) -> AutomationRecoveryActionOut:
+    action.status = "blocked"
+    action.result_json = {"blocked_reason": reason}
+    if policy_decision is not None:
+        action.policy_decision_json = policy_decision
+    action.updated_at = utc_now()
+    await record_recovery_action_audit(
+        db,
+        request,
+        action,
+        event_type="automation_recovery.blocked",
+        payload={"blocked_reason": reason, "policy_decision": policy_decision or {}},
+    )
+    await db.commit()
+    await db.refresh(action)
+    return serialize_recovery_action(action)
+
+
+@app.post("/api/admin/automation-health/recovery-plan", response_model=AutomationRecoveryActionOut)
+async def plan_automation_recovery(
+    req: AutomationRecoveryPlanRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutomationRecoveryActionOut:
+    operator_email, _, _ = require_operator(request)
+    plan = build_recovery_plan(req.action_type, channel=req.channel, reason=req.reason)
+    plan_json = recovery_plan_payload(plan, req.metadata)
+    action, created = await create_or_get_recovery_action(
+        db,
+        idempotency_key=req.idempotency_key,
+        action_type=plan.action_type,
+        channel=plan.channel,
+        status=plan.status,
+        operator_email=operator_email,
+        dry_run=True,
+        reason=plan.reason,
+        plan_json=plan_json,
+        vehicle_request_id=req.vehicle_request_id,
+        conversation_id=req.conversation_id,
+        dealer_id=req.dealer_id,
+        message_id=req.message_id,
+    )
+    if created:
+        await record_recovery_action_audit(
+            db,
+            request,
+            action,
+            event_type="automation_recovery.plan_created",
+            payload={"dry_run": True, "plan": plan_json},
+        )
+        await db.commit()
+        await db.refresh(action)
+    return serialize_recovery_action(action)
+
+
+@app.get("/api/admin/automation-health/recovery-actions", response_model=list[AutomationRecoveryActionOut])
+async def list_automation_recovery_actions(
+    request: Request,
+    vehicle_request_id: int | None = Query(default=None),
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+) -> list[AutomationRecoveryActionOut]:
+    require_operator(request)
+    query = select(AutomationRecoveryAction).order_by(AutomationRecoveryAction.created_at.desc(), AutomationRecoveryAction.id.desc()).limit(limit)
+    if vehicle_request_id is not None:
+        query = query.where(AutomationRecoveryAction.vehicle_request_id == vehicle_request_id)
+    if status:
+        query = query.where(AutomationRecoveryAction.status == status.strip().lower())
+    result = await db.execute(query)
+    return [serialize_recovery_action(action) for action in result.scalars().all()]
+
+
+@app.post("/api/admin/automation-health/recovery-actions", response_model=AutomationRecoveryActionOut)
+async def execute_automation_recovery_action(
+    req: AutomationRecoveryExecuteRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutomationRecoveryActionOut:
+    operator_email, _, _ = require_operator(request)
+    plan = build_recovery_plan(req.action_type, channel=req.channel, reason=req.reason)
+    plan_json = recovery_plan_payload(plan, req.metadata)
+    action, created = await create_or_get_recovery_action(
+        db,
+        idempotency_key=req.idempotency_key,
+        action_type=plan.action_type,
+        channel=plan.channel,
+        status=plan.status,
+        operator_email=operator_email,
+        dry_run=False,
+        reason=plan.reason,
+        plan_json=plan_json,
+        vehicle_request_id=req.vehicle_request_id,
+        conversation_id=req.conversation_id,
+        dealer_id=req.dealer_id,
+        message_id=req.message_id,
+    )
+    if not created and action.status in {"executed", "blocked", "failed"}:
+        return serialize_recovery_action(action)
+
+    action.dry_run = False
+    action.plan_json = action.plan_json or plan_json
+    action.updated_at = utc_now()
+
+    if not plan.executable:
+        return await block_recovery_action(
+            db,
+            request,
+            action,
+            reason=plan.reason,
+        )
+
+    vehicle_request, conversation, dealer = await load_recovery_context(
+        db,
+        vehicle_request_id=req.vehicle_request_id or action.vehicle_request_id,
+        conversation_id=req.conversation_id or action.conversation_id,
+        dealer_id=req.dealer_id or action.dealer_id,
+    )
+
+    if plan.action_type == "refresh_route_strategy":
+        if conversation is None or dealer is None:
+            return await block_recovery_action(db, request, action, reason="refresh_route_strategy requires a conversation and dealer")
+        try:
+            strategy, contact_point = await select_route_strategy(db, conversation=conversation, dealer=dealer)
+        except ValueError as exc:
+            return await block_recovery_action(db, request, action, reason=str(exc))
+        action.vehicle_request_id = conversation.vehicle_request_id
+        action.conversation_id = conversation.id
+        action.dealer_id = dealer.id
+        action.status = "executed"
+        action.executed_at = utc_now()
+        action.result_json = {
+            "strategy": serialize_route_strategy(strategy),
+            "contact_point": serialize_dealer_contact_point(contact_point),
+        }
+        await record_recovery_action_audit(
+            db,
+            request,
+            action,
+            event_type="automation_recovery.executed",
+            payload={"result": action.result_json},
+        )
+        await db.commit()
+        await db.refresh(action)
+        return serialize_recovery_action(action)
+
+    if plan.action_type == "retry_failed_email_or_draft":
+        if conversation is None and req.message_id is not None:
+            message_for_context = await db.get(Message, req.message_id)
+            conversation = await db.get(Conversation, message_for_context.conversation_id) if message_for_context else None
+        if conversation is None:
+            return await block_recovery_action(db, request, action, reason="retry_failed_email_or_draft requires a conversation or message")
+        dealer = dealer or await db.get(Dealer, conversation.dealer_id)
+        message = await db.get(Message, req.message_id or action.message_id) if (req.message_id or action.message_id) is not None else None
+        if message is None:
+            message = await latest_recoverable_outbound_message(db, conversation_id=conversation.id)
+        if message is None:
+            return await block_recovery_action(db, request, action, reason="No recoverable draft or failed outbound message was found")
+        if message.direction != MessageDirection.OUTBOUND:
+            return await block_recovery_action(db, request, action, reason="Only outbound messages can be recovered")
+        if not (message.body_text or "").strip():
+            return await block_recovery_action(db, request, action, reason="Recovery blocked because the outbound message body is empty")
+        pending_gate_result = await db.execute(
+            select(ApprovalGate)
+            .where(
+                ApprovalGate.message_id == message.id,
+                ApprovalGate.status == GateStatus.PENDING,
+            )
+            .limit(1)
+        )
+        pending_gate = pending_gate_result.scalar_one_or_none()
+        if pending_gate is not None or message.requires_buyer_approval:
+            return await block_recovery_action(
+                db,
+                request,
+                action,
+                reason="Buyer approval is pending; recovery cannot bypass the approval gate",
+            )
+        action.vehicle_request_id = conversation.vehicle_request_id
+        action.conversation_id = conversation.id
+        action.dealer_id = dealer.id if dealer is not None else conversation.dealer_id
+        action.message_id = message.id
+        await record_recovery_action_audit(
+            db,
+            request,
+            action,
+            event_type="automation_recovery.policy_check_started",
+            payload={"message_id": message.id},
+        )
+        policy_result = await prepare_outbound_message_via_policy(
+            db,
+            request,
+            message=message,
+            conversation=conversation,
+            dealer=dealer,
+        )
+        action.policy_decision_json = policy_result.get("policy_decision") or {}
+        action.result_json = {
+            "policy_status": policy_result.get("status"),
+            "message_id": message.id,
+            "delivery_status": message.delivery_status,
+        }
+        action.status = "blocked" if policy_result.get("status") == "blocked" else "executed"
+        action.executed_at = utc_now()
+        action.updated_at = utc_now()
+        await record_recovery_action_audit(
+            db,
+            request,
+            action,
+            event_type="automation_recovery.executed" if action.status == "executed" else "automation_recovery.blocked",
+            payload={"result": action.result_json, "policy_decision": action.policy_decision_json},
+        )
+        await db.commit()
+        await db.refresh(action)
+        return serialize_recovery_action(action)
+
+    if plan.action_type in {"mark_policy_blocked_no_action", "wait_for_dealer", "operator_review"}:
+        action.vehicle_request_id = vehicle_request.id if vehicle_request is not None else action.vehicle_request_id
+        action.conversation_id = conversation.id if conversation is not None else action.conversation_id
+        action.dealer_id = dealer.id if dealer is not None else action.dealer_id
+        action.status = "executed"
+        action.executed_at = utc_now()
+        action.result_json = {"operator_record_only": True, "reason": plan.reason}
+        await record_recovery_action_audit(
+            db,
+            request,
+            action,
+            event_type="automation_recovery.executed",
+            payload={"result": action.result_json},
+        )
+        await db.commit()
+        await db.refresh(action)
+        return serialize_recovery_action(action)
+
+    return await block_recovery_action(db, request, action, reason=f"No safe execution path for {plan.action_type}")
 
 
 @app.get("/api/admin/messaging/health")

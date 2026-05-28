@@ -164,6 +164,31 @@ class RouteStrategy(Base):
     created_at = Column(DateTime, default=utc_now)
 
 
+class AutomationRecoveryAction(Base):
+    __tablename__ = "automation_recovery_actions"
+    __table_args__ = (UniqueConstraint("idempotency_key", name="uq_automation_recovery_actions_idempotency_key"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    idempotency_key = Column(String, nullable=False, index=True)
+    action_type = Column(String, nullable=False, index=True)
+    channel = Column(String, nullable=True, index=True)
+    status = Column(String, nullable=False, default="planned", index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
+    message_id = Column(Integer, ForeignKey("messages.id"), nullable=True, index=True)
+    requested_by_operator = Column(String, nullable=True, index=True)
+    dry_run = Column(Boolean, default=True)
+    reason = Column(String, nullable=True)
+    plan_json = Column(JSON, default=dict)
+    result_json = Column(JSON, default=dict)
+    policy_decision_json = Column(JSON, default=dict)
+    audit_event_id = Column(Integer, ForeignKey("audit_events.id"), nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+    executed_at = Column(DateTime, nullable=True)
+
+
 class WebformRecipe(Base):
     __tablename__ = "webform_recipes"
     id = Column(Integer, primary_key=True, index=True)

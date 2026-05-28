@@ -256,3 +256,45 @@ Requested acceptance:
   - `pnpm --dir apps/web lint`
   - `pnpm --dir apps/web build`
   - `git diff --check` -> passed with LF-to-CRLF warnings only
+
+## ChatGPT Pro instruction 6
+
+Goal: implement Channel Automation Recovery Actions v1 on top of the automation-health pass.
+
+Requested acceptance:
+
+- Add a durable recovery-action model/table with idempotency.
+- Add protected operator endpoints to plan, execute, and list recovery actions.
+- Keep recovery actions narrow, audited, and non-destructive.
+- Reuse existing safe channel paths and never bypass policy middleware, approval gates, SMS opt-out, do-not-call, cooldowns, or provider configuration.
+- Executable actions may include route-strategy refresh, retrying an existing failed/draft email through policy, and record-only operator decisions.
+- Webform/SMS/voice/contact-discovery recovery should remain plan-only or blocked unless a safe existing execution hook is explicitly selected.
+- Add regression tests for operator protection, idempotency, policy checks, pending approval gates, and voice recovery plan-only behavior.
+- Do not disable or remove email, webform, SMS, voice, contact discovery, or live-chat automation surfaces.
+
+## Codex implementation notes 6
+
+- Created branch `codex/channel-automation-recovery` from `main`.
+- Added `AutomationRecoveryAction` SQLAlchemy model and Alembic migration `ab2d4e5f6a70_add_automation_recovery_actions.py`.
+- Added `AutomationRecoveryPlanRequest`, `AutomationRecoveryExecuteRequest`, and `AutomationRecoveryActionOut` schemas.
+- Added `services/automation/recovery.py` with supported action normalization, plan payloads, idempotent persistence, and serialization.
+- Implemented protected operator endpoints:
+  - `POST /api/admin/automation-health/recovery-plan`
+  - `POST /api/admin/automation-health/recovery-actions`
+  - `GET /api/admin/automation-health/recovery-actions`
+- `refresh_route_strategy` reuses the existing route-strategy selector.
+- `retry_failed_email_or_draft` reuses an existing draft/failed outbound message, blocks pending approval gates, and reruns `prepare_outbound_message_via_policy` before leaving the message draft/blocked.
+- `mark_policy_blocked_no_action`, `wait_for_dealer`, and `operator_review` are record-only audited operator decisions.
+- Webform, SMS, voice, and contact-discovery recovery types are plan-only/blocked until a later pass selects a safe existing execution hook.
+- Added `test_channel_automation_recovery.py` for operator protection, idempotency, list filtering, policy rechecks, approval-gate preservation, and voice plan-only behavior.
+- Updated `docs/vertical-slice-dev-notes.md` with recovery endpoint and safety notes.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m pytest -q test_channel_automation_recovery.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `288 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+- Unrelated untracked `AGENTS.md` and `output/` remain untouched.
