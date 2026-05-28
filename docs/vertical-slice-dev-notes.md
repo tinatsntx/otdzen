@@ -39,9 +39,35 @@ Every outbound action is evaluated by policy middleware before it can be drafted
 
 Approval decisions mark gates approved/rejected and create audit events. Approval does not automatically submit credit, authorize deposits, accept contracts, transfer trades, make title/registration commitments, or create binding purchase obligations.
 
+## Closing Shield
+
+Closing Shield is the authenticated final-paperwork protection flow. Buyers can upload a buyer's order, purchase worksheet, RIC/RISC, lease worksheet, dealer addendum, cash-due summary, final fee sheet, trade-payoff summary, or other closing document from the request detail page.
+
+The current deterministic parser stores the upload as an `Artifact`, creates durable `ClosingAudit` and `ClosingDriftItem` rows, and compares detected terms against the selected or latest verified quote when available. Sensitive drift creates buyer-scoped `ApprovalGate` records by gate type and audit evidence, but it does not sign, accept, pay, submit credit, authorize a deposit, commit title/registration, or transfer trade ownership.
+
+The analyzer flags total due drift, finance terms on cash deals, dealer add-ons, deposit/payment authorization language, contract/signature language, title/registration commitments, trade payoff/assignment language, identity/credit-sensitive language, warranty/GAP/VSC/service-contract insertion, rebate removal/conditioning, doc fee drift, tax/title/registration drift, and low-confidence ambiguous worksheets.
+
+Closing endpoints:
+
+- `GET /api/vehicle-requests/{id}/closing-audits`
+- `POST /api/vehicle-requests/{id}/closing-audits`
+- `GET /api/closing-audits/{id}`
+- `POST /api/closing-audits/{id}/acknowledge`
+- `POST /api/closing-audits/{id}/request-clarification`
+
+Supported form fields on create include `file`, optional `conversation_id`, optional `quote_id`, optional `document_type`, and optional expected payment/term overrides. Cross-buyer request, quote, and closing-audit access returns not found. Uploads that cannot produce usable text are persisted as failed closing audits with structured audit events, without storing full raw documents in audit payloads.
+
+Acknowledgement marks non-approval closing findings as reviewed by the buyer and writes a `closing_audit.acknowledged` audit event. It does not approve or resolve approval gates. Clarification requests prepare a safe stub/draft dealer message, run the existing outbound policy middleware first, persist the message policy decision, and write `closing_audit.clarification_requested` plus `closing_audit.policy_checked` events. They do not send production email and do not accept, sign, pay, submit credit, authorize deposits, commit title/registration, or transfer trade ownership.
+
+Run the golden closing harness:
+
+```powershell
+.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json
+```
+
 ## Seed data
 
-Development seed data is safe to rerun and includes multiple buyers, OIDC identities, vehicle requests, dealers, quotes, suspicious/low-confidence fee lines, conversations/messages, pending/approved/rejected approval gates, artifacts, delivery events, and audit events.
+Development seed data is safe to rerun and includes multiple buyers, OIDC identities, vehicle requests, dealers, quotes, suspicious/low-confidence fee lines, conversations/messages, pending/approved/rejected approval gates, artifacts, closing audits with drift items, delivery events, and audit events.
 
 Run seed data:
 

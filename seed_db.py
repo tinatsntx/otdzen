@@ -3,6 +3,10 @@ from sqlalchemy import select
 
 from packages.core.enums import (
     ActorType,
+    ClosingAuditStatus,
+    ClosingDocumentType,
+    ClosingDriftSeverity,
+    ClosingDriftType,
     ConversationChannel,
     ConversationState,
     FeeLineType,
@@ -29,8 +33,179 @@ from packages.db.models import (
     Quote,
     VehicleRequest,
     Buyer,
+    ClosingAudit,
+    ClosingDriftItem,
 )
 from services.ingest.artifacts import prepare_artifact
+
+
+async def seed_closing_audit_data(db) -> None:
+    if await db.get(ClosingAudit, 1) is not None:
+        return
+
+    request = await db.get(VehicleRequest, 1)
+    quote = await db.get(Quote, 1)
+    if request is None or quote is None:
+        return
+
+    clean_text = "Buyer's order total due on delivery $55,750. Doc fee $150. Tax $3,215. Registration $85."
+    clean_artifact_data = prepare_artifact(
+        filename="clean-buyers-order.txt",
+        content_type="text/plain",
+        blob_bytes=clean_text.encode("utf-8"),
+    )
+    clean_artifact = Artifact(
+        id=clean_artifact_data.artifact_id,
+        buyer_id=1,
+        vehicle_request_id=1,
+        conversation_id=1,
+        filename=clean_artifact_data.filename,
+        content_type=clean_artifact_data.content_type,
+        size_bytes=clean_artifact_data.size_bytes,
+        sha256=clean_artifact_data.sha256,
+        extracted_text=clean_artifact_data.extracted_text,
+        uploaded_by_email="seed",
+        storage_key=clean_artifact_data.artifact_id,
+        artifact_type="quote_text",
+        status="parsed",
+        blob_bytes=clean_artifact_data.blob_bytes,
+    )
+    db.add(clean_artifact)
+    await db.flush()
+
+    clean_audit = ClosingAudit(
+        id=1,
+        buyer_id=1,
+        vehicle_request_id=1,
+        quote_id=1,
+        conversation_id=1,
+        upload_artifact_id=clean_artifact.id,
+        document_type=ClosingDocumentType.BUYERS_ORDER,
+        status=ClosingAuditStatus.CLEAR,
+        expected_total_otd=quote.clean_out_the_door_total,
+        detected_total_due=55750.0,
+        detected_cash_due=55750.0,
+        detected_doc_fee=150.0,
+        detected_tax=3215.0,
+        detected_title_registration=85.0,
+        material_drift=False,
+        drift_summary="No material closing drift was detected in the uploaded paperwork.",
+        confidence_score=0.9,
+        needs_buyer_review=False,
+        raw_parser_output={"seed": True, "recommended_action": "Keep the paperwork attached to the request record."},
+    )
+    db.add(clean_audit)
+
+    drift_text = (
+        "Final buyer worksheet total due on delivery $57,250. Paint protection package $1,500. "
+        "Signature required to accept this purchase order."
+    )
+    drift_artifact_data = prepare_artifact(
+        filename="drift-buyers-order.txt",
+        content_type="text/plain",
+        blob_bytes=drift_text.encode("utf-8"),
+    )
+    drift_artifact = Artifact(
+        id=drift_artifact_data.artifact_id,
+        buyer_id=1,
+        vehicle_request_id=1,
+        conversation_id=1,
+        filename=drift_artifact_data.filename,
+        content_type=drift_artifact_data.content_type,
+        size_bytes=drift_artifact_data.size_bytes,
+        sha256=drift_artifact_data.sha256,
+        extracted_text=drift_artifact_data.extracted_text,
+        uploaded_by_email="seed",
+        storage_key=drift_artifact_data.artifact_id,
+        artifact_type="quote_text",
+        status="parsed",
+        blob_bytes=drift_artifact_data.blob_bytes,
+    )
+    db.add(drift_artifact)
+    await db.flush()
+
+    if await db.get(ApprovalGate, 4) is None:
+        db.add(
+            ApprovalGate(
+                id=4,
+                buyer_id=1,
+                vehicle_request_id=1,
+                conversation_id=1,
+                gate_type=GateType.CONTRACT,
+                summary="Closing paperwork drift detected before signature.",
+                status=GateStatus.PENDING,
+                metadata_json={"seed": True, "closing_audit_id": 2},
+            )
+        )
+        await db.flush()
+
+    drift_audit = ClosingAudit(
+        id=2,
+        buyer_id=1,
+        vehicle_request_id=1,
+        quote_id=1,
+        conversation_id=1,
+        upload_artifact_id=drift_artifact.id,
+        document_type=ClosingDocumentType.BUYERS_ORDER,
+        status=ClosingAuditStatus.DRIFT_DETECTED,
+        expected_total_otd=quote.clean_out_the_door_total,
+        detected_total_due=57250.0,
+        detected_cash_due=57250.0,
+        detected_add_ons_total=1500.0,
+        material_drift=True,
+        drift_summary="2 closing issues detected before signature.",
+        confidence_score=0.82,
+        needs_buyer_review=True,
+        raw_parser_output={
+            "seed": True,
+            "recommended_action": "Do not sign yet. Require the dealer to correct or explain the change in writing.",
+        },
+    )
+    db.add(drift_audit)
+    await db.flush()
+    db.add_all(
+        [
+            ClosingDriftItem(
+                closing_audit_id=2,
+                drift_type=ClosingDriftType.TOTAL_DUE_CHANGED,
+                label="Closing total drift",
+                explanation="The closing paperwork total does not match the written OTD baseline.",
+                expected_amount=quote.clean_out_the_door_total,
+                detected_amount=57250.0,
+                delta_amount=1500.0,
+                expected_value="$55,750.00",
+                observed_value="$57,250.00",
+                delta_value="$1,500.00",
+                severity=ClosingDriftSeverity.CRITICAL,
+                requires_approval=True,
+                approval_gate_id=4,
+                evidence_text="Final buyer worksheet total due on delivery $57,250.",
+            ),
+            ClosingDriftItem(
+                closing_audit_id=2,
+                drift_type=ClosingDriftType.ADD_ON_REINSERTED,
+                label="Dealer add-ons present at close",
+                explanation="The closing paperwork includes dealer-controlled add-ons that should be explicitly approved.",
+                detected_amount=1500.0,
+                observed_value="$1,500.00",
+                severity=ClosingDriftSeverity.CRITICAL,
+                requires_approval=True,
+                approval_gate_id=4,
+                evidence_text="Paint protection package $1,500.",
+            ),
+        ]
+    )
+    db.add(
+        AuditEvent(
+            actor_type=ActorType.SYSTEM,
+            actor_id="seed",
+            buyer_id=1,
+            event_type="closing_audit.drift_detected",
+            entity_type="closing_audit",
+            entity_id="2",
+            payload_json={"seed": True, "approval_gate_id": 4, "drift_item_count": 2},
+        )
+    )
 
 
 async def seed_data() -> None:
@@ -99,6 +274,7 @@ async def seed_data() -> None:
                         decided_at=utc_now(),
                     )
                 )
+            await seed_closing_audit_data(db)
             await db.commit()
             return
 
@@ -675,6 +851,7 @@ async def seed_data() -> None:
             )
         )
 
+        await seed_closing_audit_data(db)
         await db.commit()
 
 

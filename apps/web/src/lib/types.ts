@@ -699,28 +699,75 @@ export interface PublicQuoteAuditResponse {
 }
 
 export interface ClosingAuditDriftItem {
+  id?: number | null;
+  closing_audit_id?: number | null;
+  drift_type?: string;
   label: string;
   severity: string;
   explanation: string;
+  expected_amount?: number | null;
+  detected_amount?: number | null;
+  delta_amount?: number | null;
   expected_value: string | null;
   observed_value: string | null;
   delta_value: string | null;
+  requires_approval?: boolean;
+  approval_gate_id?: number | null;
+  approval_gate_type?: string | null;
+  approval_gate_status?: string | null;
+  approval_gate_summary?: string | null;
+  evidence_text?: string | null;
+  acknowledged_at?: string | null;
+  acknowledged_by_buyer_id?: number | null;
+  created_at?: string | null;
 }
 
 export interface ClosingAuditRecord {
-  id: string;
+  id: string | number;
   request_id: number;
   conversation_id: number | null;
   quote_id: number | null;
   artifact_id: string | null;
+  upload_artifact_id?: string | null;
+  document_type?: string;
+  status?: string;
   filename: string | null;
   uploaded_by_email: string | null;
   created_at: string | null;
+  updated_at?: string | null;
   summary: string;
   recommended_action: string;
   material_drift: boolean;
   approval_gate_id: number | null;
+  approval_gate_status?: string | null;
   latest_quote_clean_otd: number | null;
+  expected_total_otd?: number | null;
+  detected_total_due?: number | null;
+  detected_cash_due?: number | null;
+  detected_monthly_payment?: number | null;
+  detected_apr?: number | null;
+  detected_term_months?: number | null;
+  detected_down_payment?: number | null;
+  detected_trade_allowance?: number | null;
+  detected_trade_payoff?: number | null;
+  detected_doc_fee?: number | null;
+  detected_tax?: number | null;
+  detected_title_registration?: number | null;
+  detected_add_ons_total?: number | null;
+  detected_other_fees_total?: number | null;
+  confidence_score?: number;
+  needs_buyer_review?: boolean;
+  acknowledged_at?: string | null;
+  acknowledged_by_buyer_id?: number | null;
+  acknowledgement_note?: string | null;
+  acknowledgement_available?: boolean;
+  acknowledged_drift_item_count?: number;
+  acknowledgeable_drift_item_count?: number;
+  clarification_message_id?: number | null;
+  clarification_requested_at?: string | null;
+  clarification_delivery_status?: string | null;
+  clarification_policy_status?: string | null;
+  clarification_policy_decision?: Record<string, unknown> | null;
   extracted_text_preview: string | null;
   detected_terms: Record<string, unknown>;
   drift_items: ClosingAuditDriftItem[];

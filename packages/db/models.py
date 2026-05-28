@@ -5,6 +5,10 @@ from packages.core.time import utc_now
 from .database import Base
 from packages.core.enums import (
     ActorType,
+    ClosingAuditStatus,
+    ClosingDocumentType,
+    ClosingDriftSeverity,
+    ClosingDriftType,
     ConversationChannel,
     ConversationState,
     FeeLineType,
@@ -326,6 +330,66 @@ class Artifact(Base):
     artifact_type = Column(String, nullable=True)
     status = Column(String, nullable=False, default="uploaded")
     blob_bytes = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime, default=utc_now)
+
+
+class ClosingAudit(Base):
+    __tablename__ = "closing_audits"
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    quote_id = Column(Integer, ForeignKey("quotes.id"), nullable=True, index=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
+    upload_artifact_id = Column(String, ForeignKey("artifacts.id"), nullable=True, index=True)
+    document_type = Column(Enum(ClosingDocumentType), nullable=False, default=ClosingDocumentType.OTHER)
+    status = Column(Enum(ClosingAuditStatus), nullable=False, default=ClosingAuditStatus.UPLOADED, index=True)
+    expected_total_otd = Column(Float, nullable=True)
+    detected_total_due = Column(Float, nullable=True)
+    detected_cash_due = Column(Float, nullable=True)
+    detected_monthly_payment = Column(Float, nullable=True)
+    detected_apr = Column(Float, nullable=True)
+    detected_term_months = Column(Integer, nullable=True)
+    detected_down_payment = Column(Float, nullable=True)
+    detected_trade_allowance = Column(Float, nullable=True)
+    detected_trade_payoff = Column(Float, nullable=True)
+    detected_doc_fee = Column(Float, nullable=True)
+    detected_tax = Column(Float, nullable=True)
+    detected_title_registration = Column(Float, nullable=True)
+    detected_add_ons_total = Column(Float, nullable=True)
+    detected_other_fees_total = Column(Float, nullable=True)
+    material_drift = Column(Boolean, nullable=False, default=False)
+    drift_summary = Column(Text, nullable=True)
+    confidence_score = Column(Float, nullable=False, default=0.0)
+    needs_buyer_review = Column(Boolean, nullable=False, default=False)
+    raw_parser_output = Column(JSON, default=dict)
+    acknowledged_at = Column(DateTime, nullable=True)
+    acknowledged_by_buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True)
+    acknowledgement_note = Column(Text, nullable=True)
+    clarification_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
+    clarification_requested_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class ClosingDriftItem(Base):
+    __tablename__ = "closing_drift_items"
+    id = Column(Integer, primary_key=True, index=True)
+    closing_audit_id = Column(Integer, ForeignKey("closing_audits.id"), nullable=False, index=True)
+    drift_type = Column(Enum(ClosingDriftType), nullable=False, default=ClosingDriftType.OTHER)
+    label = Column(String, nullable=False)
+    explanation = Column(Text, nullable=True)
+    expected_amount = Column(Float, nullable=True)
+    detected_amount = Column(Float, nullable=True)
+    delta_amount = Column(Float, nullable=True)
+    expected_value = Column(String, nullable=True)
+    observed_value = Column(String, nullable=True)
+    delta_value = Column(String, nullable=True)
+    severity = Column(Enum(ClosingDriftSeverity), nullable=False, default=ClosingDriftSeverity.INFO)
+    requires_approval = Column(Boolean, nullable=False, default=False)
+    approval_gate_id = Column(Integer, ForeignKey("approval_gates.id"), nullable=True, index=True)
+    evidence_text = Column(Text, nullable=True)
+    acknowledged_at = Column(DateTime, nullable=True)
+    acknowledged_by_buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True)
     created_at = Column(DateTime, default=utc_now)
 
 class InventoryUnit(Base):

@@ -1,0 +1,174 @@
+[
+  {
+    "name": "clean_buyers_order_matching_verified_quote",
+    "input_text": "Buyers order total due on delivery $55,750. Doc fee $150. Tax $3,215. Registration $85.",
+    "expected_status": "clear",
+    "expected_material_drift": false,
+    "expected_confidence_band": { "min": 0.8, "max": 0.95 },
+    "expected_detected_terms": { "total_due": 55750, "doc_fee": 150, "tax": 3215, "title_registration": 85 },
+    "expected_drifts": []
+  },
+  {
+    "name": "total_due_increased_by_1500",
+    "input_text": "Final buyer worksheet total due on delivery $57,250. Doc fee $150. Tax $3,215. Registration $85.",
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_detected_terms": { "total_due": 57250 },
+    "expected_drifts": [
+      { "drift_type": "total_due_changed", "severity": "critical", "requires_approval": true, "approval_gate_type": "contract" }
+    ]
+  },
+  {
+    "name": "cash_deal_with_finance_terms_inserted",
+    "input_text": "Cash deal worksheet. Total due on delivery $55,750. Monthly payment $899. APR 7.99%. Term 72 months.",
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_drifts": [
+      { "drift_type": "finance_terms_on_cash_deal", "severity": "critical", "requires_approval": true, "approval_gate_type": "credit_app" }
+    ]
+  },
+  {
+    "name": "protection_package_reinserted_at_closing",
+    "input_text": "Buyers order total due on delivery $56,950. Required paint protection package $1,200. Doc fee $150. Tax $3,215. Registration $85.",
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_detected_terms": { "dealer_addons_total": 1200 },
+    "expected_drifts": [
+      { "drift_type": "add_on_reinserted", "severity": "critical", "requires_approval": true, "approval_gate_type": "contract" },
+      { "drift_type": "warranty_or_product_inserted", "severity": "critical", "requires_approval": true, "approval_gate_type": "contract" }
+    ]
+  },
+  {
+    "name": "warranty_gap_vsc_inserted",
+    "input_text": "Final worksheet total due on delivery $56,650. GAP $600. Vehicle service contract $1,200. Extended warranty included before signature.",
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_drifts": [
+      { "drift_type": "warranty_or_product_inserted", "severity": "critical", "requires_approval": true, "approval_gate_type": "contract" }
+    ]
+  },
+  {
+    "name": "doc_fee_changed",
+    "input_text": "Buyers order total due on delivery $55,950. Doc fee $350. Tax $3,215. Registration $85.",
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_detected_terms": { "doc_fee": 350 },
+    "expected_drifts": [
+      { "drift_type": "doc_fee_changed", "severity": "warning", "requires_approval": false }
+    ]
+  },
+  {
+    "name": "tax_title_registration_changed",
+    "input_text": "Buyers order total due on delivery $56,050. Doc fee $150. Tax $3,500. Title and registration $185.",
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_drifts": [
+      { "drift_type": "tax_title_registration_changed", "severity": "warning", "requires_approval": false }
+    ]
+  },
+  {
+    "name": "rebate_removed",
+    "input_text": "Final worksheet total due on delivery $55,750. Rebate not included on final buyer order.",
+    "verified_quote": {
+      "clean_out_the_door_total": 55750,
+      "out_the_door_total": 55750,
+      "manufacturer_incentives": 1000,
+      "doc_fee": 150,
+      "tax": 3215,
+      "registration": 85
+    },
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_drifts": [
+      { "drift_type": "rebate_removed", "severity": "critical", "requires_approval": false }
+    ]
+  },
+  {
+    "name": "rebate_made_dealer_finance_conditioned",
+    "input_text": "Final worksheet total due on delivery $55,750. $1,000 rebate subject to qualification and dealer financing required with approved credit required.",
+    "verified_quote": {
+      "clean_out_the_door_total": 55750,
+      "out_the_door_total": 55750,
+      "manufacturer_incentives": 1000,
+      "doc_fee": 150,
+      "tax": 3215,
+      "registration": 85
+    },
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_drifts": [
+      { "drift_type": "rebate_removed", "severity": "critical", "requires_approval": true, "approval_gate_type": "credit_app" },
+      { "drift_type": "identity_or_credit_sensitive", "severity": "critical", "requires_approval": true, "approval_gate_type": "credit_app" }
+    ]
+  },
+  {
+    "name": "deposit_payment_authorization_requested",
+    "input_text": "Total due on delivery $55,750. Non-refundable deposit $500 required to hold vehicle. Credit card authorization required today.",
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_drifts": [
+      { "drift_type": "deposit_or_payment_requested", "severity": "critical", "requires_approval": true, "approval_gate_type": "deposit" }
+    ]
+  },
+  {
+    "name": "contract_signature_esign_language",
+    "input_text": "Final contract total due on delivery $55,750. Buyer signature required. Complete DocuSign acceptance of purchase agreement.",
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_drifts": [
+      { "drift_type": "contract_or_signature_required", "severity": "critical", "requires_approval": true, "approval_gate_type": "contract" }
+    ]
+  },
+  {
+    "name": "trade_payoff_assignment_language",
+    "input_text": "Total due on delivery $55,750. Trade payoff $18,500. Odometer disclosure and power of attorney assignment required for trade transfer.",
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_detected_terms": { "payoff": 18500 },
+    "expected_drifts": [
+      { "drift_type": "trade_payoff_changed", "severity": "critical", "requires_approval": true, "approval_gate_type": "trade" }
+    ]
+  },
+  {
+    "name": "title_registration_commitment_language",
+    "input_text": "Total due on delivery $55,750. Buyer authorizes title application, registration application, lienholder filing, and DMV state registration.",
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_drifts": [
+      { "drift_type": "title_registration_commitment", "severity": "critical", "requires_approval": true, "approval_gate_type": "title_registration" }
+    ]
+  },
+  {
+    "name": "identity_credit_sensitive_language",
+    "input_text": "Total due on delivery $55,750. SSN and driver license required for credit application, credit pull, credit report, and hard inquiry authorization.",
+    "expected_status": "drift_detected",
+    "expected_material_drift": true,
+    "expected_confidence_band": { "min": 0.55, "max": 0.95 },
+    "expected_drifts": [
+      { "drift_type": "identity_or_credit_sensitive", "severity": "critical", "requires_approval": true, "approval_gate_type": "credit_app" }
+    ]
+  },
+  {
+    "name": "low_confidence_ambiguous_worksheet",
+    "input_text": "Final worksheet snapshot. Numbers TBD. Fees see manager. Signature packet coming later.",
+    "verified_quote": null,
+    "expected_status": "needs_clarification",
+    "expected_material_drift": false,
+    "expected_confidence_band": { "min": 0, "max": 0.5 },
+    "expected_drifts": [
+      { "drift_type": "ambiguous_term", "severity": "warning", "requires_approval": false }
+    ]
+  }
+]
