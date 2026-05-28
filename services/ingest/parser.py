@@ -27,8 +27,8 @@ PRICE_LABELS = (
     "selling price",
     "internet price",
     "purchase price",
-    "msrp",
 )
+MSRP_LABELS = ("base msrp", "total msrp", "msrp", "sticker price")
 DISCOUNT_LABELS = ("dealer discount", "discount", "markdown")
 INCENTIVE_LABELS = ("rebate", "incentive", "bonus cash")
 DOC_LABELS = ("doc fee", "documentation fee", "dealer fee")
@@ -47,6 +47,14 @@ ADDON_LABELS = (
     "etch",
     "film",
     "coating",
+)
+FINANCE_CONDITION_PATTERNS = (
+    r"\bfinance(?:d|s|ing)?\b",
+    r"\bdealer financing\b",
+    r"\bwith approved credit\b",
+    r"\bthrough (?:the )?dealer\b",
+    r"\bif financed\b",
+    r"\bfinance[- ]conditioned\b",
 )
 TRUTHY_ENV_VALUES = {"1", "true", "yes", "on"}
 SEGMENT_START_LABELS = tuple(
@@ -171,9 +179,38 @@ def _extract_explicit_otd_totals(text: str) -> list[float]:
 
 
 def _is_suspicious_addon(label: str) -> bool:
-    suspicious_keywords = ("protection", "nitrogen", "etch", "paint", "tint", "coating")
+    suspicious_keywords = ("protection", "nitrogen", "etch", "paint", "tint", "coating", "accessory bundle")
     lowered = label.lower()
     return any(keyword in lowered for keyword in suspicious_keywords)
+
+
+def _dealer_addon_threshold() -> float:
+    raw_value = os.getenv("OTDZEN_SUSPICIOUS_ADDON_THRESHOLD", "1000").strip()
+    try:
+        return max(float(raw_value), 0)
+    except ValueError:
+        return 1000
+
+
+def _doc_fee_threshold() -> float:
+    raw_value = os.getenv("OTDZEN_SUSPICIOUS_DOC_FEE_THRESHOLD", "500").strip()
+    try:
+        return max(float(raw_value), 0)
+    except ValueError:
+        return 500
+
+
+def _is_finance_conditioned(line: str) -> bool:
+    return any(re.search(pattern, line, flags=re.IGNORECASE) for pattern in FINANCE_CONDITION_PATTERNS)
+
+
+def _is_mandatory_addon_line(line: str, *, suspicious: bool) -> bool:
+    lowered = line.lower()
+    if any(token in lowered for token in ("optional", "removable", "can remove", "not required")):
+        return False
+    if any(token in lowered for token in ("mandatory", "required", "require ")):
+        return True
+    return not suspicious
 
 
 def _build_fee(
@@ -204,6 +241,10 @@ def summarize_quote_components(parsed_quote: QuoteParseResult) -> QuoteTotals:
             totals.tax += fee.amount
         elif fee.type == FeeLineType.REGISTRATION:
             totals.registration += fee.amount
+        elif fee.type == FeeLineType.REBATE:
+            continue
+        elif fee.type == FeeLineType.FINANCE_CONDITION:
+            continue
         else:
             totals.other_fees_total += fee.amount
     return totals
@@ -213,6 +254,7 @@ def _heuristic_parse_quote(raw_text: str) -> QuoteParseResult:
     lines = _normalize_lines(raw_text)
     fees: list[FeeLineOut] = []
     explicit_otd_totals: list[float] = []
+    msrp: float | None = None
     vehicle_price: float | None = None
     dealer_discount = 0.0
     manufacturer_incentives = 0.0
@@ -222,6 +264,11 @@ def _heuristic_parse_quote(raw_text: str) -> QuoteParseResult:
 
         for pattern in (OTD_PATTERN, INLINE_OTD_PATTERN, NET_AMOUNT_DUE_PATTERN):
             _append_pattern_amounts(explicit_otd_totals, pattern, line)
+
+        if msrp is None:
+            amount = _first_contextual_amount(line, MSRP_LABELS)
+            if amount is not None:
+                msrp = amount
 
         if vehicle_price is None:
             amount = _first_contextual_amount(line, PRICE_LABELS)
@@ -234,13 +281,24 @@ def _heuristic_parse_quote(raw_text: str) -> QuoteParseResult:
 
         amount = _first_contextual_amount(line, INCENTIVE_LABELS)
         if amount is not None:
+            if _is_finance_conditioned(line):
+                fees.append(
+                    _build_fee(
+                        FeeLineType.FINANCE_CONDITION,
+                        line,
+                        amount,
+                        is_mandatory=False,
+                        is_suspicious=True,
+                    )
+                )
+                continue
             manufacturer_incentives = max(manufacturer_incentives, amount)
             fees.append(_build_fee(FeeLineType.REBATE, line, amount))
             continue
 
         amount = _first_contextual_amount(line, DOC_LABELS)
         if amount is not None:
-            fees.append(_build_fee(FeeLineType.DOC, line, amount))
+            fees.append(_build_fee(FeeLineType.DOC, line, amount, is_suspicious=amount > _doc_fee_threshold()))
             continue
 
         amount = _first_contextual_amount(line, TAX_LABELS)
@@ -255,13 +313,13 @@ def _heuristic_parse_quote(raw_text: str) -> QuoteParseResult:
 
         amount = _first_contextual_amount(line, ADDON_LABELS)
         if amount is not None:
-            is_suspicious = _is_suspicious_addon(line)
+            is_suspicious = _is_suspicious_addon(line) or amount > _dealer_addon_threshold()
             fees.append(
                 _build_fee(
                     FeeLineType.ADDON,
                     line,
                     amount,
-                    is_mandatory=not is_suspicious,
+                    is_mandatory=_is_mandatory_addon_line(line, suspicious=is_suspicious),
                     is_suspicious=is_suspicious,
                 )
             )
@@ -272,11 +330,15 @@ def _heuristic_parse_quote(raw_text: str) -> QuoteParseResult:
             if amounts:
                 fees.append(_build_fee(FeeLineType.OTHER, line, amounts[0]))
 
+    if vehicle_price is None and msrp is not None:
+        vehicle_price = msrp
+
     totals = summarize_quote_components(
         QuoteParseResult(
             comparable_score=0,
             parse_confidence=0,
             out_the_door_total=0,
+            msrp=msrp,
             vehicle_price=vehicle_price,
             dealer_discount=dealer_discount,
             manufacturer_incentives=manufacturer_incentives,
@@ -300,8 +362,10 @@ def _heuristic_parse_quote(raw_text: str) -> QuoteParseResult:
     completeness_score = 0.0
     if vehicle_price is not None:
         completeness_score += 0.35
-    if explicit_otd_totals or computed_otd > 0:
+    if explicit_otd_totals:
         completeness_score += 0.35
+    elif computed_otd > 0:
+        completeness_score += 0.15
     if totals.doc_fee or totals.tax or totals.registration:
         completeness_score += 0.2
     if fees:
@@ -309,12 +373,14 @@ def _heuristic_parse_quote(raw_text: str) -> QuoteParseResult:
 
     parse_confidence = round(min(completeness_score, 0.97), 2)
     comparable_score = round(min(1.0, completeness_score), 2)
-    is_ambiguous = out_the_door_total <= 0 or parse_confidence < 0.65
+    has_finance_condition = any(fee.type == FeeLineType.FINANCE_CONDITION for fee in fees)
+    is_ambiguous = out_the_door_total <= 0 or not explicit_otd_totals or parse_confidence < 0.65 or has_finance_condition
 
     return QuoteParseResult(
         comparable_score=comparable_score,
         parse_confidence=parse_confidence,
         out_the_door_total=round(out_the_door_total, 2),
+        msrp=msrp,
         vehicle_price=vehicle_price,
         dealer_discount=round(dealer_discount, 2),
         manufacturer_incentives=round(manufacturer_incentives, 2),

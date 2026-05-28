@@ -12,6 +12,7 @@ export async function buildUpstreamHeaders(request: NextRequest): Promise<Header
   const headers = new Headers();
   const contentType = request.headers.get("content-type");
   const accept = request.headers.get("accept");
+  const authorization = request.headers.get("authorization");
   const internalKey = process.env.OTDZEN_API_INTERNAL_KEY;
 
   if (contentType) {
@@ -20,6 +21,10 @@ export async function buildUpstreamHeaders(request: NextRequest): Promise<Header
 
   if (accept) {
     headers.set("accept", accept);
+  }
+
+  if (authorization?.trim().toLowerCase().startsWith("bearer ")) {
+    headers.set("authorization", authorization);
   }
 
   const forwardedFor = request.headers.get("x-forwarded-for");

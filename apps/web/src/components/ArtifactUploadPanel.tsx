@@ -34,17 +34,20 @@ export default function ArtifactUploadPanel({
   const [parseQuote, setParseQuote] = useState(true);
   const [file, setFile] = useState<File | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusTone, setStatusTone] = useState<"info" | "error" | "success">("info");
   const [isUploading, setIsUploading] = useState(false);
 
   async function uploadArtifact(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file) {
       setStatusMessage("Choose a file before uploading.");
+      setStatusTone("error");
       return;
     }
 
     setIsUploading(true);
-    setStatusMessage(null);
+    setStatusMessage(parseQuote ? "Uploading and parsing quote..." : "Uploading artifact...");
+    setStatusTone("info");
 
     try {
       const formData = new FormData();
@@ -63,6 +66,7 @@ export default function ArtifactUploadPanel({
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
         setStatusMessage(payload?.detail ?? "Upload failed.");
+        setStatusTone("error");
         return;
       }
 
@@ -73,10 +77,12 @@ export default function ArtifactUploadPanel({
           ? `Artifact stored and parsed into quote #${payload.quote.id}.`
           : "Artifact stored.",
       );
+      setStatusTone("success");
       router.refresh();
     } catch (error) {
       console.error(error);
       setStatusMessage("Upload failed.");
+      setStatusTone("error");
     } finally {
       setIsUploading(false);
     }
@@ -105,12 +111,12 @@ export default function ArtifactUploadPanel({
         <input
           required
           type="file"
-          accept=".pdf,.txt,.html,.htm,.eml,text/plain,text/html,application/pdf,message/rfc822"
+          accept=".pdf,.txt,.html,.htm,.eml,.png,.jpg,.jpeg,.webp,text/plain,text/html,application/pdf,message/rfc822,image/png,image/jpeg,image/webp"
           onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           className={inputClassName}
         />
         <p className="text-xs text-[var(--brand-slate)]">
-          PDF, HTML, EML, and plain-text uploads are stored durably and parsed when a conversation is selected.
+          PDF, image, EML, HTML, and plain-text uploads are stored durably and parsed into a request-level quote when possible.
         </p>
       </div>
 
@@ -125,7 +131,7 @@ export default function ArtifactUploadPanel({
       </label>
 
       {statusMessage ? (
-        <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
+        <div className={`rounded-xl border px-4 py-3 text-sm ${statusMessageClassName(statusTone)}`}>
           {statusMessage}
         </div>
       ) : null}
@@ -144,6 +150,16 @@ export default function ArtifactUploadPanel({
 
 const inputClassName =
   "w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] transition file:mr-3 file:rounded-full file:border-0 file:bg-[var(--brand-teal)]/15 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-[var(--brand-navy)] focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]";
+
+function statusMessageClassName(tone: "info" | "error" | "success") {
+  if (tone === "error") {
+    return "border-rose-200 bg-rose-50 text-rose-700";
+  }
+  if (tone === "success") {
+    return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  }
+  return "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]";
+}
 
 function formatConversationOptionLabel(conversation: ConversationRecord, duplicateRooftopNames: Set<string>) {
   const rooftopName = conversation.dealer?.rooftop_name ?? `Conversation ${conversation.id}`;

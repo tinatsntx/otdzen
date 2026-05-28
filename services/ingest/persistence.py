@@ -26,9 +26,12 @@ async def persist_quote_parse(
     financials = compute_clean_otd(quoted_otd=parsed.out_the_door_total, fees=parsed.fees)
     quote = Quote(
         conversation_id=conversation.id,
+        buyer_id=conversation.buyer_id,
+        vehicle_request_id=conversation.vehicle_request_id,
         dealer_id=conversation.dealer_id,
         source_message_id=source_message_id,
         source_artifact_id=source_artifact_id,
+        source_type="upload" if source_artifact_id else "email" if source_message_id else "parser_stub",
         vehicle_price=parsed.vehicle_price,
         dealer_discount=parsed.dealer_discount,
         manufacturer_incentives=parsed.manufacturer_incentives,
@@ -41,6 +44,13 @@ async def persist_quote_parse(
         clean_out_the_door_total=financials.clean_otd_cents / 100,
         comparable_score=parsed.comparable_score,
         parse_confidence=parsed.parse_confidence,
+        needs_clarification=parsed.is_ambiguous,
+        clarification_reason=(
+            "Quote is missing a reliable itemized total OTD or enough line-item detail."
+            if parsed.is_ambiguous
+            else None
+        ),
+        raw_parser_output=parsed.model_dump(mode="json"),
         status=QuoteStatus.VERIFIED if not parsed.is_ambiguous else QuoteStatus.DRAFT,
     )
     db.add(quote)
@@ -55,6 +65,8 @@ async def persist_quote_parse(
                 amount=fee.amount,
                 is_mandatory=fee.is_mandatory,
                 is_suspicious=fee.is_suspicious,
+                needs_clarification=parsed.is_ambiguous,
+                raw_text=fee.label,
             )
         )
 

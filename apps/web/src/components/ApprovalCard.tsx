@@ -13,10 +13,15 @@ export default function ApprovalCard({ approval }: { approval: ApprovalRecord })
   const handleResolve = async (action: "approve" | "reject") => {
     setLoadingAction(action);
     try {
-      const res = await fetch(getApiUrl(`/api/approvals/${approval.id}/resolve`), {
+      const res = await fetch(getApiUrl(`/api/approvals/${approval.id}/${action}`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({
+          reason:
+            action === "approve"
+              ? "Buyer approved this gate for later explicit action."
+              : "Buyer rejected this gate.",
+        }),
       });
       if (res.ok) {
         setStatus("resolved");
@@ -48,6 +53,9 @@ export default function ApprovalCard({ approval }: { approval: ApprovalRecord })
             <div>
               <h4 className="text-lg font-semibold text-[var(--brand-navy)]">Buyer review required</h4>
               <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">{approval.summary}</p>
+              <p className="mt-2 text-xs leading-6 text-[var(--brand-slate)]">
+                Approval records your decision only; it does not submit credit, authorize deposits, accept contracts, transfer trades, or make title commitments.
+              </p>
             </div>
           </div>
 

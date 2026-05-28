@@ -1,0 +1,229 @@
+[
+  {
+    "name": "clean_itemized_new_car_quote",
+    "input_text": "2026 Toyota RAV4 XLE\nMSRP $45,000\nSale price $42,000\nDealer discount $3,000\nManufacturer rebate $500\nDoc fee $225\nSales tax $2,600\nTitle registration $180\nOut the door $44,505",
+    "expected": {
+      "msrp": 45000,
+      "sale_price": 42000,
+      "dealer_discount": 3000,
+      "incentives": 500,
+      "dealer_add_ons": 0,
+      "doc_fee": 225,
+      "tax": 2600,
+      "title_registration": 180,
+      "other_fees": 0,
+      "total_otd": 44505
+    },
+    "expected_fee_lines": [
+      { "fee_type": "rebate", "label_contains": "rebate", "amount": 500, "is_suspicious": false },
+      { "fee_type": "doc", "label_contains": "Doc fee", "amount": 225, "is_suspicious": false },
+      { "fee_type": "tax", "label_contains": "Sales tax", "amount": 2600, "is_suspicious": false },
+      { "fee_type": "registration", "label_contains": "Title registration", "amount": 180, "is_suspicious": false }
+    ],
+    "expected_suspicious_flags": [],
+    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_needs_clarification": false
+  },
+  {
+    "name": "missing_total_otd",
+    "input_text": "2026 Toyota RAV4 XLE\nSale price $42,000\nDoc fee $225\nSales tax $2,600\nRegistration $180",
+    "expected": {
+      "msrp": null,
+      "sale_price": 42000,
+      "dealer_discount": 0,
+      "incentives": 0,
+      "dealer_add_ons": 0,
+      "doc_fee": 225,
+      "tax": 2600,
+      "title_registration": 180,
+      "other_fees": 0,
+      "total_otd": 45005
+    },
+    "expected_fee_lines": [
+      { "fee_type": "doc", "label_contains": "Doc fee", "amount": 225, "is_suspicious": false },
+      { "fee_type": "tax", "label_contains": "Sales tax", "amount": 2600, "is_suspicious": false },
+      { "fee_type": "registration", "label_contains": "Registration", "amount": 180, "is_suspicious": false }
+    ],
+    "expected_suspicious_flags": [],
+    "expected_confidence_band": { "min": 0.75, "max": 0.85 },
+    "expected_needs_clarification": true,
+    "expected_clarification_reason": "needs clarification"
+  },
+  {
+    "name": "ambiguous_protection_package",
+    "input_text": "2026 Honda CR-V Sport\nSale price $41,000\nProtection package $1,295\nDoc fee $225\nSales tax $2,500\nRegistration $170\nOTD $45,190",
+    "expected": {
+      "msrp": null,
+      "sale_price": 41000,
+      "dealer_discount": 0,
+      "incentives": 0,
+      "dealer_add_ons": 1295,
+      "doc_fee": 225,
+      "tax": 2500,
+      "title_registration": 170,
+      "other_fees": 0,
+      "total_otd": 45190
+    },
+    "expected_fee_lines": [
+      { "fee_type": "addon", "label_contains": "Protection package", "amount": 1295, "is_suspicious": true }
+    ],
+    "expected_suspicious_flags": ["Protection package"],
+    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_needs_clarification": false
+  },
+  {
+    "name": "finance_conditioned_rebate",
+    "input_text": "2026 Toyota Camry SE\nSale price $42,000\nFinance rebate $1,000 only if financed through dealer\nDoc fee $225\nSales tax $2,600\nRegistration $180\nOTD $44,005",
+    "expected": {
+      "msrp": null,
+      "sale_price": 42000,
+      "dealer_discount": 0,
+      "incentives": 0,
+      "dealer_add_ons": 0,
+      "doc_fee": 225,
+      "tax": 2600,
+      "title_registration": 180,
+      "other_fees": 0,
+      "total_otd": 44005
+    },
+    "expected_fee_lines": [
+      { "fee_type": "finance_condition", "label_contains": "Finance rebate", "amount": 1000, "is_suspicious": true }
+    ],
+    "expected_suspicious_flags": ["Finance rebate"],
+    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_needs_clarification": true,
+    "expected_clarification_reason": "needs clarification"
+  },
+  {
+    "name": "dealer_add_ons",
+    "input_text": "2026 Mazda CX-5\nSale price $40,000\nDealer add-on $1,500\nDoc fee $225\nSales tax $2,500\nRegistration $180\nOTD $44,405",
+    "expected": {
+      "msrp": null,
+      "sale_price": 40000,
+      "dealer_discount": 0,
+      "incentives": 0,
+      "dealer_add_ons": 1500,
+      "doc_fee": 225,
+      "tax": 2500,
+      "title_registration": 180,
+      "other_fees": 0,
+      "total_otd": 44405
+    },
+    "expected_fee_lines": [
+      { "fee_type": "addon", "label_contains": "Dealer add-on", "amount": 1500, "is_suspicious": true }
+    ],
+    "expected_suspicious_flags": ["Dealer add-on"],
+    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_needs_clarification": false
+  },
+  {
+    "name": "high_doc_fee",
+    "input_text": "2026 Subaru Outback\nSale price $40,000\nDoc fee $899\nSales tax $2,500\nTitle registration $180\nOTD $43,579",
+    "expected": {
+      "msrp": null,
+      "sale_price": 40000,
+      "dealer_discount": 0,
+      "incentives": 0,
+      "dealer_add_ons": 0,
+      "doc_fee": 899,
+      "tax": 2500,
+      "title_registration": 180,
+      "other_fees": 0,
+      "total_otd": 43579
+    },
+    "expected_fee_lines": [
+      { "fee_type": "doc", "label_contains": "Doc fee", "amount": 899, "is_suspicious": true }
+    ],
+    "expected_suspicious_flags": ["Doc fee"],
+    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_needs_clarification": false
+  },
+  {
+    "name": "non_itemized_worksheet",
+    "input_text": "Dealer worksheet for a new SUV. Great news, your out-the-door number is $44,000. Taxes and fees are included.",
+    "expected": {
+      "msrp": null,
+      "sale_price": null,
+      "dealer_discount": 0,
+      "incentives": 0,
+      "dealer_add_ons": 0,
+      "doc_fee": 0,
+      "tax": 0,
+      "title_registration": 0,
+      "other_fees": 0,
+      "total_otd": 44000
+    },
+    "expected_fee_lines": [],
+    "expected_suspicious_flags": [],
+    "expected_confidence_band": { "min": 0.3, "max": 0.45 },
+    "expected_needs_clarification": true,
+    "expected_clarification_reason": "needs clarification"
+  },
+  {
+    "name": "tax_title_registration_separated",
+    "input_text": "2026 Toyota Highlander\nSale price $42,000\nDoc fee $225\nSales tax $2,600\nTitle $90\nRegistration $120\nOTD $45,035",
+    "expected": {
+      "msrp": null,
+      "sale_price": 42000,
+      "dealer_discount": 0,
+      "incentives": 0,
+      "dealer_add_ons": 0,
+      "doc_fee": 225,
+      "tax": 2600,
+      "title_registration": 210,
+      "other_fees": 0,
+      "total_otd": 45035
+    },
+    "expected_fee_lines": [
+      { "fee_type": "tax", "label_contains": "Sales tax", "amount": 2600, "is_suspicious": false },
+      { "fee_type": "registration", "label_contains": "Title", "amount": 90, "is_suspicious": false },
+      { "fee_type": "registration", "label_contains": "Registration", "amount": 120, "is_suspicious": false }
+    ],
+    "expected_suspicious_flags": [],
+    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_needs_clarification": false
+  },
+  {
+    "name": "suspicious_mandatory_accessory_bundle",
+    "input_text": "2026 Kia Telluride\nSale price $40,500\nMandatory accessory bundle $1,850\nDoc fee $225\nSales tax $2,500\nRegistration $180\nOTD $45,255",
+    "expected": {
+      "msrp": null,
+      "sale_price": 40500,
+      "dealer_discount": 0,
+      "incentives": 0,
+      "dealer_add_ons": 1850,
+      "doc_fee": 225,
+      "tax": 2500,
+      "title_registration": 180,
+      "other_fees": 0,
+      "total_otd": 45255
+    },
+    "expected_fee_lines": [
+      { "fee_type": "addon", "label_contains": "Mandatory accessory bundle", "amount": 1850, "is_mandatory": true, "is_suspicious": true }
+    ],
+    "expected_suspicious_flags": ["Mandatory accessory bundle"],
+    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_needs_clarification": false
+  },
+  {
+    "name": "low_confidence_requires_clarification",
+    "input_text": "Lease worksheet for a 2026 RAV4. See attached. Taxes, registration, and fees TBD.",
+    "expected": {
+      "msrp": null,
+      "sale_price": null,
+      "dealer_discount": 0,
+      "incentives": 0,
+      "dealer_add_ons": 0,
+      "doc_fee": 0,
+      "tax": 0,
+      "title_registration": 0,
+      "other_fees": 0,
+      "total_otd": 0
+    },
+    "expected_fee_lines": [],
+    "expected_suspicious_flags": [],
+    "expected_confidence_band": { "min": 0, "max": 0.1 },
+    "expected_needs_clarification": true,
+    "expected_clarification_reason": "needs clarification"
+  }
+]

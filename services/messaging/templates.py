@@ -10,7 +10,7 @@ from services.messaging.models import DEFAULT_TEMPLATE_VERSION, EmailField, Emai
 OUTBOUND_TEMPLATE_VERSION = DEFAULT_TEMPLATE_VERSION
 
 DISCLOSURE_FOOTER = (
-    "This message was sent by OTDZEN Buying Desk, an AI-assisted vehicle buying agent. "
+    "This message was sent by OTDZEN Buying Desk, an authorized automated vehicle purchase agent. "
     "Buyer approval is required before any deposit, credit, contract, identity, or payment step."
 )
 
@@ -24,6 +24,8 @@ def disclosure_present(body_text: str | None) -> bool:
     return (
         "otdzen buying desk" in normalized
         or "otdzen ai buyer agent" in normalized
+        or "authorized automated vehicle purchase agent" in normalized
+        or "authorized automated purchase agent" in normalized
         or "otdzen, an automated purchase assistant" in normalized
         or "otdzen is an automated purchase assistant" in normalized
     )

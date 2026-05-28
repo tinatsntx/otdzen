@@ -5,6 +5,7 @@ class FinanceMode(str, enum.Enum):
     CASH = "cash"
     FINANCE = "finance"
     LEASE = "lease"
+    UNDECIDED = "undecided"
 
 
 class RequestStatus(str, enum.Enum):
@@ -33,6 +34,9 @@ class ConversationChannel(str, enum.Enum):
 
 
 class ConversationState(str, enum.Enum):
+    DRAFT = "draft"
+    ACTIVE = "active"
+    PAUSED = "paused"
     DRAFTING = "drafting"
     AWAITING_DEALER = "awaiting_dealer"
     AWAITING_PARSE = "awaiting_parse"
@@ -48,7 +52,10 @@ class MessageDirection(str, enum.Enum):
 
 class QuoteStatus(str, enum.Enum):
     DRAFT = "draft"
+    PARSED = "parsed"
+    NEEDS_CLARIFICATION = "needs_clarification"
     VERIFIED = "verified"
+    REJECTED = "rejected"
     SUPERSEDED = "superseded"
 
 
@@ -65,9 +72,13 @@ class FeeLineType(str, enum.Enum):
 class GateType(str, enum.Enum):
     DEPOSIT = "deposit"
     CREDIT_APP = "credit_app"
+    TITLE_REGISTRATION = "title_registration"
     TRADE = "trade"
     CONTRACT = "contract"
     IDENTITY_RELEASE = "identity_release"
+    UNSUPPORTED_SAVINGS_CLAIM = "unsupported_savings_claim"
+    OUTBOUND_MESSAGE = "outbound_message"
+    OTHER = "other"
 
 
 class GateStatus(str, enum.Enum):
@@ -88,3 +99,7 @@ class ActorType(str, enum.Enum):
     SYSTEM = "system"
     DEALER = "dealer"
     OPERATOR = "operator"
+    POLICY = "policy"
+    PARSER = "parser"
+    OIDC = "oidc"
+    EMAIL_ADAPTER = "email_adapter"

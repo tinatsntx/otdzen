@@ -12,6 +12,9 @@ logger = logging.getLogger("otdzen.policy")
 MESSAGE_RULES: dict[GateType, tuple[str, ...]] = {
     GateType.DEPOSIT: (
         r"\bdeposit\b",
+        r"\bdown payment\b",
+        r"\bauthori[sz]e (?:a )?(?:payment|charge)\b",
+        r"\bcharge (?:the )?(?:card|buyer)\b",
         r"\bnon[- ]refundable\b",
         r"\bplace a hold\b",
         r"\breserve the vehicle\b",
@@ -21,16 +24,26 @@ MESSAGE_RULES: dict[GateType, tuple[str, ...]] = {
         r"\bcredit application\b",
         r"\bsubmit (?:your )?credit\b",
         r"\bfinance application\b",
+        r"\bsubmit (?:a )?(?:loan|lender) application\b",
+    ),
+    GateType.TITLE_REGISTRATION: (
+        r"\btitle (?:application|paperwork|commitment|transfer)\b",
+        r"\bregistration (?:application|paperwork|commitment|transfer)\b",
+        r"\bregister (?:the )?vehicle\b",
+        r"\bcommit(?:ting)? to (?:title|registration)\b",
     ),
     GateType.CONTRACT: (
         r"\bsign (?:the )?(?:contract|paperwork|buyers order|buyer'?s order)\b",
         r"\bexecute (?:the )?contract\b",
         r"\bfinal paperwork\b",
+        r"\baccept (?:the )?(?:contract|purchase order|buyers order|buyer'?s order)\b",
+        r"\bbinding purchase\b",
     ),
     GateType.TRADE: (
         r"\btrade[- ]in\b",
         r"\btrade valuation\b",
         r"\bappraise your trade\b",
+        r"\btransfer (?:the )?trade\b",
     ),
     GateType.IDENTITY_RELEASE: (
         r"\bdriver'?s license\b",
@@ -40,17 +53,99 @@ MESSAGE_RULES: dict[GateType, tuple[str, ...]] = {
     ),
 }
 
+HUMAN_IMPERSONATION_PATTERNS = (
+    r"\bi am (?:a )?human\b",
+    r"\bnot (?:an? )?(?:bot|automated|ai)\b",
+    r"\byour human negotiator\b",
+    r"\bhuman agent\b",
+    r"\breal person\b",
+)
+
+UNSUPPORTED_SAVINGS_PATTERNS = (
+    r"\bguaranteed savings\b",
+    r"\bguarantee(?:d)? (?:you )?save\b",
+    r"\bsave \$?[0-9]",
+    r"\blowest price\b",
+    r"\bunbeatable\b",
+)
+
+BEST_DEAL_PATTERNS = (
+    r"\bbest deal\b",
+    r"\bbest offer\b",
+    r"\bbest current offer\b",
+    r"\bbeats? any quote\b",
+)
+
 
 class PolicyService:
     def __init__(self):
         # Mock policy rules mapping action_type -> required GateType
         self.rules = {
             "credit_app": GateType.CREDIT_APP,
+            "credit_application": GateType.CREDIT_APP,
             "deposit": GateType.DEPOSIT,
+            "payment_authorization": GateType.DEPOSIT,
+            "title_registration": GateType.TITLE_REGISTRATION,
             "trade_in": GateType.TRADE,
+            "trade_transfer": GateType.TRADE,
             "sign_contract": GateType.CONTRACT,
-            "reveal_identity": GateType.IDENTITY_RELEASE
+            "contract_acceptance": GateType.CONTRACT,
+            "reveal_identity": GateType.IDENTITY_RELEASE,
+            "unsupported_savings_claim": GateType.UNSUPPORTED_SAVINGS_CLAIM,
         }
+
+    def describe_rules(self) -> list[dict[str, str | None]]:
+        return [
+            {
+                "code": "approval.credit_application",
+                "title": "Credit applications need buyer approval",
+                "severity": "block",
+                "gate_type": GateType.CREDIT_APP.value,
+                "description": "OTDZEN cannot submit credit or lender applications without explicit buyer approval.",
+            },
+            {
+                "code": "approval.deposit_payment",
+                "title": "Deposits and payments need buyer approval",
+                "severity": "block",
+                "gate_type": GateType.DEPOSIT.value,
+                "description": "OTDZEN cannot authorize deposits, card charges, or payment holds without explicit buyer approval.",
+            },
+            {
+                "code": "approval.title_registration",
+                "title": "Title and registration commitments need buyer approval",
+                "severity": "block",
+                "gate_type": GateType.TITLE_REGISTRATION.value,
+                "description": "OTDZEN cannot make DMV, title, or registration commitments for the buyer without approval.",
+            },
+            {
+                "code": "approval.trade_contract",
+                "title": "Trade, contract, and purchase commitments need buyer approval",
+                "severity": "block",
+                "gate_type": GateType.CONTRACT.value,
+                "description": "Trade transfer decisions, buyer orders, contracts, and binding purchase obligations stay gated.",
+            },
+            {
+                "code": "channel.email_first",
+                "title": "Email-first, no autonomous voice",
+                "severity": "block",
+                "gate_type": None,
+                "description": "Launch scope blocks autonomous voice outreach; outbound dealer actions use email/webform stubs.",
+            },
+            {
+                "code": "identity.automated_agent_disclosure",
+                "title": "Automated purchase agent disclosure",
+                "severity": "inject",
+                "gate_type": None,
+                "description": "Outbound copy must disclose OTDZEN as an authorized automated purchase agent.",
+            },
+            {
+                "code": "claims.no_unsupported_savings",
+                "title": "No unsupported savings claims",
+                "severity": "block",
+                "gate_type": GateType.UNSUPPORTED_SAVINGS_CLAIM.value,
+                "description": "Savings and best-deal claims require verified quote evidence.",
+            },
+        ]
 
     async def evaluate_action(self, request: PolicyEvalRequest) -> PolicyEvalResponse:
         """
@@ -59,9 +154,20 @@ class PolicyService:
         logger.info(f"Evaluating policy for {request.action_type} by {request.actor}")
         
         required_gate = self.rules.get(request.action_type)
+        if request.action_type in {"autonomous_voice", "voice_call", "human_impersonation", "pretend_human"}:
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Action is outside launch scope and cannot be approved for autonomous execution",
+                severity="block",
+                matched_terms=[request.action_type],
+                blocked_terms=[request.action_type],
+                reasons=["launch_scope_block"],
+                audit_payload={"action_type": request.action_type},
+            )
+
         if not required_gate:
             # Safe by default if no restrictive rule exists
-            return PolicyEvalResponse(allowed=True)
+            return PolicyEvalResponse(allowed=True, audit_payload={"action_type": request.action_type})
             
         # In this MVP, we intercept any gated action and require explicit buyer approval.
         # We will create a "Pending Approval" (ApprovalGate mockup) conceptually,
@@ -70,11 +176,14 @@ class PolicyService:
         logger.warning(f"Action {request.action_type} blocked: requires gate {required_gate}")
         return PolicyEvalResponse(
             allowed=False, 
+            requires_buyer_approval=True,
             gate_required=required_gate.value,
             reason=f"Requires buyer approval for: {required_gate.value}",
             reasons=[f"buyer_approval_required:{required_gate.value}"],
             matched_terms=[request.action_type],
+            blocked_terms=[request.action_type],
             severity="block",
+            audit_payload={"action_type": request.action_type, "gate_type": required_gate.value},
         )
 
     async def evaluate_contact_discovery(
@@ -168,10 +277,23 @@ class PolicyService:
         sms_opted_out: bool = False,
         sms_handoff_complete: bool = False,
         sms_cold_outreach_allowed: bool = False,
+        verified_quote_available: bool = False,
+        quote_data_available: bool = False,
     ) -> PolicyEvalResponse:
         normalized_channel = (channel or "email").strip().lower()
         normalized_subject = (subject or "").strip()
         normalized_body = (body or "").strip()
+        if normalized_channel == "voice":
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Autonomous voice outreach is outside OTDZEN launch scope",
+                severity="block",
+                matched_terms=["voice"],
+                blocked_terms=["voice"],
+                reasons=["no_autonomous_voice"],
+                audit_payload={"channel": normalized_channel},
+            )
+
         if normalized_channel == "sms":
             if not normalized_body:
                 return PolicyEvalResponse(
@@ -222,6 +344,62 @@ class PolicyService:
         disclosure_text = disclosure_footer().lower()
         message_text = f"{normalized_subject}\n{normalized_body}".lower().replace(disclosure_text, "")
 
+        matched_human = [
+            match.group(0)
+            for pattern in HUMAN_IMPERSONATION_PATTERNS
+            for match in re.finditer(pattern, message_text, flags=re.IGNORECASE)
+        ]
+        if matched_human:
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="Outbound messages may not imply OTDZEN is a human negotiator",
+                severity="block",
+                matched_terms=matched_human,
+                blocked_terms=matched_human,
+                reasons=["no_human_impersonation"],
+                audit_payload={"channel": normalized_channel},
+            )
+
+        matched_savings = [
+            match.group(0)
+            for pattern in UNSUPPORTED_SAVINGS_PATTERNS
+            for match in re.finditer(pattern, message_text, flags=re.IGNORECASE)
+        ]
+        if matched_savings:
+            return PolicyEvalResponse(
+                allowed=False,
+                requires_buyer_approval=True,
+                gate_required=GateType.UNSUPPORTED_SAVINGS_CLAIM.value,
+                reason="Savings claims require verified supporting quote evidence and buyer approval",
+                severity="block",
+                matched_terms=matched_savings,
+                blocked_terms=matched_savings,
+                reasons=["unsupported_savings_claim"],
+                audit_payload={"channel": normalized_channel, "verified_quote_available": verified_quote_available},
+            )
+
+        matched_best_deal = [
+            match.group(0)
+            for pattern in BEST_DEAL_PATTERNS
+            for match in re.finditer(pattern, message_text, flags=re.IGNORECASE)
+        ]
+        if matched_best_deal and (not quote_data_available or not verified_quote_available):
+            return PolicyEvalResponse(
+                allowed=False,
+                requires_buyer_approval=True,
+                gate_required=GateType.UNSUPPORTED_SAVINGS_CLAIM.value,
+                reason="Best-deal claims are held until verified quote data supports them",
+                severity="block",
+                matched_terms=matched_best_deal,
+                blocked_terms=matched_best_deal,
+                reasons=["best_deal_claim_requires_verified_quote"],
+                audit_payload={
+                    "channel": normalized_channel,
+                    "quote_data_available": quote_data_available,
+                    "verified_quote_available": verified_quote_available,
+                },
+            )
+
         for gate_type, patterns in MESSAGE_RULES.items():
             matched_terms = [
                 match.group(0)
@@ -232,11 +410,14 @@ class PolicyService:
                 logger.warning("Outbound message blocked by policy gate %s", gate_type.value)
                 return PolicyEvalResponse(
                     allowed=False,
+                    requires_buyer_approval=True,
                     gate_required=gate_type.value,
                     reason=f"Outbound send requests buyer approval for {gate_type.value.replace('_', ' ')}",
                     severity="block",
                     matched_terms=matched_terms,
+                    blocked_terms=matched_terms,
                     reasons=[f"buyer_approval_required:{gate_type.value}"],
+                    audit_payload={"channel": normalized_channel, "gate_type": gate_type.value},
                 )
 
         if normalized_channel != "sms" and not disclosure_present(normalized_body):
@@ -245,9 +426,15 @@ class PolicyService:
                 severity="inject",
                 reasons=["disclosure_missing"],
                 injected_disclosure=disclosure_footer(),
+                audit_payload={"channel": normalized_channel},
             )
 
-        return PolicyEvalResponse(allowed=True, severity="allow", reasons=["policy_passed"])
+        return PolicyEvalResponse(
+            allowed=True,
+            severity="allow",
+            reasons=["policy_passed"],
+            audit_payload={"channel": normalized_channel},
+        )
 
     async def evaluate_inventory_outreach_hook(
         self,

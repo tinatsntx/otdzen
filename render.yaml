@@ -62,6 +62,22 @@ services:
         value: "30"
       - key: OTDZEN_API_INTERNAL_KEY
         sync: false
+      - key: OTDZEN_OIDC_ISSUER
+        sync: false
+      - key: OTDZEN_OIDC_CLIENT_ID
+        sync: false
+      - key: OTDZEN_OIDC_CLIENT_SECRET
+        sync: false
+      - key: OTDZEN_OIDC_AUDIENCE
+        sync: false
+      - key: OTDZEN_OIDC_AUTHORIZATION_ENDPOINT
+        sync: false
+      - key: OTDZEN_OIDC_TOKEN_ENDPOINT
+        sync: false
+      - key: OTDZEN_OIDC_JWKS_URL
+        sync: false
+      - key: OTDZEN_OIDC_ALLOW_BUYER_PROVISIONING
+        value: "false"
       - key: OTDZEN_SUBSCRIBER_ALERT_EMAILS
         sync: false
       - key: OTDZEN_COMMS_PROVIDER

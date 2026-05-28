@@ -13,7 +13,7 @@ import re
 import secrets
 from typing import Any
 
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
@@ -70,16 +70,20 @@ from packages.db.models import (
     WebformRecipe,
 )
 from packages.schemas.core import (
+    ApprovalDecisionRequest,
     BuyerLoginRequest,
     BuyerPasswordResetRequest,
     BuyerRegisterRequest,
     BootstrapInventoryHookRequest,
     ClosingAuditOut,
+    ConversationBootstrapRequest,
     ContactDiscoveryRunRequest,
     InventoryCandidateOut,
     MarketComparableCreate,
     MarketComparableSetOut,
     MaskedNumberAllocateRequest,
+    OidcAuthorizationCodeRequest,
+    OidcAuthorizeRequest,
     OutreachHookOut,
     PublicQuoteAuditOut,
     RouteStrategySelectRequest,
@@ -87,7 +91,11 @@ from packages.schemas.core import (
     ComputeTargetPriceResponse,
     PricePlanOut,
     PolicyEvalRequest,
+    PolicyRuleOut,
+    QuoteParseArtifactRequest,
     QuoteParseResult,
+    NormalizedQuoteOut,
+    LeaderboardRowOut,
     ResolveMsrpRequest,
     ResolveMsrpResponse,
     ResolveVehicleRequest,
@@ -96,6 +104,7 @@ from packages.schemas.core import (
     VehicleCatalogOptionsOut,
     VehiclePricingGuidanceOut,
     VehicleRequestCreate,
+    VehicleRequestPatch,
     SourcingJobCreate,
     SourcingJobOut,
     WebformPrepareRequest,
@@ -111,6 +120,13 @@ from services.api.buyer_accounts import (
     serialize_buyer,
 )
 from services.api.internal_records import is_internal_buyer_record, is_internal_dealer_record
+from services.api.oidc import (
+    OIDCAuthenticationError,
+    OIDCConfigurationError,
+    authenticate_oidc_authorization_code,
+    build_authorization_url,
+    buyer_for_oidc_claims,
+)
 from services.api.operator_accounts import (
     authenticate_operator_user,
     hash_operator_password,
@@ -338,9 +354,10 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=get_allowed_origins(),
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=[
         "Content-Type",
+        "Authorization",
         "X-OTDZEN-Internal-Key",
         "X-OTDZEN-Webhook-Secret",
         "X-OTDZEN-Buyer-Id",
@@ -445,7 +462,10 @@ class UpdateVehicleRequestSearchAreaRequest(BaseModel):
 
 
 class ParseRequest(BaseModel):
-    raw_text: str
+    raw_text: str | None = None
+    upload_artifact_id: str | None = None
+    dealer_id: int | None = None
+    conversation_id: int | None = None
 
 
 class OperatorLogoutRequest(BaseModel):
@@ -471,6 +491,7 @@ class RotateOperatorPasswordRequest(BaseModel):
 
 class ResolveGateRequest(BaseModel):
     action: str
+    reason: str | None = None
 
 
 class VoiceCallCreateRequest(BaseModel):
@@ -776,6 +797,137 @@ async def serialize_quote(db: AsyncSession, quote: Quote) -> dict[str, Any]:
     return serialized_quote
 
 
+def normalized_fee_type(fee: FeeLine) -> str:
+    line_type = fee.line_type.value if hasattr(fee.line_type, "value") else str(fee.line_type)
+    return {
+        FeeLineType.DOC.value: "doc_fee",
+        FeeLineType.ADDON.value: "dealer_add_on",
+        FeeLineType.TAX.value: "tax",
+        FeeLineType.REGISTRATION.value: "registration",
+        FeeLineType.REBATE.value: "incentive",
+        FeeLineType.FINANCE_CONDITION.value: "incentive",
+        FeeLineType.OTHER.value: "other",
+    }.get(line_type, line_type)
+
+
+def serialize_normalized_fee_line(fee: FeeLine) -> dict[str, Any]:
+    return {
+        "id": fee.id,
+        "label": fee.label,
+        "amount": fee.amount,
+        "fee_type": normalized_fee_type(fee),
+        "is_mandatory": bool(fee.is_mandatory),
+        "is_suspicious": bool(fee.is_suspicious),
+        "needs_clarification": bool(getattr(fee, "needs_clarification", False)),
+        "raw_text": getattr(fee, "raw_text", None),
+        "flag_reason": fee_flag_reason(fee),
+    }
+
+
+def normalized_quote_status(quote: Quote) -> str:
+    status = quote.status.value if hasattr(quote.status, "value") else str(quote.status)
+    if status == QuoteStatus.DRAFT.value and bool(getattr(quote, "needs_clarification", False)):
+        return QuoteStatus.NEEDS_CLARIFICATION.value
+    return status
+
+
+def quote_raw_parser_output(quote: Quote) -> dict[str, Any]:
+    raw_output = getattr(quote, "raw_parser_output", None)
+    if isinstance(raw_output, dict):
+        return raw_output
+    return {}
+
+
+async def serialize_normalized_quote(db: AsyncSession, quote: Quote) -> dict[str, Any]:
+    fee_result = await db.execute(select(FeeLine).where(FeeLine.quote_id == quote.id).order_by(FeeLine.id.asc()))
+    fee_lines = fee_result.scalars().all()
+    raw_output = quote_raw_parser_output(quote)
+    financials = quote_financials_from_models(quote, fee_lines)
+    vehicle_request_id = getattr(quote, "vehicle_request_id", None)
+    buyer_id = getattr(quote, "buyer_id", None)
+    if vehicle_request_id is None or buyer_id is None:
+        conversation = await db.get(Conversation, quote.conversation_id)
+        if conversation is not None:
+            vehicle_request_id = vehicle_request_id or conversation.vehicle_request_id
+            buyer_id = buyer_id or conversation.buyer_id
+    needs_clarification = bool(
+        getattr(quote, "needs_clarification", False)
+        or normalized_quote_status(quote) == QuoteStatus.NEEDS_CLARIFICATION.value
+        or (quote.parse_confidence or 0) < 0.65
+    )
+    clarification_reason = getattr(quote, "clarification_reason", None)
+    if needs_clarification and not clarification_reason:
+        clarification_reason = "Quote needs buyer-visible review because parser confidence or itemization is incomplete."
+
+    return {
+        "id": quote.id,
+        "buyer_id": buyer_id,
+        "vehicle_request_id": vehicle_request_id,
+        "dealer_id": quote.dealer_id,
+        "upload_artifact_id": quote.source_artifact_id,
+        "source_type": getattr(quote, "source_type", None)
+        or ("upload" if quote.source_artifact_id else "email" if quote.source_message_id else "parser_stub"),
+        "status": normalized_quote_status(quote),
+        "msrp": raw_output.get("msrp"),
+        "sale_price": quote.vehicle_price,
+        "dealer_discount": quote.dealer_discount or 0,
+        "incentives": quote.manufacturer_incentives or 0,
+        "dealer_add_ons": quote.dealer_addons_total or 0,
+        "doc_fee": quote.doc_fee or 0,
+        "tax": quote.tax or 0,
+        "title_registration": quote.registration or 0,
+        "other_fees": quote.other_fees_total or 0,
+        "total_otd": quote.out_the_door_total or 0,
+        "clean_otd": quote.clean_out_the_door_total
+        if quote.clean_out_the_door_total is not None
+        else cents_to_float(financials.clean_otd_cents),
+        "confidence_score": quote.parse_confidence or 0,
+        "needs_clarification": needs_clarification,
+        "clarification_reason": clarification_reason,
+        "raw_parser_output": raw_output,
+        "fee_lines": [serialize_normalized_fee_line(fee) for fee in fee_lines],
+        "created_at": quote.created_at.isoformat() if getattr(quote, "created_at", None) else None,
+        "updated_at": quote.updated_at.isoformat() if getattr(quote, "updated_at", None) else None,
+    }
+
+
+async def ensure_artifact_access(
+    db: AsyncSession,
+    request: Request,
+    artifact_id: str,
+) -> Artifact:
+    artifact = await db.get(Artifact, artifact_id)
+    if artifact is None:
+        raise HTTPException(status_code=404, detail="Upload artifact not found")
+
+    buyer = await require_buyer(request, db)
+    if artifact.buyer_id is not None and artifact.buyer_id != buyer.id:
+        raise HTTPException(status_code=404, detail="Upload artifact not found")
+    if artifact.vehicle_request_id is None:
+        raise HTTPException(status_code=400, detail="Upload artifact is not attached to a vehicle request")
+    await ensure_request_access(db, request, artifact.vehicle_request_id)
+    return artifact
+
+
+async def ensure_quote_access(
+    db: AsyncSession,
+    request: Request,
+    quote_id: int,
+) -> tuple[Quote, Conversation | None, VehicleRequest]:
+    quote = await db.get(Quote, quote_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+
+    conversation = await db.get(Conversation, quote.conversation_id) if quote.conversation_id else None
+    request_id = getattr(quote, "vehicle_request_id", None) or (
+        conversation.vehicle_request_id if conversation is not None else None
+    )
+    if request_id is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    vehicle_request = await ensure_request_access(db, request, request_id)
+    return quote, conversation, vehicle_request
+
+
 async def load_quote_ids_by_artifact_id(
     db: AsyncSession,
     artifact_ids: list[str],
@@ -885,8 +1037,13 @@ async def persist_blob_artifact(
         blob_bytes=blob_bytes,
         enable_image_ocr=enable_image_ocr,
     )
+    buyer_id = None
+    if vehicle_request_id is not None:
+        vehicle_request = await db.get(VehicleRequest, vehicle_request_id)
+        buyer_id = vehicle_request.buyer_id if vehicle_request is not None else None
     artifact = Artifact(
         id=prepared.artifact_id,
+        buyer_id=buyer_id,
         vehicle_request_id=vehicle_request_id,
         conversation_id=conversation_id,
         filename=prepared.filename,
@@ -895,11 +1052,28 @@ async def persist_blob_artifact(
         sha256=prepared.sha256,
         extracted_text=prepared.extracted_text,
         uploaded_by_email=uploaded_by_email,
+        storage_key=prepared.artifact_id,
+        artifact_type=infer_artifact_type(prepared.filename, prepared.content_type),
+        status="uploaded",
         blob_bytes=prepared.blob_bytes,
     )
     db.add(artifact)
     await db.flush()
     return artifact
+
+
+def infer_artifact_type(filename: str | None, content_type: str | None) -> str:
+    normalized_name = (filename or "").lower()
+    normalized_type = (content_type or "").split(";", 1)[0].strip().lower()
+    if normalized_type == "application/pdf" or normalized_name.endswith(".pdf"):
+        return "quote_pdf"
+    if normalized_type.startswith("image/") or normalized_name.endswith((".png", ".jpg", ".jpeg", ".webp")):
+        return "quote_image"
+    if normalized_type in {"text/plain", "text/html"} or normalized_name.endswith((".txt", ".html", ".htm")):
+        return "quote_text"
+    if normalized_type == "message/rfc822" or normalized_name.endswith(".eml"):
+        return "email_attachment"
+    return "other"
 
 
 async def list_closing_audit_events_for_request(
@@ -1030,10 +1204,25 @@ def require_operator(request: Request) -> tuple[str, str, str]:
 
 
 async def current_buyer(request: Request, db: AsyncSession) -> Buyer | None:
+    oidc_claims = getattr(request.state, "oidc_access_token_claims", None)
+    if isinstance(oidc_claims, dict):
+        mapped = await buyer_for_oidc_claims(
+            db,
+            oidc_claims,
+            create_if_missing=False,
+            link_existing_by_email=False,
+        )
+        if mapped is None:
+            raise HTTPException(status_code=401, detail="OIDC identity is not linked to an active buyer")
+        buyer = mapped[0]
+        remember_authenticated_buyer(request, buyer)
+        return buyer
+
     raw_id = request.headers.get(BUYER_ID_HEADER, "").strip()
     if raw_id.isdigit():
         buyer = await db.get(Buyer, int(raw_id))
         if buyer is not None:
+            remember_authenticated_buyer(request, buyer)
             return buyer
 
     buyer_email = normalize_buyer_email(request.headers.get(BUYER_EMAIL_HEADER, ""))
@@ -1041,7 +1230,10 @@ async def current_buyer(request: Request, db: AsyncSession) -> Buyer | None:
         return None
 
     result = await db.execute(select(Buyer).where(Buyer.email == buyer_email))
-    return result.scalar_one_or_none()
+    buyer = result.scalar_one_or_none()
+    if buyer is not None:
+        remember_authenticated_buyer(request, buyer)
+    return buyer
 
 
 async def require_buyer(request: Request, db: AsyncSession) -> Buyer:
@@ -1063,6 +1255,8 @@ async def ensure_request_access(
     buyer = await current_buyer(request, db)
     if buyer is not None and vehicle_request.buyer_id != buyer.id:
         raise HTTPException(status_code=404, detail="Request not found")
+    if buyer is None and not has_operator_session(request):
+        raise HTTPException(status_code=401, detail="Buyer authentication required")
 
     return vehicle_request
 
@@ -1088,6 +1282,12 @@ async def serialize_buyer_profile(db: AsyncSession, buyer: Buyer) -> dict[str, A
 
 def has_operator_session(request: Request) -> bool:
     return bool(normalize_operator_email(request.headers.get(OPERATOR_EMAIL_HEADER, "")))
+
+
+def remember_authenticated_buyer(request: Request, buyer: Buyer) -> None:
+    request.state.authenticated_buyer_id = str(buyer.id)
+    request.state.authenticated_buyer_email = buyer.email or ""
+    request.state.authenticated_buyer_name = buyer.legal_name or ""
 
 
 async def load_buyers_by_id(db: AsyncSession, buyer_ids: list[int]) -> dict[int, Buyer]:
@@ -1905,6 +2105,72 @@ async def build_compare_rows(
     return rows
 
 
+async def build_leaderboard_rows(
+    db: AsyncSession,
+    vehicle_request: VehicleRequest,
+) -> list[dict[str, Any]]:
+    conversation_pairs = await load_request_conversation_pairs(db, vehicle_request.id, exclude_internal_dealers=True)
+    dealers_by_conversation = {conversation.id: dealer for conversation, dealer in conversation_pairs}
+    conversation_ids = [conversation.id for conversation, _dealer in conversation_pairs]
+    if not conversation_ids:
+        return []
+
+    quote_result = await db.execute(
+        select(Quote)
+        .where(Quote.conversation_id.in_(conversation_ids), Quote.status != QuoteStatus.SUPERSEDED)
+        .order_by(Quote.created_at.desc().nullslast(), Quote.id.desc())
+    )
+    rows: list[dict[str, Any]] = []
+    for quote in quote_result.scalars().all():
+        fee_result = await db.execute(select(FeeLine).where(FeeLine.quote_id == quote.id).order_by(FeeLine.id.asc()))
+        fees = fee_result.scalars().all()
+        financials = quote_financials_from_models(quote, fees)
+        clean_otd = quote.clean_out_the_door_total or cents_to_float(financials.clean_otd_cents)
+        dealer = dealers_by_conversation.get(quote.conversation_id)
+        suspicious_count = sum(1 for fee in fees if fee.is_suspicious)
+        status = normalized_quote_status(quote)
+        rows.append(
+            {
+                "rank": 0,
+                "best_current_offer": False,
+                "quote_id": quote.id,
+                "conversation_id": quote.conversation_id,
+                "dealer_name": dealer.rooftop_name if dealer else "Uploaded Quote Dealer",
+                "dealer_email": dealer.contact_email if dealer else None,
+                "msrp": quote_raw_parser_output(quote).get("msrp"),
+                "sale_price": quote.vehicle_price,
+                "incentives": quote.manufacturer_incentives or 0,
+                "dealer_add_ons": quote.dealer_addons_total or 0,
+                "dealer_controlled_fees": (quote.dealer_addons_total or 0) + (quote.doc_fee or 0) + (quote.other_fees_total or 0),
+                "tax_title_registration": (quote.tax or 0) + (quote.registration or 0),
+                "total_otd": quote.out_the_door_total or 0,
+                "comparable_total_otd": clean_otd,
+                "confidence_score": quote.parse_confidence or 0,
+                "suspicious_fee_count": suspicious_count,
+                "status": status,
+                "created_at": quote.created_at.isoformat() if getattr(quote, "created_at", None) else None,
+                "_sort_created_at": quote.created_at or datetime.min,
+                "_sort_created_at_ts": quote.created_at.timestamp() if getattr(quote, "created_at", None) else 0,
+            }
+        )
+
+    rows.sort(
+        key=lambda row: (
+            0 if row["status"] == QuoteStatus.VERIFIED.value else 1,
+            row["comparable_total_otd"] or float("inf"),
+            -(row["confidence_score"] or 0),
+            row["suspicious_fee_count"],
+            -row["_sort_created_at_ts"],
+        )
+    )
+    for index, row in enumerate(rows, start=1):
+        row["rank"] = index
+        row["best_current_offer"] = index == 1
+        row.pop("_sort_created_at", None)
+        row.pop("_sort_created_at_ts", None)
+    return rows
+
+
 async def get_or_create_benchmark_snapshot(
     db: AsyncSession,
     vehicle_request: VehicleRequest,
@@ -2049,6 +2315,46 @@ async def parse_and_persist_quote_result(
         source_artifact_id=source_artifact_id,
     )
     return quote, parsed
+
+
+async def create_upload_quote_conversation(
+    db: AsyncSession,
+    *,
+    buyer: Buyer,
+    vehicle_request: VehicleRequest,
+    dealer_id: int | None = None,
+) -> tuple[Conversation, Dealer]:
+    dealer = await db.get(Dealer, dealer_id) if dealer_id is not None else None
+    if dealer is None:
+        dealer = Dealer(
+            rooftop_name="Uploaded Quote Dealer",
+            group_name="Quote uploads",
+            state=vehicle_request.purchase_state or buyer.home_state or "NA",
+            city=vehicle_request.search_city or "",
+            franchise_brand=vehicle_request.make or "",
+            primary_domain="uploaded-quote.local",
+            contact_email=None,
+            response_score=0.0,
+            active=True,
+        )
+        db.add(dealer)
+        await db.flush()
+
+    conversation = Conversation(
+        buyer_id=buyer.id,
+        dealer_id=dealer.id,
+        vehicle_request_id=vehicle_request.id,
+        channel=ConversationChannel.EMAIL,
+        state=ConversationState.AWAITING_PARSE,
+        subject_line=f"Uploaded quote: {request_vehicle_label(vehicle_request)}",
+        dealer_email=dealer.contact_email,
+        disclosure_version="upload-parser-stub-v1",
+        policy_snapshot_id="upload-parser-stub-v1",
+        policy_snapshot_json={"source": "buyer_upload", "delivery": "none"},
+    )
+    db.add(conversation)
+    await db.flush()
+    return conversation, dealer
 
 
 def build_parse_source_text(
@@ -2411,7 +2717,11 @@ async def create_or_update_approval_gate(
     gate_type: GateType,
     summary: str,
     metadata: dict[str, Any],
+    vehicle_request_id: int | None = None,
 ) -> ApprovalGate:
+    if vehicle_request_id is None:
+        conversation = await db.get(Conversation, conversation_id)
+        vehicle_request_id = conversation.vehicle_request_id if conversation is not None else None
     existing_result = await db.execute(
         select(ApprovalGate)
         .where(
@@ -2427,10 +2737,12 @@ async def create_or_update_approval_gate(
     if existing_gate is not None:
         existing_gate.summary = summary
         existing_gate.metadata_json = metadata
+        existing_gate.vehicle_request_id = existing_gate.vehicle_request_id or vehicle_request_id
         return existing_gate
 
     gate = ApprovalGate(
         buyer_id=buyer_id,
+        vehicle_request_id=vehicle_request_id,
         conversation_id=conversation_id,
         message_id=message_id,
         gate_type=gate_type,
@@ -2441,6 +2753,163 @@ async def create_or_update_approval_gate(
     db.add(gate)
     await db.flush()
     return gate
+
+
+def policy_decision_payload(policy_decision: Any) -> dict[str, Any]:
+    gate_type = getattr(policy_decision, "gate_type", None) or policy_decision.gate_required
+    payload = {
+        "allowed": bool(policy_decision.allowed),
+        "requires_buyer_approval": bool(
+            getattr(policy_decision, "requires_buyer_approval", False) or gate_type
+        ),
+        "gate_type": gate_type,
+        "reason": policy_decision.reason,
+        "disclosure_required": bool(
+            getattr(policy_decision, "disclosure_required", False) or policy_decision.injected_disclosure
+        ),
+        "injected_disclosure": policy_decision.injected_disclosure,
+        "blocked_terms": list(getattr(policy_decision, "blocked_terms", None) or policy_decision.matched_terms or []),
+        "matched_terms": policy_decision.matched_terms,
+        "severity": policy_decision.severity,
+        "reasons": policy_decision.reasons,
+    }
+    audit_payload = getattr(policy_decision, "audit_payload", None)
+    if isinstance(audit_payload, dict):
+        payload["audit_payload"] = audit_payload
+    return payload
+
+
+async def prepare_outbound_message_via_policy(
+    db: AsyncSession,
+    request: Request | None,
+    *,
+    message: Message,
+    conversation: Conversation,
+    dealer: Dealer | None,
+) -> dict[str, Any]:
+    channel_name = message.channel.value if hasattr(message.channel, "value") else str(message.channel or "email")
+    policy_decision = await policy_service.evaluate_outbound_message(
+        subject=message.subject,
+        body=message.body_text,
+        channel=channel_name,
+    )
+    decision_payload = policy_decision_payload(policy_decision)
+    audit_event = await record_request_audit_event(
+        db,
+        request,
+        event_type="outbound_message_policy_checked",
+        entity_type="message",
+        entity_id=str(message.id),
+        payload={
+            "buyer_id": conversation.buyer_id,
+            "conversation_id": conversation.id,
+            "vehicle_request_id": conversation.vehicle_request_id,
+            **decision_payload,
+        },
+    )
+    message.policy_decision_id = str(audit_event.id)
+    message.policy_decision_json = decision_payload
+    message.trace_id = message.trace_id or f"policy-{secrets.token_hex(8)}"
+    conversation.policy_snapshot_id = str(audit_event.id)
+    conversation.policy_snapshot_json = decision_payload
+
+    if policy_decision.injected_disclosure:
+        message.body_text = ensure_disclosure(message.body_text)
+        message.body_html = None
+        message.policy_status = "inject"
+
+    if not policy_decision.allowed:
+        message.requires_buyer_approval = bool(policy_decision.gate_required)
+        message.delivery_status = "blocked"
+        message.policy_status = "approval_required" if policy_decision.gate_required else "blocked"
+        gate_payload = None
+        if policy_decision.gate_required:
+            gate_type = GateType(policy_decision.gate_required)
+            gate = await create_or_update_approval_gate(
+                db,
+                buyer_id=conversation.buyer_id,
+                conversation_id=conversation.id,
+                message_id=message.id,
+                gate_type=gate_type,
+                summary=policy_decision.reason or f"Approval required for {gate_type.value}",
+                metadata={
+                    "matched_terms": policy_decision.matched_terms,
+                    "blocked_terms": decision_payload["blocked_terms"],
+                    "message_subject": message.subject,
+                    "dealer_id": dealer.id if dealer else None,
+                },
+                vehicle_request_id=conversation.vehicle_request_id,
+            )
+            message.approval_gate_id = gate.id
+            gate_payload = serialize_model(gate)
+            await record_request_audit_event(
+                db,
+                request,
+                event_type="approval_gate_created",
+                entity_type="approval_gate",
+                entity_id=str(gate.id),
+                payload={
+                    "buyer_id": conversation.buyer_id,
+                    "vehicle_request_id": conversation.vehicle_request_id,
+                    "conversation_id": conversation.id,
+                    "message_id": message.id,
+                    "gate_type": gate.gate_type.value,
+                },
+            )
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="outbound_message_blocked",
+            entity_type="message",
+            entity_id=str(message.id),
+            payload={
+                "buyer_id": conversation.buyer_id,
+                "vehicle_request_id": conversation.vehicle_request_id,
+                "conversation_id": conversation.id,
+                **decision_payload,
+            },
+        )
+        await db.commit()
+        return {
+            "status": "blocked",
+            "message": await serialize_message(db, message),
+            "policy_decision": decision_payload,
+            "approval_gate": gate_payload,
+        }
+
+    message.requires_buyer_approval = False
+    message.delivery_status = "draft"
+    message.policy_status = "allowed" if policy_decision.severity == "allow" else policy_decision.severity
+    message.raw_payload = {
+        **(message.raw_payload if isinstance(message.raw_payload, dict) else {}),
+        "email_adapter": {
+            "provider": "stub",
+            "delivery": "not_sent",
+            "external_thread_id": conversation.external_thread_key,
+        },
+    }
+    conversation.state = ConversationState.DRAFTING
+    conversation.updated_at = utc_now()
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="outbound_message_queued_or_drafted",
+        entity_type="message",
+        entity_id=str(message.id),
+        payload={
+            "buyer_id": conversation.buyer_id,
+            "vehicle_request_id": conversation.vehicle_request_id,
+            "conversation_id": conversation.id,
+            "delivery_state": message.delivery_status,
+            **decision_payload,
+        },
+    )
+    await db.commit()
+    return {
+        "status": "draft",
+        "message": await serialize_message(db, message),
+        "policy_decision": decision_payload,
+    }
 
 
 async def send_message_via_policy(
@@ -2484,7 +2953,22 @@ async def send_message_via_policy(
         },
     )
     message.policy_decision_id = str(audit_event.id)
+    message.policy_decision_json = policy_decision_payload(policy_decision)
     conversation.policy_snapshot_id = str(audit_event.id)
+    conversation.policy_snapshot_json = message.policy_decision_json
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="outbound_message_policy_checked",
+        entity_type="message",
+        entity_id=str(message.id),
+        payload={
+            "conversation_id": conversation.id,
+            "vehicle_request_id": conversation.vehicle_request_id,
+            "buyer_id": conversation.buyer_id,
+            **message.policy_decision_json,
+        },
+    )
 
     if policy_decision.injected_disclosure:
         message.body_text = ensure_disclosure(message.body_text)
@@ -2495,6 +2979,20 @@ async def send_message_via_policy(
         if not policy_decision.gate_required:
             message.policy_status = "blocked"
             message.delivery_status = "blocked"
+            message.requires_buyer_approval = False
+            await record_request_audit_event(
+                db,
+                request,
+                event_type="outbound_message_blocked",
+                entity_type="message",
+                entity_id=str(message.id),
+                payload={
+                    "conversation_id": conversation.id,
+                    "vehicle_request_id": conversation.vehicle_request_id,
+                    "buyer_id": conversation.buyer_id,
+                    **message.policy_decision_json,
+                },
+            )
             await db.commit()
             raise HTTPException(
                 status_code=400,
@@ -2520,9 +3018,12 @@ async def send_message_via_policy(
                     "message_subject": message.subject,
                     "target": resolved_target,
                 },
+                vehicle_request_id=conversation.vehicle_request_id,
             )
             message.policy_status = "approval_required"
             message.delivery_status = "approval_required"
+            message.requires_buyer_approval = True
+            message.approval_gate_id = gate.id
             await record_request_audit_event(
                 db,
                 request,
@@ -2533,6 +3034,33 @@ async def send_message_via_policy(
                     "conversation_id": conversation.id,
                     "message_id": message.id,
                     "gate_type": gate.gate_type.value,
+                },
+            )
+            await record_request_audit_event(
+                db,
+                request,
+                event_type="approval_gate_created",
+                entity_type="approval_gate",
+                entity_id=str(gate.id),
+                payload={
+                    "conversation_id": conversation.id,
+                    "vehicle_request_id": conversation.vehicle_request_id,
+                    "message_id": message.id,
+                    "gate_type": gate.gate_type.value,
+                    "buyer_id": conversation.buyer_id,
+                },
+            )
+            await record_request_audit_event(
+                db,
+                request,
+                event_type="outbound_message_blocked",
+                entity_type="message",
+                entity_id=str(message.id),
+                payload={
+                    "conversation_id": conversation.id,
+                    "vehicle_request_id": conversation.vehicle_request_id,
+                    "buyer_id": conversation.buyer_id,
+                    **message.policy_decision_json,
                 },
             )
             await db.commit()
@@ -2618,6 +3146,20 @@ async def send_message_via_policy(
                 "to_address": send_result.to_address,
                 "provider_message_id": send_result.provider_message_id,
                 "delivery_status": message.delivery_status,
+            },
+        )
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="outbound_message_queued_or_drafted",
+            entity_type="message",
+            entity_id=str(message.id),
+            payload={
+                "conversation_id": message.conversation_id,
+                "vehicle_request_id": conversation.vehicle_request_id,
+                "buyer_id": conversation.buyer_id,
+                "delivery_state": message.delivery_status,
+                "provider": send_result.provider,
             },
         )
         await db.commit()
@@ -2741,6 +3283,20 @@ async def send_message_via_policy(
             "provider_message_id": send_result.provider_message_id,
             "internet_message_id": send_result.internet_message_id,
             "delivery_status": message.delivery_status,
+        },
+    )
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="outbound_message_queued_or_drafted",
+        entity_type="message",
+        entity_id=str(message.id),
+        payload={
+            "conversation_id": message.conversation_id,
+            "vehicle_request_id": conversation.vehicle_request_id,
+            "buyer_id": conversation.buyer_id,
+            "delivery_state": message.delivery_status,
+            "provider": send_result.provider,
         },
     )
     await db.commit()
@@ -4230,6 +4786,64 @@ async def reset_buyer_password_route(
     return serialize_buyer(buyer)
 
 
+@app.post("/api/auth/oidc/authorize-url")
+async def create_oidc_authorization_url(req: OidcAuthorizeRequest) -> dict[str, str]:
+    try:
+        authorization_url = await build_authorization_url(
+            redirect_uri=req.redirect_uri,
+            code_challenge=req.code_challenge,
+            state=req.state,
+            nonce=req.nonce,
+            scope=req.scope,
+        )
+    except OIDCConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"authorization_url": authorization_url}
+
+
+@app.post("/api/auth/oidc/callback")
+async def oidc_authorization_code_callback(
+    req: OidcAuthorizationCodeRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        authenticated = await authenticate_oidc_authorization_code(
+            db,
+            code=req.code,
+            redirect_uri=req.redirect_uri,
+            code_verifier=req.code_verifier,
+            nonce=req.nonce,
+        )
+    except OIDCConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except OIDCAuthenticationError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    buyer = authenticated.buyer
+    identity = authenticated.identity
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type="buyer.oidc_login",
+        entity_type="buyer",
+        entity_id=str(buyer.id),
+        payload={
+            "actor_name": buyer.legal_name,
+            "actor_email": buyer.email,
+            "auth_identity_id": identity.id,
+            "auth_provider": identity.provider,
+            "issuer": identity.issuer,
+        },
+    )
+    await db.commit()
+    await db.refresh(buyer)
+    payload = serialize_buyer(buyer)
+    payload["auth_provider"] = identity.provider
+    payload["auth_identity_id"] = identity.id
+    return payload
+
+
 @app.get("/api/auth/me")
 async def get_buyer_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     buyer = await require_buyer(request, db)
@@ -4312,6 +4926,9 @@ async def list_vehicle_requests(
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
     buyer = await current_buyer(request, db)
+    operator_session = buyer is None and has_operator_session(request)
+    if buyer is None and not operator_session:
+        raise HTTPException(status_code=401, detail="Buyer authentication required")
     request_query = select(VehicleRequest).order_by(VehicleRequest.created_at.desc().nullslast(), VehicleRequest.id.desc())
     if buyer is not None:
         request_query = request_query.where(VehicleRequest.buyer_id == buyer.id)
@@ -4358,24 +4975,7 @@ async def create_vehicle_request(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    buyer = await current_buyer(request, db)
-    buyer_id = buyer.id if buyer is not None else req.buyer_id
-    if buyer_id is None:
-        raise HTTPException(status_code=401, detail="Buyer authentication required")
-
-    buyer_record = await db.get(Buyer, buyer_id)
-    if buyer_record is None:
-        fallback_purchase_state = normalize_us_state_code(req.purchase_state) or "TX"
-        buyer_record = Buyer(
-            id=buyer_id,
-            email=f"buyer{buyer_id}@mock.com",
-            legal_name=request.headers.get(BUYER_NAME_HEADER, "Deal Rescue Buyer") or "Deal Rescue Buyer",
-            home_state=fallback_purchase_state,
-            active=True,
-            subscription_tier="free",
-        )
-        db.add(buyer_record)
-        await db.flush()
+    buyer_record = await require_buyer(request, db)
 
     membership_plan = get_buyer_membership_plan(buyer_record)
     active_request_count = await count_active_requests_for_buyer(db, buyer_record.id)
@@ -4506,6 +5106,19 @@ async def create_vehicle_request(
     await record_request_audit_event(
         db,
         request,
+        event_type="vehicle_request_created",
+        entity_type="vehicle_request",
+        entity_id=str(db_request.id),
+        payload={
+            "buyer_id": db_request.buyer_id,
+            "make": db_request.make,
+            "model": db_request.model,
+            "finance_mode": db_request.finance_mode.value if hasattr(db_request.finance_mode, "value") else str(db_request.finance_mode),
+        },
+    )
+    await record_request_audit_event(
+        db,
+        request,
         event_type="vehicle_request.sourcing_queued",
         entity_type="vehicle_request",
         entity_id=str(db_request.id),
@@ -4535,6 +5148,52 @@ async def get_vehicle_request(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     vehicle_request = await ensure_request_access(db, request, request_id)
+    return await serialize_vehicle_request_summary(db, vehicle_request)
+
+
+@app.patch("/api/vehicle-requests/{request_id}")
+async def patch_vehicle_request(
+    request_id: int,
+    req: VehicleRequestPatch,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    vehicle_request = await ensure_request_access(db, request, request_id)
+    updates = req.model_dump(exclude_unset=True)
+    if not updates:
+        return await serialize_vehicle_request_summary(db, vehicle_request)
+
+    if "purchase_state" in updates and updates["purchase_state"] is not None:
+        updates["purchase_state"] = normalize_us_state_code(updates["purchase_state"])
+    if "registration_state" in updates and updates["registration_state"] is not None:
+        updates["registration_state"] = normalize_us_state_code(updates["registration_state"])
+    if "search_city" in updates and updates["search_city"] is not None:
+        updates["search_city"] = normalize_market_city(updates["search_city"])
+    if updates.get("radius_miles") is not None:
+        updates["radius_miles"] = max(int(updates["radius_miles"]), 1)
+
+    for field_name, value in updates.items():
+        setattr(vehicle_request, field_name, value)
+    vehicle_request.updated_at = utc_now()
+
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="vehicle_request.updated",
+        entity_type="vehicle_request",
+        entity_id=str(vehicle_request.id),
+        payload={"updated_fields": sorted(updates.keys()), "buyer_id": vehicle_request.buyer_id},
+    )
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="vehicle_request_updated",
+        entity_type="vehicle_request",
+        entity_id=str(vehicle_request.id),
+        payload={"updated_fields": sorted(updates.keys()), "buyer_id": vehicle_request.buyer_id},
+    )
+    await db.commit()
+    await db.refresh(vehicle_request)
     return await serialize_vehicle_request_summary(db, vehicle_request)
 
 
@@ -5007,10 +5666,10 @@ async def send_next_conversation_message(
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    await ensure_request_access(db, request, conversation.vehicle_request_id)
+    vehicle_request = await ensure_request_access(db, request, conversation.vehicle_request_id)
     dealer = await db.get(Dealer, conversation.dealer_id)
-    if dealer is None or not dealer.contact_email:
-        raise HTTPException(status_code=400, detail="Dealer contact email is not configured")
+    if dealer is None:
+        raise HTTPException(status_code=400, detail="Dealer is not configured")
 
     message_result = await db.execute(
         select(Message)
@@ -5024,9 +5683,87 @@ async def send_next_conversation_message(
     )
     message = message_result.scalar_one_or_none()
     if message is None:
-        raise HTTPException(status_code=404, detail="No unsent outbound message found")
+        rendered = render_initial_quote_request(vehicle_request)
+        message = Message(
+            conversation_id=conversation.id,
+            buyer_id=conversation.buyer_id,
+            direction=MessageDirection.OUTBOUND,
+            channel=ConversationChannel.EMAIL,
+            provider="stub",
+            subject=rendered.subject,
+            body_text=rendered.body_text,
+            body_html=rendered.body_html,
+            to_address=resolve_conversation_email_target(conversation, dealer),
+            raw_payload=template_payload(
+                rendered.template_name,
+                {
+                    **rendered.render_metadata,
+                    "prepared_by": "send_next",
+                    "delivery_adapter": "stub",
+                },
+            ),
+            delivery_status="draft",
+            parse_status="not_applicable",
+            policy_status="pending",
+        )
+        db.add(message)
+        await db.flush()
 
-    return await send_message_via_policy(db, request, message=message, conversation=conversation, dealer=dealer)
+    return await prepare_outbound_message_via_policy(
+        db,
+        request,
+        message=message,
+        conversation=conversation,
+        dealer=dealer,
+    )
+
+
+@app.post("/api/conversations/{conversation_id}/pause")
+async def pause_conversation(
+    conversation_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+    conversation.state = ConversationState.PAUSED
+    conversation.updated_at = utc_now()
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="conversation_paused",
+        entity_type="conversation",
+        entity_id=str(conversation.id),
+        payload={"buyer_id": conversation.buyer_id, "vehicle_request_id": conversation.vehicle_request_id},
+    )
+    await db.commit()
+    return await serialize_conversation(db, conversation)
+
+
+@app.post("/api/conversations/{conversation_id}/resume")
+async def resume_conversation(
+    conversation_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await ensure_request_access(db, request, conversation.vehicle_request_id)
+    conversation.state = ConversationState.ACTIVE
+    conversation.updated_at = utc_now()
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="conversation_resumed",
+        entity_type="conversation",
+        entity_id=str(conversation.id),
+        payload={"buyer_id": conversation.buyer_id, "vehicle_request_id": conversation.vehicle_request_id},
+    )
+    await db.commit()
+    return await serialize_conversation(db, conversation)
 
 
 @app.get("/api/vehicle-requests/{request_id}/artifacts")
@@ -5236,6 +5973,16 @@ async def get_request_compare_table(
 ) -> list[dict[str, Any]]:
     vehicle_request = await ensure_request_access(db, request, request_id)
     return await build_compare_rows(db, vehicle_request)
+
+
+@app.get("/api/vehicle-requests/{request_id}/leaderboard")
+async def get_request_leaderboard(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    vehicle_request = await ensure_request_access(db, request, request_id)
+    return await build_leaderboard_rows(db, vehicle_request)
 
 
 @app.get("/api/vehicle-requests/{request_id}/strategy")
@@ -6738,6 +7485,7 @@ async def upload_artifact(
     if len(file_bytes) > artifact_size_limit_bytes():
         raise HTTPException(status_code=413, detail="Artifact exceeds configured size limit")
 
+    buyer = await require_buyer(request, db)
     conversation: Conversation | None = None
     if conversation_id is not None:
         conversation = await db.get(Conversation, conversation_id)
@@ -6747,21 +7495,26 @@ async def upload_artifact(
             raise HTTPException(status_code=400, detail="Conversation does not belong to the supplied request")
         vehicle_request_id = conversation.vehicle_request_id
 
-    if vehicle_request_id is not None:
-        await ensure_request_access(db, request, vehicle_request_id)
+    if vehicle_request_id is None:
+        raise HTTPException(status_code=400, detail="Vehicle request is required for buyer quote uploads")
+
+    vehicle_request = await ensure_request_access(db, request, vehicle_request_id)
 
     prepared = prepare_artifact(
         filename=file.filename or "upload.bin",
         content_type=file.content_type,
         blob_bytes=file_bytes,
     )
-    actor_email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower() or request.headers.get(
-        BUYER_EMAIL_HEADER,
-        "",
-    ).strip().lower() or None
+    actor_email = (
+        request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
+        or request.headers.get(BUYER_EMAIL_HEADER, "").strip().lower()
+        or buyer.email
+        or None
+    )
 
     artifact = Artifact(
         id=prepared.artifact_id,
+        buyer_id=buyer.id,
         vehicle_request_id=vehicle_request_id,
         conversation_id=conversation_id,
         filename=prepared.filename,
@@ -6770,19 +7523,39 @@ async def upload_artifact(
         sha256=prepared.sha256,
         extracted_text=prepared.extracted_text,
         uploaded_by_email=actor_email,
+        storage_key=prepared.artifact_id,
+        artifact_type=infer_artifact_type(prepared.filename, prepared.content_type),
+        status="uploaded",
         blob_bytes=prepared.blob_bytes,
     )
     db.add(artifact)
     await db.flush()
 
     created_quote: Quote | None = None
-    if parse_quote and conversation and prepared.extracted_text:
-        created_quote = await parse_and_persist_quote(
+    parsed_quote: QuoteParseResult | None = None
+    if parse_quote and prepared.extracted_text:
+        if conversation is None:
+            conversation, _dealer = await create_upload_quote_conversation(
+                db,
+                buyer=buyer,
+                vehicle_request=vehicle_request,
+            )
+            artifact.conversation_id = conversation.id
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="quote_parse_requested",
+            entity_type="artifact",
+            entity_id=artifact.id,
+            payload={"vehicle_request_id": vehicle_request.id, "buyer_id": buyer.id},
+        )
+        created_quote, parsed_quote = await parse_and_persist_quote_result(
             db,
             conversation=conversation,
             raw_text=prepared.extracted_text,
             source_artifact_id=artifact.id,
         )
+        artifact.status = "parsed" if created_quote is not None else "failed"
 
     await record_request_audit_event(
         db,
@@ -6797,6 +7570,23 @@ async def upload_artifact(
             "content_type": artifact.content_type,
             "size_bytes": artifact.size_bytes,
             "quote_id": created_quote.id if created_quote else None,
+        },
+    )
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="upload_created",
+        entity_type="upload_artifact",
+        entity_id=artifact.id,
+        payload={
+            "buyer_id": buyer.id,
+            "vehicle_request_id": artifact.vehicle_request_id,
+            "conversation_id": artifact.conversation_id,
+            "filename": artifact.filename,
+            "content_type": artifact.content_type,
+            "size_bytes": artifact.size_bytes,
+            "artifact_type": artifact.artifact_type,
+            "status": artifact.status,
         },
     )
     if created_quote is not None:
@@ -6815,6 +7605,22 @@ async def upload_artifact(
                 "parse_confidence": created_quote.parse_confidence,
             },
         )
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="quote_parsed",
+            entity_type="quote",
+            entity_id=str(created_quote.id),
+            payload={
+                "buyer_id": buyer.id,
+                "vehicle_request_id": vehicle_request.id,
+                "conversation_id": conversation.id if conversation else None,
+                "source_artifact_id": artifact.id,
+                "out_the_door_total": created_quote.out_the_door_total,
+                "parse_confidence": created_quote.parse_confidence,
+                "needs_clarification": bool(parsed_quote and parsed_quote.is_ambiguous),
+            },
+        )
 
     await db.commit()
     await db.refresh(artifact)
@@ -6824,9 +7630,146 @@ async def upload_artifact(
     }
 
 
-@app.post("/api/quotes/parse", response_model=QuoteParseResult)
-async def parse_quote(req: ParseRequest) -> QuoteParseResult:
-    return await parse_quote_text(req.raw_text)
+@app.post("/api/quotes/parse")
+async def parse_quote(
+    req: ParseRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if req.raw_text is not None and req.upload_artifact_id is None:
+        parsed = await parse_quote_text(req.raw_text)
+        return parsed.model_dump(mode="json")
+
+    if not req.upload_artifact_id:
+        raise HTTPException(status_code=400, detail="upload_artifact_id is required")
+
+    artifact = await ensure_artifact_access(db, request, req.upload_artifact_id)
+    buyer = await require_buyer(request, db)
+    vehicle_request = await ensure_request_access(db, request, artifact.vehicle_request_id)
+
+    conversation: Conversation | None = None
+    if req.conversation_id is not None:
+        conversation = await db.get(Conversation, req.conversation_id)
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        if conversation.vehicle_request_id != vehicle_request.id or conversation.buyer_id != buyer.id:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+    elif artifact.conversation_id is not None:
+        conversation = await db.get(Conversation, artifact.conversation_id)
+        if conversation is not None and (
+            conversation.vehicle_request_id != vehicle_request.id or conversation.buyer_id != buyer.id
+        ):
+            raise HTTPException(status_code=404, detail="Conversation not found")
+
+    if conversation is None:
+        conversation, _dealer = await create_upload_quote_conversation(
+            db,
+            buyer=buyer,
+            vehicle_request=vehicle_request,
+            dealer_id=req.dealer_id,
+        )
+        artifact.conversation_id = conversation.id
+
+    source_text = artifact.extracted_text or f"Uploaded quote artifact {artifact.filename}"
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="quote_parse_requested",
+        entity_type="artifact",
+        entity_id=artifact.id,
+        payload={"buyer_id": buyer.id, "vehicle_request_id": vehicle_request.id},
+    )
+    created_quote, parsed = await parse_and_persist_quote_result(
+        db,
+        conversation=conversation,
+        raw_text=source_text,
+        source_artifact_id=artifact.id,
+    )
+    if created_quote is None:
+        artifact.status = "failed"
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="quote_parse_failed",
+            entity_type="artifact",
+            entity_id=artifact.id,
+            payload={
+                "buyer_id": buyer.id,
+                "vehicle_request_id": vehicle_request.id,
+                "parse_confidence": parsed.parse_confidence if parsed is not None else None,
+            },
+        )
+        await db.commit()
+        raise HTTPException(status_code=422, detail="Quote parser could not normalize a total OTD from this artifact")
+
+    artifact.status = "parsed"
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="quote_parsed",
+        entity_type="quote",
+        entity_id=str(created_quote.id),
+        payload={
+            "buyer_id": buyer.id,
+            "vehicle_request_id": vehicle_request.id,
+            "conversation_id": conversation.id,
+            "source_artifact_id": artifact.id,
+            "out_the_door_total": created_quote.out_the_door_total,
+            "parse_confidence": created_quote.parse_confidence,
+            "needs_clarification": bool(parsed and parsed.is_ambiguous),
+        },
+    )
+    await db.commit()
+    await db.refresh(created_quote)
+    normalized = await serialize_normalized_quote(db, created_quote)
+    return {"quote": normalized, "normalized_quote": normalized, "artifact": await serialize_artifact(db, artifact)}
+
+
+@app.get("/api/quotes/{quote_id}")
+async def get_quote_detail(
+    quote_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    quote, _conversation, _vehicle_request = await ensure_quote_access(db, request, quote_id)
+    return await serialize_normalized_quote(db, quote)
+
+
+@app.post("/api/quotes/{quote_id}/verify")
+async def verify_quote(
+    quote_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    quote, _conversation, vehicle_request = await ensure_quote_access(db, request, quote_id)
+    previous_status = quote.status.value if hasattr(quote.status, "value") else str(quote.status)
+    quote.status = QuoteStatus.VERIFIED
+    quote.needs_clarification = False
+    quote.clarification_reason = None
+    quote.updated_at = utc_now()
+    if vehicle_request.status in {RequestStatus.QUOTE_PARSED, RequestStatus.AWAITING_QUOTES}:
+        vehicle_request.status = RequestStatus.QUOTE_VERIFIED
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="quote_verified",
+        entity_type="quote",
+        entity_id=str(quote.id),
+        payload={
+            "buyer_id": vehicle_request.buyer_id,
+            "vehicle_request_id": vehicle_request.id,
+            "previous_status": previous_status,
+        },
+    )
+    await db.commit()
+    await db.refresh(quote)
+    return await serialize_normalized_quote(db, quote)
+
+
+@app.get("/api/policies")
+async def get_policies(request: Request, db: AsyncSession = Depends(get_db)) -> list[dict[str, Any]]:
+    await require_buyer(request, db)
+    return policy_service.describe_rules()
 
 
 @app.post("/api/public/quote-audit", response_model=PublicQuoteAuditOut)
@@ -8868,6 +9811,9 @@ async def reprocess_inbound_message(
 @app.get("/api/approvals")
 async def get_approvals(request: Request, db: AsyncSession = Depends(get_db)) -> list[dict[str, Any]]:
     buyer = await current_buyer(request, db)
+    operator_session = has_operator_session(request)
+    if buyer is None and not operator_session:
+        raise HTTPException(status_code=401, detail="Buyer authentication required")
     query = (
         select(ApprovalGate)
         .where(ApprovalGate.status == GateStatus.PENDING)
@@ -8876,6 +9822,26 @@ async def get_approvals(request: Request, db: AsyncSession = Depends(get_db)) ->
     if buyer is not None:
         query = query.where(ApprovalGate.buyer_id == buyer.id)
     result = await db.execute(query)
+    return [serialize_model(gate) for gate in result.scalars().all()]
+
+
+@app.get("/api/vehicle-requests/{request_id}/approvals")
+async def get_vehicle_request_approvals(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    vehicle_request = await ensure_request_access(db, request, request_id)
+    result = await db.execute(
+        select(ApprovalGate)
+        .where(
+            ApprovalGate.buyer_id == vehicle_request.buyer_id,
+            or_(ApprovalGate.vehicle_request_id == request_id, ApprovalGate.conversation_id.in_(
+                select(Conversation.id).where(Conversation.vehicle_request_id == request_id)
+            )),
+        )
+        .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
+    )
     return [serialize_model(gate) for gate in result.scalars().all()]
 
 
@@ -8891,11 +9857,16 @@ async def resolve_gate(
         raise HTTPException(status_code=404, detail="Gate not found")
 
     buyer = await current_buyer(request, db)
+    operator_session = has_operator_session(request)
+    if buyer is None and not operator_session:
+        raise HTTPException(status_code=401, detail="Buyer authentication required")
     if buyer is not None and gate.buyer_id != buyer.id:
         raise HTTPException(status_code=404, detail="Gate not found")
 
     gate.status = GateStatus.APPROVED if req.action == "approve" else GateStatus.REJECTED
     gate.resolved_at = utc_now()
+    gate.decided_at = gate.resolved_at
+    gate.decision_reason = req.reason or req.action
     await record_request_audit_event(
         db,
         request,
@@ -8909,8 +9880,42 @@ async def resolve_gate(
             "message_id": gate.message_id,
         },
     )
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="approval_gate_approved" if gate.status == GateStatus.APPROVED else "approval_gate_rejected",
+        entity_type="approval_gate",
+        entity_id=str(gate.id),
+        payload={
+            "buyer_id": gate.buyer_id,
+            "vehicle_request_id": gate.vehicle_request_id,
+            "conversation_id": gate.conversation_id,
+            "message_id": gate.message_id,
+            "gate_type": gate.gate_type.value if hasattr(gate.gate_type, "value") else str(gate.gate_type),
+        },
+    )
     await db.commit()
     return {"status": "success", "gate_id": gate.id, "new_status": gate.status.value}
+
+
+@app.post("/api/approvals/{gate_id}/approve")
+async def approve_gate(
+    gate_id: int,
+    request: Request,
+    req: ApprovalDecisionRequest | None = Body(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await resolve_gate(gate_id, ResolveGateRequest(action="approve", reason=req.reason if req else None), request, db)
+
+
+@app.post("/api/approvals/{gate_id}/reject")
+async def reject_gate(
+    gate_id: int,
+    request: Request,
+    req: ApprovalDecisionRequest | None = Body(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await resolve_gate(gate_id, ResolveGateRequest(action="reject", reason=req.reason if req else None), request, db)
 
 
 @app.post("/api/messages/{message_id}/send")
@@ -8990,10 +9995,105 @@ async def execute_gated_action(
 
 @app.post("/api/conversations/bootstrap")
 async def start_conversation(
-    request_id: int,
     request: Request,
+    req: ConversationBootstrapRequest | None = Body(default=None),
+    request_id: int | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    if req is not None:
+        buyer = await require_buyer(request, db)
+        vehicle_request = await ensure_request_access(db, request, req.vehicle_request_id)
+        dealer = await db.get(Dealer, req.dealer_id) if req.dealer_id is not None else None
+        if dealer is None:
+            normalized_email = (req.email or "").strip().lower() or None
+            normalized_domain = (req.domain or "").strip().lower() or None
+            dealer_query = select(Dealer).where(Dealer.active.is_(True))
+            if normalized_email:
+                dealer_query = dealer_query.where(Dealer.contact_email == normalized_email)
+            elif normalized_domain:
+                dealer_query = dealer_query.where(Dealer.primary_domain == normalized_domain)
+            else:
+                dealer_query = dealer_query.where(
+                    Dealer.rooftop_name == (req.dealer_name or "Buyer supplied dealer"),
+                    Dealer.state == (normalize_us_state_code(req.state) or vehicle_request.purchase_state or buyer.home_state),
+                )
+            dealer = (await db.execute(dealer_query.limit(1))).scalar_one_or_none()
+
+        if dealer is None:
+            dealer = Dealer(
+                rooftop_name=req.dealer_name or "Buyer supplied dealer",
+                group_name=req.group_name or "",
+                state=normalize_us_state_code(req.state) or vehicle_request.purchase_state or buyer.home_state or "NA",
+                city=req.city or vehicle_request.search_city or "",
+                franchise_brand=req.franchise or vehicle_request.make or "",
+                primary_domain=(req.domain or "").strip().lower(),
+                contact_email=(req.email or "").strip().lower() or None,
+                response_score=0.0,
+                active=True,
+            )
+            db.add(dealer)
+            await db.flush()
+
+        rendered = render_initial_quote_request(vehicle_request)
+        subject = req.subject or rendered.subject
+        body = req.body or rendered.body_text
+        conversation = Conversation(
+            buyer_id=buyer.id,
+            dealer_id=dealer.id,
+            vehicle_request_id=vehicle_request.id,
+            channel=ConversationChannel.EMAIL,
+            state=ConversationState.DRAFTING,
+            subject_line=subject,
+            dealer_email=dealer.contact_email,
+            disclosure_version=OUTBOUND_TEMPLATE_VERSION,
+            policy_snapshot_id="bootstrap-stub-v1",
+            policy_snapshot_json={"delivery": "none", "adapter": "stub"},
+        )
+        db.add(conversation)
+        await db.flush()
+        message = Message(
+            conversation_id=conversation.id,
+            buyer_id=buyer.id,
+            direction=MessageDirection.OUTBOUND,
+            channel=ConversationChannel.EMAIL,
+            provider="stub",
+            subject=subject,
+            body_text=body,
+            body_html=None if req.body else rendered.body_html,
+            to_address=dealer.contact_email,
+            raw_payload=template_payload(
+                rendered.template_name,
+                {
+                    **rendered.render_metadata,
+                    "source": "conversation_bootstrap",
+                    "delivery_adapter": "stub",
+                },
+            ),
+            delivery_status="draft",
+            parse_status="not_applicable",
+            policy_status="pending",
+        )
+        db.add(message)
+        await db.flush()
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="conversation_bootstrapped",
+            entity_type="conversation",
+            entity_id=str(conversation.id),
+            payload={
+                "buyer_id": buyer.id,
+                "vehicle_request_id": vehicle_request.id,
+                "dealer_id": dealer.id,
+                "message_id": message.id,
+                "delivery": "none",
+            },
+        )
+        await db.commit()
+        return await serialize_conversation(db, conversation)
+
+    if request_id is None:
+        raise HTTPException(status_code=400, detail="request_id is required")
     vehicle_request = await ensure_request_access(db, request, request_id)
     bootstrapped_count = await source_dealers_for_request(vehicle_request, db)
     sent_count = 0

@@ -42,6 +42,12 @@ const FINANCE_MODE_OPTIONS = [
     description: "Use when monthly payment, due-at-signing, money factor, and residual need review.",
     icon: CalendarClock,
   },
+  {
+    value: "undecided",
+    label: "Undecided",
+    description: "Use when you want OTDZEN to keep cash, finance, and lease language noncommittal.",
+    icon: MessageSquareText,
+  },
 ];
 
 async function fetchCatalogOptions<T>(path: string): Promise<T> {

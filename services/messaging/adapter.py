@@ -1021,10 +1021,102 @@ class PrivateEmailProvider(CommsProviderBase):
         )
 
 
+class StubEmailProvider(CommsProviderBase):
+    provider = "stub"
+
+    @property
+    def from_email(self) -> str:
+        return os.getenv("OTDZEN_STUB_FROM_EMAIL", "").strip() or "stub@otdzen.local"
+
+    @property
+    def default_reply_to(self) -> str:
+        return os.getenv("OTDZEN_STUB_REPLY_TO", "").strip() or self.from_email
+
+    def is_configured(self) -> bool:
+        return True
+
+    async def send_outbound(
+        self,
+        *,
+        to_address: str,
+        subject: str,
+        body_text: str,
+        conversation_id: int,
+        message_id: int,
+        dealer_id: int | None,
+        vehicle_request_id: int | None,
+        body_html: str | None = None,
+        in_reply_to: str | None = None,
+        references: str | None = None,
+    ) -> OutboundSendResult:
+        prepared = self._prepare_outbound_message(
+            to_address=to_address,
+            subject=subject,
+            body_text=body_text,
+            body_html=body_html,
+            conversation_id=conversation_id,
+            message_id=message_id,
+            dealer_id=dealer_id,
+            vehicle_request_id=vehicle_request_id,
+            in_reply_to=in_reply_to,
+            references=references,
+        )
+        payload = {
+            "to": to_address,
+            "subject": subject,
+            "conversation_id": conversation_id,
+            "message_id": message_id,
+            "dealer_id": dealer_id,
+            "vehicle_request_id": vehicle_request_id,
+            "external_thread_id": references or in_reply_to,
+            "mode": "stub_no_network",
+        }
+        return OutboundSendResult(
+            provider=self.provider,
+            reply_to=prepared.reply_to_email,
+            provider_message_id=f"stub-{message_id}",
+            internet_message_id=prepared.internet_message_id,
+            request_payload=payload,
+            response_payload={"status": "queued", "stub": True, "network_delivery": False},
+            status_code=202,
+            archive_mode="stub",
+            archive_success=True,
+            archive_details="No production email was sent.",
+        )
+
+    async def send_simple_email(
+        self,
+        *,
+        to_address: str,
+        subject: str,
+        body_text: str,
+        body_html: str | None = None,
+        reply_to_email: str | None = None,
+        reply_to_name: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> SimpleEmailSendResult:
+        prepared = self._prepare_simple_message(
+            to_address=to_address,
+            subject=subject,
+            body_text=body_text,
+            body_html=body_html,
+            reply_to_email=reply_to_email,
+            reply_to_name=reply_to_name,
+            headers=headers,
+        )
+        return SimpleEmailSendResult(
+            provider=self.provider,
+            provider_message_id=prepared.internet_message_id.strip("<>"),
+            internet_message_id=prepared.internet_message_id,
+            status_code=202,
+        )
+
+
 class MessagingAdapter:
     def __init__(self) -> None:
         self._sendgrid_provider = SendGridProvider()
         self._private_email_provider = PrivateEmailProvider()
+        self._stub_provider = StubEmailProvider()
 
     @property
     def provider(self) -> str:
@@ -1091,6 +1183,8 @@ class MessagingAdapter:
 
     def _active_provider(self) -> CommsProviderBase:
         provider_name = os.getenv("OTDZEN_COMMS_PROVIDER", "").strip().lower()
+        if provider_name in {"stub", "test_stub"}:
+            return self._stub_provider
         if provider_name == "sendgrid":
             return self._sendgrid_provider
         if provider_name == "private_email":

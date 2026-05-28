@@ -62,8 +62,8 @@ def test_api_routes_allow_internal_key(monkeypatch):
             headers={"x-otdzen-internal-key": "topsecret"},
         )
 
-        assert response.status_code == 200
-        assert response.json() == []
+        assert response.status_code == 401
+        assert response.json()["detail"] == "Buyer authentication required"
     finally:
         app.dependency_overrides.clear()
 
@@ -96,8 +96,8 @@ def test_api_routes_allow_unkeyed_local_development_origin(monkeypatch):
         client = _local_client()
         response = client.get("/api/vehicle-requests", headers={"origin": "http://localhost:3000"})
 
-        assert response.status_code == 200
-        assert response.json() == []
+        assert response.status_code == 401
+        assert response.json()["detail"] == "Buyer authentication required"
     finally:
         app.dependency_overrides.clear()
 

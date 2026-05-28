@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float, Enum, JSON, LargeBinary, Text
+from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float, Enum, JSON, LargeBinary, Text, UniqueConstraint
 
 from packages.core.time import utc_now
 
@@ -37,6 +37,22 @@ class Buyer(Base):
     active = Column(Boolean, default=True)
     approvals_json = Column(JSON, default=dict)
     created_at = Column(DateTime, default=utc_now)
+    last_login_at = Column(DateTime, nullable=True)
+
+
+class AuthIdentity(Base):
+    __tablename__ = "auth_identities"
+    __table_args__ = (UniqueConstraint("issuer", "subject", name="uq_auth_identities_issuer_subject"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    provider = Column(String, nullable=False, default="oidc")
+    issuer = Column(String, nullable=False, index=True)
+    subject = Column(String, nullable=False, index=True)
+    email = Column(String, nullable=True)
+    email_verified = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
     last_login_at = Column(DateTime, nullable=True)
 
 
@@ -108,6 +124,8 @@ class Dealer(Base):
     voice_suppression_reason = Column(String, nullable=True)
     voice_suppression_source = Column(String, nullable=True)
     voice_suppressed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
 class DealerContactPoint(Base):
@@ -295,6 +313,7 @@ class WebchatTranscript(Base):
 class Artifact(Base):
     __tablename__ = "artifacts"
     id = Column(String, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
     vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True)
     filename = Column(String, nullable=False)
@@ -303,6 +322,9 @@ class Artifact(Base):
     sha256 = Column(String, nullable=False)
     extracted_text = Column(String, nullable=True)
     uploaded_by_email = Column(String, nullable=True)
+    storage_key = Column(String, nullable=True)
+    artifact_type = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="uploaded")
     blob_bytes = Column(LargeBinary, nullable=False)
     created_at = Column(DateTime, default=utc_now)
 
@@ -310,6 +332,7 @@ class InventoryUnit(Base):
     __tablename__ = "inventory_units"
     id = Column(Integer, primary_key=True, index=True)
     dealer_id = Column(Integer, ForeignKey("dealers.id"))
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
     year_range = Column(String, nullable=True)
     make = Column(String, nullable=True)
     model = Column(String, nullable=True)
@@ -334,8 +357,11 @@ class InventoryUnit(Base):
     availability_status = Column(String)
     source = Column(String, nullable=True)
     source_metadata = Column(JSON, default=dict)
+    raw_payload_json = Column(JSON, default=dict)
     first_seen_at = Column(DateTime, default=utc_now)
     last_seen_at = Column(DateTime, default=utc_now)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
 class InventorySource(Base):
@@ -475,11 +501,15 @@ class Conversation(Base):
     last_message_at = Column(DateTime, nullable=True)
     disclosure_version = Column(String)
     policy_snapshot_id = Column(String)
+    policy_snapshot_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 class Message(Base):
     __tablename__ = "messages"
     id = Column(Integer, primary_key=True, index=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"))
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
     provider = Column(String, default="unknown")
     provider_message_id = Column(String, nullable=True, index=True)
     internet_message_id = Column(String, nullable=True, index=True)
@@ -503,20 +533,28 @@ class Message(Base):
     imap_uid = Column(String, nullable=True, index=True)
     sent_at = Column(DateTime, nullable=True)
     received_at = Column(DateTime, nullable=True)
+    trace_id = Column(String, nullable=True, index=True)
     model_trace_id = Column(String, nullable=True)
     policy_decision_id = Column(String, nullable=True)
+    policy_decision_json = Column(JSON, default=dict)
     policy_status = Column(String, nullable=True)
+    requires_buyer_approval = Column(Boolean, default=False)
+    approval_gate_id = Column(Integer, nullable=True)
     intent = Column(String, nullable=True)
     parsed_entities_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=utc_now)
 
 class Quote(Base):
     __tablename__ = "quotes"
     id = Column(Integer, primary_key=True, index=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"))
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
     dealer_id = Column(Integer, ForeignKey("dealers.id"))
     inventory_unit_id = Column(Integer, ForeignKey("inventory_units.id"), nullable=True)
     source_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
     source_artifact_id = Column(String, nullable=True)
+    source_type = Column(String, nullable=True)
     vehicle_price = Column(Float)
     dealer_discount = Column(Float)
     manufacturer_incentives = Column(Float)
@@ -536,7 +574,12 @@ class Quote(Base):
     non_comparable_reason_codes_json = Column(JSON, default=list)
     comparable_score = Column(Float)
     parse_confidence = Column(Float)
+    needs_clarification = Column(Boolean, default=False)
+    clarification_reason = Column(Text, nullable=True)
+    raw_parser_output = Column(JSON, default=dict)
     status = Column(Enum(QuoteStatus))
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 class FeeLine(Base):
     __tablename__ = "fee_lines"
@@ -547,7 +590,10 @@ class FeeLine(Base):
     amount = Column(Float)
     is_mandatory = Column(Boolean, default=True)
     is_suspicious = Column(Boolean, default=False)
+    needs_clarification = Column(Boolean, default=False)
+    raw_text = Column(Text, nullable=True)
     notes = Column(String, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
 
 class DealerEventTag(Base):
     __tablename__ = "dealer_event_tags"
@@ -564,14 +610,17 @@ class ApprovalGate(Base):
     __tablename__ = "approval_gates"
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"))
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True)
     message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
     gate_type = Column(Enum(GateType))
     summary = Column(String)
     metadata_json = Column(JSON, default=dict)
     status = Column(Enum(GateStatus), default=GateStatus.PENDING)
+    decision_reason = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now)
     resolved_at = Column(DateTime, nullable=True)
+    decided_at = Column(DateTime, nullable=True)
 
 class PolicyRule(Base):
     __tablename__ = "policy_rules"
@@ -589,6 +638,7 @@ class AuditEvent(Base):
     id = Column(Integer, primary_key=True, index=True)
     actor_type = Column(Enum(ActorType))
     actor_id = Column(String)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
     event_type = Column(String)
     entity_type = Column(String)
     entity_id = Column(String)

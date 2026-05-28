@@ -1,4 +1,4 @@
-export type FinanceMode = "cash" | "finance" | "lease";
+export type FinanceMode = "cash" | "finance" | "lease" | "undecided";
 
 export interface DashboardStats {
   active_requests: number;
@@ -260,7 +260,20 @@ export interface MessageRecord {
   references_raw: string | null;
   sent_at: string | null;
   received_at: string | null;
+  trace_id?: string | null;
+  policy_decision_json?: {
+    allowed?: boolean;
+    requires_buyer_approval?: boolean;
+    gate_type?: string | null;
+    reason?: string | null;
+    disclosure_required?: boolean;
+    injected_disclosure?: string | null;
+    blocked_terms?: string[];
+    audit_payload?: Record<string, unknown>;
+  };
   policy_status: string | null;
+  requires_buyer_approval?: boolean;
+  approval_gate_id?: number | null;
   invalid_contact_reason: string | null;
   attachments: MessageAttachmentRecord[];
   delivery_events: DeliveryEventRecord[];
@@ -365,6 +378,8 @@ export interface ArtifactRecord {
   sha256: string;
   extracted_text: string | null;
   uploaded_by_email: string | null;
+  status?: string | null;
+  artifact_type?: string | null;
   created_at: string | null;
   quote_ids: number[];
 }

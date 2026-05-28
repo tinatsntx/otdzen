@@ -77,7 +77,8 @@ export default async function RequestsPage() {
 
         {visibleRequests.length === 0 ? (
           <div className="mt-8 rounded-[1.5rem] border border-dashed border-[var(--border-soft)] bg-[var(--surface-muted)] px-6 py-10 text-sm leading-7 text-[var(--brand-slate)]">
-            No active requests are available yet. Create a request to start dealer coverage and quote comparison.
+            <p className="text-base font-semibold text-[var(--brand-navy)]">Start your first vehicle request.</p>
+            <p className="mt-2">Create a request to start dealer coverage and quote comparison.</p>
           </div>
         ) : (
           <div className="mt-8 grid gap-4">

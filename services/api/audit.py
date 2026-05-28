@@ -25,6 +25,17 @@ def get_request_actor(request: Request | None) -> tuple[ActorType, str | None, d
     if request is None:
         return ActorType.SYSTEM, None, {}
 
+    state_buyer_id = str(getattr(request.state, "authenticated_buyer_id", "") or "").strip()
+    if state_buyer_id:
+        payload: dict[str, Any] = {}
+        state_buyer_name = str(getattr(request.state, "authenticated_buyer_name", "") or "").strip()
+        state_buyer_email = str(getattr(request.state, "authenticated_buyer_email", "") or "").strip().lower()
+        if state_buyer_name:
+            payload["actor_name"] = state_buyer_name
+        if state_buyer_email:
+            payload["actor_email"] = state_buyer_email
+        return ActorType.BUYER, state_buyer_id, payload
+
     buyer_id = request.headers.get(BUYER_ID_HEADER, "").strip()
     buyer_email = request.headers.get(BUYER_EMAIL_HEADER, "").strip().lower()
     buyer_name = request.headers.get(BUYER_NAME_HEADER, "").strip()
@@ -62,9 +73,20 @@ async def record_audit_event(
     entity_id: str,
     payload: dict[str, Any] | None = None,
 ) -> AuditEvent:
+    buyer_id: int | None = None
+    if _coerce_actor_type(actor_type) == ActorType.BUYER and actor_id and actor_id.isdigit():
+        buyer_id = int(actor_id)
+    elif payload:
+        raw_buyer_id = payload.get("buyer_id")
+        if isinstance(raw_buyer_id, int):
+            buyer_id = raw_buyer_id
+        elif isinstance(raw_buyer_id, str) and raw_buyer_id.isdigit():
+            buyer_id = int(raw_buyer_id)
+
     event = AuditEvent(
         actor_type=_coerce_actor_type(actor_type),
         actor_id=actor_id,
+        buyer_id=buyer_id,
         event_type=event_type,
         entity_type=entity_type,
         entity_id=entity_id,

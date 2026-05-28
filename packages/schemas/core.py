@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from packages.core.enums import FinanceMode, RequestStatus, QuoteStatus, FeeLineType
 
@@ -29,6 +29,21 @@ class BuyerPasswordResetRequest(BaseModel):
     home_state: str = Field(min_length=2, max_length=2)
     password: str = Field(min_length=8)
     phone: str | None = None
+
+
+class OidcAuthorizeRequest(BaseModel):
+    redirect_uri: str = Field(min_length=1)
+    code_challenge: str = Field(min_length=43, max_length=128)
+    state: str = Field(min_length=16, max_length=512)
+    nonce: str | None = Field(default=None, min_length=16, max_length=512)
+    scope: str | None = Field(default=None, max_length=256)
+
+
+class OidcAuthorizationCodeRequest(BaseModel):
+    code: str = Field(min_length=1)
+    redirect_uri: str = Field(min_length=1)
+    code_verifier: str = Field(min_length=43, max_length=128)
+    nonce: str | None = Field(default=None, min_length=16, max_length=512)
 
 
 class BuyerSessionOut(BaseModel):
@@ -291,6 +306,27 @@ class VehicleRequestCreate(BaseModel):
     sms_opt_in_source_path: str | None = None
     notes: str | None = None
 
+
+class VehicleRequestPatch(BaseModel):
+    purchase_state: str | None = Field(default=None, min_length=2, max_length=2)
+    search_city: str | None = Field(default=None, max_length=80)
+    registration_zip: str | None = Field(default=None, max_length=10)
+    registration_county: str | None = Field(default=None, max_length=80)
+    registration_state: str | None = Field(default=None, min_length=2, max_length=2)
+    year_range: str | None = None
+    make: str | None = None
+    model: str | None = None
+    trim: str | None = None
+    drivetrain: str | None = None
+    color_preferences: List[str] | None = None
+    option_constraints: List[str] | None = None
+    msrp_cap: float | None = None
+    target_otd: float | None = None
+    walk_away_otd: float | None = None
+    finance_mode: FinanceMode | None = None
+    radius_miles: int | None = Field(default=None, ge=1, le=1000)
+    notes: str | None = None
+
 class VehicleRequestOut(VehicleRequestCreate):
     id: int
     status: RequestStatus
@@ -524,6 +560,7 @@ class QuoteParseResult(BaseModel):
     comparable_score: float
     parse_confidence: float
     out_the_door_total: float
+    msrp: Optional[float] = None
     vehicle_price: Optional[float] = None
     dealer_discount: float = 0
     manufacturer_incentives: float = 0
@@ -677,6 +714,99 @@ class QuoteOut(BaseModel):
     fees: list[FeeLineOut] = Field(default_factory=list)
 
 
+class NormalizedFeeLineOut(BaseModel):
+    id: int | None = None
+    label: str
+    amount: float
+    fee_type: str
+    is_mandatory: bool = True
+    is_suspicious: bool = False
+    needs_clarification: bool = False
+    raw_text: str | None = None
+    flag_reason: str | None = None
+
+
+class NormalizedQuoteOut(BaseModel):
+    id: int
+    buyer_id: int | None = None
+    vehicle_request_id: int | None = None
+    dealer_id: int | None = None
+    upload_artifact_id: str | None = None
+    source_type: str = "parser_stub"
+    status: str
+    msrp: float | None = None
+    sale_price: float | None = None
+    dealer_discount: float = 0
+    incentives: float = 0
+    dealer_add_ons: float = 0
+    doc_fee: float = 0
+    tax: float = 0
+    title_registration: float = 0
+    other_fees: float = 0
+    total_otd: float
+    clean_otd: float | None = None
+    confidence_score: float = 0
+    needs_clarification: bool = False
+    clarification_reason: str | None = None
+    raw_parser_output: Dict[str, Any] = Field(default_factory=dict)
+    fee_lines: list[NormalizedFeeLineOut] = Field(default_factory=list)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class QuoteParseArtifactRequest(BaseModel):
+    upload_artifact_id: str
+    dealer_id: int | None = None
+    conversation_id: int | None = None
+
+
+class LeaderboardRowOut(BaseModel):
+    rank: int
+    best_current_offer: bool
+    quote_id: int
+    conversation_id: int | None = None
+    dealer_name: str
+    dealer_email: str | None = None
+    msrp: float | None = None
+    sale_price: float | None = None
+    incentives: float = 0
+    dealer_add_ons: float = 0
+    dealer_controlled_fees: float = 0
+    tax_title_registration: float = 0
+    total_otd: float
+    comparable_total_otd: float
+    confidence_score: float
+    suspicious_fee_count: int
+    status: str
+    created_at: datetime | None = None
+
+
+class ConversationBootstrapRequest(BaseModel):
+    vehicle_request_id: int
+    dealer_id: int | None = None
+    dealer_name: str | None = None
+    state: str | None = Field(default=None, min_length=2, max_length=2)
+    city: str | None = None
+    franchise: str | None = None
+    group_name: str | None = None
+    domain: str | None = None
+    email: str | None = None
+    subject: str | None = None
+    body: str | None = None
+
+
+class ApprovalDecisionRequest(BaseModel):
+    reason: str | None = None
+
+
+class PolicyRuleOut(BaseModel):
+    code: str
+    title: str
+    severity: str
+    gate_type: str | None = None
+    description: str
+
+
 class DealerEventTagOut(BaseModel):
     id: int
     tag: str
@@ -750,13 +880,28 @@ class PolicyEvalRequest(BaseModel):
 
 class PolicyEvalResponse(BaseModel):
     allowed: bool
+    requires_buyer_approval: bool = False
     gate_required: Optional[str] = None
+    gate_type: Optional[str] = None
     reason: Optional[str] = None
     severity: str = "allow"
     matched_terms: list[str] = Field(default_factory=list)
+    blocked_terms: list[str] = Field(default_factory=list)
     reasons: list[str] = Field(default_factory=list)
+    disclosure_required: bool = False
     injected_disclosure: str | None = None
     approval_gate_created: bool = False
+    audit_payload: Dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def sync_gate_and_disclosure_fields(self) -> "PolicyEvalResponse":
+        if self.gate_type and not self.gate_required:
+            self.gate_required = self.gate_type
+        if self.gate_required and not self.gate_type:
+            self.gate_type = self.gate_required
+        if self.injected_disclosure:
+            self.disclosure_required = True
+        return self
 
 
 class EmailDeliveryEventOut(BaseModel):

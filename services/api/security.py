@@ -10,6 +10,13 @@ from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
+from services.api.oidc import (
+    OIDCAuthenticationError,
+    OIDCConfigurationError,
+    bearer_token_from_authorization_header,
+    validate_oidc_access_token,
+)
+
 
 PUBLIC_PATHS = {"/health"}
 PUBLIC_API_PREFIXES = ("/api/public/",)
@@ -20,7 +27,12 @@ WEBHOOK_PATHS = {
     "/api/webhooks/twilio/sms/inbound",
     "/api/webhooks/twilio/sms/status",
 }
-AUTH_API_PATHS = {"/api/auth/login", "/api/auth/register"}
+AUTH_API_PATHS = {
+    "/api/auth/login",
+    "/api/auth/register",
+    "/api/auth/oidc/authorize-url",
+    "/api/auth/oidc/callback",
+}
 CATALOG_API_PREFIX = "/api/vehicle-catalog/"
 
 DEFAULT_ALLOWED_ORIGINS = [
@@ -204,6 +216,21 @@ def _authorize_request(request: Request) -> bool:
     return False
 
 
+async def _authorize_oidc_bearer_request(request: Request) -> bool:
+    token = bearer_token_from_authorization_header(request.headers.get("authorization"))
+    if not token:
+        return False
+
+    try:
+        validated = await validate_oidc_access_token(token)
+    except (OIDCAuthenticationError, OIDCConfigurationError) as exc:
+        request.state.oidc_auth_error = str(exc)
+        return False
+
+    request.state.oidc_access_token_claims = validated.claims
+    return True
+
+
 def _is_local_request(request: Request) -> bool:
     client_host = request.client.host if request.client else None
     if _is_loopback_host(client_host):
@@ -235,6 +262,17 @@ class ApiAccessMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         if not _authorize_request(request):
+            oidc_token_supplied = bool(bearer_token_from_authorization_header(request.headers.get("authorization")))
+            if oidc_token_supplied and not await _authorize_oidc_bearer_request(request):
+                return JSONResponse(
+                    {"detail": "Invalid OIDC access token"},
+                    status_code=401,
+                    headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+                )
+
+            if oidc_token_supplied:
+                return await call_next(request)
+
             return JSONResponse({"detail": "Forbidden"}, status_code=403)
 
         return await call_next(request)

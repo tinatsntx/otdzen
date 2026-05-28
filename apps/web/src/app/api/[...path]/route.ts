@@ -21,6 +21,8 @@ const ALLOWED_POST_PROXY_PATHS = [
   /^admin\/voice\/calls\/\d+\/cancel$/,
   /^auth\/login$/,
   /^auth\/register$/,
+  /^auth\/oidc\/authorize-url$/,
+  /^auth\/oidc\/callback$/,
   /^dealers$/,
   /^dealers\/\d+\/status$/,
   /^contact-discovery\/dealers\/\d+\/run$/,

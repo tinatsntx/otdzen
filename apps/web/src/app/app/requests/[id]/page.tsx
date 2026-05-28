@@ -560,7 +560,7 @@ export default async function RequestDetailPage({
 
             {compareTable.length === 0 ? (
               <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-6 text-sm text-[#7a8697]">
-                {request.status_note ?? "Awaiting dealer quotes or uploaded artifacts."}
+                {request.status_note ?? "No quotes yet. Upload a dealer quote or wait for an inbound dealer response to populate the compare table."}
               </div>
             ) : (
               <div className="overflow-hidden rounded-[1.3rem] border border-[var(--border-soft)]">
@@ -585,6 +585,11 @@ export default async function RequestDetailPage({
                               <p className="mt-1 text-xs text-[#7a8697]">
                                 {row.has_suspicious_fees ? `${row.suspicious_fee_lines.length} fee flag${row.suspicious_fee_lines.length === 1 ? "" : "s"}` : "Clean fee profile"}
                               </p>
+                              {row.parse_confidence < 0.65 || row.quote_status === "needs_clarification" ? (
+                                <p className="mt-1 text-xs font-medium text-amber-700">Low-confidence parse. Confirm before relying on this OTD.</p>
+                              ) : (
+                                <p className="mt-1 text-xs text-[#7a8697]">{confidenceLabel(row.parse_confidence)}</p>
+                              )}
                             </td>
                             <td className="px-4 py-4 text-right text-[var(--brand-slate)]">{formatMoney(row.quoted_otd)}</td>
                             <td className="px-4 py-4 text-right font-semibold text-[var(--brand-navy)]">{formatMoney(row.clean_otd)}</td>
@@ -784,12 +789,29 @@ export default async function RequestDetailPage({
                                   {formatParseStatusLabel(message.parse_status)}
                                 </span>
                               ) : null}
+                              {message.policy_decision_json ? (
+                                <span className={policyDecisionBadgeClassName(message.policy_decision_json)}>
+                                  {formatPolicyDecisionLabel(message)}
+                                </span>
+                              ) : null}
                             </div>
 
                             {message.delivery_status === "invalid_contact" ? (
                               <div className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-100">
                                 Invalid contact capture. This message is retained for audit only and is not a usable dealer email.
                                 {message.invalid_contact_reason ? ` Reason: ${formatMachineLabel(message.invalid_contact_reason)}.` : ""}
+                              </div>
+                            ) : null}
+
+                            {message.delivery_status === "blocked" || message.requires_buyer_approval ? (
+                              <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+                                Policy held this outbound draft before delivery
+                                {message.approval_gate_id ? ` and opened approval gate #${message.approval_gate_id}` : ""}.
+                                This is not sent email.
+                              </div>
+                            ) : message.direction === "outbound" && ["draft", "queued"].includes(message.delivery_status ?? "") ? (
+                              <div className="mt-3 rounded-2xl border border-[var(--border-soft)] bg-white px-3 py-2 text-xs leading-5 text-[var(--brand-slate)]">
+                                Stub email state: this draft is retained for review and audit; the UI is not showing production dealer delivery.
                               </div>
                             ) : null}
 
@@ -1210,6 +1232,9 @@ function ArtifactSection({
                   <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--brand-slate)]">
                     {artifact.quote_ids.length > 0 ? `Quote ${artifact.quote_ids[0]}` : "Stored"}
                   </span>
+                  <span className={artifactStatusBadgeClassName(artifact.status)}>
+                    {formatArtifactStatusLabel(artifact.status)}
+                  </span>
                   <Link
                     href={artifactContentHref(artifact.id)}
                     target="_blank"
@@ -1223,6 +1248,10 @@ function ArtifactSection({
               {artifact.extracted_text ? (
                 <p className="mt-3 line-clamp-5 whitespace-pre-wrap text-xs leading-6 text-[var(--brand-slate)]">
                   {artifact.extracted_text}
+                </p>
+              ) : artifact.status === "failed" ? (
+                <p className="mt-3 text-xs leading-6 text-rose-700">
+                  Parser failed to extract a reliable normalized quote from this artifact. The file is retained for review.
                 </p>
               ) : (
                 <p className="mt-3 text-xs text-[#7a8697]">
@@ -2124,6 +2153,29 @@ function formatSourceLinkLabel(contentType: string | null | undefined) {
   return contentType?.toLowerCase().includes("pdf") ? "Open PDF" : "Open source";
 }
 
+function formatArtifactStatusLabel(status: string | null | undefined) {
+  if (!status) {
+    return "Stored";
+  }
+  const labels: Record<string, string> = {
+    uploaded: "Uploaded",
+    parsed: "Parsed",
+    failed: "Parser failed",
+  };
+  return labels[status] ?? formatMachineLabel(status);
+}
+
+function artifactStatusBadgeClassName(status: string | null | undefined) {
+  const base = "rounded-full border px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em]";
+  if (status === "parsed") {
+    return `${base} border-emerald-200 bg-emerald-50 text-emerald-700`;
+  }
+  if (status === "failed") {
+    return `${base} border-rose-200 bg-rose-50 text-rose-700`;
+  }
+  return `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
+}
+
 function summaryNumber(summary: Record<string, unknown>, key: string) {
   const value = summary[key];
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -2175,6 +2227,28 @@ function formatDeliveryStatusLabel(value: string) {
 
 function formatParseStatusLabel(value: string) {
   return value.replace(/_/g, " ");
+}
+
+function formatPolicyDecisionLabel(message: { policy_decision_json?: { allowed?: boolean; requires_buyer_approval?: boolean } }) {
+  const decision = message.policy_decision_json;
+  if (!decision) {
+    return "Policy pending";
+  }
+  if (decision.requires_buyer_approval) {
+    return "Requires approval";
+  }
+  return decision.allowed === false ? "Policy blocked" : "Policy checked";
+}
+
+function policyDecisionBadgeClassName(decision: { allowed?: boolean; requires_buyer_approval?: boolean }) {
+  const base = "inline-flex rounded-full border px-2.5 py-1";
+  if (decision.requires_buyer_approval) {
+    return `${base} border-amber-200 bg-amber-50 text-amber-100`;
+  }
+  if (decision.allowed === false) {
+    return `${base} border-rose-200 bg-rose-50 text-rose-100`;
+  }
+  return `${base} border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
 }
 
 function formatDealerTagLabel(boardSquare: string | null, tag: string) {

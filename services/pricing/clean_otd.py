@@ -49,6 +49,7 @@ def compute_clean_otd(
     suspicious_fees_cents = 0
     optional_addons_cents = 0
     mandatory_fee_cents = 0
+    conditional_rebate_cents = 0
 
     for fee in fees:
         amount_cents = _line_amount_cents(fee)
@@ -56,15 +57,21 @@ def compute_clean_otd(
         is_suspicious = _line_is_suspicious(fee)
         is_mandatory = _line_is_mandatory(fee)
 
+        if line_type == FeeLineType.FINANCE_CONDITION:
+            suspicious_fees_cents += amount_cents
+            conditional_rebate_cents += amount_cents
+            continue
+
         if is_suspicious or (line_type == FeeLineType.ADDON and not is_mandatory):
             suspicious_fees_cents += amount_cents
-            optional_addons_cents += amount_cents
+            if line_type == FeeLineType.ADDON or not is_mandatory:
+                optional_addons_cents += amount_cents
             continue
 
         if line_type != FeeLineType.REBATE:
             mandatory_fee_cents += amount_cents
 
-    clean_otd_cents = max(quoted_otd_cents - suspicious_fees_cents, 0)
+    clean_otd_cents = max(quoted_otd_cents - optional_addons_cents + conditional_rebate_cents, 0)
     return QuoteFinancials(
         quoted_otd_cents=quoted_otd_cents,
         clean_otd_cents=clean_otd_cents,
