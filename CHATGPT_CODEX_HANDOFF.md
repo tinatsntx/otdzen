@@ -298,3 +298,61 @@ Requested acceptance:
   - `pnpm --dir apps/web build`
   - `git diff --check` -> passed with LF-to-CRLF warnings only
 - Unrelated untracked `AGENTS.md` and `output/` remain untouched.
+
+## ChatGPT Pro instruction 7
+
+Goal: implement Operator Automation Console v1.
+
+Requested acceptance:
+
+- Add a protected operator page at `/app/admin/automation`.
+- Use existing operator session/access conventions and do not create a new auth system.
+- Render global automation health from `GET /api/admin/automation-health`.
+- Render recent recovery actions from `GET /api/admin/automation-health/recovery-actions`.
+- Add request-specific lookup by `vehicle_request_id`.
+- Add dry-run controls calling `POST /api/admin/automation-health/recovery-plan`.
+- Add execute/prepare controls calling `POST /api/admin/automation-health/recovery-actions`.
+- Expose only supported recovery action types:
+  - `refresh_route_strategy`
+  - `prepare_email_retry_draft`
+  - `prepare_webform_retry_plan`
+  - `prepare_sms_followup_plan`
+  - `prepare_voice_contact_plan`
+  - `prepare_contact_discovery_plan`
+  - `wait_for_dealer`
+  - `operator_review`
+  - `policy_blocked_no_action`
+- Clearly label route refresh, prepare-only, plan-only, and record-only behavior.
+- Do not add any UI control that performs live email, webform, SMS, voice, or live-chat execution.
+- Do not disable, remove, or weaken Voice/SMS/webform/email/live-chat automation.
+- Leave unrelated untracked `AGENTS.md` and `output/` untouched.
+
+## Codex implementation notes 7
+
+- Created branch `codex/operator-automation-console` from merged `main`.
+- Added backend alias normalization so previous recovery action names map to the canonical action names requested for the console.
+- Added API proxy allowlist entries for automation-health, recovery-plan, recovery-actions, and request-scoped automation health.
+- Added `AutomationRecoveryActionRecord` TypeScript type.
+- Added protected `/app/admin/automation` page, which redirects non-operator sessions to `/access?next=/app/admin/automation`.
+- Added `OperatorAutomationConsole` client component with global health, request lookup, dry-run planning, safe recovery controls, and recent recovery action history.
+- Added sidebar/topbar navigation copy for the operator automation console.
+- Updated README and vertical-slice notes with the console route and canonical action definitions.
+- Focused verification already passed:
+  - `.\.venv\Scripts\python.exe -m pytest -q test_channel_automation_recovery.py test_channel_automation_health.py` -> `9 passed`
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+- Full verification passed:
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `289 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - `rg "automation-health|recovery-actions|recovery-plan|OperatorAutomation" apps services packages tests docs`
+  - `rg "send|submit|call|start chat" apps/web/src/app/app/admin apps/web/src/components` -> new console copy only uses the required negative/safe wording; other matches are pre-existing automation surfaces
+  - `rg "TWILIO|VOICE|SMS|webform|ConversationRelay|SendGrid" services apps packages README.md docs`
+- Local UI smoke:
+  - Started local FastAPI on `127.0.0.1:8000` and Next on `127.0.0.1:3102` with local-only operator passcode/internal key settings.
+  - Browser automation could not attach: the Codex in-app browser reported no active browser pane, and Chrome reported an extension UI blocking automation on the local tab.
+  - HTTP smoke against the running Next app passed: operator passcode route returned `307` to `/app/admin/automation`, protected page returned `200` and rendered the operator console, `POST /api/admin/automation-health/recovery-plan` returned a planned `operator_review` dry-run record, `POST /api/admin/automation-health/recovery-actions` returned `200`, and recent recovery actions returned `200`.
+- Unrelated untracked `AGENTS.md` and `output/` remain untouched.

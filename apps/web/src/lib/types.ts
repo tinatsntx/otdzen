@@ -465,6 +465,28 @@ export interface AutomationHealthRecord {
   channels: AutomationChannelHealthRecord[];
 }
 
+export interface AutomationRecoveryActionRecord {
+  id: number;
+  idempotency_key: string;
+  action_type: string;
+  channel: string | null;
+  status: string;
+  vehicle_request_id: number | null;
+  conversation_id: number | null;
+  dealer_id: number | null;
+  message_id: number | null;
+  requested_by_operator: string | null;
+  dry_run: boolean;
+  reason: string | null;
+  plan_json: Record<string, unknown>;
+  result_json: Record<string, unknown>;
+  policy_decision_json: Record<string, unknown>;
+  audit_event_id: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+  executed_at: string | null;
+}
+
 export interface OperatorUserRecord {
   id: number;
   email: string;

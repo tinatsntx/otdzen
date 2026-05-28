@@ -219,7 +219,7 @@ def test_retry_failed_email_reruns_policy_and_keeps_message_as_draft(monkeypatch
             headers=_operator_headers(),
             json={
                 "idempotency_key": "exec-email-1",
-                "action_type": "retry_failed_email_or_draft",
+                "action_type": "prepare_email_retry_draft",
                 "message_id": 1,
             },
         )
@@ -227,6 +227,7 @@ def test_retry_failed_email_reruns_policy_and_keeps_message_as_draft(monkeypatch
         assert response.status_code == 200
         payload = response.json()
         assert payload["status"] == "executed"
+        assert payload["action_type"] == "prepare_email_retry_draft"
         assert payload["message_id"] == 1
         assert payload["policy_decision_json"]["allowed"] is True
 
@@ -240,6 +241,28 @@ def test_retry_failed_email_reruns_policy_and_keeps_message_as_draft(monkeypatch
     asyncio.run(_run_with_db(monkeypatch, scenario))
 
 
+def test_legacy_recovery_action_alias_maps_to_canonical_action(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        response = client.post(
+            "/api/admin/automation-health/recovery-plan",
+            headers=_operator_headers(),
+            json={
+                "idempotency_key": "legacy-email-alias-1",
+                "action_type": "retry_failed_email_or_draft",
+                "message_id": 1,
+            },
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["action_type"] == "prepare_email_retry_draft"
+        assert payload["channel"] == "email"
+        assert payload["plan_json"]["requires_policy_check"] is True
+
+    asyncio.run(_run_with_db(monkeypatch, scenario))
+
+
 def test_retry_failed_email_does_not_bypass_pending_approval_gate(monkeypatch):
     async def scenario(session_factory):
         client = _client()
@@ -248,7 +271,7 @@ def test_retry_failed_email_does_not_bypass_pending_approval_gate(monkeypatch):
             headers=_operator_headers(),
             json={
                 "idempotency_key": "exec-email-blocked-1",
-                "action_type": "retry_failed_email_or_draft",
+                "action_type": "prepare_email_retry_draft",
                 "message_id": 2,
             },
         )
@@ -275,7 +298,7 @@ def test_plan_only_voice_recovery_does_not_create_voice_attempt(monkeypatch):
             headers=_operator_headers(),
             json={
                 "idempotency_key": "exec-voice-plan-only-1",
-                "action_type": "prepare_voice_contact_retry",
+                "action_type": "prepare_voice_contact_plan",
                 "conversation_id": 1,
             },
         )

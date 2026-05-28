@@ -11,18 +11,26 @@ from packages.db.models import AutomationRecoveryAction
 from packages.schemas.core import AutomationRecoveryActionOut
 
 
+ACTION_ALIASES = {
+    "retry_failed_email_or_draft": "prepare_email_retry_draft",
+    "prepare_webform_retry": "prepare_webform_retry_plan",
+    "prepare_sms_bridge_followup": "prepare_sms_followup_plan",
+    "prepare_voice_contact_retry": "prepare_voice_contact_plan",
+    "rerun_contact_discovery": "prepare_contact_discovery_plan",
+    "mark_policy_blocked_no_action": "policy_blocked_no_action",
+}
 EXECUTABLE_ACTIONS = {
     "refresh_route_strategy",
-    "retry_failed_email_or_draft",
-    "mark_policy_blocked_no_action",
+    "prepare_email_retry_draft",
+    "policy_blocked_no_action",
     "wait_for_dealer",
     "operator_review",
 }
 PLAN_ONLY_ACTIONS = {
-    "rerun_contact_discovery",
-    "prepare_webform_retry",
-    "prepare_sms_bridge_followup",
-    "prepare_voice_contact_retry",
+    "prepare_contact_discovery_plan",
+    "prepare_webform_retry_plan",
+    "prepare_sms_followup_plan",
+    "prepare_voice_contact_plan",
 }
 SUPPORTED_ACTIONS = EXECUTABLE_ACTIONS | PLAN_ONLY_ACTIONS
 
@@ -42,7 +50,7 @@ def normalize_recovery_action_type(value: str | None) -> str:
     normalized = (value or "").strip().lower().replace("-", "_")
     if not normalized:
         return "operator_review"
-    return normalized
+    return ACTION_ALIASES.get(normalized, normalized)
 
 
 def default_channel_for_action(action_type: str, explicit_channel: str | None = None) -> str | None:
@@ -50,11 +58,11 @@ def default_channel_for_action(action_type: str, explicit_channel: str | None = 
     if explicit:
         return explicit
     mapping = {
-        "retry_failed_email_or_draft": "email",
-        "prepare_webform_retry": "webform",
-        "prepare_sms_bridge_followup": "sms",
-        "prepare_voice_contact_retry": "voice",
-        "rerun_contact_discovery": "contact_discovery",
+        "prepare_email_retry_draft": "email",
+        "prepare_webform_retry_plan": "webform",
+        "prepare_sms_followup_plan": "sms",
+        "prepare_voice_contact_plan": "voice",
+        "prepare_contact_discovery_plan": "contact_discovery",
     }
     return mapping.get(action_type)
 
@@ -79,7 +87,7 @@ def build_recovery_plan(action_type: str, *, channel: str | None = None, reason:
             status="planned",
             reason=reason or "Plan-only until a safe existing execution hook is selected.",
             executable=False,
-            requires_policy_check=False,
+            requires_policy_check=True,
             recommended_next_step="operator_review",
         )
     return RecoveryPlan(
@@ -88,7 +96,7 @@ def build_recovery_plan(action_type: str, *, channel: str | None = None, reason:
         status="planned",
         reason=reason or "Recovery can be executed through an existing safe path.",
         executable=True,
-        requires_policy_check=action_type == "retry_failed_email_or_draft",
+        requires_policy_check=action_type == "prepare_email_retry_draft",
         recommended_next_step="execute_recovery_action",
     )
 
