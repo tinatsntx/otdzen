@@ -56,6 +56,39 @@ attempts active too long, and repeated failures for the same voice dealer route.
 Policy-blocked outbound states remain policy holds, not automatic recovery
 actions.
 
+## Channel automation recovery
+
+Operator-only recovery controls live under `/api/admin/automation-health`.
+Recovery is deliberately narrow, idempotent, and audited. It reuses existing
+automation paths and never bypasses policy middleware, buyer approval gates, SMS
+opt-out, do-not-call handling, contact-discovery cooldowns, or provider
+configuration.
+
+Endpoints:
+
+- `POST /api/admin/automation-health/recovery-plan`
+- `POST /api/admin/automation-health/recovery-actions`
+- `GET /api/admin/automation-health/recovery-actions`
+
+Supported recovery action types are `refresh_route_strategy`,
+`retry_failed_email_or_draft`, `rerun_contact_discovery`,
+`prepare_webform_retry`, `prepare_sms_bridge_followup`,
+`prepare_voice_contact_retry`, `mark_policy_blocked_no_action`,
+`wait_for_dealer`, and `operator_review`.
+
+The current executable actions are:
+
+- `refresh_route_strategy`: recomputes the best existing contact route for a conversation.
+- `retry_failed_email_or_draft`: reuses an existing failed/draft outbound message and runs the existing policy middleware before leaving it draft/blocked.
+- `mark_policy_blocked_no_action`, `wait_for_dealer`, and `operator_review`: record-only operator decisions.
+
+`rerun_contact_discovery`, `prepare_webform_retry`,
+`prepare_sms_bridge_followup`, and `prepare_voice_contact_retry` are plan-only
+or blocked unless a future pass selects a safe existing execution hook. Recovery
+actions require an `idempotency_key`; duplicate execution requests return the
+existing recovery action instead of duplicating sends, route strategies, or
+attempts.
+
 ## Launch pricing
 
 Founding pricing is defined in `packages/core/launch_pricing.json` as one-time,
