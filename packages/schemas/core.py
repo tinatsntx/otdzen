@@ -904,6 +904,38 @@ class PolicyEvalResponse(BaseModel):
         return self
 
 
+class AutomationChannelHealthOut(BaseModel):
+    channel: str
+    configuration_status: str
+    configured: bool | None = None
+    enabled: bool | None = None
+    provider: str | None = None
+    last_attempt_at: datetime | None = None
+    last_success_at: datetime | None = None
+    last_failure_at: datetime | None = None
+    recent_success_count: int = 0
+    recent_failure_count: int = 0
+    pending_count: int = 0
+    blocked_count: int = 0
+    policy_blocked_count: int = 0
+    stuck_count: int = 0
+    latest_error_reason: str | None = None
+    recommended_next_action: str
+    stuck_reasons: list[str] = Field(default_factory=list)
+
+
+class AutomationHealthOut(BaseModel):
+    scope: str
+    vehicle_request_id: int | None = None
+    buyer_id: int | None = None
+    generated_at: datetime
+    request_count: int
+    channel_count: int
+    total_stuck_count: int
+    total_policy_blocked_count: int
+    channels: list[AutomationChannelHealthOut] = Field(default_factory=list)
+
+
 class EmailDeliveryEventOut(BaseModel):
     id: int
     provider: str

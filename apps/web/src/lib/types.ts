@@ -433,6 +433,38 @@ export interface MessagingHealthRecord {
   unsent_outbound_count: number;
 }
 
+export interface AutomationChannelHealthRecord {
+  channel: string;
+  configuration_status: string;
+  configured: boolean | null;
+  enabled: boolean | null;
+  provider: string | null;
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  recent_success_count: number;
+  recent_failure_count: number;
+  pending_count: number;
+  blocked_count: number;
+  policy_blocked_count: number;
+  stuck_count: number;
+  latest_error_reason: string | null;
+  recommended_next_action: string;
+  stuck_reasons: string[];
+}
+
+export interface AutomationHealthRecord {
+  scope: string;
+  vehicle_request_id: number | null;
+  buyer_id: number | null;
+  generated_at: string;
+  request_count: number;
+  channel_count: number;
+  total_stuck_count: number;
+  total_policy_blocked_count: number;
+  channels: AutomationChannelHealthRecord[];
+}
+
 export interface OperatorUserRecord {
   id: number;
   email: string;

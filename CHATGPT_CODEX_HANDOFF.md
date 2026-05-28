@@ -224,3 +224,35 @@ Requested acceptance:
   - `pnpm --dir apps/web build`
   - `git diff --check` -> passed with LF-to-CRLF warnings only
 - Manual browser smoke was attempted with local API/web servers and seeded buyer session; Chrome automation timed out on the local tab and the temporary servers were stopped. Product verification remains covered by tests, evaluators, lint, and build.
+
+## ChatGPT Pro instruction 5
+
+Goal: implement Channel Automation Reliability Pass v1 now that the founding pricing pass is merged and deployed.
+
+Requested acceptance:
+
+- Preserve email, webform, SMS, voice, and contact-discovery/live-chat automation surfaces; do not disable or remove them.
+- Add a unified backend automation health aggregator.
+- Add buyer-scoped `GET /api/vehicle-requests/{id}/automation-health`.
+- Add protected operator/admin `GET /api/admin/automation-health`.
+- Summarize configuration status, last attempt/success/failure, pending/blocked/policy-blocked counts, stuck counts, latest safe error reason, and recommended recovery action.
+- Detect stuck outbound messages, dealer-response waits, contact discovery, webform attempts, SMS bridge waits, voice attempts, and repeated failures.
+- Add a compact buyer-safe Channel Automation panel on request detail.
+- Add tests for buyer scoping, admin protection, channel summaries, stuck states, and policy-blocked states.
+
+## Codex implementation notes 5
+
+- Added `services/automation/health.py` as an observational-only health aggregator over existing channel records.
+- Added strict `AutomationHealthOut` and `AutomationChannelHealthOut` schemas.
+- Implemented `GET /api/vehicle-requests/{id}/automation-health` and `GET /api/admin/automation-health`.
+- Replaced the request-detail admin messaging diagnostic fetch with a buyer-scoped Channel Automation panel.
+- Added TypeScript automation-health types and documented status meanings in `docs/vertical-slice-dev-notes.md`.
+- Added `test_channel_automation_health.py` covering buyer scoping, unauthenticated denial, admin protection, five channel summaries, stuck detection, and policy holds.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m pytest -q test_channel_automation_health.py` -> `3 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `283 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only

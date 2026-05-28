@@ -17,12 +17,12 @@ import { fetchApiJson } from "@/lib/server-api";
 import type {
   AuditEventRecord,
   ArtifactRecord,
+  AutomationHealthRecord,
   ClosingAuditRecord,
   CompareBoardRow,
   ConversationRecord,
   ConversationVoiceAttemptRecord,
   InventoryCandidateRecord,
-  MessagingHealthRecord,
   RequestCoverageDealerRecord,
   RequestCoverageRecord,
   RequestPricePlanResponse,
@@ -123,11 +123,11 @@ async function getClosingAudits(id: string) {
   }
 }
 
-async function getMessagingHealth() {
+async function getRequestAutomationHealth(id: string) {
   try {
-    return await fetchApiJson<MessagingHealthRecord>("/api/admin/messaging/health");
+    return await fetchApiJson<AutomationHealthRecord>(`/api/vehicle-requests/${id}/automation-health`);
   } catch (error) {
-    console.error("Failed to fetch messaging health:", error);
+    console.error("Failed to fetch channel automation health:", error);
     return null;
   }
 }
@@ -138,7 +138,7 @@ export default async function RequestDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [request, conversations, artifacts, compareTable, strategy, pricePlan, coverage, inventoryCandidates, activity, messagingHealth, closingAudits] = await Promise.all([
+  const [request, conversations, artifacts, compareTable, strategy, pricePlan, coverage, inventoryCandidates, activity, automationHealth, closingAudits] = await Promise.all([
     getRequestDetail(id),
     getRequestConversations(id),
     getRequestArtifacts(id),
@@ -148,7 +148,7 @@ export default async function RequestDetailPage({
     getRequestCoverage(id),
     getRequestInventoryCandidates(id),
     getRequestActivity(id),
-    getMessagingHealth(),
+    getRequestAutomationHealth(id),
     getClosingAudits(id),
   ]);
 
@@ -898,9 +898,9 @@ export default async function RequestDetailPage({
         </div>
 
         <div className="space-y-6">
-          {messagingHealth ? (
+          {automationHealth ? (
             <section
-              id="messaging-diagnostics"
+              id="channel-automation"
               className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-5"
             >
               <div className="mb-4 flex items-center gap-3">
@@ -908,28 +908,63 @@ export default async function RequestDetailPage({
                   <ShieldCheck className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-semibold text-[var(--brand-navy)]">Messaging diagnostics</h3>
+                  <h3 className="text-lg font-semibold text-[var(--brand-navy)]">Channel Automation</h3>
                   <p className="text-sm text-[var(--brand-slate)]">
-                    Webhook, reply-routing, and IMAP fallback status for the current environment.
+                    Buyer-safe status for email, website, SMS, voice, and contact discovery.
                   </p>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <Metric label="Provider" value={messagingHealth.provider.replace(/_/g, " ")} />
-                <Metric label="Outbound" value={messagingHealth.outbound_configured ? "Configured" : "Missing"} />
-                <Metric label="Reply mode" value={messagingHealth.reply_mode.replace(/_/g, " ")} />
-                <Metric label="Pending inbound" value={messagingHealth.pending_inbound_count.toString()} />
-                <Metric label="Queued outbound" value={messagingHealth.unsent_outbound_count.toString()} />
+                <Metric label="Channels" value={automationHealth.channel_count.toString()} />
+                <Metric label="Needs attention" value={automationHealth.total_stuck_count.toString()} />
+                <Metric label="Policy holds" value={automationHealth.total_policy_blocked_count.toString()} />
+                <Metric label="Checked" value={<LocalTimestamp value={automationHealth.generated_at} fallback="Just now" />} />
               </div>
 
-              <div className="mt-4 space-y-2 text-sm text-[var(--brand-slate)]">
-                <p>Last inbound: <span className="text-[var(--brand-navy)]"><LocalTimestamp value={messagingHealth.last_inbound_received_at} fallback="Unknown time" /></span></p>
-                <p>Last delivery event: <span className="text-[var(--brand-navy)]"><LocalTimestamp value={messagingHealth.last_delivery_event_at} fallback="Unknown time" /></span></p>
-                <p>Last IMAP sync: <span className="text-[var(--brand-navy)]"><LocalTimestamp value={messagingHealth.last_imap_sync_at} fallback="Unknown time" /></span></p>
-                {messagingHealth.imap_ingest_enabled && messagingHealth.imap_poll_seconds ? (
-                  <p>IMAP polling cadence: <span className="text-[var(--brand-navy)]">{messagingHealth.imap_poll_seconds}s</span></p>
-                ) : null}
+              <div className="mt-4 space-y-3">
+                {automationHealth.channels.map((channel) => (
+                  <article key={channel.channel} className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-[var(--brand-navy)]">
+                          {formatAutomationChannelLabel(channel.channel)}
+                        </p>
+                        <p className="mt-1 text-xs text-[var(--brand-slate)]">
+                          {channel.recommended_next_action}
+                        </p>
+                      </div>
+                      <span className={automationStatusBadgeClassName(channel)}>
+                        {automationStatusLabel(channel)}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                      <MiniMetric label="Pending" value={channel.pending_count.toString()} />
+                      <MiniMetric label="Blocked" value={channel.blocked_count.toString()} />
+                      <MiniMetric label="Stuck" value={channel.stuck_count.toString()} />
+                    </div>
+
+                    <div className="mt-3 space-y-1 text-xs text-[var(--brand-slate)]">
+                      <p>
+                        Last attempt:{" "}
+                        <span className="text-[var(--brand-navy)]">
+                          <LocalTimestamp value={channel.last_attempt_at} fallback="None yet" />
+                        </span>
+                      </p>
+                      {channel.latest_error_reason ? (
+                        <p className="text-amber-700">Latest note: {channel.latest_error_reason}</p>
+                      ) : null}
+                      {channel.stuck_reasons.length > 0 ? (
+                        <ul className="space-y-1">
+                          {channel.stuck_reasons.map((reason) => (
+                            <li key={reason}>- {reason}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  </article>
+                ))}
               </div>
             </section>
           ) : null}
@@ -1354,6 +1389,59 @@ function Metric({ label, value }: { label: string; value: ReactNode }) {
       <p className="mt-2 text-sm font-semibold text-[var(--brand-navy)] sm:text-base">{value}</p>
     </div>
   );
+}
+
+function MiniMetric({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-white px-3 py-2">
+      <p className="font-semibold uppercase tracking-[0.12em] text-[#7a8697]">{label}</p>
+      <p className="mt-1 font-semibold text-[var(--brand-navy)]">{value}</p>
+    </div>
+  );
+}
+
+function formatAutomationChannelLabel(value: string) {
+  const labels: Record<string, string> = {
+    email: "Email",
+    webform: "Website form",
+    sms: "SMS bridge",
+    voice: "Voice attempt",
+    contact_discovery: "Contact discovery",
+  };
+  return labels[value] ?? value.replace(/_/g, " ");
+}
+
+function automationStatusLabel(channel: AutomationHealthRecord["channels"][number]) {
+  if (channel.stuck_count > 0) {
+    return "Needs review";
+  }
+  if (channel.policy_blocked_count > 0) {
+    return "Policy hold";
+  }
+  if (channel.pending_count > 0) {
+    return "In progress";
+  }
+  if (channel.configuration_status === "disabled" || channel.configuration_status === "missing_configuration") {
+    return "Unavailable";
+  }
+  return "Ready";
+}
+
+function automationStatusBadgeClassName(channel: AutomationHealthRecord["channels"][number]) {
+  const base = "inline-flex shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium uppercase tracking-[0.12em]";
+  if (channel.stuck_count > 0 || channel.recent_failure_count >= 3) {
+    return `${base} border-rose-200 bg-rose-50 text-rose-100`;
+  }
+  if (channel.policy_blocked_count > 0 || channel.blocked_count > 0) {
+    return `${base} border-amber-200 bg-amber-50 text-amber-100`;
+  }
+  if (channel.pending_count > 0) {
+    return `${base} border-sky-300/20 bg-sky-300/10 text-sky-100`;
+  }
+  if (channel.configuration_status === "disabled" || channel.configuration_status === "missing_configuration") {
+    return `${base} border-[var(--border-soft)] bg-white text-[var(--brand-slate)]`;
+  }
+  return `${base} border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
 }
 
 function FlaggedFeeList({ fees, compact = false }: { fees: QuoteFeeRecord[]; compact?: boolean }) {
