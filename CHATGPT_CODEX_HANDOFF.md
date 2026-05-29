@@ -1391,3 +1391,122 @@ Requested acceptance:
     `Web lint and build`.
 - Published in PR #27 and merged to `main` as
   `811cf0a112333f52607cb047176499840003d456`.
+
+## ChatGPT Pro coordination fallback after instruction 26
+
+- Current `main` is `8ff904f2dbc56a9d4e4d2d34bc5350b244035b3c`.
+- PR #27 (`https://github.com/tinatsntx/otdzen/pull/27`) was merged.
+- Main CI run `26625379619` passed both `Backend tests and evaluation
+  harnesses` and `Web lint and build`.
+- Live smoke passed:
+  - `https://api.otdzen.app/health` -> 200, `{"status":"ok"}`
+  - `https://otdzen.app/` -> 200
+- Working tree after publish had only unrelated untracked `.codex-local/`,
+  `AGENTS.md`, and `output/`.
+- Chrome coordination blocker:
+  - The target ChatGPT project chat tab was found at
+    `https://chatgpt.com/g/g-p-69b6f6f762b08191bf0887d72fb1d9a5/c/6a18546d-c27c-8325-949c-2cd70295adee`.
+  - Chrome tab discovery and claim succeeded.
+  - Page read/screenshot/click/keyboard attempts against the ChatGPT page
+    repeatedly timed out and reset the browser-control kernel.
+  - Because the next product step is not available locally, Codex should not
+    invent the next implementation direction without ChatGPT Pro.
+
+Paste-ready report for ChatGPT Pro:
+
+```text
+Codex implementation report:
+
+Completed step:
+Autopilot Per-Target Outreach Envelope Preview v1 is implemented, verified,
+merged, and shipped to main.
+
+Files changed:
+- CHATGPT_CODEX_HANDOFF.md
+- README.md
+- apps/web/src/app/api/[...path]/route.ts
+- apps/web/src/components/OperatorAutopilotQueue.tsx
+- apps/web/src/lib/types.ts
+- docs/vertical-slice-dev-notes.md
+- packages/db/alembic/versions/b8d7e6f5a4c3_add_autopilot_target_envelopes.py
+- packages/db/models.py
+- packages/schemas/core.py
+- services/api/main.py
+- services/orchestrator/autopilot_envelopes.py
+- test_autopilot_no_outbound_guardrails.py
+- test_autopilot_target_envelopes.py
+
+What changed:
+- Added durable no-outbound autopilot target envelope-set and envelope preview
+  persistence.
+- Added idempotent target-envelope preparation after staged run alignment,
+  approved buyer target-set review, execution-readiness proof, and kickoff
+  draft readiness.
+- Built one policy-checked preview envelope per included/review-required target.
+- Stored launch eligibility, blockers, warnings, template metadata, draft
+  fingerprint, idempotency keys, and no-outbound side-effect deltas.
+- Added admin API endpoints, Next proxy allowlist entries, strict Python/TS
+  response types, operator UI review controls, docs, and regression tests.
+
+User-facing behavior now:
+Operators can prepare and inspect per-target outreach envelope previews from
+the Autopilot queue only after buyer target-set approval and readiness gates.
+The UI shows envelope status/counts, policy status, launch eligibility,
+template/fingerprint metadata, blockers/warnings, and explicit no-outbound proof.
+
+Verification performed:
+- `.\.venv\Scripts\python.exe -m compileall services\orchestrator\autopilot_envelopes.py services\api\main.py packages\db\models.py packages\schemas\core.py test_autopilot_target_envelopes.py test_autopilot_no_outbound_guardrails.py`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_target_envelopes.py`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_dealer_target_set_review.py`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_dealer_target_set.py`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_no_outbound_guardrails.py`
+- `.\.venv\Scripts\python.exe -m pytest -q test_product_analytics.py`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_dealer_target_set_review.py test_autopilot_dealer_target_set.py test_autopilot_no_outbound_guardrails.py test_product_analytics.py`
+- `.\.venv\Scripts\python.exe -m alembic upgrade head`
+- `.\.venv\Scripts\python.exe -m alembic current`
+- `.\.venv\Scripts\python.exe -m alembic heads`
+- `.\.venv\Scripts\python.exe -m pytest -q`
+- `.\.venv\Scripts\python.exe seed_db.py`
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`
+- `pnpm --dir apps/web lint`
+- `pnpm --dir apps/web build`
+- `git diff --check`
+- Local HTTP smoke: API `/health` 200, operator login 307 to
+  `/app/admin/autopilot`, Autopilot page 200 with target-envelope action copy.
+- GitHub PR #27 CI passed.
+- Main CI run `26625379619` passed after merge and handoff update.
+- Live smoke passed: `https://api.otdzen.app/health` 200 and
+  `https://otdzen.app/` 200.
+
+Results:
+Passed. PR #27 merged. Current main is
+`8ff904f2dbc56a9d4e4d2d34bc5350b244035b3c`.
+
+Bugs fixed during implementation:
+- Moved one policy monkeypatch inside the target-envelope test scenario so
+  setup data could be created before the forced policy block.
+
+Assumptions made:
+- Envelope previews remain strictly pre-execution and do not create outreach
+  channel rows.
+- Reusing the existing launch-policy and outbound-policy checks is preferable
+  to creating a parallel policy path.
+
+Known issues:
+- None in the shipped code path.
+- Codex Chrome coordination could find and claim this ChatGPT tab, but
+  page-level read/click/screenshot actions repeatedly timed out. This report
+  may need to be pasted manually if browser automation remains stuck.
+
+Blockers:
+- Browser-control timeout prevented Codex from posting this report directly
+  into ChatGPT Pro and reading the next instruction.
+
+Recommended next focus:
+ChatGPT Pro should decide the next single implementation step. A likely next
+area is final pre-execution operator readiness review or activation preview
+approval, but Codex should not proceed without your direction.
+
+Please review and give Codex the next single implementation step.
+```
