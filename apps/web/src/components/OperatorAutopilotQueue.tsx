@@ -18,6 +18,7 @@ import type {
   AutopilotOutreachRunStageRecord,
   AutopilotPreflightReportRecord,
   AutopilotPreflightRunRecord,
+  AutopilotTargetEnvelopeSetRecord,
 } from "@/lib/types";
 
 type OperatorAutopilotQueueProps = {
@@ -40,6 +41,7 @@ type BusyState =
   | "executionReadiness"
   | "targetSet"
   | "targetReview"
+  | "targetEnvelopes"
   | null;
 
 const statusOptions = [
@@ -61,6 +63,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
   const [evidencePack, setEvidencePack] = useState<AutopilotEvidencePackRecord | null>(null);
   const [executionReadiness, setExecutionReadiness] = useState<AutopilotExecutionReadinessRecord | null>(null);
   const [dealerTargetSet, setDealerTargetSet] = useState<AutopilotDealerTargetSetRecord | null>(null);
+  const [targetEnvelopeSet, setTargetEnvelopeSet] = useState<AutopilotTargetEnvelopeSetRecord | null>(null);
   const [cancelReason, setCancelReason] = useState("Operator cancelled staged run before live outreach review.");
 
   const selectedListItem = useMemo(
@@ -83,6 +86,8 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
   const canManageOutreachRun = latestOutreachRun?.status === "staged" || latestOutreachRun?.status === "blocked";
   const canRevalidateOutreachRun = latestOutreachRun?.status === "staged";
   const canBuildDealerTargetSet = latestOutreachRun?.status === "staged";
+  const canPrepareTargetEnvelopes =
+    latestOutreachRun?.status === "staged" && dealerTargetSet?.buyer_review_status === "approved";
 
   async function refreshQueue(nextStatus = statusFilter) {
     setBusy("refresh");
@@ -96,6 +101,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setEvidencePack(null);
       setExecutionReadiness(null);
       setDealerTargetSet(null);
+      setTargetEnvelopeSet(null);
     } catch {
       setMessage("Autopilot queue could not be refreshed.");
     } finally {
@@ -110,6 +116,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
     setEvidencePack(null);
     setExecutionReadiness(null);
     setDealerTargetSet(null);
+    setTargetEnvelopeSet(null);
     try {
       setSelectedDetail(await fetchJson<AutopilotActivationRecord>(`/api/admin/autopilot-activations/${activationId}`));
     } catch {
@@ -133,6 +140,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setDealerTargetSet(null);
+      setTargetEnvelopeSet(null);
       setActivations((items) =>
         items.map((item) =>
           item.id === result.activation.id
@@ -162,6 +170,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setSelectedDetail(activation);
       setExecutionReadiness(null);
       setDealerTargetSet(null);
+      setTargetEnvelopeSet(null);
       setMessage("Draft packet prepared for operator review only. No outbound action was performed.");
     } catch {
       setMessage("Kickoff draft packet could not be prepared.");
@@ -184,6 +193,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setSelectedDetail(activation);
       setExecutionReadiness(null);
       setDealerTargetSet(null);
+      setTargetEnvelopeSet(null);
       setMessage("Buyer authorization requested. No outbound action was performed.");
     } catch {
       setMessage("Buyer authorization could not be requested.");
@@ -206,6 +216,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setDealerTargetSet(null);
+      setTargetEnvelopeSet(null);
       setMessage("Final preflight dry run complete. No outreach, messages, webforms, SMS, calls, chat, or contact discovery were started.");
     } catch {
       setMessage("Final preflight dry run could not be completed.");
@@ -228,6 +239,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setDealerTargetSet(null);
+      setTargetEnvelopeSet(null);
       setMessage("Outreach run staged for operator review only. No dealer contact, message, webform, SMS, call, chat, or contact discovery was performed.");
     } catch {
       setMessage("Outreach run could not be staged. Confirm buyer authorization and a passed final preflight first.");
@@ -285,6 +297,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         { method: "POST" },
       );
       setDealerTargetSet(targetSet);
+      setTargetEnvelopeSet(null);
       setMessage(
         targetSet.status === "ready"
           ? "Dealer target set built from existing evidence only. No dealer contact or outbound records were created."
@@ -309,9 +322,34 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         { method: "POST" },
       );
       setDealerTargetSet(targetSet);
+      setTargetEnvelopeSet(null);
       setMessage("Buyer dealer target review requested. No dealer contact or outbound records were created.");
     } catch {
       setMessage("Buyer dealer target review could not be requested.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function prepareTargetEnvelopes() {
+    if (!dealerTargetSet) {
+      return;
+    }
+    setBusy("targetEnvelopes");
+    setMessage(null);
+    try {
+      const envelopeSet = await fetchJson<AutopilotTargetEnvelopeSetRecord>(
+        `/api/admin/autopilot-dealer-target-sets/${dealerTargetSet.id}/target-envelopes/prepare`,
+        { method: "POST" },
+      );
+      setTargetEnvelopeSet(envelopeSet);
+      setMessage(
+        envelopeSet.status === "prepared"
+          ? "Target envelope previews prepared. Policy and launch checks ran; no dealer contact or outbound records were created."
+          : "Target envelope previews need review. Nothing was sent, submitted, texted, called, or delivered.",
+      );
+    } catch {
+      setMessage("Target envelope previews could not be prepared. Confirm buyer target-set review is approved and readiness still passes.");
     } finally {
       setBusy(null);
     }
@@ -342,6 +380,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       }
       setExecutionReadiness(null);
       setDealerTargetSet(null);
+      setTargetEnvelopeSet(null);
       if (action === "revalidate") {
         const status = String(result.result.status ?? "review");
         setMessage(
@@ -551,6 +590,15 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
             {busy === "targetReview" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
             Request buyer dealer review
           </button>
+          <button
+            type="button"
+            onClick={prepareTargetEnvelopes}
+            disabled={!canPrepareTargetEnvelopes || busy === "targetEnvelopes"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-950 transition hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "targetEnvelopes" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+            Prepare target envelopes
+          </button>
         </div>
 
         {message ? (
@@ -564,6 +612,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
             <SummaryGrid detail={detail} fallback={selectedListItem} />
             <ExecutionReadinessPanel readiness={executionReadiness} />
             <DealerTargetSetPanel targetSet={dealerTargetSet} />
+            <TargetEnvelopeSetPanel envelopeSet={targetEnvelopeSet} targetSet={dealerTargetSet} />
             <EvidencePackPanel pack={evidencePack} />
             <ReadinessSnapshot snapshot={readinessSnapshot} />
             <LaunchEligibilityRulesPanel rules={initialLaunchEligibilityRules} />
@@ -797,6 +846,161 @@ function DealerTargetSetPanel({ targetSet }: { targetSet: AutopilotDealerTargetS
       ) : null}
 
       <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        No-outbound proof:{" "}
+        {sideEffects.all_zero === true ? "all tracked outbound deltas are zero" : "operator review required"}.
+        {deltaEntries.length > 0 ? (
+          <div className="mt-2 grid gap-1 sm:grid-cols-2">
+            {deltaEntries.map(([name, value]) => (
+              <span key={name}>
+                {formatStatus(name)}: {String(value)}
+              </span>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function TargetEnvelopeSetPanel({
+  envelopeSet,
+  targetSet,
+}: {
+  envelopeSet: AutopilotTargetEnvelopeSetRecord | null;
+  targetSet: AutopilotDealerTargetSetRecord | null;
+}) {
+  if (!envelopeSet) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+        No target envelope previews are prepared yet. Prepare them only after the buyer approves the dealer target set.
+        This creates review records only: no conversations, messages, emails, webforms, SMS, calls, chat, contact
+        discovery, delivery events, or dealer outreach.
+        {targetSet?.buyer_review_status !== "approved" ? " Buyer target-set approval is required first." : ""}
+      </div>
+    );
+  }
+
+  const sideEffects = asRecord(envelopeSet.side_effect_counts_json);
+  const sideEffectDelta = asRecord(sideEffects.delta);
+  const deltaEntries = Object.entries(sideEffectDelta);
+  const statusClassName =
+    envelopeSet.status === "prepared"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+      : envelopeSet.status === "missing_context"
+        ? "border-amber-200 bg-amber-50 text-amber-700"
+        : "border-rose-200 bg-rose-50 text-rose-700";
+
+  return (
+    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-emerald-950">Per-target outreach envelope previews</p>
+          <p className="mt-1 text-sm leading-6 text-emerald-900">
+            Pre-execution previews only. Each included target gets a policy-checked draft envelope with template
+            metadata, launch eligibility, and no-outbound proof. Nothing is sent or delivered.
+          </p>
+          {envelopeSet.created_at ? (
+            <p className="mt-2 text-xs text-emerald-900">
+              Prepared <LocalTimestamp value={envelopeSet.created_at} /> · target set #{envelopeSet.target_set_id}
+            </p>
+          ) : null}
+        </div>
+        <span className={`inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize ${statusClassName}`}>
+          {formatStatus(envelopeSet.status)}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-5">
+        <Metric label="Envelopes" value={String(envelopeSet.envelope_count)} />
+        <Metric label="Prepared" value={String(envelopeSet.prepared_count)} />
+        <Metric label="Blocked" value={String(envelopeSet.blocked_count)} />
+        <Metric label="Needs context" value={String(envelopeSet.missing_context_count)} />
+        <Metric label="Side effects" value={envelopeSet.forbidden_side_effects_confirmed ? "Zero changes" : "Review"} />
+      </div>
+
+      <div className="mt-4 rounded-lg border border-emerald-200 bg-white p-3 text-sm leading-6 text-emerald-950">
+        Envelope preview only - no dealer outreach performed. These rows do not bootstrap conversations, create Message
+        records, send email, submit webforms, send SMS, place calls, start live chat, start contact discovery, or create
+        delivery/channel records.
+      </div>
+
+      <div className="mt-4 overflow-x-auto rounded-lg border border-emerald-200 bg-white">
+        <table className="min-w-full divide-y divide-[var(--border-soft)] text-sm">
+          <thead className="bg-[#f8fafc] text-left text-xs uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            <tr>
+              <th className="px-3 py-2">Dealer</th>
+              <th className="px-3 py-2">Channel</th>
+              <th className="px-3 py-2">Envelope</th>
+              <th className="px-3 py-2">Policy</th>
+              <th className="px-3 py-2">Launch</th>
+              <th className="px-3 py-2">Template</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-soft)]">
+            {envelopeSet.envelopes.map((envelope) => {
+              const policy = asRecord(envelope.policy_decision_json);
+              return (
+                <tr key={envelope.id}>
+                  <td className="px-3 py-3">
+                    <p className="font-semibold text-[var(--brand-navy)]">{envelope.dealer_name}</p>
+                    <p className="text-xs text-[var(--brand-slate)]">Target #{envelope.target_id}</p>
+                  </td>
+                  <td className="px-3 py-3 text-[var(--brand-slate)]">{formatStatus(envelope.channel)}</td>
+                  <td className="px-3 py-3">
+                    <span className={statusBadgeClassName(envelope.status)}>{formatStatus(envelope.status)}</span>
+                    <p className="mt-2 max-w-[22rem] text-xs leading-5 text-[var(--brand-slate)]">
+                      {envelope.subject_preview || "No subject preview."}
+                    </p>
+                  </td>
+                  <td className="px-3 py-3 text-xs leading-5 text-[var(--brand-slate)]">
+                    <p className={policy.allowed === true ? "font-semibold text-emerald-700" : "font-semibold text-amber-700"}>
+                      {policy.allowed === true ? "Allowed preview" : "Blocked preview"}
+                    </p>
+                    <p>{String(policy.severity ?? "not checked")}</p>
+                    <p>{String(policy.reason ?? "No reason recorded.")}</p>
+                  </td>
+                  <td className="px-3 py-3 text-[var(--brand-slate)]">{formatStatus(envelope.launch_eligibility_status ?? "unknown")}</td>
+                  <td className="px-3 py-3 text-xs leading-5 text-[var(--brand-slate)]">
+                    <p>{envelope.template_id || "Missing template"}</p>
+                    <p>{envelope.template_version || "Missing version"}</p>
+                    <p className="break-all">{envelope.draft_fingerprint || "Missing fingerprint"}</p>
+                  </td>
+                </tr>
+              );
+            })}
+            {envelopeSet.envelopes.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-3 py-5 text-center text-[var(--brand-slate)]">
+                  No included or review-required target envelopes were prepared.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+
+      {envelopeSet.envelopes.some((envelope) => envelope.blocking_reasons_json.length > 0 || envelope.warnings_json.length > 0) ? (
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <ListBlock
+            title="Blocked reasons"
+            items={
+              envelopeSet.envelopes.flatMap((envelope) => envelope.blocking_reasons_json.map((reason) => `${envelope.dealer_name}: ${reason}`)).length > 0
+                ? envelopeSet.envelopes.flatMap((envelope) => envelope.blocking_reasons_json.map((reason) => `${envelope.dealer_name}: ${reason}`))
+                : ["No blocking reasons recorded."]
+            }
+          />
+          <ListBlock
+            title="Warnings"
+            items={
+              envelopeSet.envelopes.flatMap((envelope) => envelope.warnings_json.map((warning) => `${envelope.dealer_name}: ${warning}`)).length > 0
+                ? envelopeSet.envelopes.flatMap((envelope) => envelope.warnings_json.map((warning) => `${envelope.dealer_name}: ${warning}`))
+                : ["No warnings recorded."]
+            }
+          />
+        </div>
+      ) : null}
+
+      <div className="mt-4 rounded-lg border border-emerald-200 bg-white p-3 text-sm text-emerald-800">
         No-outbound proof:{" "}
         {sideEffects.all_zero === true ? "all tracked outbound deltas are zero" : "operator review required"}.
         {deltaEntries.length > 0 ? (
@@ -1642,7 +1846,14 @@ function formatStatus(status: string) {
 
 function statusBadgeClassName(status: string) {
   const base = "inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize";
-  if (status === "kickoff_plan_prepared" || status === "passed" || status === "approved_no_outreach_started" || status === "staged") {
+  if (
+    status === "kickoff_plan_prepared" ||
+    status === "passed" ||
+    status === "approved_no_outreach_started" ||
+    status === "approved" ||
+    status === "staged" ||
+    status === "prepared"
+  ) {
     return `${base} border-emerald-200 bg-emerald-50 text-emerald-700`;
   }
   if (status === "ready_for_operator_review" || status === "requested") {

@@ -37,6 +37,7 @@ const ALLOWED_POST_PROXY_PATHS = [
   // paths here without a separate policy-gated live-outreach implementation.
   /^admin\/autopilot-outreach-runs\/\d+\/dealer-target-set\/build$/,
   /^admin\/autopilot-dealer-target-sets\/\d+\/request-buyer-review$/,
+  /^admin\/autopilot-dealer-target-sets\/\d+\/target-envelopes\/prepare$/,
   /^admin\/autopilot-outreach-runs\/\d+\/cancel$/,
   /^admin\/autopilot-outreach-runs\/\d+\/expire$/,
   /^admin\/autopilot-outreach-runs\/\d+\/revalidate$/,
@@ -91,6 +92,8 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^admin\/autopilot-outreach-runs\/\d+\/execution-readiness$/,
   /^admin\/autopilot-outreach-runs\/\d+\/dealer-target-set$/,
   /^admin\/autopilot-dealer-target-sets\/\d+$/,
+  /^admin\/autopilot-dealer-target-sets\/\d+\/target-envelopes$/,
+  /^admin\/autopilot-target-envelope-sets\/\d+$/,
   /^admin\/product-events\/summary$/,
   /^admin\/voice\/calls$/,
   /^admin\/voice\/calls\/\d+$/,

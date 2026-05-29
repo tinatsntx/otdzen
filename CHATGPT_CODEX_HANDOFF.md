@@ -1335,3 +1335,35 @@ Requested acceptance:
     Conversation/Message/channel-side-effect row creation.
   - Diff-specific live-channel and billing searches found only negated safety
     copy and ordinary database query wording, not new delivery/billing code.
+
+## ChatGPT Pro instruction 26
+
+- Implement Autopilot Per-Target Outreach Envelope Preview v1.
+- Add durable envelope-set and envelope preview persistence after a dealer
+  target set is built and buyer-approved.
+- Require staged run alignment, execution readiness, buyer target-set approval,
+  and a prepared kickoff draft packet before previews can be created.
+- Build one preview envelope per included/review-required target, preserving
+  template metadata and draft fingerprint.
+- Run policy middleware and launch eligibility checks for every envelope.
+- Keep this strictly pre-execution: no dealer outreach, no conversations, no
+  messages, no email sends, no webforms, no SMS, no voice, no live chat, no
+  contact discovery, no billing, and no external analytics provider.
+- Update operator UI, docs, tests, and no-outbound guardrails.
+
+## Codex implementation notes 26
+
+- Created branch `codex/autopilot-target-envelopes` from live `main`.
+- Added `AutopilotTargetEnvelopeSet` and `AutopilotTargetEnvelope` model work
+  plus migration `b8d7e6f5a4c3_add_autopilot_target_envelopes.py`.
+- Added `services/orchestrator/autopilot_envelopes.py` for idempotent preview
+  building, policy checks, launch eligibility checks, and forbidden
+  side-effect delta proof.
+- Added strict Python and TypeScript response types, admin API endpoints, and
+  Next proxy allowlist entries.
+- Updated the operator Autopilot queue with a "Prepare target envelopes" action,
+  envelope status/counts/table, policy status, launch eligibility,
+  template/fingerprint metadata, and no-outbound proof.
+- Added `test_autopilot_target_envelopes.py` and extended
+  `test_autopilot_no_outbound_guardrails.py`.
+- Verification is pending for this implementation pass.

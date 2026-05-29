@@ -142,6 +142,17 @@ def test_autopilot_pre_outreach_chain_has_zero_forbidden_side_effects(monkeypatc
         )
         assert target_set_approve_response.json()["review_status"] == "approved"
 
+        envelope_response = await _assert_no_forbidden_outbound_delta(
+            session_factory,
+            label="prepare target envelope previews",
+            operation=lambda: client.post(
+                f"/api/admin/autopilot-dealer-target-sets/{target_set_id}/target-envelopes/prepare",
+                headers=_admin_headers(),
+            ),
+        )
+        assert envelope_response.json()["status"] == "prepared"
+        assert envelope_response.json()["side_effect_counts_json"]["all_zero"] is True
+
         revalidate_response = await _assert_no_forbidden_outbound_delta(
             session_factory,
             label="revalidate staged run",

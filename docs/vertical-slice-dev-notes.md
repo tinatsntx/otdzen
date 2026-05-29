@@ -459,6 +459,9 @@ Operator endpoints:
 - `GET /api/admin/autopilot-outreach-runs/{id}/dealer-target-set`
 - `GET /api/admin/autopilot-dealer-target-sets/{id}`
 - `POST /api/admin/autopilot-dealer-target-sets/{id}/request-buyer-review`
+- `POST /api/admin/autopilot-dealer-target-sets/{id}/target-envelopes/prepare`
+- `GET /api/admin/autopilot-dealer-target-sets/{id}/target-envelopes`
+- `GET /api/admin/autopilot-target-envelope-sets/{id}`
 
 The builder requires the run to be `staged`, not expired, and
 `ready_for_future_execution_review`. It excludes internal/test dealers,
@@ -501,13 +504,46 @@ policy-checked step. It does not send, submit, call, text, start live chat,
 start contact discovery, create conversations, create messages, or authorize
 money, credit, title, trade, deposit, contract, or signature actions.
 
+## Autopilot target envelope previews
+
+`services/orchestrator/autopilot_envelopes.py` prepares one preview envelope per
+`included` or `review_required` dealer target after the buyer approves the
+target-set review. It requires the target set to align with a staged,
+non-expired run, the activation, and the vehicle request; execution readiness
+must still be `ready_for_future_execution_review`; and the kickoff draft packet
+must still be prepared.
+
+The persisted `AutopilotTargetEnvelopeSet` has statuses `prepared`, `blocked`,
+and `missing_context`. Each `AutopilotTargetEnvelope` stores the dealer target,
+channel, subject/body/webform preview, template id/version, draft fingerprint,
+policy decision JSON, launch eligibility status, blockers, warnings, and
+metadata proving the row is preview-only. The builder is idempotent for the
+current target-set, staged-run, review-gate, and draft-fingerprint snapshot.
+
+Every envelope runs policy middleware before it can be marked `prepared`.
+Blocked policy or launch eligibility records a blocked preview instead of any
+delivery record. Preparation records
+`autopilot_target_envelope_set_prepared` /
+`autopilot.target_envelope_set_prepared` or
+`autopilot_target_envelope_set_blocked` /
+`autopilot.target_envelope_set_blocked`.
+
+The builder tracks before/after counts for `Conversation`, `Message`,
+`WebformAttempt`, `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
+`ContactDiscoveryAttempt`, `WebchatTranscript`, and `EmailDeliveryEvent`; all
+deltas must remain zero. It does not send email, submit webforms, send SMS,
+place voice calls, start live chat, start contact discovery, bootstrap
+conversations, create messages, create outbound channel records, bill, or send
+external analytics events.
+
 ## Autopilot pre-outreach safety boundary
 
 Autopilot can currently record buyer intent, prepare an operator-reviewed plan,
 prepare a policy-checked kickoff draft packet, request and record buyer
 authorization, run a final preflight, stage an outreach run for review, and
 cancel, expire, revalidate, build a dealer target set for that staged run, or
-record buyer review of that target set. These actions are all
+record buyer review of that target set, and prepare per-target envelope
+previews. These actions are all
 pre-outreach. They are not dealer contact.
 
 The no-outbound endpoints are:
@@ -528,6 +564,9 @@ The no-outbound endpoints are:
 - `GET /api/admin/autopilot-outreach-runs/{id}/dealer-target-set`
 - `GET /api/admin/autopilot-dealer-target-sets/{id}`
 - `POST /api/admin/autopilot-dealer-target-sets/{id}/request-buyer-review`
+- `POST /api/admin/autopilot-dealer-target-sets/{id}/target-envelopes/prepare`
+- `GET /api/admin/autopilot-dealer-target-sets/{id}/target-envelopes`
+- `GET /api/admin/autopilot-target-envelope-sets/{id}`
 - `GET /api/vehicle-requests/{id}/autopilot-target-set-review`
 - `POST /api/vehicle-requests/{id}/autopilot-target-set-review/approve`
 - `POST /api/vehicle-requests/{id}/autopilot-target-set-review/reject`

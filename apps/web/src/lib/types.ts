@@ -710,6 +710,50 @@ export interface AutopilotDealerTargetSetReviewRecord {
   decided_at: string | null;
 }
 
+export interface AutopilotTargetEnvelopeRecord {
+  id: number;
+  envelope_set_id: number;
+  target_id: number;
+  dealer_id: number | null;
+  dealer_name: string;
+  channel: string;
+  status: string;
+  subject_preview: string | null;
+  body_preview: string | null;
+  webform_preview: string | null;
+  template_id: string | null;
+  template_version: string | null;
+  draft_fingerprint: string | null;
+  policy_decision_json: Record<string, unknown>;
+  launch_eligibility_status: string | null;
+  blocking_reasons_json: string[];
+  warnings_json: string[];
+  metadata_json: Record<string, unknown>;
+  created_at: string | null;
+}
+
+export interface AutopilotTargetEnvelopeSetRecord {
+  id: number;
+  buyer_id: number;
+  vehicle_request_id: number;
+  activation_request_id: number;
+  outreach_run_id: number;
+  target_set_id: number;
+  target_review_gate_id: number | null;
+  status: string;
+  idempotency_key: string;
+  envelope_count: number;
+  prepared_count: number;
+  blocked_count: number;
+  missing_context_count: number;
+  side_effect_counts_json: Record<string, unknown>;
+  forbidden_side_effects_confirmed: boolean;
+  created_by_operator_id: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+  envelopes: AutopilotTargetEnvelopeRecord[];
+}
+
 export interface AutopilotExecutionReadinessChecklistItemRecord {
   key: string;
   label: string;

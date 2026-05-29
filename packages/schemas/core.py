@@ -797,6 +797,50 @@ class AutopilotDealerTargetSetReviewOut(BaseModel):
     decided_at: datetime | None = None
 
 
+class AutopilotTargetEnvelopeOut(BaseModel):
+    id: int
+    envelope_set_id: int
+    target_id: int
+    dealer_id: int | None = None
+    dealer_name: str
+    channel: str
+    status: str
+    subject_preview: str | None = None
+    body_preview: str | None = None
+    webform_preview: str | None = None
+    template_id: str | None = None
+    template_version: str | None = None
+    draft_fingerprint: str | None = None
+    policy_decision_json: Dict[str, Any] = Field(default_factory=dict)
+    launch_eligibility_status: str | None = None
+    blocking_reasons_json: list[str] = Field(default_factory=list)
+    warnings_json: list[str] = Field(default_factory=list)
+    metadata_json: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime | None = None
+
+
+class AutopilotTargetEnvelopeSetOut(BaseModel):
+    id: int
+    buyer_id: int
+    vehicle_request_id: int
+    activation_request_id: int
+    outreach_run_id: int
+    target_set_id: int
+    target_review_gate_id: int | None = None
+    status: str
+    idempotency_key: str
+    envelope_count: int = 0
+    prepared_count: int = 0
+    blocked_count: int = 0
+    missing_context_count: int = 0
+    side_effect_counts_json: Dict[str, Any] = Field(default_factory=dict)
+    forbidden_side_effects_confirmed: bool = False
+    created_by_operator_id: int | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    envelopes: list[AutopilotTargetEnvelopeOut] = Field(default_factory=list)
+
+
 class AutopilotLaunchEligibilityRuleOut(BaseModel):
     id: int
     state_code: str
