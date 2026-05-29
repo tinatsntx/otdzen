@@ -427,6 +427,36 @@ buyer authorization, policy middleware, audit/product events, channel health,
 provider safety controls, idempotency, and new tests. It must not be exposed by
 adding proxy allowlist paths or operator labels alone.
 
+### Autopilot launch eligibility matrix
+
+`AutopilotLaunchEligibilityRule` stores operator-managed readiness rules by
+state, channel, disclosure version, status, source, active flag, and effective
+dates. Current statuses are `eligible`, `review_required`, `blocked`, and
+`unknown`. Unknown or missing rules never pass as eligible.
+
+The current no-outbound Autopilot workflow evaluates the
+`email_draft_review` channel with disclosure `email-v1`. This lets the final
+preflight and staged-run revalidation prove the staged review path is eligible
+without treating live email, webform, SMS, voice, live chat, or contact
+discovery as approved. Live channels can be listed in the matrix as
+`review_required` or `blocked`, but no live outreach route exists in this pass.
+
+Operator endpoints:
+
+- `GET /api/admin/autopilot-launch-eligibility`
+- `POST /api/admin/autopilot-launch-eligibility/evaluate`
+
+The evaluator returns a machine-readable decision with status, allowed flag,
+state, channel, disclosure version, reason, matched rule id, operator message,
+buyer-safe message, and timestamp. Final preflight and staged-run revalidation
+store that decision in their snapshots and block when it is not allowed.
+
+Seed data includes Texas rules for `email_draft_review`, `email`, `webform`,
+`sms`, and `voice`. Seeded live-channel rules are review-required; they do not
+enable production dealer email, webform submit, SMS send, voice call, live chat,
+contact discovery, conversation bootstrap, `Message` creation, or outbound
+channel record creation.
+
 ## Seed data
 
 Development seed data is safe to rerun and includes multiple buyers, OIDC identities, vehicle requests, dealers, quotes, suspicious/low-confidence fee lines, conversations/messages, pending/approved/rejected approval gates, artifacts, closing audits with drift items, delivery events, and audit events.

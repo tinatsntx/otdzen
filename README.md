@@ -212,6 +212,25 @@ pre-outreach chain and asserts zero forbidden table deltas after each operation.
 Future live outreach needs a separate policy-gated implementation; proxy
 allowlists or operator labels alone are not enough to make a live channel safe.
 
+### Autopilot launch eligibility matrix
+
+Autopilot launch eligibility rules are stored in
+`autopilot_launch_eligibility_rules` and evaluated before final preflight can
+pass or a staged run can be revalidated. The current no-outbound workflow checks
+`email_draft_review` plus disclosure `email-v1`; live channels such as email,
+webform, SMS, voice, live chat, and contact discovery remain review-required or
+blocked unless a later policy-gated live implementation is built.
+
+Operator endpoints:
+
+- `GET /api/admin/autopilot-launch-eligibility`
+- `POST /api/admin/autopilot-launch-eligibility/evaluate`
+
+Unknown or missing rules never pass as eligible. The matrix adds visibility and
+readiness checks only; it does not create conversations, messages, webform
+attempts, SMS bridge state, masked numbers, voice attempts, contact discovery,
+webchat transcripts, email delivery events, billing, checkout, or payments.
+
 ## Launch pricing
 
 Pricing v0 uses founding one-time packages instead of subscription-first copy. The

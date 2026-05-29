@@ -629,6 +629,37 @@ export interface AutopilotOutreachRunLifecycleRecord {
   result: Record<string, unknown>;
 }
 
+export interface AutopilotLaunchEligibilityRuleRecord {
+  id: number;
+  state_code: string;
+  channel: string;
+  status: string;
+  disclosure_version: string | null;
+  reason: string | null;
+  source: string | null;
+  active: boolean;
+  effective_from: string | null;
+  effective_to: string | null;
+  metadata_json: Record<string, unknown>;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AutopilotLaunchEligibilityDecisionRecord {
+  status: string;
+  allowed: boolean;
+  state_code: string | null;
+  channel: string | null;
+  disclosure_version: string | null;
+  reason: string;
+  matched_rule_id: number | null;
+  matched_rule_count: number;
+  operator_message: string;
+  buyer_safe_message: string;
+  source: string | null;
+  evaluated_at: string;
+}
+
 export interface AutomationRecoveryActionRecord {
   id: number;
   idempotency_key: string;

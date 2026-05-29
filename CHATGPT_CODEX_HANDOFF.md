@@ -896,3 +896,81 @@ Requested acceptance:
     live-execution labels, no new forbidden outbound model constructors appear
     in the diff, and no checkout/Stripe/billing-provider code appears in the
     diff.
+
+## ChatGPT Pro instruction 20
+
+Goal: implement Autopilot Launch Eligibility Matrix v1.
+
+Requested acceptance:
+
+- Add durable `AutopilotLaunchEligibilityRule` persistence and migration.
+- Add a launch eligibility evaluator for state, channel, and disclosure version.
+- Unknown or missing rules must not pass as eligible.
+- Add protected operator endpoints:
+  `GET /api/admin/autopilot-launch-eligibility` and
+  `POST /api/admin/autopilot-launch-eligibility/evaluate`.
+- Integrate launch eligibility into final preflight and staged-run
+  revalidation.
+- Show launch eligibility status, reason, channel, disclosure version, and
+  matched rule visibility in the operator UI.
+- Add ProductEvents and AuditEvents for launch eligibility evaluated/blocked.
+- Add safe seed/dev rules for Texas `email_draft_review`, `email`, `webform`,
+  `sms`, and `voice`.
+- Do not create conversations, messages, webforms, SMS bridge state, masked
+  numbers, voice attempts, contact discovery, webchat transcripts, email
+  delivery events, live outreach endpoints, billing, external analytics,
+  OIDC changes, quote-audit rebuilds, or channel runtime behavior changes.
+
+## Codex implementation notes 20
+
+- Created branch `codex/autopilot-launch-eligibility` from merged `main`.
+- Added `AutopilotLaunchEligibilityRule` model and Alembic migration
+  `8a6d1e2f3c4b_add_autopilot_launch_eligibility_rules.py`.
+- Added `services/policy/launch_eligibility.py` with deterministic state,
+  channel, disclosure-version, active/effective-date, and newest-rule
+  evaluation.
+- Added strict Pydantic schemas and TypeScript types for rules, evaluation
+  requests, and decisions.
+- Added protected operator list/evaluate endpoints and Next proxy allowlist
+  entries.
+- Integrated `email_draft_review` + `email-v1` launch eligibility into final
+  preflight and staged-run revalidation. The check blocks when status is
+  `review_required`, `blocked`, or `unknown`.
+- Stored launch eligibility decisions in preflight snapshots, staged-run dealer
+  channel plans, and revalidation result snapshots.
+- Added launch eligibility ProductEvents/AuditEvents. ProductEvent failures
+  remain non-blocking through the existing analytics helper; audit writes are
+  isolated in a nested transaction so the primary operator flow can continue.
+- Added seed/dev rules and idempotent seed behavior.
+- Updated `/app/admin/autopilot` to show active launch eligibility rules and
+  per-preflight/run launch eligibility decisions without adding live outreach
+  controls.
+- Added `test_autopilot_launch_eligibility.py` covering eligible,
+  review-required, blocked, unknown, malformed/missing state/disclosure,
+  inactive/expired/multiple rules, operator protection, endpoint evaluation,
+  final preflight integration, staged-run revalidation integration, events, and
+  zero forbidden side effects.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m compileall services/policy/launch_eligibility.py services/api/main.py packages/db/models.py packages/schemas/core.py test_autopilot_launch_eligibility.py`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe -m alembic heads` -> single head `8a6d1e2f3c4b`
+  - `.\.venv\Scripts\python.exe seed_db.py` twice, both clean
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_launch_eligibility.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_final_preflight.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_outreach_lifecycle.py` -> `6 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_no_outbound_guardrails.py` -> `3 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_outreach_staging.py` -> `4 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `339 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - Targeted launch eligibility search found the new model, service, endpoints,
+    UI, docs, migration, and tests.
+  - Diff-specific forbidden-constructor search found no new
+    Conversation/Message/channel-side-effect row creation.
+  - Diff-specific live-channel search found no new send/submit/call/SMS/voice/
+    webform/live-execution behavior.
+  - Diff-specific billing search found only non-goal documentation text and no
+    checkout/Stripe/billing-provider implementation.

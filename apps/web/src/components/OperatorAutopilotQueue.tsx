@@ -8,6 +8,7 @@ import type {
   AutopilotActivationListItemRecord,
   AutopilotActivationRecord,
   AutopilotKickoffDraftPacketRecord,
+  AutopilotLaunchEligibilityRuleRecord,
   AutopilotKickoffPlanRecord,
   AutopilotOutreachRunLifecycleRecord,
   AutopilotOutreachRunRecord,
@@ -18,6 +19,7 @@ import type {
 
 type OperatorAutopilotQueueProps = {
   initialActivations: AutopilotActivationListItemRecord[];
+  initialLaunchEligibilityRules: AutopilotLaunchEligibilityRuleRecord[];
 };
 
 type BusyState =
@@ -42,7 +44,7 @@ const statusOptions = [
   { value: "cancelled", label: "Cancelled" },
 ];
 
-export default function OperatorAutopilotQueue({ initialActivations }: OperatorAutopilotQueueProps) {
+export default function OperatorAutopilotQueue({ initialActivations, initialLaunchEligibilityRules }: OperatorAutopilotQueueProps) {
   const [activations, setActivations] = useState(initialActivations);
   const [selectedId, setSelectedId] = useState(initialActivations[0]?.id ?? null);
   const [selectedDetail, setSelectedDetail] = useState<AutopilotActivationRecord | null>(null);
@@ -410,6 +412,7 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
           <div className="mt-5 space-y-4">
             <SummaryGrid detail={detail} fallback={selectedListItem} />
             <ReadinessSnapshot snapshot={readinessSnapshot} />
+            <LaunchEligibilityRulesPanel rules={initialLaunchEligibilityRules} />
             <PlanPanel plan={kickoffPlan} />
             <DraftPacketPanel packet={draftPacket} />
             <AuthorizationPanel authorization={authorization} draftPacket={draftPacket} />
@@ -434,6 +437,73 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
         )}
       </div>
     </section>
+  );
+}
+
+function LaunchEligibilityRulesPanel({ rules }: { rules: AutopilotLaunchEligibilityRuleRecord[] }) {
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-white p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-[var(--brand-navy)]">Launch eligibility matrix</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
+            Operator-only readiness rules for state, channel, and disclosure checks. This is an eligibility check only;
+            no outbound action is performed.
+          </p>
+        </div>
+        <span className="rounded-full bg-cyan-50 px-3 py-1 text-xs font-semibold text-cyan-900">
+          {rules.length} active {rules.length === 1 ? "rule" : "rules"}
+        </span>
+      </div>
+      <div className="mt-3 grid gap-2 md:grid-cols-2">
+        {rules.map((rule) => (
+          <div key={rule.id} className="rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-3 text-sm">
+            <div className="flex items-start justify-between gap-3">
+              <p className="font-semibold text-[var(--brand-navy)]">
+                {rule.state_code} · {formatStatus(rule.channel)}
+              </p>
+              <span className={statusBadgeClassName(rule.status)}>{formatStatus(rule.status)}</span>
+            </div>
+            <p className="mt-1 text-[var(--brand-slate)]">{rule.reason || "No reason recorded."}</p>
+            <p className="mt-2 text-xs text-[var(--brand-slate)]">
+              Disclosure {rule.disclosure_version || "not set"} · Source {rule.source || "unknown"}
+            </p>
+          </div>
+        ))}
+        {rules.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-3 text-sm text-[var(--brand-slate)]">
+            No active launch eligibility rules were returned. Unknown eligibility does not pass as eligible.
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function LaunchEligibilityDecisionPanel({ decision }: { decision: Record<string, unknown> }) {
+  if (Object.keys(decision).length === 0) {
+    return null;
+  }
+  const status = String(decision.status ?? "unknown");
+  const allowed = decision.allowed === true;
+  return (
+    <div className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-cyan-950">Launch eligibility check only</p>
+          <p className="mt-1 text-sm leading-6 text-cyan-900">
+            {String(decision.operator_message ?? decision.reason ?? "Operator review is required before any future live execution.")}
+          </p>
+        </div>
+        <span className={statusBadgeClassName(status)}>{allowed ? "Eligible for staged review" : formatStatus(status)}</span>
+      </div>
+      <div className="mt-3 grid gap-2 md:grid-cols-4">
+        <Metric label="State" value={String(decision.state_code ?? "unknown")} />
+        <Metric label="Channel" value={formatStatus(String(decision.channel ?? "unknown"))} />
+        <Metric label="Disclosure" value={String(decision.disclosure_version ?? "missing")} />
+        <Metric label="Matched rule" value={decision.matched_rule_id ? `#${String(decision.matched_rule_id)}` : "None"} />
+      </div>
+    </div>
   );
 }
 
@@ -476,6 +546,7 @@ function OutreachRunPanel({
   const lastLifecycleAction = asRecord(dealerPlan.last_lifecycle_action);
   const lastRevalidation = asRecord(dealerPlan.last_revalidation);
   const revalidationChecks = asRecord(lastRevalidation.checks);
+  const launchEligibility = asRecord(lastRevalidation.launch_eligibility ?? dealerPlan.launch_eligibility);
   const revalidationBlockedReasons = asStringArray(lastRevalidation.blocked_reasons);
   const lifecycleSideEffects = asRecord(lastRevalidation.side_effect_counts ?? lastLifecycleAction.side_effect_counts);
   const lifecycleDelta = asRecord(lifecycleSideEffects.delta);
@@ -514,6 +585,7 @@ function OutreachRunPanel({
         <Metric label="Live outreach" value={dealerPlan.execution_enabled === true ? "Review required" : "No"} />
         <Metric label="Expires" value={run.expires_at ? "See timestamp below" : "Not set"} />
       </div>
+      <LaunchEligibilityDecisionPanel decision={launchEligibility} />
       {run.expires_at ? (
         <p className="mt-2 text-sm text-[var(--brand-slate)]">
           Expires <LocalTimestamp value={run.expires_at} />
@@ -684,6 +756,7 @@ function PreflightReportPanel({ report }: { report: AutopilotPreflightReportReco
   const sideEffects = asRecord(report.side_effect_counts_json);
   const sideEffectDelta = asRecord(sideEffects.delta);
   const policyDecision = asRecord(report.policy_decision_json);
+  const launchEligibility = asRecord(report.readiness_snapshot_json.launch_eligibility);
   const blockedReasons = report.blocked_reasons_json;
   const warnings = report.warnings_json;
   const deltaEntries = Object.entries(sideEffectDelta);
@@ -711,6 +784,7 @@ function PreflightReportPanel({ report }: { report: AutopilotPreflightReportReco
         <Metric label="Policy" value={policyDecision.allowed === true ? "Allowed" : String(policyDecision.reason ?? "Blocked")} />
         <Metric label="Side effects" value={report.forbidden_side_effects_confirmed ? "Zero changes" : "Review required"} />
       </div>
+      <LaunchEligibilityDecisionPanel decision={launchEligibility} />
 
       <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-3">
         <p className="text-sm font-semibold text-[var(--brand-navy)]">Checklist</p>

@@ -261,6 +261,24 @@ class AutopilotOutreachRun(Base):
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
+class AutopilotLaunchEligibilityRule(Base):
+    __tablename__ = "autopilot_launch_eligibility_rules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    state_code = Column(String, nullable=False, index=True)
+    channel = Column(String, nullable=False, index=True)
+    status = Column(String, nullable=False, default="unknown", index=True)
+    disclosure_version = Column(String, nullable=True, index=True)
+    reason = Column(Text, nullable=True)
+    source = Column(String, nullable=True)
+    active = Column(Boolean, default=True, index=True)
+    effective_from = Column(DateTime, default=utc_now, index=True)
+    effective_to = Column(DateTime, nullable=True, index=True)
+    metadata_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
 class WebformRecipe(Base):
     __tablename__ = "webform_recipes"
     id = Column(Integer, primary_key=True, index=True)

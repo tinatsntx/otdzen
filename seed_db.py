@@ -24,6 +24,7 @@ from packages.db.models import (
     Artifact,
     AuditEvent,
     AutopilotActivationRequest,
+    AutopilotLaunchEligibilityRule,
     AuthIdentity,
     Conversation,
     Dealer,
@@ -39,6 +40,71 @@ from packages.db.models import (
     ClosingDriftItem,
 )
 from services.ingest.artifacts import prepare_artifact
+
+
+DEFAULT_AUTOPILOT_LAUNCH_ELIGIBILITY_RULES = [
+    {
+        "id": 1,
+        "state_code": "TX",
+        "channel": "email_draft_review",
+        "status": "eligible",
+        "disclosure_version": "email-v1",
+        "reason": "Email draft review is eligible for staged operator review in Texas.",
+        "source": "seed",
+    },
+    {
+        "id": 2,
+        "state_code": "TX",
+        "channel": "email",
+        "status": "review_required",
+        "disclosure_version": "email-v1",
+        "reason": "Live email outreach requires a later policy-gated launch implementation and operator review.",
+        "source": "seed",
+    },
+    {
+        "id": 3,
+        "state_code": "TX",
+        "channel": "webform",
+        "status": "review_required",
+        "disclosure_version": "webform-v1",
+        "reason": "Webform submission is not part of the current no-outbound Autopilot stage.",
+        "source": "seed",
+    },
+    {
+        "id": 4,
+        "state_code": "TX",
+        "channel": "sms",
+        "status": "review_required",
+        "disclosure_version": "sms-v1",
+        "reason": "SMS outreach requires opt-in evidence and a later policy-gated launch implementation.",
+        "source": "seed",
+    },
+    {
+        "id": 5,
+        "state_code": "TX",
+        "channel": "voice",
+        "status": "review_required",
+        "disclosure_version": "voice-v1",
+        "reason": "Voice is not eligible for autonomous Autopilot outreach.",
+        "source": "seed",
+    },
+]
+
+
+async def seed_autopilot_launch_eligibility_rules(db) -> None:
+    now = utc_now()
+    for values in DEFAULT_AUTOPILOT_LAUNCH_ELIGIBILITY_RULES:
+        existing = await db.get(AutopilotLaunchEligibilityRule, values["id"])
+        if existing is not None:
+            continue
+        db.add(
+            AutopilotLaunchEligibilityRule(
+                **values,
+                active=True,
+                effective_from=now,
+                metadata_json={"seed": True, "no_outbound": True},
+            )
+        )
 
 
 async def seed_closing_audit_data(db) -> None:
@@ -306,6 +372,7 @@ async def seed_data() -> None:
                         requested_by_buyer_id=1,
                     )
                 )
+            await seed_autopilot_launch_eligibility_rules(db)
             await seed_closing_audit_data(db)
             await db.commit()
             return
@@ -920,6 +987,7 @@ async def seed_data() -> None:
             )
         )
 
+        await seed_autopilot_launch_eligibility_rules(db)
         await seed_closing_audit_data(db)
         await db.commit()
 

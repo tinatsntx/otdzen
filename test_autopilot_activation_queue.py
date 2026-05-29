@@ -10,6 +10,7 @@ from packages.db.database import Base, get_db
 from packages.db.models import (
     AuditEvent,
     AutopilotActivationRequest,
+    AutopilotLaunchEligibilityRule,
     Buyer,
     ContactDiscoveryAttempt,
     Conversation,
@@ -113,6 +114,30 @@ async def _seed_ready_context(session) -> None:
         ]
     )
     await session.flush()
+    session.add_all(
+        [
+            AutopilotLaunchEligibilityRule(
+                id=1,
+                state_code="TX",
+                channel="email_draft_review",
+                status="eligible",
+                disclosure_version="email-v1",
+                reason="Email draft review is eligible for staged operator review in Texas.",
+                source="test",
+                active=True,
+            ),
+            AutopilotLaunchEligibilityRule(
+                id=2,
+                state_code="TX",
+                channel="email",
+                status="review_required",
+                disclosure_version="email-v1",
+                reason="Live email requires later launch review.",
+                source="test",
+                active=True,
+            ),
+        ]
+    )
     session.add_all(
         [
             Quote(

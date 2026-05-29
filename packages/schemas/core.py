@@ -703,6 +703,45 @@ class AutopilotOutreachRunLifecycleOut(BaseModel):
     result: Dict[str, Any] = Field(default_factory=dict)
 
 
+class AutopilotLaunchEligibilityRuleOut(BaseModel):
+    id: int
+    state_code: str
+    channel: str
+    status: str
+    disclosure_version: str | None = None
+    reason: str | None = None
+    source: str | None = None
+    active: bool = True
+    effective_from: datetime | None = None
+    effective_to: datetime | None = None
+    metadata_json: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class AutopilotLaunchEligibilityEvaluateRequest(BaseModel):
+    state_code: str | None = Field(default=None, max_length=32)
+    channel: str | None = Field(default=None, max_length=64)
+    disclosure_version: str | None = Field(default=None, max_length=128)
+    vehicle_request_id: int | None = None
+    outreach_run_id: int | None = None
+
+
+class AutopilotLaunchEligibilityDecisionOut(BaseModel):
+    status: str
+    allowed: bool
+    state_code: str | None = None
+    channel: str | None = None
+    disclosure_version: str | None = None
+    reason: str
+    matched_rule_id: int | None = None
+    matched_rule_count: int = 0
+    operator_message: str
+    buyer_safe_message: str
+    source: str | None = None
+    evaluated_at: datetime
+
+
 class FeeLineOut(BaseModel):
     type: FeeLineType
     label: str
