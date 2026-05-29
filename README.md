@@ -335,6 +335,17 @@ deltas. The evaluator reuses the execution-provider contract and asserts
 provider status, report status, readiness status, blocking reasons, zero
 external calls, and zero outbound records.
 
+The API-chain-backed evaluator in
+`services/evaluation/autopilot_api_noop_simulation.py` runs the protected
+buyer/operator endpoints through a local test client and in-memory database. It
+covers readiness, activation, kickoff plan/draft, buyer authorizations, final
+preflight, staging, target sets, envelope previews, final outreach readiness,
+provider validation, and no-op execution while checking forbidden outbound table
+deltas after every API call. Scenarios cover the happy path, missing buyer
+authorization, missing target-envelope approval, blocked launch eligibility, and
+unknown provider validation. The evaluator remains no-op only and does not call
+external providers or create outbound records.
+
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent, prepare a plan, prepare a policy-checked
@@ -468,6 +479,12 @@ Autopilot no-op simulation evaluation:
 
 ```bash
 .\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
+```
+
+Autopilot API-chain no-op simulation evaluation:
+
+```bash
+.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation
 ```
 
 ## Product analytics event ledger

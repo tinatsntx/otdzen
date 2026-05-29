@@ -659,6 +659,36 @@ Run it with:
 .\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
 ```
 
+The API-chain evaluator in
+`services/evaluation/autopilot_api_noop_simulation.py` complements the golden
+fixture harness by exercising the real protected FastAPI endpoints through a
+local test client and isolated in-memory database. It covers readiness,
+activation, kickoff plan/draft, buyer authorization, final preflight, staging,
+dealer target sets, buyer target-set review, target envelope previews, buyer
+target-envelope review, final outreach readiness, provider validation, and
+no-op execution.
+
+Built-in scenarios cover:
+
+- full happy path through completed no-op execution
+- missing buyer authorization blocking final preflight/staging
+- missing target-envelope approval blocking final readiness and no-op execution
+- blocked launch eligibility before staging can become actionable
+- unknown provider validation returning blocked with no external call
+
+Every API call records forbidden outbound/channel table counts before and after
+the request. The evaluator fails if any `Conversation`, `Message`,
+`WebformAttempt`, `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
+`ContactDiscoveryAttempt`, `WebchatTranscript`, or `EmailDeliveryEvent` row is
+created, or if any API payload reports an external provider call or outbound
+record creation.
+
+Run it with:
+
+```bash
+.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation
+```
+
 The operator UI labels this as "No-op rehearsal only - no dealer contacted" and
 shows per-target simulated results plus zero-delta proof. It does not expose a
 live launch control. The rehearsal does not send email, submit webforms, send

@@ -2047,3 +2047,63 @@ Known limitations:
 - No live execution provider is registered or selectable.
 - Future live outreach still requires separate policy-gated implementation,
   deployment review, and tests.
+
+## ChatGPT Pro instruction 33
+
+ChatGPT Pro requested API-chain-backed Autopilot No-Op Simulation Runner v1 as
+the next single highest-value implementation step.
+
+Scope:
+
+- Exercise the real protected buyer/operator endpoints end-to-end with a local
+  API/test-client runner.
+- Cover readiness, activation, kickoff plan/draft, authorizations, final
+  preflight, staging, dealer target sets, target envelopes, final outreach
+  readiness, provider validation, and no-op execution.
+- Keep the runner deterministic, no-op only, and zero-outbound.
+- Add tests, docs, and safety verification.
+- Do not add live providers, send email, submit webforms, send SMS, place voice
+  calls, start live chat, start contact discovery, create conversations/messages,
+  bill, checkout, process payments, or make external provider calls.
+
+## Codex implementation notes 33
+
+- Created branch `codex/autonomous-chatgpt-loop-api-noop-simulation` from
+  merged `main`.
+- Added `services/evaluation/autopilot_api_noop_simulation.py` with strict
+  Pydantic report schemas, a CLI, and an isolated in-memory FastAPI/TestClient
+  evaluator.
+- The evaluator runs built-in scenarios:
+  - happy path through completed no-op execution
+  - missing buyer authorization
+  - missing target-envelope review
+  - blocked launch eligibility
+  - unknown provider validation
+- Each API call records forbidden outbound/channel table counts before and after
+  the call and fails if any forbidden delta appears.
+- The scenario report fails if an API payload reports `external_provider_called`
+  or outbound record creation.
+- Added `test_autopilot_api_noop_simulation.py` covering the scenario set,
+  chain coverage, zero-outbound proof, expected blocking outcomes, unknown
+  provider blocking, and CLI output.
+- Updated README and `docs/vertical-slice-dev-notes.md` with the new evaluator
+  command and safety scope.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall services\evaluation\autopilot_api_noop_simulation.py test_autopilot_api_noop_simulation.py`
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_api_noop_simulation.py` -> `4 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_api_noop_simulation.py test_autopilot_noop_execution.py test_autopilot_no_outbound_guardrails.py test_autopilot_final_outreach_readiness.py` -> `20 passed`
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `409 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- Safety scans confirmed the new API-chain evaluator/test code does not
+  instantiate forbidden outbound/channel models, call external providers, send
+  email, submit webforms, send SMS, place voice calls, create checkout/payment
+  paths, or create outbound records.
