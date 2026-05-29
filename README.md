@@ -131,6 +131,7 @@ The API routes are:
 - `POST /api/vehicle-requests/:id/autopilot-authorization/reject`
 - `GET /api/admin/autopilot-activations`
 - `GET /api/admin/autopilot-activations/:id`
+- `GET /api/admin/autopilot-activations/:id/evidence-pack`
 - `POST /api/admin/autopilot-activations/:id/prepare-kickoff-plan`
 - `POST /api/admin/autopilot-activations/:id/prepare-kickoff-draft`
 - `POST /api/admin/autopilot-activations/:id/request-buyer-authorization`
@@ -139,6 +140,7 @@ The API routes are:
 - `POST /api/admin/autopilot-activations/:id/stage-outreach-run`
 - `GET /api/admin/autopilot-outreach-runs`
 - `GET /api/admin/autopilot-outreach-runs/:id`
+- `GET /api/admin/autopilot-outreach-runs/:id/evidence-pack`
 - `POST /api/admin/autopilot-outreach-runs/:id/cancel`
 - `POST /api/admin/autopilot-outreach-runs/:id/expire`
 - `POST /api/admin/autopilot-outreach-runs/:id/revalidate`
@@ -230,6 +232,24 @@ Unknown or missing rules never pass as eligible. The matrix adds visibility and
 readiness checks only; it does not create conversations, messages, webform
 attempts, SMS bridge state, masked numbers, voice attempts, contact discovery,
 webchat transcripts, email delivery events, billing, checkout, or payments.
+
+### Autopilot compliance evidence pack
+
+Operators can view a read-only Autopilot compliance evidence pack from
+`/app/admin/autopilot`. The pack summarizes the activation chain, readiness
+snapshot, kickoff plan, kickoff draft summary, buyer authorization, final
+preflight, staged run, launch eligibility, no-outbound proof, and related
+audit/product event summaries. Missing stages are returned as
+`status: missing` with `reason: not_available_yet` instead of failing the
+whole pack.
+
+Evidence packs redact raw payloads, full contact details, document/upload
+content, message bodies, transcripts, tokens, secrets, passwords, SSNs, and
+large unsafe strings. Viewing a pack may record privacy-safe
+`autopilot.evidence_pack_viewed` and `autopilot_evidence_pack_viewed` events,
+but it does not start dealer outreach or create `Conversation`, `Message`,
+`WebformAttempt`, `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
+`ContactDiscoveryAttempt`, `WebchatTranscript`, or `EmailDeliveryEvent` rows.
 
 ## Launch pricing
 

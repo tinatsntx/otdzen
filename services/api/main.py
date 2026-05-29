@@ -87,6 +87,7 @@ from packages.schemas.core import (
     AutopilotActivationSummaryOut,
     AutopilotActivationStatusOut,
     AutopilotAuthorizationOut,
+    AutopilotEvidencePackOut,
     AutopilotLaunchEligibilityDecisionOut,
     AutopilotLaunchEligibilityEvaluateRequest,
     AutopilotLaunchEligibilityRuleOut,
@@ -323,6 +324,7 @@ from services.messaging.webchat_discovery.models import (
 )
 from services.messaging.webforms import build_webform_submission_payload, execute_webform_recipe
 from services.closing.audit import audit_closing_terms, closing_audit_from_payload
+from services.orchestrator.autopilot_evidence import build_autopilot_evidence_pack
 from services.orchestrator.autopilot_readiness import AutopilotReadinessSignals, evaluate_autopilot_readiness
 from services.orchestrator.counter import evaluate_quote_and_draft_counter
 from services.orchestrator.sourcing import (
@@ -11503,6 +11505,76 @@ async def get_admin_autopilot_activation(
     return await serialize_autopilot_activation(db, activation)
 
 
+async def record_autopilot_evidence_pack_viewed(
+    db: AsyncSession,
+    request: Request,
+    *,
+    operator_email: str,
+    activation: AutopilotActivationRequest,
+    evidence_pack: dict[str, Any],
+    entity_type: str,
+    entity_id: str | int,
+) -> None:
+    payload = {
+        "buyer_id": activation.buyer_id,
+        "vehicle_request_id": activation.vehicle_request_id,
+        "activation_request_id": activation.id,
+        "staged_run_id": evidence_pack.get("staged_run_id"),
+        "evidence_pack_id": evidence_pack.get("evidence_pack_id"),
+        "outreach_triggered": False,
+        "outbound_records_created": False,
+    }
+    try:
+        async with db.begin_nested():
+            await record_audit_event(
+                db,
+                actor_type="operator",
+                actor_id=operator_email,
+                event_type="autopilot.evidence_pack_viewed",
+                entity_type=entity_type,
+                entity_id=str(entity_id),
+                payload=payload,
+            )
+    except Exception:
+        logger.exception("Autopilot evidence pack audit event write failed")
+    await record_product_event(
+        db,
+        event_name="autopilot_evidence_pack_viewed",
+        actor_type="operator",
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=activation.vehicle_request_id,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        source="operator_autopilot_queue",
+        route=request.url.path,
+        properties=payload,
+    )
+
+
+@app.get("/api/admin/autopilot-activations/{activation_id}/evidence-pack", response_model=AutopilotEvidencePackOut)
+async def get_admin_autopilot_activation_evidence_pack(
+    activation_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotEvidencePackOut:
+    operator_email, _, _ = require_operator(request)
+    activation = await db.get(AutopilotActivationRequest, activation_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    pack = await build_autopilot_evidence_pack(db, activation=activation)
+    await record_autopilot_evidence_pack_viewed(
+        db,
+        request,
+        operator_email=operator_email,
+        activation=activation,
+        evidence_pack=pack,
+        entity_type="autopilot_activation_request",
+        entity_id=activation.id,
+    )
+    await db.commit()
+    return AutopilotEvidencePackOut.model_validate(pack)
+
+
 @app.post("/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-plan", response_model=AutopilotKickoffPlanOut)
 async def prepare_admin_autopilot_kickoff_plan(
     activation_id: int,
@@ -12969,6 +13041,33 @@ async def get_admin_autopilot_outreach_run(
     if run is None:
         raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
     return serialize_autopilot_outreach_run(run)
+
+
+@app.get("/api/admin/autopilot-outreach-runs/{run_id}/evidence-pack", response_model=AutopilotEvidencePackOut)
+async def get_admin_autopilot_outreach_run_evidence_pack(
+    run_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotEvidencePackOut:
+    operator_email, _, _ = require_operator(request)
+    run = await db.get(AutopilotOutreachRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    activation = await db.get(AutopilotActivationRequest, run.activation_request_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    pack = await build_autopilot_evidence_pack(db, activation=activation, staged_run=run)
+    await record_autopilot_evidence_pack_viewed(
+        db,
+        request,
+        operator_email=operator_email,
+        activation=activation,
+        evidence_pack=pack,
+        entity_type="autopilot_outreach_run",
+        entity_id=run.id,
+    )
+    await db.commit()
+    return AutopilotEvidencePackOut.model_validate(pack)
 
 
 @app.post(

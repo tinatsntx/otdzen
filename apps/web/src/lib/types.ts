@@ -660,6 +660,28 @@ export interface AutopilotLaunchEligibilityDecisionRecord {
   evaluated_at: string;
 }
 
+export interface AutopilotEvidencePackRecord {
+  evidence_pack_id: string;
+  generated_at: string;
+  activation_request_id: number;
+  staged_run_id: number | null;
+  vehicle_request_summary: Record<string, unknown>;
+  buyer_summary_safe: Record<string, unknown>;
+  activation_summary: Record<string, unknown>;
+  readiness_summary: Record<string, unknown>;
+  kickoff_plan_summary: Record<string, unknown>;
+  kickoff_draft_summary: Record<string, unknown>;
+  authorization_summary: Record<string, unknown>;
+  final_preflight_summary: Record<string, unknown>;
+  staged_run_summary: Record<string, unknown>;
+  launch_eligibility_summary: Record<string, unknown>;
+  no_outbound_side_effect_summary: Record<string, unknown>;
+  audit_event_summary: Record<string, unknown>;
+  product_event_summary: Record<string, unknown>;
+  privacy_redaction_summary: Record<string, unknown>;
+  markdown_summary: string | null;
+}
+
 export interface AutomationRecoveryActionRecord {
   id: number;
   idempotency_key: string;

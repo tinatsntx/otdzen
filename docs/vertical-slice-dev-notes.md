@@ -412,6 +412,8 @@ The no-outbound endpoints are:
 - `POST /api/vehicle-requests/{id}/autopilot-authorization/reject`
 - `POST /api/admin/autopilot-activations/{id}/run-final-preflight`
 - `POST /api/admin/autopilot-activations/{id}/stage-outreach-run`
+- `GET /api/admin/autopilot-activations/{id}/evidence-pack`
+- `GET /api/admin/autopilot-outreach-runs/{id}/evidence-pack`
 - `POST /api/admin/autopilot-outreach-runs/{id}/cancel`
 - `POST /api/admin/autopilot-outreach-runs/{id}/expire`
 - `POST /api/admin/autopilot-outreach-runs/{id}/revalidate`
@@ -456,6 +458,31 @@ Seed data includes Texas rules for `email_draft_review`, `email`, `webform`,
 enable production dealer email, webform submit, SMS send, voice call, live chat,
 contact discovery, conversation bootstrap, `Message` creation, or outbound
 channel record creation.
+
+### Autopilot compliance evidence pack
+
+`services/orchestrator/autopilot_evidence.py` builds a read-only evidence pack
+for operator review. It accepts an `AutopilotActivationRequest` and optional
+`AutopilotOutreachRun`, then summarizes the existing pre-outreach chain:
+vehicle request, safe buyer summary, activation, readiness, kickoff plan,
+kickoff draft, buyer authorization, final preflight, staged run, launch
+eligibility, no-outbound side-effect proof, audit events, product events, and
+privacy redaction behavior.
+
+Operator endpoints:
+
+- `GET /api/admin/autopilot-activations/{id}/evidence-pack`
+- `GET /api/admin/autopilot-outreach-runs/{id}/evidence-pack`
+
+Missing stages return `status: missing` and `reason: not_available_yet`.
+Sensitive and raw content is excluded or preview-capped: quote/document text,
+message bodies, transcripts, webhook payloads, full contact details, tokens,
+secrets, passwords, SSNs, and file blobs do not appear in the response. Viewing
+an evidence pack may record privacy-safe `autopilot.evidence_pack_viewed` and
+`autopilot_evidence_pack_viewed` events only. It does not create conversations,
+messages, webforms, SMS bridge state, masked numbers, voice attempts, contact
+discovery attempts, webchat transcripts, email delivery events, billing,
+checkout, payments, or live channel behavior.
 
 ## Seed data
 

@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ClipboardList, Clock, Loader2, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
+import { ClipboardList, Clock, FileText, Loader2, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import { getApiUrl } from "@/lib/api";
 import type {
   AutopilotActivationListItemRecord,
   AutopilotActivationRecord,
+  AutopilotEvidencePackRecord,
   AutopilotKickoffDraftPacketRecord,
   AutopilotLaunchEligibilityRuleRecord,
   AutopilotKickoffPlanRecord,
@@ -30,6 +31,7 @@ type BusyState =
   | "authorization"
   | "preflight"
   | "stage"
+  | "evidence"
   | "cancelRun"
   | "expireRun"
   | "revalidateRun"
@@ -51,6 +53,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
   const [statusFilter, setStatusFilter] = useState("");
   const [busy, setBusy] = useState<BusyState>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [evidencePack, setEvidencePack] = useState<AutopilotEvidencePackRecord | null>(null);
   const [cancelReason, setCancelReason] = useState("Operator cancelled staged run before live outreach review.");
 
   const selectedListItem = useMemo(
@@ -82,6 +85,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setActivations(refreshed);
       setSelectedId((current) => (current && refreshed.some((item) => item.id === current) ? current : refreshed[0]?.id ?? null));
       setSelectedDetail(null);
+      setEvidencePack(null);
     } catch {
       setMessage("Autopilot queue could not be refreshed.");
     } finally {
@@ -93,6 +97,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
     setSelectedId(activationId);
     setBusy("detail");
     setMessage(null);
+    setEvidencePack(null);
     try {
       setSelectedDetail(await fetchJson<AutopilotActivationRecord>(`/api/admin/autopilot-activations/${activationId}`));
     } catch {
@@ -204,6 +209,23 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setMessage("Outreach run staged for operator review only. No dealer contact, message, webform, SMS, call, chat, or contact discovery was performed.");
     } catch {
       setMessage("Outreach run could not be staged. Confirm buyer authorization and a passed final preflight first.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function loadEvidencePack() {
+    if (!selectedId) {
+      return;
+    }
+    setBusy("evidence");
+    setMessage(null);
+    try {
+      const pack = await fetchJson<AutopilotEvidencePackRecord>(`/api/admin/autopilot-activations/${selectedId}/evidence-pack`);
+      setEvidencePack(pack);
+      setMessage("Evidence pack loaded for review only. No outbound action was performed.");
+    } catch {
+      setMessage("Evidence pack could not be loaded.");
     } finally {
       setBusy(null);
     }
@@ -400,6 +422,15 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
             {busy === "stage" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardList className="h-4 w-4" />}
             Stage outreach run
           </button>
+          <button
+            type="button"
+            onClick={loadEvidencePack}
+            disabled={!selectedId || busy === "evidence"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "evidence" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+            View evidence pack
+          </button>
         </div>
 
         {message ? (
@@ -411,6 +442,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         {selectedId ? (
           <div className="mt-5 space-y-4">
             <SummaryGrid detail={detail} fallback={selectedListItem} />
+            <EvidencePackPanel pack={evidencePack} />
             <ReadinessSnapshot snapshot={readinessSnapshot} />
             <LaunchEligibilityRulesPanel rules={initialLaunchEligibilityRules} />
             <PlanPanel plan={kickoffPlan} />
@@ -437,6 +469,141 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         )}
       </div>
     </section>
+  );
+}
+
+function EvidencePackPanel({ pack }: { pack: AutopilotEvidencePackRecord | null }) {
+  if (!pack) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+        No evidence pack is loaded yet. Evidence packs are read-only review summaries; nothing is accepted, sent, submitted,
+        called, texted, or delivered by viewing one.
+      </div>
+    );
+  }
+
+  const privacy = asRecord(pack.privacy_redaction_summary);
+  const sideEffects = asRecord(pack.no_outbound_side_effect_summary);
+  const currentCounts = asRecord(sideEffects.current_counts);
+  const latestRecorded = asRecord(sideEffects.latest_recorded);
+  const auditEvents = Array.isArray(asRecord(pack.audit_event_summary).events) ? (asRecord(pack.audit_event_summary).events as unknown[]) : [];
+  const productEvents = Array.isArray(asRecord(pack.product_event_summary).events) ? (asRecord(pack.product_event_summary).events as unknown[]) : [];
+  const sections = [
+    ["Vehicle request", pack.vehicle_request_summary],
+    ["Buyer summary", pack.buyer_summary_safe],
+    ["Activation", pack.activation_summary],
+    ["Readiness", pack.readiness_summary],
+    ["Kickoff plan", pack.kickoff_plan_summary],
+    ["Kickoff draft", pack.kickoff_draft_summary],
+    ["Authorization", pack.authorization_summary],
+    ["Final preflight", pack.final_preflight_summary],
+    ["Staged run", pack.staged_run_summary],
+    ["Launch eligibility", pack.launch_eligibility_summary],
+  ] as const;
+
+  return (
+    <div className="rounded-xl border border-cyan-200 bg-cyan-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-cyan-950">Compliance evidence pack</p>
+          <p className="mt-1 text-sm leading-6 text-cyan-900">
+            Evidence pack only — no outbound action performed. This summarizes readiness, authorization, preflight,
+            staging, eligibility, and no-outbound proof. Sensitive content is redacted.
+          </p>
+          <p className="mt-2 text-xs text-cyan-900">
+            Generated <LocalTimestamp value={pack.generated_at} /> · {pack.evidence_pack_id}
+          </p>
+        </div>
+        <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-cyan-950">Read-only</span>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-3">
+        <Metric label="Activation" value={`#${pack.activation_request_id}`} />
+        <Metric label="Staged run" value={pack.staged_run_id ? `#${pack.staged_run_id}` : "Not staged"} />
+        <Metric label="No-outbound proof" value={sideEffects.no_live_outreach_performed === true ? "Confirmed" : "Review"} />
+      </div>
+
+      <div className="mt-4 grid gap-2 md:grid-cols-2">
+        {sections.map(([title, rawSection]) => (
+          <EvidenceSection key={title} title={title} section={rawSection} />
+        ))}
+      </div>
+
+      <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <p className="font-semibold">No-outbound side-effect summary</p>
+        <div className="mt-2 grid gap-1 sm:grid-cols-2">
+          {Object.entries(currentCounts).map(([name, value]) => (
+            <span key={name}>
+              {formatStatus(name)}: {String(value)}
+            </span>
+          ))}
+          {Object.keys(currentCounts).length === 0 ? <span>No tracked counts were returned.</span> : null}
+        </div>
+        {Object.keys(latestRecorded).length > 0 ? (
+          <p className="mt-2 text-xs text-emerald-800">
+            Latest recorded proof source: {String(sideEffects.latest_recorded_source ?? "unknown")}.
+          </p>
+        ) : null}
+      </div>
+
+      <div className="mt-4 rounded-lg border border-cyan-200 bg-white p-3 text-sm text-cyan-950">
+        <p className="font-semibold">Privacy redaction</p>
+        <p className="mt-1 leading-6">
+          Redacted fields: {String(privacy.sensitive_fields_redacted ?? 0)} · Redacted strings:{" "}
+          {String(privacy.sensitive_strings_redacted ?? 0)} · Truncated values: {String(privacy.long_values_truncated ?? 0)}.
+          Raw payloads and full contact details are excluded.
+        </p>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
+        <EvidenceEventList title="Audit timeline" events={auditEvents} nameKey="event_type" />
+        <EvidenceEventList title="Product events" events={productEvents} nameKey="event_name" />
+      </div>
+    </div>
+  );
+}
+
+function EvidenceSection({ title, section }: { title: string; section: Record<string, unknown> }) {
+  const status = String(section.status ?? "unknown");
+  const reason = String(section.reason ?? "");
+  return (
+    <div className="rounded-lg border border-cyan-200 bg-white p-3 text-sm">
+      <div className="flex items-start justify-between gap-3">
+        <p className="font-semibold text-[var(--brand-navy)]">{title}</p>
+        <span className={statusBadgeClassName(status)}>{formatStatus(status)}</span>
+      </div>
+      <div className="mt-2 grid gap-1 text-[var(--brand-slate)]">
+        {reason ? <span>{formatStatus(reason)}</span> : null}
+        {section.id ? <span>ID: #{String(section.id)}</span> : null}
+        {section.status && status !== "missing" ? <span>Available for review</span> : null}
+        {section.outreach_triggered === false ? <span>No outreach triggered</span> : null}
+        {section.forbidden_side_effects_confirmed === true ? <span>Forbidden side effects confirmed clear</span> : null}
+      </div>
+    </div>
+  );
+}
+
+function EvidenceEventList({ title, events, nameKey }: { title: string; events: unknown[]; nameKey: string }) {
+  return (
+    <div className="rounded-lg border border-cyan-200 bg-white p-3 text-sm">
+      <p className="font-semibold text-[var(--brand-navy)]">{title}</p>
+      <div className="mt-2 space-y-2">
+        {events.slice(0, 6).map((rawEvent, index) => {
+          const event = asRecord(rawEvent);
+          const name = String(event[nameKey] ?? "event");
+          return (
+            <div key={`${name}-${String(event.id ?? index)}`} className="rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2">
+              <p className="font-semibold text-[var(--brand-navy)]">{formatStatus(name)}</p>
+              <p className="mt-1 text-xs text-[var(--brand-slate)]">
+                {event.created_at ? <LocalTimestamp value={String(event.created_at)} /> : "No timestamp"} ·{" "}
+                {String(event.entity_type ?? "entity")} #{String(event.entity_id ?? "n/a")}
+              </p>
+            </div>
+          );
+        })}
+        {events.length === 0 ? <p className="text-[var(--brand-slate)]">No events returned for this evidence pack.</p> : null}
+      </div>
+    </div>
   );
 }
 

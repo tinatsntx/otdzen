@@ -742,6 +742,28 @@ class AutopilotLaunchEligibilityDecisionOut(BaseModel):
     evaluated_at: datetime
 
 
+class AutopilotEvidencePackOut(BaseModel):
+    evidence_pack_id: str
+    generated_at: datetime
+    activation_request_id: int
+    staged_run_id: int | None = None
+    vehicle_request_summary: Dict[str, Any] = Field(default_factory=dict)
+    buyer_summary_safe: Dict[str, Any] = Field(default_factory=dict)
+    activation_summary: Dict[str, Any] = Field(default_factory=dict)
+    readiness_summary: Dict[str, Any] = Field(default_factory=dict)
+    kickoff_plan_summary: Dict[str, Any] = Field(default_factory=dict)
+    kickoff_draft_summary: Dict[str, Any] = Field(default_factory=dict)
+    authorization_summary: Dict[str, Any] = Field(default_factory=dict)
+    final_preflight_summary: Dict[str, Any] = Field(default_factory=dict)
+    staged_run_summary: Dict[str, Any] = Field(default_factory=dict)
+    launch_eligibility_summary: Dict[str, Any] = Field(default_factory=dict)
+    no_outbound_side_effect_summary: Dict[str, Any] = Field(default_factory=dict)
+    audit_event_summary: Dict[str, Any] = Field(default_factory=dict)
+    product_event_summary: Dict[str, Any] = Field(default_factory=dict)
+    privacy_redaction_summary: Dict[str, Any] = Field(default_factory=dict)
+    markdown_summary: str | None = None
+
+
 class FeeLineOut(BaseModel):
     type: FeeLineType
     label: str
