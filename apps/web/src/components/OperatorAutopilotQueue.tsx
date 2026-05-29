@@ -9,6 +9,8 @@ import type {
   AutopilotActivationRecord,
   AutopilotKickoffDraftPacketRecord,
   AutopilotKickoffPlanRecord,
+  AutopilotOutreachRunRecord,
+  AutopilotOutreachRunStageRecord,
   AutopilotPreflightReportRecord,
   AutopilotPreflightRunRecord,
 } from "@/lib/types";
@@ -31,7 +33,7 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
   const [selectedId, setSelectedId] = useState(initialActivations[0]?.id ?? null);
   const [selectedDetail, setSelectedDetail] = useState<AutopilotActivationRecord | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
-  const [busy, setBusy] = useState<"refresh" | "detail" | "plan" | "draft" | "authorization" | "preflight" | null>(null);
+  const [busy, setBusy] = useState<"refresh" | "detail" | "plan" | "draft" | "authorization" | "preflight" | "stage" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const selectedListItem = useMemo(
@@ -45,7 +47,12 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
   const authorization = asRecord(kickoffPlan.autopilot_authorization);
   const authorizationStatus = String(authorization.status ?? "authorization_not_requested");
   const latestPreflightReport = asPreflightReport(kickoffPlan.final_preflight_report);
+  const latestOutreachRun = asOutreachRun(kickoffPlan.staged_outreach_run);
   const canRunFinalPreflight = draftPacket?.draft_status === "prepared" && authorizationStatus === "approved_no_outreach_started";
+  const canStageOutreachRun =
+    canRunFinalPreflight &&
+    latestPreflightReport?.status === "passed" &&
+    latestPreflightReport.forbidden_side_effects_confirmed === true;
 
   async function refreshQueue(nextStatus = statusFilter) {
     setBusy("refresh");
@@ -158,6 +165,26 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
       setMessage("Final preflight dry run complete. No outreach, messages, webforms, SMS, calls, chat, or contact discovery were started.");
     } catch {
       setMessage("Final preflight dry run could not be completed.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function stageOutreachRun() {
+    if (!selectedId) {
+      return;
+    }
+    setBusy("stage");
+    setMessage(null);
+    try {
+      const result = await fetchJson<AutopilotOutreachRunStageRecord>(
+        `/api/admin/autopilot-activations/${selectedId}/stage-outreach-run`,
+        { method: "POST" },
+      );
+      setSelectedDetail(result.activation);
+      setMessage("Outreach run staged for operator review only. No dealer contact, message, webform, SMS, call, chat, or contact discovery was performed.");
+    } catch {
+      setMessage("Outreach run could not be staged. Confirm buyer authorization and a passed final preflight first.");
     } finally {
       setBusy(null);
     }
@@ -297,6 +324,15 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
             {busy === "preflight" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
             Run final preflight
           </button>
+          <button
+            type="button"
+            onClick={stageOutreachRun}
+            disabled={!selectedId || busy === "stage" || !canStageOutreachRun}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-cyan-300 bg-cyan-50 px-4 py-3 text-sm font-semibold text-cyan-950 transition hover:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "stage" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardList className="h-4 w-4" />}
+            Stage outreach run
+          </button>
         </div>
 
         {message ? (
@@ -313,6 +349,7 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
             <DraftPacketPanel packet={draftPacket} />
             <AuthorizationPanel authorization={authorization} draftPacket={draftPacket} />
             <PreflightReportPanel report={latestPreflightReport} />
+            <OutreachRunPanel run={latestOutreachRun} canStage={canStageOutreachRun} />
           </div>
         ) : (
           <div className="mt-5 rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-6 text-sm text-[var(--brand-slate)]">
@@ -321,6 +358,77 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
         )}
       </div>
     </section>
+  );
+}
+
+function OutreachRunPanel({
+  run,
+  canStage,
+}: {
+  run: AutopilotOutreachRunRecord | null;
+  canStage: boolean;
+}) {
+  if (!run) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+        No outreach run has been staged yet. Staging locks the approved draft, preflight proof, channel recommendation,
+        and side-effect counts for later review. It does not contact dealers or create outbound records.
+        {!canStage ? " Buyer authorization and a passed final preflight are required first." : ""}
+      </div>
+    );
+  }
+
+  const sideEffects = asRecord(run.side_effect_counts_json);
+  const sideEffectDelta = asRecord(sideEffects.delta);
+  const dealerPlan = asRecord(run.dealer_channel_plan_json);
+  const deltaEntries = Object.entries(sideEffectDelta);
+
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-white p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-[var(--brand-navy)]">Staged outreach run</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
+            Locked staging record only. No live execution button is available, and this state does not send email, submit
+            webforms, text, call, chat, or discover dealer contacts.
+          </p>
+          {run.staged_at ? (
+            <p className="mt-2 text-xs text-[var(--brand-slate)]">
+              Staged <LocalTimestamp value={run.staged_at} />
+            </p>
+          ) : null}
+        </div>
+        <span className={statusBadgeClassName(run.status)}>{formatStatus(run.status)}</span>
+      </div>
+
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <Metric label="Preflight report" value={`#${run.preflight_report_id}`} />
+        <Metric label="Recommended channel" value={run.recommended_first_channel || "Not ready"} />
+        <Metric label="Side effects" value={run.forbidden_side_effects_confirmed ? "Zero changes" : "Review required"} />
+      </div>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <Metric label="Execution enabled" value={dealerPlan.execution_enabled === true ? "Review required" : "No"} />
+        <Metric label="Expires" value={run.expires_at ? "See timestamp below" : "Not set"} />
+      </div>
+      {run.expires_at ? (
+        <p className="mt-2 text-sm text-[var(--brand-slate)]">
+          Expires <LocalTimestamp value={run.expires_at} />
+        </p>
+      ) : null}
+
+      <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        Side-effect proof: {sideEffects.all_zero === true ? "all tracked outbound deltas are zero" : "operator review required"}.
+        {deltaEntries.length > 0 ? (
+          <div className="mt-2 grid gap-1 sm:grid-cols-2">
+            {deltaEntries.map(([name, value]) => (
+              <span key={name}>
+                {formatStatus(name)}: {String(value)}
+              </span>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -653,6 +761,42 @@ function asPreflightReport(value: unknown): AutopilotPreflightReportRecord | nul
   };
 }
 
+function asOutreachRun(value: unknown): AutopilotOutreachRunRecord | null {
+  const record = asRecord(value);
+  if (!record.status) {
+    return null;
+  }
+  const sideEffectCounts = asRecord(record.side_effect_counts_json ?? record.side_effect_counts);
+  return {
+    id: asNumber(record.id) ?? 0,
+    buyer_id: asNumber(record.buyer_id) ?? 0,
+    vehicle_request_id: asNumber(record.vehicle_request_id) ?? 0,
+    activation_request_id: asNumber(record.activation_request_id) ?? 0,
+    preflight_report_id: asNumber(record.preflight_report_id) ?? 0,
+    approval_gate_id: asNumber(record.approval_gate_id),
+    status: String(record.status),
+    idempotency_key: typeof record.idempotency_key === "string" ? record.idempotency_key : "",
+    recommended_first_channel:
+      typeof record.recommended_first_channel === "string" && record.recommended_first_channel.trim()
+        ? record.recommended_first_channel
+        : null,
+    kickoff_draft_snapshot_json: asRecord(record.kickoff_draft_snapshot_json),
+    preflight_snapshot_json: asRecord(record.preflight_snapshot_json),
+    authorization_snapshot_json: asRecord(record.authorization_snapshot_json),
+    dealer_channel_plan_json: asRecord(record.dealer_channel_plan_json),
+    policy_decision_json: asRecord(record.policy_decision_json),
+    forbidden_side_effects_confirmed: record.forbidden_side_effects_confirmed === true,
+    side_effect_counts_json: sideEffectCounts,
+    staged_by_operator_id: asNumber(record.staged_by_operator_id),
+    staged_at: typeof record.staged_at === "string" ? record.staged_at : null,
+    expires_at: typeof record.expires_at === "string" ? record.expires_at : null,
+    cancelled_at: typeof record.cancelled_at === "string" ? record.cancelled_at : null,
+    cancel_reason: typeof record.cancel_reason === "string" ? record.cancel_reason : null,
+    created_at: typeof record.created_at === "string" ? record.created_at : null,
+    updated_at: typeof record.updated_at === "string" ? record.updated_at : null,
+  };
+}
+
 function asStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.map(String) : [];
 }
@@ -677,7 +821,7 @@ function formatStatus(status: string) {
 
 function statusBadgeClassName(status: string) {
   const base = "inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize";
-  if (status === "kickoff_plan_prepared" || status === "passed" || status === "approved_no_outreach_started") {
+  if (status === "kickoff_plan_prepared" || status === "passed" || status === "approved_no_outreach_started" || status === "staged") {
     return `${base} border-emerald-200 bg-emerald-50 text-emerald-700`;
   }
   if (status === "ready_for_operator_review" || status === "requested") {

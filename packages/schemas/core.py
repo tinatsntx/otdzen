@@ -662,6 +662,37 @@ class AutopilotPreflightRunOut(BaseModel):
     report: AutopilotPreflightReportOut
 
 
+class AutopilotOutreachRunOut(BaseModel):
+    id: int
+    buyer_id: int
+    vehicle_request_id: int
+    activation_request_id: int
+    preflight_report_id: int
+    approval_gate_id: int | None = None
+    status: str
+    idempotency_key: str
+    recommended_first_channel: str | None = None
+    kickoff_draft_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    preflight_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    authorization_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    dealer_channel_plan_json: Dict[str, Any] = Field(default_factory=dict)
+    policy_decision_json: Dict[str, Any] = Field(default_factory=dict)
+    forbidden_side_effects_confirmed: bool = False
+    side_effect_counts_json: Dict[str, Any] = Field(default_factory=dict)
+    staged_by_operator_id: int | None = None
+    staged_at: datetime | None = None
+    expires_at: datetime | None = None
+    cancelled_at: datetime | None = None
+    cancel_reason: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class AutopilotOutreachRunStageOut(BaseModel):
+    activation: AutopilotActivationRequestOut
+    run: AutopilotOutreachRunOut
+
+
 class FeeLineOut(BaseModel):
     type: FeeLineType
     label: str

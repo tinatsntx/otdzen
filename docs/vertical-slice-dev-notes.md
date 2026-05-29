@@ -284,6 +284,9 @@ Operator endpoints:
 - `POST /api/admin/autopilot-activations/{id}/request-buyer-authorization`
 - `POST /api/admin/autopilot-activations/{id}/run-final-preflight`
 - `GET /api/admin/autopilot-activations/{id}/preflight-reports`
+- `POST /api/admin/autopilot-activations/{id}/stage-outreach-run`
+- `GET /api/admin/autopilot-outreach-runs`
+- `GET /api/admin/autopilot-outreach-runs/{id}`
 
 The operator UI is `/app/admin/autopilot`. It shows activation queue status,
 readiness snapshots, a plan-only kickoff checklist, and a policy-checked kickoff
@@ -326,6 +329,43 @@ Final preflight product/audit events:
 - `autopilot_final_preflight_passed` / `autopilot.final_preflight_passed`
 - `autopilot_final_preflight_blocked` / `autopilot.final_preflight_blocked`
 - `autopilot_final_preflight_missing_context` / `autopilot.final_preflight_missing_context`
+
+## Autopilot outreach run staging
+
+Autopilot outreach run staging is the next operator-only checkpoint after an
+approved buyer authorization and a passed final preflight. It persists a durable
+`AutopilotOutreachRun` row for review, but it does not start dealer outreach,
+send email, submit webforms, send SMS, place calls, start live chat, run contact
+discovery, create conversations, create messages, or create channel delivery
+records.
+
+The staging endpoint is:
+
+- `POST /api/admin/autopilot-activations/{id}/stage-outreach-run`
+
+Read-only operator endpoints are:
+
+- `GET /api/admin/autopilot-outreach-runs`
+- `GET /api/admin/autopilot-outreach-runs/{id}`
+
+Staging requires a prepared kickoff draft packet, approved buyer authorization,
+the latest final preflight report with status `passed`, final preflight
+forbidden-side-effect confirmation, and zero deltas in the staging action's own
+before/after side-effect counts. The persisted run locks safe snapshots of the
+kickoff draft summary, authorization scope, preflight report summary,
+dealer/channel plan summary, policy decision, recommended first draft channel,
+and side-effect proof. It deliberately stores no raw quote text, uploaded
+documents, message bodies, email addresses, phone numbers, tokens, file blobs,
+or transcripts.
+
+V1 run statuses are restricted to `staged`, `blocked`, `expired`, and
+`cancelled`. There is no live execution button or runtime status such as sent,
+running, contacting, executed, or delivered.
+
+Staging product/audit events:
+
+- `autopilot_outreach_run_staged` / `autopilot.outreach_run_staged`
+- `autopilot_outreach_run_blocked` / `autopilot.outreach_run_blocked`
 
 ## Seed data
 

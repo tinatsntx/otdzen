@@ -592,6 +592,37 @@ export interface AutopilotPreflightRunRecord {
   report: AutopilotPreflightReportRecord;
 }
 
+export interface AutopilotOutreachRunRecord {
+  id: number;
+  buyer_id: number;
+  vehicle_request_id: number;
+  activation_request_id: number;
+  preflight_report_id: number;
+  approval_gate_id: number | null;
+  status: string;
+  idempotency_key: string;
+  recommended_first_channel: string | null;
+  kickoff_draft_snapshot_json: Record<string, unknown>;
+  preflight_snapshot_json: Record<string, unknown>;
+  authorization_snapshot_json: Record<string, unknown>;
+  dealer_channel_plan_json: Record<string, unknown>;
+  policy_decision_json: Record<string, unknown>;
+  forbidden_side_effects_confirmed: boolean;
+  side_effect_counts_json: Record<string, unknown>;
+  staged_by_operator_id: number | null;
+  staged_at: string | null;
+  expires_at: string | null;
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AutopilotOutreachRunStageRecord {
+  activation: AutopilotActivationRecord;
+  run: AutopilotOutreachRunRecord;
+}
+
 export interface AutomationRecoveryActionRecord {
   id: number;
   idempotency_key: string;

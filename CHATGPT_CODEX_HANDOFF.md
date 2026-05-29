@@ -713,3 +713,61 @@ Requested acceptance:
   - `git diff --check` -> passed with LF-to-CRLF warnings only
   - `.\.venv\Scripts\python.exe -m alembic heads` -> single head `6e9a1c2b3d4f`
   - Local browser smoke: unauthenticated `http://127.0.0.1:3302/app/admin/autopilot` redirected to `/access?next=/app/admin/autopilot`.
+
+## ChatGPT Pro instruction 17
+
+Goal: implement Autopilot Outreach Run Staging v1.
+
+Requested acceptance:
+
+- Add durable `AutopilotOutreachRun` persistence and migration.
+- Add protected operator endpoint
+  `POST /api/admin/autopilot-activations/{id}/stage-outreach-run`.
+- Add protected list/detail endpoints:
+  `GET /api/admin/autopilot-outreach-runs` and
+  `GET /api/admin/autopilot-outreach-runs/{id}`.
+- Require prepared kickoff draft, approved buyer authorization, latest passed
+  final preflight, final preflight side-effect confirmation, and staging-time
+  zero-delta side-effect counts before creating a `staged` run.
+- Persist locked snapshots for kickoff draft summary, final preflight,
+  authorization scope, dealer/channel plan, policy decision, recommended first
+  channel, and side-effect count proof.
+- Use only v1 statuses `staged`, `blocked`, `expired`, and `cancelled`.
+- Add operator UI staging action and latest staged-run panel.
+- Do not create conversations, messages, webforms, SMS bridge state, masked
+  numbers, voice attempts, contact discovery, webchat transcripts, email
+  delivery events, live execution controls, billing, OIDC changes, quote-audit
+  rebuilds, or channel runtime behavior changes.
+
+## Codex implementation notes 17
+
+- Created branch `codex/autopilot-outreach-staging` from merged `main`.
+- Added `AutopilotOutreachRun` model and Alembic migration.
+- Added protected stage/list/detail endpoints. Staging is idempotent by
+  activation, preflight report, and run status.
+- Stage attempts with no passed preflight are blocked and audited without
+  creating a run; attempts with a non-passed latest preflight create a durable
+  `blocked` run for evidence.
+- Added safe snapshots that omit raw message bodies, raw documents, emails,
+  phone numbers, tokens, file blobs, quote raw text, and transcripts.
+- Updated `/app/admin/autopilot` with a stage button shown only after approved
+  buyer authorization plus passed final preflight, and a staged-run proof panel.
+- Added `test_autopilot_outreach_staging.py` for successful staging,
+  idempotency, operator protection, missing preflight, blocked preflight,
+  persisted events, list/detail endpoints, and no outbound/channel side effects.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m compileall services/api/main.py packages/schemas/core.py packages/db/models.py`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe seed_db.py`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_outreach_staging.py` -> `4 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_activation_queue.py test_autopilot_kickoff_draft.py test_autopilot_authorization.py test_autopilot_final_preflight.py test_autopilot_outreach_staging.py` -> `23 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `325 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - `.\.venv\Scripts\python.exe -m alembic heads` -> single head `7f2b4c6d8e90`
+  - Safety diff search found the staging diff creates only
+    `AutopilotOutreachRun`, not Conversation/Message/channel-side-effect rows.
+  - Local browser smoke: unauthenticated `http://127.0.0.1:3310/app/admin/autopilot` redirected to `/access?next=/app/admin/autopilot`.

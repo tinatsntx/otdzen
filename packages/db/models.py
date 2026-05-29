@@ -233,6 +233,34 @@ class AutopilotPreflightReport(Base):
     created_at = Column(DateTime, default=utc_now, index=True)
 
 
+class AutopilotOutreachRun(Base):
+    __tablename__ = "autopilot_outreach_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=False, index=True)
+    preflight_report_id = Column(Integer, ForeignKey("autopilot_preflight_reports.id"), nullable=False, index=True)
+    approval_gate_id = Column(Integer, ForeignKey("approval_gates.id"), nullable=True, index=True)
+    status = Column(String, nullable=False, index=True)
+    idempotency_key = Column(String, nullable=False, unique=True, index=True)
+    recommended_first_channel = Column(String, nullable=True)
+    kickoff_draft_snapshot_json = Column(JSON, default=dict)
+    preflight_snapshot_json = Column(JSON, default=dict)
+    authorization_snapshot_json = Column(JSON, default=dict)
+    dealer_channel_plan_json = Column(JSON, default=dict)
+    policy_decision_json = Column(JSON, default=dict)
+    forbidden_side_effects_confirmed = Column(Boolean, default=False)
+    side_effect_counts_json = Column(JSON, default=dict)
+    staged_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    staged_at = Column(DateTime, default=utc_now, index=True)
+    expires_at = Column(DateTime, nullable=True, index=True)
+    cancelled_at = Column(DateTime, nullable=True, index=True)
+    cancel_reason = Column(String, nullable=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
 class WebformRecipe(Base):
     __tablename__ = "webform_recipes"
     id = Column(Integer, primary_key=True, index=True)
