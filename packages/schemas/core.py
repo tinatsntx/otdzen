@@ -728,6 +728,48 @@ class AutopilotOutreachRunLifecycleOut(BaseModel):
     result: Dict[str, Any] = Field(default_factory=dict)
 
 
+class AutopilotDealerTargetOut(BaseModel):
+    id: int
+    target_set_id: int
+    dealer_id: int | None = None
+    dealer_name: str
+    channel: str
+    recommended_order: int
+    status: str
+    route_priority: int | None = None
+    trust_score: float | None = None
+    launch_eligibility_status: str | None = None
+    contact_point_id: int | None = None
+    contact_evidence_summary_json: Dict[str, Any] = Field(default_factory=dict)
+    blocking_reasons_json: list[str] = Field(default_factory=list)
+    warnings_json: list[str] = Field(default_factory=list)
+    metadata_json: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime | None = None
+
+
+class AutopilotDealerTargetSetOut(BaseModel):
+    id: int
+    buyer_id: int
+    vehicle_request_id: int
+    activation_request_id: int
+    outreach_run_id: int
+    status: str
+    idempotency_key: str
+    source: str
+    strategy_version: str
+    target_count: int = 0
+    included_target_count: int = 0
+    blocked_target_count: int = 0
+    review_required_target_count: int = 0
+    missing_context_target_count: int = 0
+    side_effect_counts_json: Dict[str, Any] = Field(default_factory=dict)
+    forbidden_side_effects_confirmed: bool = False
+    created_by_operator_id: int | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    targets: list[AutopilotDealerTargetOut] = Field(default_factory=list)
+
+
 class AutopilotLaunchEligibilityRuleOut(BaseModel):
     id: int
     state_code: str

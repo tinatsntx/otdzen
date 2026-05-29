@@ -143,6 +143,9 @@ The API routes are:
 - `GET /api/admin/autopilot-outreach-runs/:id`
 - `GET /api/admin/autopilot-outreach-runs/:id/evidence-pack`
 - `GET /api/admin/autopilot-outreach-runs/:id/execution-readiness`
+- `POST /api/admin/autopilot-outreach-runs/:id/dealer-target-set/build`
+- `GET /api/admin/autopilot-outreach-runs/:id/dealer-target-set`
+- `GET /api/admin/autopilot-dealer-target-sets/:id`
 - `POST /api/admin/autopilot-outreach-runs/:id/cancel`
 - `POST /api/admin/autopilot-outreach-runs/:id/expire`
 - `POST /api/admin/autopilot-outreach-runs/:id/revalidate`
@@ -225,11 +228,24 @@ records, billing records, external analytics events, conversations, messages,
 webform attempts, SMS state, masked numbers, voice attempts, contact discovery,
 webchat transcripts, or email delivery events.
 
+After execution readiness passes for a staged run, operators can build a dealer
+target set snapshot. This persists `AutopilotDealerTargetSet` and
+`AutopilotDealerTarget` rows from existing request, quote, dealer, contact,
+route, and launch-eligibility evidence only. Targets are marked `included`,
+`blocked`, `review_required`, or `missing_context`; the set is `ready`,
+`blocked`, or `missing_context`. Missing contact data stays missing context:
+the builder does not start contact discovery, bootstrap conversations, create
+messages, submit webforms, send email/SMS, call, live chat, or create delivery
+events. The response includes target counts, per-target launch status,
+warnings/blockers, redacted contact-evidence summaries, and zero-delta
+side-effect proof.
+
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent, prepare a plan, prepare a policy-checked
 draft packet, request buyer authorization, run final preflight, stage a run, and
-cancel, expire, or revalidate that staged run. These are all pre-outreach
+cancel, expire, revalidate, or build a dealer target set for that staged run.
+These are all pre-outreach
 actions. They must not create `Conversation`, `Message`, `WebformAttempt`,
 `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
 `ContactDiscoveryAttempt`, `WebchatTranscript`, or `EmailDeliveryEvent` rows.

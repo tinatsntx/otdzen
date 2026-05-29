@@ -1190,3 +1190,89 @@ Requested acceptance:
   cancelled, operator protection, run-specific lookup, fingerprint mismatch,
   launch eligibility hold, and zero outbound side effects.
 - Updated README and vertical-slice developer notes.
+
+## Codex ship notes 23
+
+- Committed branch `codex/autopilot-execution-readiness` as
+  `09b84a8342549986a027a1e6ae1bff9aed0a3e37`.
+- Opened PR #24: `https://github.com/tinatsntx/otdzen/pull/24`.
+- PR checks passed:
+  - Backend tests and evaluation harnesses -> pass
+  - Web lint and build -> pass
+- Merged PR #24 into `main` as
+  `a14a4f720c70b0e7c00e83aef4a1b28f57b6b722`.
+- Main CI run `26621704860` passed:
+  - Backend tests and evaluation harnesses in 2m22s
+  - Web lint and build in 54s
+- Render deploys are live on `a14a4f720c70b0e7c00e83aef4a1b28f57b6b722`:
+  - API `dep-d8cj11647okc73c28jh0`
+  - Web `dep-d8cj11647okc73c28mo0`
+  - Worker `dep-d8cj11647okc73c28lsg`
+- Production smoke passed:
+  - `https://api.otdzen.app/health` -> 200 `{"status":"ok"}`
+  - `https://otdzen.app/audit` -> 200
+  - `https://otdzen.app/app/admin/autopilot` -> 307 to
+    `/access?next=%2Fapp%2Fadmin%2Fautopilot`
+
+## ChatGPT Pro instruction 24
+
+- Implement Autopilot Dealer Target Set Snapshot v1.
+- Add durable `AutopilotDealerTargetSet` and `AutopilotDealerTarget`
+  persistence.
+- Build target sets only from a staged run that passes execution readiness.
+- Use existing request, dealer, quote, contact, route, and launch-eligibility
+  evidence; exclude internal dealers.
+- Mark missing contact data as `missing_context`; do not start contact
+  discovery.
+- Prove zero deltas for conversations, messages, webforms, SMS bridge state,
+  masked numbers, voice calls, contact discovery, webchat transcripts, and
+  email delivery events.
+- Add operator endpoints, UI, product/audit events, tests, and docs.
+- Do not start dealer outreach, create outbound messages/conversations/channel
+  records, add billing, change OIDC, rebuild quote audit, or enable live
+  email/SMS/voice/webform/live-chat/contact-discovery behavior.
+
+## Codex implementation notes 24
+
+- Created branch `codex/autopilot-dealer-target-set` from live `main`.
+- Added `AutopilotDealerTargetSet` and `AutopilotDealerTarget` models plus
+  Alembic migration `9f4e2a7c6d1b_add_autopilot_dealer_target_sets.py`.
+- Added `services/orchestrator/autopilot_targeting.py` to build idempotent
+  target sets from staged-run snapshots after execution readiness passes.
+- The builder excludes internal dealers, evaluates `email_draft_review`
+  launch eligibility per target, summarizes existing contact/route evidence
+  without raw emails or phones, and records missing contact data as
+  `missing_context` without starting discovery.
+- Added protected operator endpoints:
+  - `POST /api/admin/autopilot-outreach-runs/{id}/dealer-target-set/build`
+  - `GET /api/admin/autopilot-outreach-runs/{id}/dealer-target-set`
+  - `GET /api/admin/autopilot-dealer-target-sets/{id}`
+- Added strict response schemas and TypeScript types.
+- Updated the Next API proxy allowlist and `/app/admin/autopilot` with a
+  "Build dealer target set" action, target counts, target table, launch status,
+  blockers/warnings, and no-outbound proof.
+- Added `test_autopilot_dealer_target_set.py` covering idempotency,
+  no-outbound side effects, missing contact context, internal dealer exclusion,
+  launch-policy blocked targets, operator protection, and expired-run blocking.
+- Updated README and vertical-slice developer notes.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m compileall services\orchestrator\autopilot_targeting.py services\api\main.py packages\db\models.py packages\schemas\core.py test_autopilot_dealer_target_set.py`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_dealer_target_set.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_readiness.py` -> `8 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_no_outbound_guardrails.py` -> `3 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `361 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `.\.venv\Scripts\python.exe seed_db.py`
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - Targeted target-set search found the new service, schema, migration,
+    endpoints, UI, docs, and tests.
+  - Diff-specific forbidden-constructor search found no new
+    Conversation/Message/channel-side-effect row creation in the target-set
+    service or tests.
+- Local in-app browser smoke was attempted, but the Codex browser pane was not
+  available in this desktop session; build/lint and backend/UI integration tests
+  are the current verification evidence.
