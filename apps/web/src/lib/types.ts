@@ -822,6 +822,50 @@ export interface AutopilotFinalOutreachReadinessRecord {
   summary: Record<string, unknown>;
 }
 
+export interface AutopilotPreLiveRunbookItemRecord {
+  key: string;
+  label: string;
+  status: string;
+  blocking: boolean;
+  summary: string;
+  source_entity_type?: string | null;
+  source_entity_id?: number | string | null;
+  details: Record<string, unknown>;
+}
+
+export interface AutopilotPreLiveRunbookSectionRecord {
+  key: string;
+  label: string;
+  status: string;
+  passed: boolean;
+  blocking: boolean;
+  summary: string;
+  items: AutopilotPreLiveRunbookItemRecord[];
+}
+
+export interface AutopilotPreLiveRunbookRecord {
+  generated_at: string;
+  status: string;
+  ready_for_go_review: boolean;
+  read_only: boolean;
+  non_executing: boolean;
+  activation_request_id: number | null;
+  staged_run_id: number | null;
+  vehicle_request_id: number | null;
+  sections: AutopilotPreLiveRunbookSectionRecord[];
+  blockers: string[];
+  warnings: string[];
+  recommended_next_action: string;
+  live_outbound_enabled: boolean;
+  external_provider_enabled: boolean;
+  creates_outbound_records: boolean;
+  external_provider_called: boolean;
+  outbound_record_created: boolean;
+  outreach_triggered: boolean;
+  forbidden_side_effects_confirmed: boolean;
+  summary: Record<string, unknown>;
+}
+
 export interface AutopilotExecutionProviderCapabilitiesRecord {
   name: string;
   contract_version: string;

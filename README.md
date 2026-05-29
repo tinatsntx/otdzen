@@ -144,6 +144,7 @@ The API routes are:
 - `GET /api/admin/autopilot-outreach-runs/:id/evidence-pack`
 - `GET /api/admin/autopilot-outreach-runs/:id/execution-readiness`
 - `GET /api/admin/autopilot-outreach-runs/:id/final-outreach-readiness`
+- `GET /api/admin/autopilot-pre-live-runbook`
 - `POST /api/admin/autopilot-outreach-runs/:id/dealer-target-set/build`
 - `GET /api/admin/autopilot-outreach-runs/:id/dealer-target-set`
 - `GET /api/admin/autopilot-dealer-target-sets/:id`
@@ -360,6 +361,17 @@ Operators can attach/read checklist evidence with
 records include provider, checklist key, status, note, source reference,
 reviewer, and timestamps. Accepted evidence can improve checklist scoring, but
 it does not approve provider registration or enable live outbound behavior.
+
+Operators can load a consolidated read-only pre-live go/no-go runbook with
+`GET /api/admin/autopilot-pre-live-runbook`. The endpoint accepts optional
+`activation_id` or `outreach_run_id`, compiles existing provider registry,
+blocked live-provider packets, evidence scores, CI/evaluation gate declarations,
+launch eligibility, final readiness, buyer approvals, and no-outbound proof,
+and returns blockers plus warnings for operator review. It never approves a
+provider, creates outbound records, writes audit rows, contacts dealers, or
+calls external providers. Missing no-op rehearsal proof blocks go/no-go review;
+missing live-provider evidence is a warning while live providers remain
+blocked. The operator console shows this as the Pre-live runbook panel.
 
 The Autopilot no-op simulation evaluator in
 `services/evaluation/autopilot_noop_simulation.py` scores the pre-outreach

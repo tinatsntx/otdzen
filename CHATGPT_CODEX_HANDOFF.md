@@ -2396,3 +2396,62 @@ Safety confirmations:
 - No live email, SMS, voice, webform, payment, deposit, checkout, provider,
   dealer-contact, used-car, loan marketplace, dealer CRM, or human-negotiator
   path was enabled.
+
+## ChatGPT Pro instruction 40
+
+ChatGPT Pro requested Autopilot Pre-Live Go/No-Go Runbook v1 as the next
+single implementation step.
+
+Scope:
+
+- Add an operator-only read-only endpoint/UI that compiles Autopilot pre-live
+  status across readiness, no-outbound proof, provider registry, evidence
+  records, eval gates, buyer approvals, blocked live providers, and launch
+  eligibility.
+- Keep the runbook non-executing: no provider approval, no outbound records,
+  no provider calls, and no dealer contact.
+- Report clear go/no-go blockers.
+
+## Codex implementation notes 40
+
+- Created branch `codex/autonomous-chatgpt-loop-pre-live-runbook`.
+- Added `services/orchestrator/autopilot_pre_live_runbook.py` to compile a
+  read-only runbook from existing final-readiness, no-op rehearsal, provider,
+  evidence, CI, launch-eligibility, and buyer-approval state.
+- Added operator endpoint:
+  - `GET /api/admin/autopilot-pre-live-runbook`
+- Added strict Pydantic/TypeScript runbook schemas and a Next.js proxy
+  allowlist entry.
+- Added an operator-console Pre-live runbook panel showing status, blockers,
+  warnings, section checklist items, and explicit no-outbound/provider-call
+  safety flags.
+- Added focused tests for operator-only access, go-review readiness after no-op
+  rehearsal, missing no-op rehearsal blockers, and no channel side effects.
+- Updated README and vertical-slice dev notes.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall services\orchestrator\autopilot_pre_live_runbook.py services\api\main.py packages\schemas\core.py test_autopilot_execution_provider.py` -> passed
+- `pnpm --dir apps/web exec tsc --noEmit --pretty false` -> passed
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_provider.py -q` -> `30 passed`
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `426 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> `1 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+- Runbook safety scan -> passed, no unsafe `*_enabled=true`, provider-call, outbound-record, or provider-approval flags in changed runbook files
+
+Safety confirmations:
+
+- Runbook endpoint is GET-only and operator-only.
+- It compiles existing records and does not write audit events, approve
+  providers, call providers, contact dealers, or create outbound channel
+  records.
+- Live providers remain blocked; `noop` remains the only registered execution
+  provider.

@@ -120,6 +120,7 @@ from packages.schemas.core import (
     AutopilotKickoffPlanOut,
     AutopilotOutreachRunOut,
     AutopilotOutreachRunStageOut,
+    AutopilotPreLiveRunbookOut,
     AutopilotPreflightReportOut,
     AutopilotPreflightRunOut,
     AutopilotReadinessOut,
@@ -364,6 +365,7 @@ from services.orchestrator.autopilot_noop_execution import (
     noop_execution_event_payload,
     run_autopilot_noop_execution,
 )
+from services.orchestrator.autopilot_pre_live_runbook import build_autopilot_pre_live_runbook
 from services.orchestrator.execution_provider import (
     EXECUTION_PROVIDER_CONTRACT_VERSION,
     ExecutionProviderRequest,
@@ -14214,6 +14216,25 @@ async def get_admin_autopilot_outreach_run_final_outreach_readiness(
     if payload is None:
         raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
     return AutopilotFinalOutreachReadinessOut.model_validate(payload)
+
+
+@app.get(
+    "/api/admin/autopilot-pre-live-runbook",
+    response_model=AutopilotPreLiveRunbookOut,
+)
+async def get_admin_autopilot_pre_live_runbook(
+    request: Request,
+    activation_id: int | None = Query(default=None, ge=1),
+    outreach_run_id: int | None = Query(default=None, ge=1),
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotPreLiveRunbookOut:
+    require_operator(request)
+    payload = await build_autopilot_pre_live_runbook(
+        db,
+        activation_id=activation_id,
+        outreach_run_id=outreach_run_id,
+    )
+    return AutopilotPreLiveRunbookOut.model_validate(payload)
 
 
 @app.get(

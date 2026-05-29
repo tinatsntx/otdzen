@@ -781,6 +781,7 @@ The no-outbound endpoints are:
 - `GET /api/admin/autopilot-outreach-runs/{id}/evidence-pack`
 - `GET /api/admin/autopilot-outreach-runs/{id}/execution-readiness`
 - `GET /api/admin/autopilot-outreach-runs/{id}/final-outreach-readiness`
+- `GET /api/admin/autopilot-pre-live-runbook`
 - `POST /api/admin/autopilot-outreach-runs/{id}/dealer-target-set/build`
 - `GET /api/admin/autopilot-outreach-runs/{id}/dealer-target-set`
 - `GET /api/admin/autopilot-dealer-target-sets/{id}`
@@ -872,6 +873,30 @@ an evidence pack may record privacy-safe `autopilot.evidence_pack_viewed` and
 messages, webforms, SMS bridge state, masked numbers, voice attempts, contact
 discovery attempts, webchat transcripts, email delivery events, billing,
 checkout, payments, or live channel behavior.
+
+### Autopilot pre-live go/no-go runbook
+
+`GET /api/admin/autopilot-pre-live-runbook` is an operator-only, read-only
+go/no-go summary. It accepts optional `activation_id` or `outreach_run_id`
+query parameters and otherwise summarizes the latest staged run. The runbook
+does not write audit records, approve providers, create messages, create
+outbound channel records, contact dealers, call external providers, or launch
+delivery. It compiles existing durable evidence into sections for:
+
+- no-op-only execution provider registry
+- blocked live-provider approval packets
+- provider approval evidence records and checklist scoring
+- CI/evaluation gate declarations
+- launch eligibility for draft review versus live channels
+- final readiness and buyer approval gates
+- no-outbound proof from final readiness and no-op rehearsal records
+
+The response includes `ready_for_go_review`, `blockers`, `warnings`,
+`recommended_next_action`, and explicit safety flags such as
+`live_outbound_enabled=false`, `external_provider_called=false`, and
+`outbound_record_created=false`. Missing no-op rehearsal proof blocks go/no-go
+review; missing live-provider evidence is a warning while live providers remain
+blocked.
 
 ## Seed data
 

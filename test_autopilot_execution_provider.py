@@ -24,6 +24,7 @@ from packages.schemas.core import (
     AutopilotExecutionProviderApprovalValidationListOut,
     AutopilotExecutionProviderApprovalValidationOut,
     AutopilotExecutionProviderResultOut,
+    AutopilotPreLiveRunbookOut,
 )
 from services.api.security import reset_rate_limit_store
 from services.orchestrator.execution_provider import (
@@ -55,7 +56,7 @@ from services.orchestrator.execution_provider_manifest import (
     validate_execution_provider_approval_packet,
     validate_registered_execution_providers,
 )
-from test_autopilot_activation_queue import _admin_headers, _client, _run_with_db, _seed_ready_context
+from test_autopilot_activation_queue import _admin_headers, _buyer_headers, _client, _run_with_db, _seed_ready_context
 from test_autopilot_final_outreach_readiness import _prepare_final_ready_context
 
 
@@ -732,6 +733,132 @@ def test_execution_provider_validate_endpoint_requires_operator(monkeypatch):
 
     assert unauthenticated.status_code == 403
     assert buyer.status_code == 403
+
+
+def test_pre_live_runbook_endpoint_is_operator_only_and_read_only(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        async with session_factory() as session:
+            before_counts = await _channel_record_counts(session)
+
+        unauthenticated = client.get("/api/admin/autopilot-pre-live-runbook")
+        buyer = client.get("/api/admin/autopilot-pre-live-runbook", headers=_buyer_headers(1))
+        operator = client.get("/api/admin/autopilot-pre-live-runbook", headers=_admin_headers())
+
+        assert unauthenticated.status_code == 403
+        assert buyer.status_code == 403
+        assert operator.status_code == 200, operator.text
+        payload = AutopilotPreLiveRunbookOut.model_validate(operator.json())
+        assert payload.read_only is True
+        assert payload.non_executing is True
+        assert payload.ready_for_go_review is False
+        assert payload.live_outbound_enabled is False
+        assert payload.external_provider_called is False
+        assert payload.outbound_record_created is False
+        assert payload.blockers
+
+        async with session_factory() as session:
+            after_counts = await _channel_record_counts(session)
+        assert before_counts == after_counts
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_pre_live_runbook_reports_go_review_after_noop_rehearsal_without_side_effects(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        noop_response = client.post(
+            f"/api/admin/autopilot-outreach-runs/{run_id}/noop-execution/run",
+            headers=_admin_headers(),
+        )
+        assert noop_response.status_code == 200, noop_response.text
+
+        async with session_factory() as session:
+            before_counts = await _channel_record_counts(session)
+
+        response = client.get(
+            f"/api/admin/autopilot-pre-live-runbook?outreach_run_id={run_id}",
+            headers=_admin_headers(),
+        )
+
+        assert response.status_code == 200, response.text
+        payload = AutopilotPreLiveRunbookOut.model_validate(response.json())
+        section_keys = {section.key for section in payload.sections}
+        assert payload.status == "go_review_ready"
+        assert payload.ready_for_go_review is True
+        assert payload.activation_request_id == activation_id
+        assert payload.staged_run_id == run_id
+        assert payload.read_only is True
+        assert payload.non_executing is True
+        assert payload.live_outbound_enabled is False
+        assert payload.external_provider_enabled is False
+        assert payload.creates_outbound_records is False
+        assert payload.external_provider_called is False
+        assert payload.outbound_record_created is False
+        assert payload.outreach_triggered is False
+        assert payload.forbidden_side_effects_confirmed is True
+        assert payload.blockers == []
+        assert {
+            "execution_provider_registry",
+            "live_provider_approvals",
+            "provider_approval_evidence",
+            "evaluation_gates",
+            "launch_eligibility",
+            "final_readiness",
+            "buyer_approval_gates",
+            "no_outbound_proof",
+        }.issubset(section_keys)
+
+        provider_section = next(section for section in payload.sections if section.key == "execution_provider_registry")
+        provider_details = provider_section.items[0].details
+        assert provider_details["registered_provider_names"] == [EXECUTION_PROVIDER_NOOP]
+        assert provider_details["live_outbound_enabled"] is False
+
+        live_provider_section = next(section for section in payload.sections if section.key == "live_provider_approvals")
+        live_details = live_provider_section.items[0].details
+        assert live_details["approved_provider_names"] == []
+        assert set(live_details["blocked_provider_names"]) == {"private_email", "sendgrid", "twilio_sms", "voice", "webform"}
+
+        evidence_section = next(section for section in payload.sections if section.key == "provider_approval_evidence")
+        assert evidence_section.blocking is False
+        assert evidence_section.status == "warning"
+        assert payload.warnings
+
+        async with session_factory() as session:
+            after_counts = await _channel_record_counts(session)
+        assert before_counts == after_counts
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_pre_live_runbook_blocks_missing_noop_rehearsal(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        async with session_factory() as session:
+            before_counts = await _channel_record_counts(session)
+
+        response = client.get(
+            f"/api/admin/autopilot-pre-live-runbook?outreach_run_id={run_id}",
+            headers=_admin_headers(),
+        )
+
+        assert response.status_code == 200, response.text
+        payload = AutopilotPreLiveRunbookOut.model_validate(response.json())
+        assert payload.ready_for_go_review is False
+        assert payload.status == "blocked"
+        assert any("no-op execution rehearsal" in blocker.lower() for blocker in payload.blockers)
+        no_outbound = next(section for section in payload.sections if section.key == "no_outbound_proof")
+        noop_item = next(item for item in no_outbound.items if item.key == "noop_execution_report_completed")
+        assert noop_item.status == "missing"
+        assert noop_item.blocking is True
+
+        async with session_factory() as session:
+            after_counts = await _channel_record_counts(session)
+        assert before_counts == after_counts
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
 def test_noop_execution_report_embeds_provider_contract_metadata(monkeypatch):
