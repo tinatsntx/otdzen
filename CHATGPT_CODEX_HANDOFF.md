@@ -1609,3 +1609,66 @@ Please review and give Codex the next single implementation step.
     were either the new review-only surfaces/safety copy or pre-existing repo
     surfaces. A diff-only check showed no new channel constructors or live
     send/delivery paths.
+
+## ChatGPT Pro instruction 28
+
+- Implement Autopilot Final Outreach Readiness Gate v1.
+- Add or extend `services/orchestrator/autopilot_execution_readiness.py` with
+  `evaluate_autopilot_final_outreach_readiness(...)` for staged-run final
+  readiness.
+- Add protected read-only operator endpoint:
+  `GET /api/admin/autopilot-outreach-runs/{id}/final-outreach-readiness`.
+- The evaluator must check staged-run status, activation/request existence,
+  kickoff draft/template/fingerprint/policy proof, buyer outreach
+  authorization, final preflight, launch eligibility, dealer target set,
+  buyer target-set review, target envelope set, buyer envelope review, evidence
+  pack availability, and no-outbound side-effect proof.
+- Return only non-executory statuses:
+  `ready_for_future_execution_review`, `not_ready`, `blocked`, `expired`, and
+  `cancelled`.
+- Operator UI must show final status, checklist, blockers/warnings,
+  recommended next action, buyer review statuses, and no-outbound proof.
+- Do not add live outreach execution, conversation bootstrap, `Message`
+  creation, email sends, webform submits, SMS sends, voice calls, live chat,
+  contact discovery, billing, external analytics, OIDC changes, quote-audit
+  rebuilds, or runtime channel behavior changes.
+- Leave unrelated untracked `AGENTS.md`, `.codex-local/`, and `output/`
+  untouched.
+
+## Codex implementation notes 28
+
+- Created branch `codex/autopilot-final-outreach-readiness` from merged
+  `main`.
+- Added final outreach-readiness evaluator as a separate read-only path so the
+  existing execution-readiness gate remains available for earlier envelope
+  preparation.
+- Added `AutopilotFinalOutreachReadinessOut`, TypeScript record types, and
+  Next proxy allowlist entry for
+  `GET /api/admin/autopilot-outreach-runs/{id}/final-outreach-readiness`.
+- Added operator UI Final Outreach Readiness panel with status, review summary
+  metrics, checklist, blockers, warnings, recommended next action, and required
+  no-outbound copy.
+- Added `test_autopilot_final_outreach_readiness.py` and extended
+  `test_autopilot_no_outbound_guardrails.py` so the final-readiness endpoint is
+  part of the zero-forbidden-delta chain.
+- Updated README and vertical-slice dev notes with endpoint, status logic, and
+  safety boundaries.
+- Focused verification passed so far:
+  - `.\.venv\Scripts\python.exe -m compileall services\orchestrator\autopilot_execution_readiness.py services\api\main.py packages\schemas\core.py test_autopilot_final_outreach_readiness.py test_autopilot_no_outbound_guardrails.py`
+  - `pnpm --dir apps/web exec tsc --noEmit --pretty false`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_final_outreach_readiness.py` -> `7 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_final_outreach_readiness.py test_autopilot_execution_readiness.py test_autopilot_target_envelope_review.py test_autopilot_no_outbound_guardrails.py` -> `24 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_final_outreach_readiness.py test_autopilot_execution_readiness.py test_autopilot_target_envelope_review.py test_autopilot_target_envelopes.py test_autopilot_dealer_target_set_review.py test_autopilot_no_outbound_guardrails.py test_product_analytics.py` -> `40 passed`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe seed_db.py`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `382 passed`
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - Required `rg` sweeps for final-readiness endpoints/types/statuses,
+    channel constructors, live send/channel terms, and billing/payment terms;
+    matches were either the new read-only final-readiness surfaces/safety copy
+    or pre-existing repo surfaces. A diff-only check showed no new channel
+    constructors or live send/delivery paths.

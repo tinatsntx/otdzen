@@ -96,6 +96,7 @@ from packages.schemas.core import (
     AutopilotDealerTargetSetOut,
     AutopilotExecutionReadinessOut,
     AutopilotEvidencePackOut,
+    AutopilotFinalOutreachReadinessOut,
     AutopilotLaunchEligibilityDecisionOut,
     AutopilotLaunchEligibilityEvaluateRequest,
     AutopilotLaunchEligibilityRuleOut,
@@ -336,7 +337,10 @@ from services.messaging.webchat_discovery.models import (
 from services.messaging.webforms import build_webform_submission_payload, execute_webform_recipe
 from services.closing.audit import audit_closing_terms, closing_audit_from_payload
 from services.orchestrator.autopilot_evidence import build_autopilot_evidence_pack
-from services.orchestrator.autopilot_execution_readiness import build_autopilot_execution_readiness
+from services.orchestrator.autopilot_execution_readiness import (
+    build_autopilot_execution_readiness,
+    evaluate_autopilot_final_outreach_readiness,
+)
 from services.orchestrator.autopilot_envelopes import (
     AutopilotEnvelopeError,
     build_autopilot_target_envelope_set,
@@ -14064,6 +14068,22 @@ async def get_admin_autopilot_outreach_run_execution_readiness(
         raise HTTPException(status_code=404, detail="Autopilot activation not found")
     payload = await build_autopilot_execution_readiness(db, activation=activation, staged_run=run)
     return AutopilotExecutionReadinessOut.model_validate(payload)
+
+
+@app.get(
+    "/api/admin/autopilot-outreach-runs/{run_id}/final-outreach-readiness",
+    response_model=AutopilotFinalOutreachReadinessOut,
+)
+async def get_admin_autopilot_outreach_run_final_outreach_readiness(
+    run_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotFinalOutreachReadinessOut:
+    require_operator(request)
+    payload = await evaluate_autopilot_final_outreach_readiness(db, outreach_run_id=run_id)
+    if payload is None:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    return AutopilotFinalOutreachReadinessOut.model_validate(payload)
 
 
 @app.post(

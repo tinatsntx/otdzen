@@ -10,6 +10,7 @@ import type {
   AutopilotDealerTargetSetRecord,
   AutopilotEvidencePackRecord,
   AutopilotExecutionReadinessRecord,
+  AutopilotFinalOutreachReadinessRecord,
   AutopilotKickoffDraftPacketRecord,
   AutopilotLaunchEligibilityRuleRecord,
   AutopilotKickoffPlanRecord,
@@ -39,6 +40,7 @@ type BusyState =
   | "expireRun"
   | "revalidateRun"
   | "executionReadiness"
+  | "finalReadiness"
   | "targetSet"
   | "targetReview"
   | "targetEnvelopes"
@@ -63,6 +65,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
   const [message, setMessage] = useState<string | null>(null);
   const [evidencePack, setEvidencePack] = useState<AutopilotEvidencePackRecord | null>(null);
   const [executionReadiness, setExecutionReadiness] = useState<AutopilotExecutionReadinessRecord | null>(null);
+  const [finalOutreachReadiness, setFinalOutreachReadiness] = useState<AutopilotFinalOutreachReadinessRecord | null>(null);
   const [dealerTargetSet, setDealerTargetSet] = useState<AutopilotDealerTargetSetRecord | null>(null);
   const [targetEnvelopeSet, setTargetEnvelopeSet] = useState<AutopilotTargetEnvelopeSetRecord | null>(null);
   const [cancelReason, setCancelReason] = useState("Operator cancelled staged run before live outreach review.");
@@ -107,6 +110,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setSelectedDetail(null);
       setEvidencePack(null);
       setExecutionReadiness(null);
+      setFinalOutreachReadiness(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
     } catch {
@@ -122,6 +126,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
     setMessage(null);
     setEvidencePack(null);
     setExecutionReadiness(null);
+    setFinalOutreachReadiness(null);
     setDealerTargetSet(null);
     setTargetEnvelopeSet(null);
     try {
@@ -146,6 +151,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
+      setFinalOutreachReadiness(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
       setActivations((items) =>
@@ -222,6 +228,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
+      setFinalOutreachReadiness(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
       setMessage("Final preflight dry run complete. No outreach, messages, webforms, SMS, calls, chat, or contact discovery were started.");
@@ -292,6 +299,26 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
     }
   }
 
+  async function loadFinalOutreachReadiness() {
+    if (!latestOutreachRun) {
+      setMessage("Stage an outreach run before refreshing final outreach readiness.");
+      return;
+    }
+    setBusy("finalReadiness");
+    setMessage(null);
+    try {
+      const readiness = await fetchJson<AutopilotFinalOutreachReadinessRecord>(
+        `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/final-outreach-readiness`,
+      );
+      setFinalOutreachReadiness(readiness);
+      setMessage("Final outreach readiness refreshed. No dealer contact or outbound records were created.");
+    } catch {
+      setMessage("Final outreach readiness could not be loaded.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function buildDealerTargetSet() {
     if (!latestOutreachRun) {
       return;
@@ -305,6 +332,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setDealerTargetSet(targetSet);
       setTargetEnvelopeSet(null);
+      setFinalOutreachReadiness(null);
       setMessage(
         targetSet.status === "ready"
           ? "Dealer target set built from existing evidence only. No dealer contact or outbound records were created."
@@ -330,6 +358,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setDealerTargetSet(targetSet);
       setTargetEnvelopeSet(null);
+      setFinalOutreachReadiness(null);
       setMessage("Buyer dealer target review requested. No dealer contact or outbound records were created.");
     } catch {
       setMessage("Buyer dealer target review could not be requested.");
@@ -350,6 +379,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         { method: "POST" },
       );
       setTargetEnvelopeSet(envelopeSet);
+      setFinalOutreachReadiness(null);
       setMessage(
         envelopeSet.status === "prepared"
           ? "Target envelope previews prepared. Policy and launch checks ran; no dealer contact or outbound records were created."
@@ -374,6 +404,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         { method: "POST" },
       );
       setTargetEnvelopeSet(envelopeSet);
+      setFinalOutreachReadiness(null);
       setMessage("Buyer message-preview review requested. No dealer contact or outbound records were created.");
     } catch {
       setMessage("Buyer message-preview review could not be requested. Confirm the staged run is still active and previews are prepared.");
@@ -406,6 +437,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         setSelectedDetail(result.activation);
       }
       setExecutionReadiness(null);
+      setFinalOutreachReadiness(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
       if (action === "revalidate") {
@@ -596,6 +628,15 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
           </button>
           <button
             type="button"
+            onClick={loadFinalOutreachReadiness}
+            disabled={!latestOutreachRun || busy === "finalReadiness"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-300 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-950 transition hover:border-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "finalReadiness" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Refresh final readiness
+          </button>
+          <button
+            type="button"
             onClick={buildDealerTargetSet}
             disabled={!canBuildDealerTargetSet || busy === "targetSet"}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-950 transition hover:border-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
@@ -647,6 +688,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
           <div className="mt-5 space-y-4">
             <SummaryGrid detail={detail} fallback={selectedListItem} />
             <ExecutionReadinessPanel readiness={executionReadiness} />
+            <FinalOutreachReadinessPanel readiness={finalOutreachReadiness} />
             <DealerTargetSetPanel targetSet={dealerTargetSet} />
             <TargetEnvelopeSetPanel envelopeSet={targetEnvelopeSet} targetSet={dealerTargetSet} />
             <EvidencePackPanel pack={evidencePack} />
@@ -747,6 +789,93 @@ function ExecutionReadinessPanel({ readiness }: { readiness: AutopilotExecutionR
               </div>
               <p className="mt-2 text-xs leading-5 text-[var(--brand-slate)]">{item.summary}</p>
               {item.blocking ? <p className="mt-2 text-xs font-semibold text-amber-700">Required before review.</p> : null}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FinalOutreachReadinessPanel({ readiness }: { readiness: AutopilotFinalOutreachReadinessRecord | null }) {
+  if (!readiness) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+        No final outreach readiness check is loaded yet. Refresh final readiness after the staged run, buyer
+        authorization, dealer-target review, and message-preview review are in place.
+      </div>
+    );
+  }
+
+  const summary = readiness.summary ?? {};
+  const statusClassName =
+    readiness.ready || readiness.status === "ready_for_future_execution_review"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+      : readiness.status === "blocked" || readiness.status === "expired" || readiness.status === "cancelled"
+        ? "border-amber-200 bg-amber-50 text-amber-700"
+        : "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]";
+
+  return (
+    <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-indigo-950">Final outreach readiness</p>
+          <div className="mt-1 space-y-1 text-sm leading-6 text-indigo-900">
+            <p>Final readiness gate only — no outbound action performed.</p>
+            <p>This does not contact dealers.</p>
+            <p>
+              This does not send email, submit webforms, send SMS, place calls, start live chat, start contact
+              discovery, bootstrap conversations, or create messages.
+            </p>
+          </div>
+          <p className="mt-2 text-xs text-indigo-900">
+            Generated <LocalTimestamp value={readiness.generated_at} />
+          </p>
+        </div>
+        <span className={`inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize ${statusClassName}`}>
+          {formatStatus(readiness.status)}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <Metric label="Final readiness" value={readiness.ready ? "Ready for future review" : formatStatus(readiness.status)} />
+        <Metric label="Activation" value={formatStatus(summaryValue(summary, "activation_status"))} />
+        <Metric label="Authorization" value={formatStatus(summaryValue(summary, "buyer_outreach_authorization_status"))} />
+        <Metric label="Final preflight" value={formatStatus(summaryValue(summary, "final_preflight_status"))} />
+        <Metric label="Launch eligibility" value={formatStatus(summaryValue(summary, "launch_eligibility_status"))} />
+        <Metric label="Dealer target set" value={formatStatus(summaryValue(summary, "dealer_target_set_status"))} />
+        <Metric label="Target-set review" value={formatStatus(summaryValue(summary, "buyer_target_set_review_status"))} />
+        <Metric label="Envelope set" value={formatStatus(summaryValue(summary, "target_envelope_set_status"))} />
+        <Metric label="Envelope review" value={formatStatus(summaryValue(summary, "buyer_target_envelope_review_status"))} />
+        <Metric label="No-outbound proof" value={readiness.forbidden_side_effects_confirmed ? "Zero changes" : "Review required"} />
+      </div>
+
+      <div className="mt-4 rounded-lg border border-white/70 bg-white p-3 text-sm leading-6 text-[var(--brand-slate)]">
+        <p className="font-semibold text-[var(--brand-navy)]">Recommended next action</p>
+        <p className="mt-1">{readiness.recommended_next_action}</p>
+      </div>
+
+      {readiness.blocking_reasons.length > 0 || readiness.warnings.length > 0 ? (
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <ListBlock
+            title="Blockers"
+            items={readiness.blocking_reasons.length > 0 ? readiness.blocking_reasons : ["No blocking reasons recorded."]}
+          />
+          <ListBlock title="Warnings" items={readiness.warnings.length > 0 ? readiness.warnings : ["No warnings recorded."]} />
+        </div>
+      ) : null}
+
+      <div className="mt-4 rounded-lg border border-white/70 bg-white p-3">
+        <p className="text-sm font-semibold text-[var(--brand-navy)]">Final readiness checklist</p>
+        <div className="mt-3 grid gap-2 md:grid-cols-2">
+          {readiness.checklist.map((item) => (
+            <div key={item.key} className="rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+              <div className="flex items-start justify-between gap-3">
+                <p className="text-sm font-semibold text-[var(--brand-navy)]">{item.label}</p>
+                <span className={statusBadgeClassName(item.status)}>{formatStatus(item.status)}</span>
+              </div>
+              <p className="mt-2 text-xs leading-5 text-[var(--brand-slate)]">{item.summary}</p>
+              {item.blocking ? <p className="mt-2 text-xs font-semibold text-amber-700">Required before final review.</p> : null}
             </div>
           ))}
         </div>
@@ -1881,6 +2010,14 @@ function formatMoney(value: number | null) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(value);
 }
 
+function summaryValue(summary: Record<string, unknown>, key: string) {
+  const value = summary[key];
+  if (value === null || value === undefined || value === "") {
+    return "unknown";
+  }
+  return String(value);
+}
+
 function formatStatus(status: string) {
   return status.replaceAll("_", " ");
 }
@@ -1893,14 +2030,23 @@ function statusBadgeClassName(status: string) {
     status === "approved_no_outreach_started" ||
     status === "approved" ||
     status === "staged" ||
-    status === "prepared"
+    status === "prepared" ||
+    status === "ready_for_future_execution_review"
   ) {
     return `${base} border-emerald-200 bg-emerald-50 text-emerald-700`;
   }
   if (status === "ready_for_operator_review" || status === "requested") {
     return `${base} border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
   }
-  if (status.includes("blocked") || status === "authorization_required" || status === "missing_context") {
+  if (
+    status.includes("blocked") ||
+    status === "authorization_required" ||
+    status === "missing_context" ||
+    status === "not_ready" ||
+    status === "rejected" ||
+    status === "expired" ||
+    status === "cancelled"
+  ) {
     return `${base} border-amber-200 bg-amber-50 text-amber-700`;
   }
   return `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
