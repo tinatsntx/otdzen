@@ -1972,3 +1972,78 @@ Known limitations:
 - No live provider can be selected or enabled.
 - Future live outreach still requires a separate policy-gated implementation,
   deployment review, and tests.
+
+## ChatGPT Pro instruction 32
+
+ChatGPT Pro requested Autopilot End-to-End No-Op Simulation Evaluation Harness
+v1 as the next single highest-value implementation step.
+
+Scope:
+
+- Add a fixture-driven evaluator for the full pre-outreach no-op simulation
+  chain.
+- Cover happy path, missing approvals, blocked eligibility, unknown provider,
+  expired/cancelled run, missing dealer context, and zero-side-effect
+  expectations.
+- Keep the harness deterministic and aligned with the execution-provider
+  contract.
+- Add tests and docs.
+- Do not add live execution, real provider adapters, conversation/message
+  creation, email send, webform submission, SMS, voice, live chat, contact
+  discovery execution, billing, checkout, payment provider, external analytics
+  provider, OIDC rework, or quote-audit rebuilds.
+
+## Codex implementation notes 32
+
+- Created branch `codex/autonomous-chatgpt-loop-noop-simulation-eval` from
+  merged `main`.
+- Added `services/evaluation/autopilot_noop_simulation.py` with strict Pydantic
+  fixture/result schemas, a CLI, and scoring for:
+  - final-readiness status
+  - report status
+  - per-envelope item/provider status
+  - expected blocking reasons
+  - side-effect zero checks
+  - no external provider calls
+  - no outbound record creation
+- Added `tests/fixtures/autopilot/noop_simulations.json` with 8 golden
+  scenarios:
+  - happy path no-op rehearsal
+  - missing buyer approvals
+  - blocked launch eligibility
+  - unknown provider
+  - expired run
+  - cancelled run
+  - missing dealer context
+  - forbidden side-effect delta
+- Added `test_autopilot_noop_simulation_evaluation.py` covering fixture scoring,
+  unknown-provider blocking, missing dealer context, nonzero side-effect
+  detection, strict fixture typing, and CLI output.
+- Updated README and `docs/vertical-slice-dev-notes.md` with the evaluator
+  command and safety scope.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall services\evaluation\autopilot_noop_simulation.py test_autopilot_noop_simulation_evaluation.py`
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_noop_simulation_evaluation.py` -> `6 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_noop_simulation_evaluation.py test_autopilot_execution_provider.py test_autopilot_noop_execution.py test_autopilot_no_outbound_guardrails.py` -> `28 passed`
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `405 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+- Safety scans confirmed the new evaluator/test/fixture files do not create
+  forbidden outbound/channel models, call external providers, send email, submit
+  webforms, send SMS, place voice calls, or create checkout/payment paths.
+
+Known limitations:
+
+- The evaluator is intentionally fixture-based and deterministic; it does not
+  create database rows or invoke the API chain.
+- No live execution provider is registered or selectable.
+- Future live outreach still requires separate policy-gated implementation,
+  deployment review, and tests.
