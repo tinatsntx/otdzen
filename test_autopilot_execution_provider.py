@@ -1,8 +1,25 @@
 import asyncio
 
+from sqlalchemy import select
+
 import pytest
 
-from packages.schemas.core import AutopilotExecutionProviderResultOut
+from packages.db.models import (
+    ContactDiscoveryAttempt,
+    Conversation,
+    EmailDeliveryEvent,
+    MaskedNumberBinding,
+    Message,
+    SmsBridgeState,
+    VoiceCallAttempt,
+    WebchatTranscript,
+    WebformAttempt,
+)
+from packages.schemas.core import (
+    AutopilotExecutionProviderApprovalPacketListOut,
+    AutopilotExecutionProviderApprovalPacketOut,
+    AutopilotExecutionProviderResultOut,
+)
 from services.api.security import reset_rate_limit_store
 from services.orchestrator.execution_provider import (
     EXECUTION_PROVIDER_BLOCKED,
@@ -22,8 +39,11 @@ from services.orchestrator import execution_provider as execution_provider_modul
 from services.orchestrator.execution_provider_manifest import (
     EXECUTION_PROVIDER_APPROVAL_APPROVED,
     EXECUTION_PROVIDER_APPROVAL_BLOCKED,
+    EXECUTION_PROVIDER_APPROVAL_PACKET_VERSION,
     EXECUTION_PROVIDER_MANIFEST_VERSION,
+    get_execution_provider_approval_packet,
     get_execution_provider_manifest_entry,
+    list_execution_provider_approval_packets,
     list_execution_provider_manifest_entries,
     validate_registered_execution_providers,
 )
@@ -51,6 +71,24 @@ def _valid_request(provider_name: str = EXECUTION_PROVIDER_NOOP) -> ExecutionPro
         dealer_id=7,
         dealer_name="Example Toyota",
     )
+
+
+async def _channel_record_counts(session) -> dict[str, int]:
+    models = {
+        "conversations": Conversation,
+        "messages": Message,
+        "webforms": WebformAttempt,
+        "sms_bridge_states": SmsBridgeState,
+        "masked_number_bindings": MaskedNumberBinding,
+        "voice_calls": VoiceCallAttempt,
+        "contact_discovery": ContactDiscoveryAttempt,
+        "webchat_transcripts": WebchatTranscript,
+        "email_delivery_events": EmailDeliveryEvent,
+    }
+    return {
+        name: len((await session.execute(select(model))).scalars().all())
+        for name, model in models.items()
+    }
 
 
 def test_execution_provider_registry_exposes_only_noop_capabilities():
@@ -87,6 +125,31 @@ def test_execution_provider_manifest_approves_only_noop_for_registration():
 
     assert get_execution_provider_manifest_entry("noop").registration_approved is True
     assert get_execution_provider_manifest_entry("unknown_provider") is None
+
+
+def test_execution_provider_approval_packets_cover_live_providers_and_remain_read_only():
+    packets = {packet["provider_name"]: packet for packet in list_execution_provider_approval_packets()}
+
+    assert set(packets) == {"private_email", "sendgrid", "twilio_sms", "voice", "webform"}
+    for provider_name, packet in packets.items():
+        parsed = AutopilotExecutionProviderApprovalPacketOut.model_validate(packet)
+        assert parsed.packet_version == EXECUTION_PROVIDER_APPROVAL_PACKET_VERSION
+        assert parsed.manifest_version == EXECUTION_PROVIDER_MANIFEST_VERSION
+        assert parsed.provider_name == provider_name
+        assert parsed.approval_status == EXECUTION_PROVIDER_APPROVAL_BLOCKED
+        assert parsed.registration_approved is False
+        assert parsed.read_only is True
+        assert parsed.non_executing is True
+        assert parsed.live_outbound_enabled is False
+        assert parsed.external_provider_enabled is False
+        assert parsed.creates_outbound_records is False
+        assert parsed.required_evidence
+        assert all(item.required is True for item in parsed.required_evidence)
+        assert all(item.status == "required" for item in parsed.required_evidence)
+        assert parsed.manifest_entry["approval_status"] == EXECUTION_PROVIDER_APPROVAL_BLOCKED
+
+    assert get_execution_provider_approval_packet("sendgrid").provider_name == "sendgrid"
+    assert get_execution_provider_approval_packet("unknown_provider") is None
 
 
 def test_registered_execution_provider_manifest_validation_passes_for_noop_only():
@@ -241,6 +304,83 @@ def test_execution_provider_registry_endpoint_is_operator_only(monkeypatch):
     assert payload["external_provider_enabled"] is False
     assert payload["creates_outbound_records"] is False
     assert payload["providers"][0]["name"] == EXECUTION_PROVIDER_NOOP
+
+
+def test_execution_provider_approval_packet_endpoints_are_operator_only(monkeypatch):
+    monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+    client = _client()
+
+    unauthenticated = client.get("/api/admin/autopilot-execution-providers/approval-packets")
+    buyer = client.get(
+        "/api/admin/autopilot-execution-providers/approval-packets",
+        headers={"x-otdzen-internal-key": "topsecret"},
+    )
+    operator = client.get("/api/admin/autopilot-execution-providers/approval-packets", headers=_admin_headers())
+
+    assert unauthenticated.status_code == 403
+    assert buyer.status_code == 403
+    assert operator.status_code == 200, operator.text
+    payload = AutopilotExecutionProviderApprovalPacketListOut.model_validate(operator.json())
+    assert payload.packet_version == EXECUTION_PROVIDER_APPROVAL_PACKET_VERSION
+    assert payload.manifest_version == EXECUTION_PROVIDER_MANIFEST_VERSION
+    assert payload.read_only is True
+    assert payload.non_executing is True
+    assert payload.live_outbound_enabled is False
+    assert payload.external_provider_enabled is False
+    assert payload.creates_outbound_records is False
+    assert payload.approved_provider_names == []
+    assert set(payload.blocked_provider_names) == {"private_email", "sendgrid", "twilio_sms", "voice", "webform"}
+    assert [packet.provider_name for packet in payload.packets] == sorted(payload.blocked_provider_names)
+
+
+def test_execution_provider_approval_packet_detail_endpoint_is_read_only_and_404s_unknown(monkeypatch):
+    monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+    client = _client()
+
+    response = client.get("/api/admin/autopilot-execution-providers/approval-packets/sendgrid", headers=_admin_headers())
+    missing = client.get(
+        "/api/admin/autopilot-execution-providers/approval-packets/unknown_provider",
+        headers=_admin_headers(),
+    )
+
+    assert response.status_code == 200, response.text
+    payload = AutopilotExecutionProviderApprovalPacketOut.model_validate(response.json())
+    assert payload.provider_name == "sendgrid"
+    assert payload.channel_family == "email"
+    assert payload.approval_status == EXECUTION_PROVIDER_APPROVAL_BLOCKED
+    assert payload.registration_approved is False
+    assert payload.read_only is True
+    assert payload.non_executing is True
+    assert payload.live_outbound_enabled is False
+    assert payload.external_provider_enabled is False
+    assert payload.creates_outbound_records is False
+    assert "SendGrid" in payload.provider_label
+    assert missing.status_code == 404
+
+
+def test_execution_provider_approval_packet_endpoints_do_not_create_outbound_records(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        async with session_factory() as session:
+            before_counts = await _channel_record_counts(session)
+
+        list_response = client.get("/api/admin/autopilot-execution-providers/approval-packets", headers=_admin_headers())
+        detail_response = client.get(
+            "/api/admin/autopilot-execution-providers/approval-packets/webform",
+            headers=_admin_headers(),
+        )
+
+        assert list_response.status_code == 200, list_response.text
+        assert detail_response.status_code == 200, detail_response.text
+        assert list_response.json()["live_outbound_enabled"] is False
+        assert detail_response.json()["external_provider_enabled"] is False
+        assert detail_response.json()["creates_outbound_records"] is False
+
+        async with session_factory() as session:
+            after_counts = await _channel_record_counts(session)
+        assert before_counts == after_counts
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
 def test_execution_provider_validate_endpoint_blocks_live_names_and_keeps_noop_simulated(monkeypatch):

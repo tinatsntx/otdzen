@@ -10,6 +10,7 @@ import type {
   AutopilotDealerTargetSetRecord,
   AutopilotEvidencePackRecord,
   AutopilotExecutionReadinessRecord,
+  AutopilotExecutionProviderApprovalPacketListRecord,
   AutopilotExecutionProviderRegistryRecord,
   AutopilotExecutionProviderResultRecord,
   AutopilotFinalOutreachReadinessRecord,
@@ -29,6 +30,7 @@ type OperatorAutopilotQueueProps = {
   initialActivations: AutopilotActivationListItemRecord[];
   initialLaunchEligibilityRules: AutopilotLaunchEligibilityRuleRecord[];
   initialExecutionProviders: AutopilotExecutionProviderRegistryRecord;
+  initialProviderApprovalPackets: AutopilotExecutionProviderApprovalPacketListRecord;
 };
 
 type BusyState =
@@ -44,6 +46,7 @@ type BusyState =
   | "expireRun"
   | "revalidateRun"
   | "executionReadiness"
+  | "providerApprovalPackets"
   | "providerRegistry"
   | "providerValidation"
   | "finalReadiness"
@@ -67,6 +70,7 @@ export default function OperatorAutopilotQueue({
   initialActivations,
   initialLaunchEligibilityRules,
   initialExecutionProviders,
+  initialProviderApprovalPackets,
 }: OperatorAutopilotQueueProps) {
   const [activations, setActivations] = useState(initialActivations);
   const [selectedId, setSelectedId] = useState(initialActivations[0]?.id ?? null);
@@ -77,6 +81,7 @@ export default function OperatorAutopilotQueue({
   const [evidencePack, setEvidencePack] = useState<AutopilotEvidencePackRecord | null>(null);
   const [executionReadiness, setExecutionReadiness] = useState<AutopilotExecutionReadinessRecord | null>(null);
   const [executionProviders, setExecutionProviders] = useState(initialExecutionProviders);
+  const [providerApprovalPackets, setProviderApprovalPackets] = useState(initialProviderApprovalPackets);
   const [providerValidationResult, setProviderValidationResult] = useState<AutopilotExecutionProviderResultRecord | null>(null);
   const [finalOutreachReadiness, setFinalOutreachReadiness] = useState<AutopilotFinalOutreachReadinessRecord | null>(null);
   const [noopExecutionReport, setNoopExecutionReport] = useState<AutopilotNoopExecutionReportRecord | null>(null);
@@ -336,6 +341,22 @@ export default function OperatorAutopilotQueue({
       setMessage("Execution provider registry refreshed. This is visibility only; no outbound action was performed.");
     } catch {
       setMessage("Execution provider registry could not be loaded.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function loadProviderApprovalPackets() {
+    setBusy("providerApprovalPackets");
+    setMessage(null);
+    try {
+      const packets = await fetchJson<AutopilotExecutionProviderApprovalPacketListRecord>(
+        "/api/admin/autopilot-execution-providers/approval-packets",
+      );
+      setProviderApprovalPackets(packets);
+      setMessage("Provider approval packets refreshed. They are read-only review artifacts; no provider was enabled.");
+    } catch {
+      setMessage("Execution provider approval packets could not be loaded.");
     } finally {
       setBusy(null);
     }
@@ -843,9 +864,11 @@ export default function OperatorAutopilotQueue({
             <SummaryGrid detail={detail} fallback={selectedListItem} />
             <ExecutionProviderRegistryPanel
               registry={executionProviders}
+              approvalPackets={providerApprovalPackets}
               validationResult={providerValidationResult}
               busy={busy}
               onRefresh={loadExecutionProviders}
+              onRefreshPackets={loadProviderApprovalPackets}
               onValidate={validateExecutionProvider}
             />
             <ExecutionReadinessPanel readiness={executionReadiness} />
@@ -885,15 +908,19 @@ export default function OperatorAutopilotQueue({
 
 function ExecutionProviderRegistryPanel({
   registry,
+  approvalPackets,
   validationResult,
   busy,
   onRefresh,
+  onRefreshPackets,
   onValidate,
 }: {
   registry: AutopilotExecutionProviderRegistryRecord;
+  approvalPackets: AutopilotExecutionProviderApprovalPacketListRecord;
   validationResult: AutopilotExecutionProviderResultRecord | null;
   busy: BusyState;
   onRefresh: () => void;
+  onRefreshPackets: () => void;
   onValidate: (providerName: string) => void;
 }) {
   const blockedProbeProviders = ["sendgrid", "webform", "twilio_sms", "voice", "unknown_provider"];
@@ -925,6 +952,15 @@ function ExecutionProviderRegistryPanel({
           </button>
           <button
             type="button"
+            onClick={onRefreshPackets}
+            disabled={busy === "providerApprovalPackets"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "providerApprovalPackets" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardList className="h-4 w-4" />}
+            Refresh approval packets
+          </button>
+          <button
+            type="button"
             onClick={() => onValidate("noop")}
             disabled={busy === "providerValidation"}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] disabled:cursor-not-allowed disabled:opacity-50"
@@ -940,6 +976,64 @@ function ExecutionProviderRegistryPanel({
         <Metric label="Registered" value={registry.registered_provider_names.join(", ") || "None"} />
         <Metric label="Live providers" value={registry.live_outbound_enabled ? "Review required" : "None"} />
         <Metric label="Outbound records" value={registry.creates_outbound_records ? "Review required" : "None"} />
+      </div>
+
+      <div className="mt-4 rounded-lg border border-slate-200 bg-white p-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-sm font-semibold text-[var(--brand-navy)]">Live provider approval packets</p>
+            <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
+              Read-only governance packets. They do not approve registration, enable live outbound, call providers, or create outbound records.
+            </p>
+          </div>
+          <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+            {approvalPackets.blocked_provider_names.length} blocked
+          </span>
+        </div>
+        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+          {approvalPackets.packets.map((packet) => {
+            const missingEvidenceCount = packet.required_evidence.filter((item) => item.status !== "approved").length;
+            const firstBlocker = packet.approval_blockers[0] ?? packet.reason;
+            return (
+              <div key={packet.provider_name} className="rounded-lg border border-slate-200 bg-[#f8fafc] p-3">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <p className="font-semibold text-[var(--brand-navy)]">{packet.provider_label}</p>
+                    <p className="mt-1 text-xs text-[var(--brand-slate)]">
+                      {formatStatus(packet.channel_family)} · {formatStatus(packet.adapter_kind)}
+                    </p>
+                  </div>
+                  <span className={statusBadgeClassName(packet.approval_status)}>{formatStatus(packet.approval_status)}</span>
+                </div>
+                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                  <Metric label="Read-only" value={packet.read_only ? "Yes" : "Review"} />
+                  <Metric label="Live outbound" value={packet.live_outbound_enabled ? "Review" : "No"} />
+                  <Metric label="Evidence" value={`${missingEvidenceCount} required`} />
+                </div>
+                <p className="mt-3 text-xs leading-5 text-[var(--brand-slate)]">{firstBlocker}</p>
+                <div className="mt-3 space-y-2">
+                  {packet.required_evidence.slice(0, 4).map((item) => (
+                    <div key={item.key} className="rounded-md border border-slate-200 bg-white p-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs font-semibold text-[var(--brand-navy)]">{item.label}</p>
+                        <span className={statusBadgeClassName(item.status)}>{formatStatus(item.status)}</span>
+                      </div>
+                      <p className="mt-1 text-xs leading-5 text-[var(--brand-slate)]">{item.summary}</p>
+                    </div>
+                  ))}
+                  {packet.required_evidence.length > 4 ? (
+                    <p className="text-xs text-[var(--brand-slate)]">+{packet.required_evidence.length - 4} more evidence requirements</p>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+          {approvalPackets.packets.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+              No approval packets were returned. Treat all live providers as blocked until governance evidence is reviewed.
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200 bg-white">

@@ -92,6 +92,8 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^admin\/autopilot-activations\/\d+\/execution-readiness$/,
   /^admin\/autopilot-activations\/\d+\/preflight-reports$/,
   /^admin\/autopilot-execution-providers$/,
+  /^admin\/autopilot-execution-providers\/approval-packets$/,
+  /^admin\/autopilot-execution-providers\/approval-packets\/[^/]+$/,
   /^admin\/autopilot-launch-eligibility$/,
   /^admin\/autopilot-outreach-runs$/,
   /^admin\/autopilot-outreach-runs\/\d+$/,

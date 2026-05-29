@@ -2157,3 +2157,56 @@ Verification performed:
   manifest/provider/test code. External/payment scan only matched the existing
   forbidden-side-effect strings `checkout_session` and `payment_authorization`;
   no sending/payment client calls were added.
+
+## ChatGPT Pro instruction 35
+
+ChatGPT Pro requested Live Provider Approval Packet v1 as the next single
+highest-value implementation step.
+
+Scope:
+
+- Add a non-executing review artifact required before future live providers can
+  move from blocked to approved.
+- Add an evidence checklist and sample blocked packets for email, webform, SMS,
+  and voice providers.
+- Expose operator-only list/detail endpoints and an operator UI panel.
+- Keep all live providers blocked; keep `noop` unchanged.
+- Do not create outbound records, call providers, send email, submit webforms,
+  send SMS, place voice calls, start live chat, or enable production delivery.
+
+## Codex implementation notes 35
+
+- Created branch `codex/autonomous-chatgpt-loop-provider-approval-packets`
+  from merged `main`.
+- Extended `services/orchestrator/execution_provider_manifest.py` with
+  versioned approval packets for `sendgrid`, `private_email`, `webform`,
+  `twilio_sms`, and `voice`.
+- Added strict packet/list Pydantic schemas and operator-only read endpoints:
+  - `GET /api/admin/autopilot-execution-providers/approval-packets`
+  - `GET /api/admin/autopilot-execution-providers/approval-packets/{provider}`
+- Added the packet endpoints to the web API proxy allowlist and the operator
+  Autopilot console. The UI displays blocked-provider evidence requirements
+  without adding any live-provider enablement action.
+- Added tests proving packets are schema-valid, operator-only, unknown packet
+  detail returns 404, live flags remain false, and reads do not create tracked
+  outbound/channel records.
+- Updated README and `docs/vertical-slice-dev-notes.md`.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall services\orchestrator\execution_provider_manifest.py services\api\main.py packages\schemas\core.py test_autopilot_execution_provider.py`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_provider.py` -> `21 passed`
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `417 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> `1 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+- Safety scans over added diff only matched provider names, review text, and
+  forbidden-side-effect strings; no outbound constructors, live send/submit
+  calls, external provider clients, checkout, or payment paths were added.

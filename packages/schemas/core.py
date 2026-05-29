@@ -935,6 +935,50 @@ class AutopilotExecutionProviderRegistryOut(BaseModel):
     validation_only: bool = True
 
 
+class AutopilotExecutionProviderApprovalChecklistItemOut(BaseModel):
+    key: str
+    label: str
+    status: str
+    required: bool = True
+    summary: str
+
+
+class AutopilotExecutionProviderApprovalPacketOut(BaseModel):
+    packet_version: str
+    manifest_version: str
+    provider_name: str
+    provider_label: str
+    channel_family: str
+    adapter_kind: str
+    approval_status: str
+    registration_approved: bool = False
+    reason: str
+    requested_channels: list[str] = Field(default_factory=list)
+    required_evidence: list[AutopilotExecutionProviderApprovalChecklistItemOut] = Field(default_factory=list)
+    approval_blockers: list[str] = Field(default_factory=list)
+    operator_review_notes: list[str] = Field(default_factory=list)
+    next_review_step: str
+    read_only: bool = True
+    non_executing: bool = True
+    live_outbound_enabled: bool = False
+    external_provider_enabled: bool = False
+    creates_outbound_records: bool = False
+    manifest_entry: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AutopilotExecutionProviderApprovalPacketListOut(BaseModel):
+    packet_version: str
+    manifest_version: str
+    packets: list[AutopilotExecutionProviderApprovalPacketOut] = Field(default_factory=list)
+    approved_provider_names: list[str] = Field(default_factory=list)
+    blocked_provider_names: list[str] = Field(default_factory=list)
+    read_only: bool = True
+    non_executing: bool = True
+    live_outbound_enabled: bool = False
+    external_provider_enabled: bool = False
+    creates_outbound_records: bool = False
+
+
 class AutopilotExecutionProviderValidateRequest(BaseModel):
     provider_name: str = Field(default="noop", min_length=1, max_length=64)
     target_envelope_id: int | None = None

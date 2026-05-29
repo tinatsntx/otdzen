@@ -97,6 +97,8 @@ from packages.schemas.core import (
     AutopilotDealerTargetSetReviewOut,
     AutopilotDealerTargetSetOut,
     AutopilotExecutionReadinessOut,
+    AutopilotExecutionProviderApprovalPacketListOut,
+    AutopilotExecutionProviderApprovalPacketOut,
     AutopilotExecutionProviderRegistryOut,
     AutopilotExecutionProviderResultOut,
     AutopilotExecutionProviderValidateRequest,
@@ -361,6 +363,13 @@ from services.orchestrator.execution_provider import (
     ExecutionProviderRequest,
     execute_execution_provider,
     list_execution_provider_capabilities,
+)
+from services.orchestrator.execution_provider_manifest import (
+    EXECUTION_PROVIDER_APPROVAL_APPROVED,
+    EXECUTION_PROVIDER_APPROVAL_PACKET_VERSION,
+    EXECUTION_PROVIDER_MANIFEST_VERSION,
+    get_execution_provider_approval_packet,
+    list_execution_provider_approval_packets,
 )
 from services.orchestrator.autopilot_envelopes import (
     AutopilotEnvelopeError,
@@ -14216,6 +14225,54 @@ async def get_admin_autopilot_execution_providers(
             "validation_only": True,
         }
     )
+
+
+@app.get(
+    "/api/admin/autopilot-execution-providers/approval-packets",
+    response_model=AutopilotExecutionProviderApprovalPacketListOut,
+)
+async def get_admin_autopilot_execution_provider_approval_packets(
+    request: Request,
+) -> AutopilotExecutionProviderApprovalPacketListOut:
+    require_operator(request)
+    packets = list_execution_provider_approval_packets()
+    return AutopilotExecutionProviderApprovalPacketListOut.model_validate(
+        {
+            "packet_version": EXECUTION_PROVIDER_APPROVAL_PACKET_VERSION,
+            "manifest_version": EXECUTION_PROVIDER_MANIFEST_VERSION,
+            "packets": packets,
+            "approved_provider_names": [
+                str(packet.get("provider_name"))
+                for packet in packets
+                if packet.get("approval_status") == EXECUTION_PROVIDER_APPROVAL_APPROVED
+            ],
+            "blocked_provider_names": [
+                str(packet.get("provider_name"))
+                for packet in packets
+                if packet.get("approval_status") != EXECUTION_PROVIDER_APPROVAL_APPROVED
+            ],
+            "read_only": True,
+            "non_executing": True,
+            "live_outbound_enabled": any(bool(packet.get("live_outbound_enabled")) for packet in packets),
+            "external_provider_enabled": any(bool(packet.get("external_provider_enabled")) for packet in packets),
+            "creates_outbound_records": any(bool(packet.get("creates_outbound_records")) for packet in packets),
+        }
+    )
+
+
+@app.get(
+    "/api/admin/autopilot-execution-providers/approval-packets/{provider_name}",
+    response_model=AutopilotExecutionProviderApprovalPacketOut,
+)
+async def get_admin_autopilot_execution_provider_approval_packet(
+    provider_name: str,
+    request: Request,
+) -> AutopilotExecutionProviderApprovalPacketOut:
+    require_operator(request)
+    packet = get_execution_provider_approval_packet(provider_name)
+    if packet is None:
+        raise HTTPException(status_code=404, detail="Execution provider approval packet not found")
+    return AutopilotExecutionProviderApprovalPacketOut.model_validate(packet.to_payload())
 
 
 @app.post(
