@@ -4,6 +4,7 @@ from typing import Any
 
 from packages.core.enums import FinanceMode
 from packages.db.models import VehicleRequest
+from services.messaging.templates import disclosure_footer, ensure_disclosure
 
 
 AUTOPILOT_ACTIVATION_STATUSES = {
@@ -96,6 +97,101 @@ def build_autopilot_kickoff_plan(
         "buyer_approval_reminders": BUYER_APPROVAL_REMINDERS,
         "forbidden_actions": FORBIDDEN_KICKOFF_SIDE_EFFECTS,
     }
+
+
+def vehicle_request_label(vehicle_request: VehicleRequest) -> str:
+    return " ".join(
+        part
+        for part in (
+            str(vehicle_request.year_range or "").strip(),
+            str(vehicle_request.make or "").strip(),
+            str(vehicle_request.model or "").strip(),
+            str(vehicle_request.trim or "").strip(),
+        )
+        if part
+    )
+
+
+def build_autopilot_kickoff_draft(
+    *,
+    vehicle_request: VehicleRequest,
+    dealer_set_summary: dict[str, Any],
+    prepared_at: str,
+) -> dict[str, Any]:
+    request_label = vehicle_request_label(vehicle_request)
+    missing_context = kickoff_draft_missing_context(vehicle_request=vehicle_request, dealer_set_summary=dealer_set_summary)
+    base_packet: dict[str, Any] = {
+        "draft_status": "missing_context" if missing_context else "prepared",
+        "prepared_at": prepared_at,
+        "subject": "",
+        "body_text": "",
+        "webform_message_preview": "",
+        "dealer_set_summary": dealer_set_summary,
+        "recommended_first_channel": "email_draft_review",
+        "policy_decision_json": {},
+        "blocking_reasons": missing_context,
+        "disclosure_text": disclosure_footer(),
+        "forbidden_side_effects_confirmed": True,
+    }
+    if missing_context:
+        return base_packet
+
+    subject = f"OTD quote request: {request_label}"
+    body_lines = [
+        "Hello Internet Sales Team,",
+        "",
+        f"OTDZEN is requesting a written, itemized out-the-door quote for {request_label}.",
+        "Please include the VIN or stock number if it is not already listed.",
+        "",
+        "Please break out each of these lines:",
+        "- Selling price before taxes and fees",
+        "- Dealer discount",
+        "- Manufacturer incentives or rebates, with any conditions separated",
+        "- Doc fee",
+        "- Dealer-installed products, accessories, protection packages, or add-ons",
+        "- Taxes",
+        "- Title and registration",
+        "- Any other mandatory fees",
+        "- Final total out-the-door amount",
+        "",
+        "For any dealer-installed product or add-on, please state whether it is optional, mandatory, taxable, and removable.",
+        "If any incentive depends on dealer financing, lease structure, trade allowance, or another condition, please separate it from the clean OTD total.",
+        "",
+        "Thank you for keeping the quote written and itemized.",
+    ]
+    body_text = ensure_disclosure("\n".join(body_lines))
+    webform_message_preview = ensure_disclosure(
+        "OTDZEN is requesting a written, itemized out-the-door quote for "
+        f"{request_label}. Please include VIN or stock number, selling price, dealer discount, manufacturer incentives, "
+        "doc fee, dealer-installed products/add-ons, taxes, title/registration, other mandatory fees, and final OTD total. "
+        "Please state whether add-ons are optional, mandatory, taxable, and removable."
+    )
+
+    return {
+        **base_packet,
+        "subject": subject,
+        "body_text": body_text,
+        "webform_message_preview": webform_message_preview,
+    }
+
+
+def kickoff_draft_missing_context(
+    *,
+    vehicle_request: VehicleRequest,
+    dealer_set_summary: dict[str, Any],
+) -> list[str]:
+    missing: list[str] = []
+    for field_name, label in (
+        ("year_range", "vehicle year"),
+        ("make", "vehicle make"),
+        ("model", "vehicle model"),
+        ("trim", "vehicle trim"),
+    ):
+        if not str(getattr(vehicle_request, field_name, "") or "").strip():
+            missing.append(f"Missing {label}.")
+    if int(dealer_set_summary.get("available_dealer_count") or 0) <= 0:
+        missing.append("No non-internal dealer context is available for this request.")
+    return missing
 
 
 def _enum_value(value: Any) -> str:

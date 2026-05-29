@@ -277,14 +277,20 @@ Operator endpoints:
 - `GET /api/admin/autopilot-activations`
 - `GET /api/admin/autopilot-activations/{id}`
 - `POST /api/admin/autopilot-activations/{id}/prepare-kickoff-plan`
+- `POST /api/admin/autopilot-activations/{id}/prepare-kickoff-draft`
 
 The operator UI is `/app/admin/autopilot`. It shows activation queue status,
-readiness snapshots, and a plan-only kickoff checklist. Preparing a kickoff plan
-creates audit/product events and stores the plan on the activation request, but
-does not bootstrap conversations, create outbound messages, send email, submit
+readiness snapshots, a plan-only kickoff checklist, and a policy-checked kickoff
+draft packet. Preparing a kickoff plan or kickoff draft creates audit/product
+events and stores structured preview state on the activation request, but does
+not bootstrap conversations, create outbound messages, send email, submit
 webforms, send SMS, place voice calls, start live chat, start contact discovery,
-or contact dealers. Any future outbound draft must still pass policy middleware
-and buyer approval gates where required.
+or contact dealers. Kickoff draft packets include `draft_status`,
+`prepared_at`, `subject`, `body_text`, `webform_message_preview`,
+`dealer_set_summary`, `recommended_first_channel`, `policy_decision_json`,
+`blocking_reasons`, disclosure text, and forbidden-side-effect confirmation. Any
+future outbound execution must still pass policy middleware and buyer approval
+gates where required.
 
 ## Seed data
 

@@ -7,6 +7,7 @@ import { getApiUrl } from "@/lib/api";
 import type {
   AutopilotActivationListItemRecord,
   AutopilotActivationRecord,
+  AutopilotKickoffDraftPacketRecord,
   AutopilotKickoffPlanRecord,
 } from "@/lib/types";
 
@@ -28,7 +29,7 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
   const [selectedId, setSelectedId] = useState(initialActivations[0]?.id ?? null);
   const [selectedDetail, setSelectedDetail] = useState<AutopilotActivationRecord | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
-  const [busy, setBusy] = useState<"refresh" | "detail" | "plan" | null>(null);
+  const [busy, setBusy] = useState<"refresh" | "detail" | "plan" | "draft" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const selectedListItem = useMemo(
@@ -38,6 +39,7 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
   const detail = selectedDetail?.id === selectedId ? selectedDetail : null;
   const readinessSnapshot = asRecord(detail?.readiness_snapshot_json ?? selectedListItem ?? {});
   const kickoffPlan = asRecord(detail?.kickoff_plan_json ?? {});
+  const draftPacket = asDraftPacket(kickoffPlan.kickoff_draft_packet);
 
   async function refreshQueue(nextStatus = statusFilter) {
     setBusy("refresh");
@@ -90,6 +92,26 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
       setMessage("Plan prepared. No outreach, messages, webforms, SMS, calls, chat, or contact discovery were started.");
     } catch {
       setMessage("Kickoff plan could not be prepared.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function prepareKickoffDraft() {
+    if (!selectedId) {
+      return;
+    }
+    setBusy("draft");
+    setMessage(null);
+    try {
+      const activation = await fetchJson<AutopilotActivationRecord>(
+        `/api/admin/autopilot-activations/${selectedId}/prepare-kickoff-draft`,
+        { method: "POST" },
+      );
+      setSelectedDetail(activation);
+      setMessage("Draft packet prepared for operator review only. No outbound action was performed.");
+    } catch {
+      setMessage("Kickoff draft packet could not be prepared.");
     } finally {
       setBusy(null);
     }
@@ -197,6 +219,15 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
             {busy === "plan" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
             Prepare kickoff plan
           </button>
+          <button
+            type="button"
+            onClick={prepareKickoffDraft}
+            disabled={!selectedId || busy === "draft"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-teal)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-navy)] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "draft" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardList className="h-4 w-4" />}
+            Prepare kickoff draft
+          </button>
         </div>
 
         {message ? (
@@ -210,6 +241,7 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
             <SummaryGrid detail={detail} fallback={selectedListItem} />
             <ReadinessSnapshot snapshot={readinessSnapshot} />
             <PlanPanel plan={kickoffPlan} />
+            <DraftPacketPanel packet={draftPacket} />
           </div>
         ) : (
           <div className="mt-5 rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-6 text-sm text-[var(--brand-slate)]">
@@ -291,6 +323,58 @@ function PlanPanel({ plan }: { plan: Record<string, unknown> }) {
   );
 }
 
+function DraftPacketPanel({ packet }: { packet: AutopilotKickoffDraftPacketRecord | null }) {
+  if (!packet) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm text-[var(--brand-slate)]">
+        No kickoff draft packet has been prepared yet.
+      </div>
+    );
+  }
+  const policy = asRecord(packet.policy_decision_json);
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-white p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-[var(--brand-navy)]">Kickoff draft packet</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
+            Draft only. No outbound action performed. No dealer has been contacted by this action.
+          </p>
+        </div>
+        <span className={statusBadgeClassName(packet.draft_status)}>{formatStatus(packet.draft_status)}</span>
+      </div>
+      {packet.blocking_reasons.length > 0 ? (
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          {packet.blocking_reasons.map((reason) => (
+            <p key={reason}>{reason}</p>
+          ))}
+        </div>
+      ) : null}
+      <div className="mt-4 space-y-3">
+        <PreviewBlock title="Subject" value={packet.subject || "No subject prepared."} />
+        <PreviewBlock title="Email body preview" value={packet.body_text || "No body prepared."} />
+        <PreviewBlock title="Webform message preview" value={packet.webform_message_preview || "No webform preview prepared."} />
+        <PreviewBlock
+          title="Policy decision"
+          value={`Allowed: ${String(policy.allowed ?? false)} · Severity: ${String(policy.severity ?? "not_checked")} · Reason: ${String(policy.reason ?? "none")}`}
+        />
+      </div>
+      <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        Forbidden side effects confirmed: {packet.forbidden_side_effects_confirmed ? "yes" : "review required"}.
+      </div>
+    </div>
+  );
+}
+
+function PreviewBlock({ title, value }: { title: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+      <p className="text-sm font-semibold text-[var(--brand-navy)]">{title}</p>
+      <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-sm leading-6 text-[var(--brand-slate)]">{value}</pre>
+    </div>
+  );
+}
+
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-[var(--border-soft)] bg-white p-3">
@@ -332,6 +416,26 @@ function vehicleLabel(vehicle: Record<string, unknown>) {
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function asDraftPacket(value: unknown): AutopilotKickoffDraftPacketRecord | null {
+  const record = asRecord(value);
+  if (!record.draft_status) {
+    return null;
+  }
+  return {
+    draft_status: String(record.draft_status),
+    prepared_at: typeof record.prepared_at === "string" ? record.prepared_at : null,
+    subject: typeof record.subject === "string" ? record.subject : "",
+    body_text: typeof record.body_text === "string" ? record.body_text : "",
+    webform_message_preview: typeof record.webform_message_preview === "string" ? record.webform_message_preview : "",
+    dealer_set_summary: asRecord(record.dealer_set_summary),
+    recommended_first_channel: typeof record.recommended_first_channel === "string" ? record.recommended_first_channel : "",
+    policy_decision_json: asRecord(record.policy_decision_json),
+    blocking_reasons: Array.isArray(record.blocking_reasons) ? record.blocking_reasons.map(String) : [],
+    disclosure_text: typeof record.disclosure_text === "string" ? record.disclosure_text : "",
+    forbidden_side_effects_confirmed: record.forbidden_side_effects_confirmed === true,
+  };
 }
 
 function asNumber(value: unknown): number | null {

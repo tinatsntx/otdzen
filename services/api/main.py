@@ -134,7 +134,7 @@ from packages.schemas.core import (
     WebformSubmitRequest,
 )
 from services.analytics.events import build_product_event_summary, record_product_event
-from services.orchestrator.autopilot_activation import build_autopilot_kickoff_plan
+from services.orchestrator.autopilot_activation import build_autopilot_kickoff_draft, build_autopilot_kickoff_plan
 from services.automation.health import ChannelRuntimeConfig, build_automation_health
 from services.automation.recovery import (
     build_recovery_plan,
@@ -11430,6 +11430,175 @@ async def prepare_admin_autopilot_kickoff_plan(
         activation=await serialize_autopilot_activation(db, activation),
         plan=activation.kickoff_plan_json or {},
     )
+
+
+async def build_autopilot_dealer_set_summary(
+    db: AsyncSession,
+    *,
+    vehicle_request: VehicleRequest,
+) -> dict[str, Any]:
+    conversations = await load_request_conversation_pairs(db, vehicle_request.id, exclude_internal_dealers=True)
+    dealer_result = await db.execute(select(Dealer).where(Dealer.active.is_(True)))
+    matching_dealers = [
+        dealer
+        for dealer in dealer_result.scalars().all()
+        if not is_internal_dealer_record(dealer) and brand_matches_make(dealer.franchise_brand, vehicle_request.make)
+    ]
+    return {
+        "source": "existing_request_context",
+        "conversation_count": len(conversations),
+        "matching_dealer_count": len(matching_dealers),
+        "available_dealer_count": len(conversations) or len(matching_dealers),
+        "dealer_context_present": bool(conversations or matching_dealers),
+    }
+
+
+async def quote_context_summary(
+    db: AsyncSession,
+    *,
+    vehicle_request_id: int,
+) -> dict[str, bool | int]:
+    quote_count = int(
+        (
+            await db.execute(
+                select(func.count(Quote.id)).where(
+                    Quote.vehicle_request_id == vehicle_request_id,
+                    Quote.status != QuoteStatus.SUPERSEDED,
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    verified_quote_count = int(
+        (
+            await db.execute(
+                select(func.count(Quote.id)).where(
+                    Quote.vehicle_request_id == vehicle_request_id,
+                    Quote.status == QuoteStatus.VERIFIED,
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    return {
+        "quote_count": quote_count,
+        "verified_quote_count": verified_quote_count,
+        "quote_data_available": quote_count > 0,
+        "verified_quote_available": verified_quote_count > 0,
+    }
+
+
+@app.post("/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-draft", response_model=AutopilotActivationRequestOut)
+async def prepare_admin_autopilot_kickoff_draft(
+    activation_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotActivationRequestOut:
+    operator_email, _, _ = require_operator(request)
+    activation = await db.get(AutopilotActivationRequest, activation_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    vehicle_request = await db.get(VehicleRequest, activation.vehicle_request_id)
+    if vehicle_request is None:
+        raise HTTPException(status_code=404, detail="Request not found")
+
+    plan = activation.kickoff_plan_json or {}
+    existing_packet = plan.get("kickoff_draft_packet") if isinstance(plan.get("kickoff_draft_packet"), dict) else None
+    if existing_packet:
+        return await serialize_autopilot_activation(db, activation)
+
+    dealer_set_summary = await build_autopilot_dealer_set_summary(db, vehicle_request=vehicle_request)
+    packet = build_autopilot_kickoff_draft(
+        vehicle_request=vehicle_request,
+        dealer_set_summary=dealer_set_summary,
+        prepared_at=utc_now().isoformat(),
+    )
+    quote_context = await quote_context_summary(db, vehicle_request_id=vehicle_request.id)
+    event_suffix = packet["draft_status"]
+
+    if packet["draft_status"] != "missing_context":
+        try:
+            policy_decision = await policy_service.evaluate_outbound_message(
+                subject=packet["subject"],
+                body=packet["body_text"],
+                channel="email",
+                quote_data_available=bool(quote_context["quote_data_available"]),
+                verified_quote_available=bool(quote_context["verified_quote_available"]),
+            )
+            decision_payload = policy_decision_payload(policy_decision)
+        except Exception as exc:
+            decision_payload = {
+                "allowed": False,
+                "requires_buyer_approval": False,
+                "reason": "Policy service error while preparing kickoff draft",
+                "blocked_terms": [],
+                "matched_terms": [],
+                "severity": "block",
+                "reasons": ["policy_service_error"],
+                "audit_payload": {"error_type": exc.__class__.__name__},
+            }
+        packet["policy_decision_json"] = decision_payload
+        if not bool(decision_payload.get("allowed")):
+            packet["draft_status"] = "blocked"
+            packet["blocking_reasons"] = list(decision_payload.get("reasons") or []) or [
+                str(decision_payload.get("reason") or "Policy blocked the draft.")
+            ]
+        event_suffix = packet["draft_status"]
+
+    plan = {
+        **plan,
+        "kickoff_draft_packet": packet,
+        "draft_only": True,
+        "outreach_triggered": False,
+    }
+    activation.kickoff_plan_json = plan
+    activation.updated_at = utc_now()
+    activation.reviewed_at = activation.reviewed_at or activation.updated_at
+    activation.reviewed_by_operator_id = activation.reviewed_by_operator_id or await operator_user_id_for_email(db, operator_email)
+
+    event_type = f"autopilot.kickoff_draft_{event_suffix}"
+    event_name = f"autopilot_kickoff_draft_{event_suffix}"
+    await record_audit_event(
+        db,
+        actor_type="operator",
+        actor_id=operator_email,
+        event_type=event_type,
+        entity_type="autopilot_activation_request",
+        entity_id=str(activation.id),
+        payload={
+            "buyer_id": activation.buyer_id,
+            "vehicle_request_id": activation.vehicle_request_id,
+            "draft_status": packet["draft_status"],
+            "subject": packet["subject"],
+            "dealer_set_summary": dealer_set_summary,
+            "policy_decision": packet.get("policy_decision_json") or {},
+            "blocking_reasons": packet.get("blocking_reasons") or [],
+            "forbidden_side_effects_confirmed": True,
+            "outbound_records_created": False,
+        },
+    )
+    await record_product_event(
+        db,
+        event_name=event_name,
+        actor_type="operator",
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=activation.vehicle_request_id,
+        entity_type="autopilot_activation_request",
+        entity_id=activation.id,
+        source="operator_autopilot_queue",
+        route=request.url.path,
+        properties={
+            "draft_status": packet["draft_status"],
+            "policy_allowed": bool((packet.get("policy_decision_json") or {}).get("allowed")),
+            "blocking_reason_count": len(packet.get("blocking_reasons") or []),
+            "available_dealer_count": dealer_set_summary.get("available_dealer_count"),
+            "forbidden_side_effects_confirmed": True,
+            "outbound_records_created": False,
+        },
+    )
+    await db.commit()
+    await db.refresh(activation)
+    return await serialize_autopilot_activation(db, activation)
 
 
 async def record_recovery_action_audit(
