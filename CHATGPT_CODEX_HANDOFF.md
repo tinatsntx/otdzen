@@ -590,3 +590,38 @@ Requested acceptance:
   detail queue-status copy.
 - Added backend regression tests for idempotency, buyer scoping, admin
   protection, plan-only behavior, event emission, and no outbound side effects.
+
+## ChatGPT Pro instruction 14
+
+Goal: implement Autopilot Kickoff Draft Packet v1.
+
+Requested acceptance:
+
+- Add protected operator endpoint
+  `POST /api/admin/autopilot-activations/{id}/prepare-kickoff-draft`.
+- Build and persist a policy-checked first outreach draft packet on the
+  activation record only.
+- Draft packet includes status, prepared time, subject/body preview, webform
+  preview, dealer set summary, recommended first channel, policy decision,
+  blocking reasons, disclosure, and forbidden-side-effect confirmation.
+- Operator UI can prepare and view the draft packet.
+- Do not create `Conversation`, `Message`, `WebformAttempt`, `SmsBridgeState`,
+  `MaskedNumberBinding`, `VoiceCallAttempt`, `ContactDiscoveryAttempt`,
+  `WebchatTranscript`, `EmailDeliveryEvent`, or any live channel side effect.
+- Do not add billing, external analytics, OIDC changes, quote-audit rebuilds, or
+  runtime behavior changes for voice/SMS/webform/email/live chat.
+
+## Codex implementation notes 14
+
+- Created branch `codex/autopilot-kickoff-draft` from merged `main`.
+- Added deterministic kickoff draft builder and protected prepare endpoint.
+- Draft packets are stored under `kickoff_plan_json.kickoff_draft_packet` and
+  are idempotent when already present.
+- Added policy checks against exact draft subject/body before a draft can be
+  marked prepared.
+- Added prepared/blocked/missing-context audit and product events.
+- Updated the operator Autopilot queue UI with a draft button, preview panels,
+  policy result, and explicit no-outbound copy.
+- Added `test_autopilot_kickoff_draft.py` for success, protection,
+  policy-blocked, missing-context, idempotency, privacy-safe product event, and
+  no outbound/channel record creation coverage.

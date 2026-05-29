@@ -539,6 +539,20 @@ export interface AutopilotKickoffPlanRecord {
   plan: Record<string, unknown>;
 }
 
+export interface AutopilotKickoffDraftPacketRecord {
+  draft_status: "prepared" | "blocked" | "missing_context" | string;
+  prepared_at: string | null;
+  subject: string;
+  body_text: string;
+  webform_message_preview: string;
+  dealer_set_summary: Record<string, unknown>;
+  recommended_first_channel: string;
+  policy_decision_json: Record<string, unknown>;
+  blocking_reasons: string[];
+  disclosure_text: string;
+  forbidden_side_effects_confirmed: boolean;
+}
+
 export interface AutomationRecoveryActionRecord {
   id: number;
   idempotency_key: string;

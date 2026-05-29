@@ -129,6 +129,7 @@ The API routes are:
 - `GET /api/admin/autopilot-activations`
 - `GET /api/admin/autopilot-activations/:id`
 - `POST /api/admin/autopilot-activations/:id/prepare-kickoff-plan`
+- `POST /api/admin/autopilot-activations/:id/prepare-kickoff-draft`
 
 Readiness checks vehicle identity, target OTD, walk-away OTD, finance mode,
 search area, quote or public-audit context, dealer or sourcing context, buyer
@@ -141,9 +142,12 @@ and never performs money, credit, title, trade, deposit, contract, or signature
 actions.
 
 The operator-only `/app/admin/autopilot` page shows the activation queue and can
-prepare a kickoff plan. Kickoff plans are plan-only: they do not create
-conversations, outbound messages, webforms, SMS, calls, live chat, contact
-discovery, or dealer outreach.
+prepare a kickoff plan and policy-checked kickoff draft packet. Kickoff plans
+and draft packets are preview-only: they do not create conversations, outbound
+messages, webforms, SMS, calls, live chat, contact discovery, or dealer
+outreach. Draft packets are stored on the activation queue item with subject,
+body preview, webform preview, policy decision, missing-context or blocked
+state, and explicit forbidden-side-effect confirmation.
 
 ## Launch pricing
 

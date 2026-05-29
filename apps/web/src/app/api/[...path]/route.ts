@@ -22,6 +22,7 @@ const ALLOWED_POST_PROXY_PATHS = [
   /^admin\/messaging\/reprocess-inbound\/\d+$/,
   /^admin\/automation-health\/recovery-plan$/,
   /^admin\/automation-health\/recovery-actions$/,
+  /^admin\/autopilot-activations\/\d+\/prepare-kickoff-draft$/,
   /^admin\/autopilot-activations\/\d+\/prepare-kickoff-plan$/,
   /^admin\/voice\/calls$/,
   /^admin\/voice\/calls\/\d+\/cancel$/,
