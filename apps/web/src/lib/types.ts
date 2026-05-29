@@ -623,6 +623,12 @@ export interface AutopilotOutreachRunStageRecord {
   run: AutopilotOutreachRunRecord;
 }
 
+export interface AutopilotOutreachRunLifecycleRecord {
+  activation: AutopilotActivationRecord | null;
+  run: AutopilotOutreachRunRecord;
+  result: Record<string, unknown>;
+}
+
 export interface AutomationRecoveryActionRecord {
   id: number;
   idempotency_key: string;

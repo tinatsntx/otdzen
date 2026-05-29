@@ -86,6 +86,8 @@ from packages.schemas.core import (
     AutopilotActivationSummaryOut,
     AutopilotActivationStatusOut,
     AutopilotAuthorizationOut,
+    AutopilotOutreachRunCancelRequest,
+    AutopilotOutreachRunLifecycleOut,
     AutopilotKickoffPlanOut,
     AutopilotOutreachRunOut,
     AutopilotOutreachRunStageOut,
@@ -11963,6 +11965,7 @@ async def latest_autopilot_outreach_run(
 
 
 def outreach_run_plan_snapshot(run: AutopilotOutreachRun) -> dict[str, Any]:
+    dealer_plan = run.dealer_channel_plan_json if isinstance(run.dealer_channel_plan_json, dict) else {}
     return {
         "id": run.id,
         "status": run.status,
@@ -11975,6 +11978,14 @@ def outreach_run_plan_snapshot(run: AutopilotOutreachRun) -> dict[str, Any]:
         "expires_at": run.expires_at.isoformat() if run.expires_at is not None else None,
         "cancelled_at": run.cancelled_at.isoformat() if run.cancelled_at is not None else None,
         "cancel_reason": run.cancel_reason,
+        "last_lifecycle_action": (
+            dealer_plan.get("last_lifecycle_action")
+            if isinstance(dealer_plan.get("last_lifecycle_action"), dict)
+            else {}
+        ),
+        "last_revalidation": (
+            dealer_plan.get("last_revalidation") if isinstance(dealer_plan.get("last_revalidation"), dict) else {}
+        ),
     }
 
 
@@ -11985,6 +11996,59 @@ def autopilot_outreach_run_key(
     status: str,
 ) -> str:
     return f"autopilot-outreach-run:{activation_id}:{preflight_report_id}:{status}"
+
+
+AUTOPILOT_OUTREACH_RUN_MUTABLE_STATUSES = {"staged", "blocked"}
+
+
+def refresh_activation_outreach_run_snapshot(
+    activation: AutopilotActivationRequest,
+    run: AutopilotOutreachRun,
+) -> None:
+    plan = _activation_plan(activation)
+    activation.kickoff_plan_json = {
+        **plan,
+        "staged_outreach_run": outreach_run_plan_snapshot(run),
+        "outreach_triggered": False,
+    }
+    activation.updated_at = utc_now()
+
+
+def update_outreach_run_lifecycle_snapshot(
+    run: AutopilotOutreachRun,
+    *,
+    action: str,
+    result: dict[str, Any],
+    blocked_reasons: list[str],
+    side_effect_counts: dict[str, Any],
+    checks: dict[str, bool] | None = None,
+) -> None:
+    dealer_plan = run.dealer_channel_plan_json if isinstance(run.dealer_channel_plan_json, dict) else {}
+    recorded_at = utc_now().isoformat()
+    lifecycle_action = {
+        "action": action,
+        "status": run.status,
+        "result_status": result.get("status"),
+        "blocked_reasons": blocked_reasons,
+        "checks": checks or {},
+        "side_effect_counts": side_effect_counts,
+        "recorded_at": recorded_at,
+        "outreach_triggered": False,
+        "outbound_records_created": not bool(side_effect_counts.get("all_zero")),
+    }
+    next_plan = {
+        **dealer_plan,
+        "last_lifecycle_action": lifecycle_action,
+        "execution_enabled": False,
+        "stage_only": True,
+    }
+    if action == "revalidate":
+        next_plan["last_revalidation"] = {
+            **lifecycle_action,
+            "revalidated_at": recorded_at,
+        }
+    run.dealer_channel_plan_json = next_plan
+    run.updated_at = utc_now()
 
 
 async def persist_autopilot_outreach_run_event(
@@ -12709,6 +12773,337 @@ async def get_admin_autopilot_outreach_run(
     if run is None:
         raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
     return serialize_autopilot_outreach_run(run)
+
+
+@app.post(
+    "/api/admin/autopilot-outreach-runs/{run_id}/cancel",
+    response_model=AutopilotOutreachRunLifecycleOut,
+)
+async def cancel_admin_autopilot_outreach_run(
+    run_id: int,
+    payload: AutopilotOutreachRunCancelRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotOutreachRunLifecycleOut:
+    operator_email, _, _ = require_operator(request)
+    before_counts = await autopilot_side_effect_counts(db)
+    run = await db.get(AutopilotOutreachRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    activation = await db.get(AutopilotActivationRequest, run.activation_request_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    if run.status not in AUTOPILOT_OUTREACH_RUN_MUTABLE_STATUSES:
+        raise HTTPException(status_code=400, detail="Only staged or blocked outreach runs can be cancelled")
+
+    run.status = "cancelled"
+    run.cancelled_at = utc_now()
+    run.cancel_reason = payload.cancel_reason.strip()
+    await db.flush()
+    after_counts = await autopilot_side_effect_counts(db)
+    side_effect_counts = autopilot_side_effect_delta(before_counts, after_counts)
+    blocked_reasons = [] if side_effect_counts.get("all_zero") else ["Lifecycle action changed outbound/channel side-effect counts."]
+    run.forbidden_side_effects_confirmed = bool(side_effect_counts.get("all_zero"))
+    run.side_effect_counts_json = side_effect_counts
+    result = {
+        "status": "cancelled",
+        "blocked_reasons": blocked_reasons,
+        "side_effect_counts": side_effect_counts,
+        "outreach_triggered": False,
+        "outbound_records_created": not bool(side_effect_counts.get("all_zero")),
+    }
+    update_outreach_run_lifecycle_snapshot(
+        run,
+        action="cancel",
+        result=result,
+        blocked_reasons=blocked_reasons,
+        side_effect_counts=side_effect_counts,
+    )
+    refresh_activation_outreach_run_snapshot(activation, run)
+    await persist_autopilot_outreach_run_event(
+        db,
+        request,
+        actor_id=operator_email,
+        activation=activation,
+        run=run,
+        event_suffix="cancelled",
+        status=run.status,
+        blocked_reasons=blocked_reasons,
+        side_effect_counts=side_effect_counts,
+    )
+    await db.commit()
+    await db.refresh(run)
+    await db.refresh(activation)
+    return AutopilotOutreachRunLifecycleOut(
+        activation=await serialize_autopilot_activation(db, activation),
+        run=serialize_autopilot_outreach_run(run),
+        result=result,
+    )
+
+
+@app.post(
+    "/api/admin/autopilot-outreach-runs/{run_id}/expire",
+    response_model=AutopilotOutreachRunLifecycleOut,
+)
+async def expire_admin_autopilot_outreach_run(
+    run_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotOutreachRunLifecycleOut:
+    operator_email, _, _ = require_operator(request)
+    before_counts = await autopilot_side_effect_counts(db)
+    run = await db.get(AutopilotOutreachRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    activation = await db.get(AutopilotActivationRequest, run.activation_request_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    if run.status not in AUTOPILOT_OUTREACH_RUN_MUTABLE_STATUSES:
+        raise HTTPException(status_code=400, detail="Only staged or blocked outreach runs can be expired")
+
+    run.status = "expired"
+    run.expires_at = run.expires_at or utc_now()
+    await db.flush()
+    after_counts = await autopilot_side_effect_counts(db)
+    side_effect_counts = autopilot_side_effect_delta(before_counts, after_counts)
+    blocked_reasons = [] if side_effect_counts.get("all_zero") else ["Lifecycle action changed outbound/channel side-effect counts."]
+    run.forbidden_side_effects_confirmed = bool(side_effect_counts.get("all_zero"))
+    run.side_effect_counts_json = side_effect_counts
+    result = {
+        "status": "expired",
+        "blocked_reasons": blocked_reasons,
+        "side_effect_counts": side_effect_counts,
+        "outreach_triggered": False,
+        "outbound_records_created": not bool(side_effect_counts.get("all_zero")),
+    }
+    update_outreach_run_lifecycle_snapshot(
+        run,
+        action="expire",
+        result=result,
+        blocked_reasons=blocked_reasons,
+        side_effect_counts=side_effect_counts,
+    )
+    refresh_activation_outreach_run_snapshot(activation, run)
+    await persist_autopilot_outreach_run_event(
+        db,
+        request,
+        actor_id=operator_email,
+        activation=activation,
+        run=run,
+        event_suffix="expired",
+        status=run.status,
+        blocked_reasons=blocked_reasons,
+        side_effect_counts=side_effect_counts,
+    )
+    await db.commit()
+    await db.refresh(run)
+    await db.refresh(activation)
+    return AutopilotOutreachRunLifecycleOut(
+        activation=await serialize_autopilot_activation(db, activation),
+        run=serialize_autopilot_outreach_run(run),
+        result=result,
+    )
+
+
+@app.post(
+    "/api/admin/autopilot-outreach-runs/{run_id}/revalidate",
+    response_model=AutopilotOutreachRunLifecycleOut,
+)
+async def revalidate_admin_autopilot_outreach_run(
+    run_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotOutreachRunLifecycleOut:
+    operator_email, _, _ = require_operator(request)
+    before_counts = await autopilot_side_effect_counts(db)
+    run = await db.get(AutopilotOutreachRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    if run.status != "staged":
+        raise HTTPException(status_code=400, detail="Only staged outreach runs can be revalidated")
+    activation = await db.get(AutopilotActivationRequest, run.activation_request_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    vehicle_request = await db.get(VehicleRequest, run.vehicle_request_id)
+    if vehicle_request is None:
+        raise HTTPException(status_code=404, detail="Request not found")
+    buyer = await db.get(Buyer, run.buyer_id)
+    if buyer is None:
+        raise HTTPException(status_code=404, detail="Buyer not found")
+
+    plan = _activation_plan(activation)
+    packet = _kickoff_draft_packet(activation)
+    gate = await autopilot_authorization_gate(db, activation=activation)
+    authorization_status = autopilot_authorization_status_for_gate(activation, gate)
+    authorization_snapshot = plan.get("autopilot_authorization") if isinstance(plan.get("autopilot_authorization"), dict) else {}
+    dealer_set_summary = await build_autopilot_dealer_set_summary(db, vehicle_request=vehicle_request)
+    readiness = await build_autopilot_readiness_response(db, buyer=buyer, vehicle_request=vehicle_request)
+    readiness_snapshot = readiness.model_dump(mode="json")
+    health = await build_automation_health(db, vehicle_request=vehicle_request, config=automation_runtime_config())
+    channel_health_snapshot = health.model_dump(mode="json")
+    quote_context = await quote_context_summary(db, vehicle_request_id=vehicle_request.id)
+
+    policy_payload: dict[str, Any] = {
+        "allowed": False,
+        "reason": "Kickoff draft is missing.",
+        "severity": "block",
+        "reasons": ["kickoff_draft_missing"],
+    }
+    if packet is not None:
+        try:
+            policy_decision = await policy_service.evaluate_outbound_message(
+                subject=str(packet.get("subject") or ""),
+                body=str(packet.get("body_text") or ""),
+                channel="email",
+                quote_data_available=bool(quote_context["quote_data_available"]),
+                verified_quote_available=bool(quote_context["verified_quote_available"]),
+            )
+            policy_payload = policy_decision_payload(policy_decision)
+        except Exception as exc:
+            policy_payload = {
+                "allowed": False,
+                "reason": "Policy service error while revalidating staged outreach run",
+                "severity": "block",
+                "reasons": ["policy_service_error"],
+                "audit_payload": {"error_type": exc.__class__.__name__},
+            }
+
+    pending_gate_result = await db.execute(
+        select(ApprovalGate)
+        .where(
+            ApprovalGate.buyer_id == activation.buyer_id,
+            ApprovalGate.vehicle_request_id == activation.vehicle_request_id,
+            ApprovalGate.status == GateStatus.PENDING,
+        )
+        .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
+    )
+    pending_blocking_gates = [
+        pending_gate
+        for pending_gate in pending_gate_result.scalars().all()
+        if gate is None or pending_gate.id != gate.id
+    ]
+    newer_pending_blocking_gates = [
+        pending_gate
+        for pending_gate in pending_blocking_gates
+        if gate is None
+        or gate.created_at is None
+        or pending_gate.created_at is None
+        or pending_gate.created_at >= gate.created_at
+    ]
+    recommended_first_channel = (
+        str(run.recommended_first_channel or "").strip()
+        or (str(packet.get("recommended_first_channel") or "").strip() if packet is not None else "")
+        or str(plan.get("recommended_first_channel") or "").strip()
+    ) or None
+    stored_snapshot = run.kickoff_draft_snapshot_json if isinstance(run.kickoff_draft_snapshot_json, dict) else {}
+    checks = {
+        "run_status_staged": run.status == "staged",
+        "stored_kickoff_snapshot_present": bool(stored_snapshot),
+        "kickoff_draft_still_prepared": bool(packet and packet.get("draft_status") == "prepared"),
+        "buyer_authorization_approved": authorization_status == "approved_no_outreach_started",
+        "autopilot_readiness_ready": bool(readiness.ready),
+        "policy_allows_stored_draft": bool(policy_payload.get("allowed")),
+        "dealer_or_sourcing_context_available": bool(dealer_set_summary.get("dealer_context_present")),
+        "recommended_first_channel_present": bool(recommended_first_channel),
+        "channel_health_available": bool(channel_health_snapshot.get("channel_count", 0)),
+        "no_pending_blocking_approval_gates_except_authorization": len(pending_blocking_gates) == 0,
+        "no_newer_blocking_approval_gates": len(newer_pending_blocking_gates) == 0,
+    }
+    blocked_reasons: list[str] = []
+    warnings: list[str] = []
+    if not checks["stored_kickoff_snapshot_present"]:
+        blocked_reasons.append("Stored kickoff snapshot is missing.")
+    if not checks["kickoff_draft_still_prepared"]:
+        blocked_reasons.append("Kickoff draft is no longer prepared.")
+    if not checks["buyer_authorization_approved"]:
+        blocked_reasons.append("Buyer authorization is not approved.")
+    if not checks["autopilot_readiness_ready"]:
+        blocked_reasons.extend(readiness.blocking_reasons or ["Autopilot readiness no longer passes."])
+        warnings.extend(readiness.warnings or [])
+    if not checks["policy_allows_stored_draft"]:
+        blocked_reasons.append(str(policy_payload.get("reason") or "Policy blocked the stored kickoff draft."))
+    if not checks["dealer_or_sourcing_context_available"]:
+        blocked_reasons.append("No non-internal dealer or sourcing context is available.")
+    if not checks["recommended_first_channel_present"]:
+        blocked_reasons.append("Recommended first channel is missing.")
+    if not checks["channel_health_available"]:
+        blocked_reasons.append("Channel health snapshot is unavailable.")
+    if pending_blocking_gates:
+        blocked_reasons.append("Pending approval gates remain before outreach can be considered.")
+    if newer_pending_blocking_gates:
+        blocked_reasons.append("A newer pending approval gate exists after the Autopilot authorization.")
+
+    after_counts = await autopilot_side_effect_counts(db)
+    side_effect_counts = autopilot_side_effect_delta(before_counts, after_counts)
+    forbidden_side_effects_confirmed = bool(side_effect_counts.get("all_zero"))
+    checks["forbidden_side_effects_zero"] = forbidden_side_effects_confirmed
+    if not forbidden_side_effects_confirmed:
+        blocked_reasons.append("Revalidation changed outbound/channel side-effect counts.")
+
+    result_status = "blocked" if blocked_reasons else "passed"
+    if result_status == "blocked":
+        run.status = "blocked"
+    run.recommended_first_channel = recommended_first_channel
+    run.authorization_snapshot_json = {
+        **authorization_snapshot,
+        "authorization_status": authorization_status,
+        "approval_gate_id": gate.id if gate is not None else None,
+        "approval_gate_status": enum_value(gate.status) if gate is not None else None,
+        "outreach_triggered": False,
+    }
+    run.policy_decision_json = policy_payload
+    run.forbidden_side_effects_confirmed = forbidden_side_effects_confirmed
+    run.side_effect_counts_json = side_effect_counts
+    result = {
+        "status": result_status,
+        "checks": checks,
+        "blocked_reasons": blocked_reasons,
+        "warnings": warnings,
+        "policy_decision": {
+            "allowed": bool(policy_payload.get("allowed")),
+            "severity": policy_payload.get("severity"),
+            "reason": policy_payload.get("reason"),
+            "requires_buyer_approval": bool(policy_payload.get("requires_buyer_approval")),
+            "gate_type": policy_payload.get("gate_type"),
+        },
+        "channel_health": {
+            "channel_count": channel_health_snapshot.get("channel_count"),
+            "total_stuck_count": channel_health_snapshot.get("total_stuck_count"),
+            "total_policy_blocked_count": channel_health_snapshot.get("total_policy_blocked_count"),
+        },
+        "side_effect_counts": side_effect_counts,
+        "outreach_triggered": False,
+        "outbound_records_created": not forbidden_side_effects_confirmed,
+    }
+    update_outreach_run_lifecycle_snapshot(
+        run,
+        action="revalidate",
+        result=result,
+        blocked_reasons=blocked_reasons,
+        side_effect_counts=side_effect_counts,
+        checks=checks,
+    )
+    refresh_activation_outreach_run_snapshot(activation, run)
+    event_suffix = "revalidated" if result_status == "passed" else "revalidation_blocked"
+    await persist_autopilot_outreach_run_event(
+        db,
+        request,
+        actor_id=operator_email,
+        activation=activation,
+        run=run,
+        event_suffix=event_suffix,
+        status=run.status,
+        blocked_reasons=blocked_reasons,
+        side_effect_counts=side_effect_counts,
+    )
+    await db.commit()
+    await db.refresh(run)
+    await db.refresh(activation)
+    return AutopilotOutreachRunLifecycleOut(
+        activation=await serialize_autopilot_activation(db, activation),
+        run=serialize_autopilot_outreach_run(run),
+        result=result,
+    )
 
 
 async def record_recovery_action_audit(

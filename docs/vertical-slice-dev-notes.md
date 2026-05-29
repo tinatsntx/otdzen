@@ -287,6 +287,9 @@ Operator endpoints:
 - `POST /api/admin/autopilot-activations/{id}/stage-outreach-run`
 - `GET /api/admin/autopilot-outreach-runs`
 - `GET /api/admin/autopilot-outreach-runs/{id}`
+- `POST /api/admin/autopilot-outreach-runs/{id}/cancel`
+- `POST /api/admin/autopilot-outreach-runs/{id}/expire`
+- `POST /api/admin/autopilot-outreach-runs/{id}/revalidate`
 
 The operator UI is `/app/admin/autopilot`. It shows activation queue status,
 readiness snapshots, a plan-only kickoff checklist, and a policy-checked kickoff
@@ -348,6 +351,12 @@ Read-only operator endpoints are:
 - `GET /api/admin/autopilot-outreach-runs`
 - `GET /api/admin/autopilot-outreach-runs/{id}`
 
+Operator lifecycle endpoints are:
+
+- `POST /api/admin/autopilot-outreach-runs/{id}/cancel`
+- `POST /api/admin/autopilot-outreach-runs/{id}/expire`
+- `POST /api/admin/autopilot-outreach-runs/{id}/revalidate`
+
 Staging requires a prepared kickoff draft packet, approved buyer authorization,
 the latest final preflight report with status `passed`, final preflight
 forbidden-side-effect confirmation, and zero deltas in the staging action's own
@@ -362,10 +371,28 @@ V1 run statuses are restricted to `staged`, `blocked`, `expired`, and
 `cancelled`. There is no live execution button or runtime status such as sent,
 running, contacting, executed, or delivered.
 
+Lifecycle controls remain record-only. Cancel requires a cancellation reason and
+only applies to `staged` or `blocked` runs. Expire also only applies to
+`staged` or `blocked` runs. Revalidate only applies to `staged` runs and
+rechecks buyer authorization, readiness, policy against the stored kickoff draft
+source packet, channel health, newer pending approval gates, recommended first
+channel, and zero-delta side-effect counts. A blocked revalidation moves the run
+to `blocked`; a passed revalidation keeps it `staged`. None of these endpoints
+create `Conversation`, `Message`, `WebformAttempt`, `SmsBridgeState`,
+`MaskedNumberBinding`, `VoiceCallAttempt`, `ContactDiscoveryAttempt`,
+`WebchatTranscript`, or `EmailDeliveryEvent` rows.
+
 Staging product/audit events:
 
 - `autopilot_outreach_run_staged` / `autopilot.outreach_run_staged`
 - `autopilot_outreach_run_blocked` / `autopilot.outreach_run_blocked`
+
+Lifecycle product/audit events:
+
+- `autopilot_outreach_run_cancelled` / `autopilot.outreach_run_cancelled`
+- `autopilot_outreach_run_expired` / `autopilot.outreach_run_expired`
+- `autopilot_outreach_run_revalidated` / `autopilot.outreach_run_revalidated`
+- `autopilot_outreach_run_revalidation_blocked` / `autopilot.outreach_run_revalidation_blocked`
 
 ## Seed data
 
