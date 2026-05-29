@@ -1366,4 +1366,28 @@ Requested acceptance:
   template/fingerprint metadata, and no-outbound proof.
 - Added `test_autopilot_target_envelopes.py` and extended
   `test_autopilot_no_outbound_guardrails.py`.
-- Verification is pending for this implementation pass.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m compileall services\orchestrator\autopilot_envelopes.py services\api\main.py packages\db\models.py packages\schemas\core.py test_autopilot_target_envelopes.py test_autopilot_no_outbound_guardrails.py`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_target_envelopes.py` -> `4 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_dealer_target_set_review.py` -> `4 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_dealer_target_set.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_no_outbound_guardrails.py` -> `4 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_product_analytics.py` -> `8 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_dealer_target_set_review.py test_autopilot_dealer_target_set.py test_autopilot_no_outbound_guardrails.py test_product_analytics.py` -> `21 passed`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe -m alembic current` -> `b8d7e6f5a4c3 (head)`
+  - `.\.venv\Scripts\python.exe -m alembic heads` -> `b8d7e6f5a4c3 (head)`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `370 passed`
+  - `.\.venv\Scripts\python.exe seed_db.py`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - Local HTTP smoke: API `/health` returned 200; operator login redirected
+    to `/app/admin/autopilot`; the Autopilot page returned 200 and rendered
+    the target-envelope action copy.
+  - GitHub PR #27 CI passed: `Backend tests and evaluation harnesses` and
+    `Web lint and build`.
+- Published in PR #27 and merged to `main` as
+  `811cf0a112333f52607cb047176499840003d456`.
