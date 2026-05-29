@@ -891,6 +891,56 @@ export interface AutopilotExecutionProviderApprovalPacketListRecord {
   creates_outbound_records: boolean;
 }
 
+export interface AutopilotExecutionProviderApprovalValidationItemRecord {
+  key: string;
+  label: string;
+  status: string;
+  required: boolean;
+  passed: boolean;
+  blocking: boolean;
+  summary: string;
+  source: string;
+}
+
+export interface AutopilotExecutionProviderApprovalValidationRecord {
+  validation_version: string;
+  manifest_version: string;
+  packet_version: string;
+  provider_name: string;
+  provider_label: string;
+  approval_status: string;
+  approved_for_registration: boolean;
+  ready_for_approval_review: boolean;
+  evidence_score: number;
+  evidence_score_max: number;
+  evidence_score_percent: number;
+  missing_required_count: number;
+  required_evidence: AutopilotExecutionProviderApprovalValidationItemRecord[];
+  blockers: string[];
+  recommendation: string;
+  read_only: boolean;
+  non_executing: boolean;
+  live_outbound_enabled: boolean;
+  external_provider_enabled: boolean;
+  creates_outbound_records: boolean;
+  external_provider_called: boolean;
+  outbound_record_created: boolean;
+}
+
+export interface AutopilotExecutionProviderApprovalValidationListRecord {
+  validation_version: string;
+  manifest_version: string;
+  packet_version: string;
+  validations: AutopilotExecutionProviderApprovalValidationRecord[];
+  read_only: boolean;
+  non_executing: boolean;
+  live_outbound_enabled: boolean;
+  external_provider_enabled: boolean;
+  creates_outbound_records: boolean;
+  external_provider_called: boolean;
+  outbound_record_created: boolean;
+}
+
 export interface AutopilotExecutionProviderResultRecord {
   provider_name: string;
   provider_contract_version: string;

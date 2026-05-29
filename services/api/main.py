@@ -99,6 +99,8 @@ from packages.schemas.core import (
     AutopilotExecutionReadinessOut,
     AutopilotExecutionProviderApprovalPacketListOut,
     AutopilotExecutionProviderApprovalPacketOut,
+    AutopilotExecutionProviderApprovalValidationListOut,
+    AutopilotExecutionProviderApprovalValidationOut,
     AutopilotExecutionProviderRegistryOut,
     AutopilotExecutionProviderResultOut,
     AutopilotExecutionProviderValidateRequest,
@@ -367,9 +369,12 @@ from services.orchestrator.execution_provider import (
 from services.orchestrator.execution_provider_manifest import (
     EXECUTION_PROVIDER_APPROVAL_APPROVED,
     EXECUTION_PROVIDER_APPROVAL_PACKET_VERSION,
+    EXECUTION_PROVIDER_APPROVAL_VALIDATION_VERSION,
     EXECUTION_PROVIDER_MANIFEST_VERSION,
     get_execution_provider_approval_packet,
     list_execution_provider_approval_packets,
+    list_execution_provider_approval_validations,
+    validate_execution_provider_approval_packet,
 )
 from services.orchestrator.autopilot_envelopes import (
     AutopilotEnvelopeError,
@@ -14261,6 +14266,32 @@ async def get_admin_autopilot_execution_provider_approval_packets(
 
 
 @app.get(
+    "/api/admin/autopilot-execution-providers/approval-checklist-validations",
+    response_model=AutopilotExecutionProviderApprovalValidationListOut,
+)
+async def get_admin_autopilot_execution_provider_approval_checklist_validations(
+    request: Request,
+) -> AutopilotExecutionProviderApprovalValidationListOut:
+    require_operator(request)
+    validations = list_execution_provider_approval_validations()
+    return AutopilotExecutionProviderApprovalValidationListOut.model_validate(
+        {
+            "validation_version": EXECUTION_PROVIDER_APPROVAL_VALIDATION_VERSION,
+            "manifest_version": EXECUTION_PROVIDER_MANIFEST_VERSION,
+            "packet_version": EXECUTION_PROVIDER_APPROVAL_PACKET_VERSION,
+            "validations": validations,
+            "read_only": True,
+            "non_executing": True,
+            "live_outbound_enabled": any(bool(validation.get("live_outbound_enabled")) for validation in validations),
+            "external_provider_enabled": any(bool(validation.get("external_provider_enabled")) for validation in validations),
+            "creates_outbound_records": any(bool(validation.get("creates_outbound_records")) for validation in validations),
+            "external_provider_called": any(bool(validation.get("external_provider_called")) for validation in validations),
+            "outbound_record_created": any(bool(validation.get("outbound_record_created")) for validation in validations),
+        }
+    )
+
+
+@app.get(
     "/api/admin/autopilot-execution-providers/approval-packets/{provider_name}",
     response_model=AutopilotExecutionProviderApprovalPacketOut,
 )
@@ -14273,6 +14304,21 @@ async def get_admin_autopilot_execution_provider_approval_packet(
     if packet is None:
         raise HTTPException(status_code=404, detail="Execution provider approval packet not found")
     return AutopilotExecutionProviderApprovalPacketOut.model_validate(packet.to_payload())
+
+
+@app.get(
+    "/api/admin/autopilot-execution-providers/approval-packets/{provider_name}/validation",
+    response_model=AutopilotExecutionProviderApprovalValidationOut,
+)
+async def get_admin_autopilot_execution_provider_approval_packet_validation(
+    provider_name: str,
+    request: Request,
+) -> AutopilotExecutionProviderApprovalValidationOut:
+    require_operator(request)
+    validation = validate_execution_provider_approval_packet(provider_name)
+    if validation is None:
+        raise HTTPException(status_code=404, detail="Execution provider approval checklist validation not found")
+    return AutopilotExecutionProviderApprovalValidationOut.model_validate(validation.to_payload())
 
 
 @app.post(

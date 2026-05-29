@@ -979,6 +979,56 @@ class AutopilotExecutionProviderApprovalPacketListOut(BaseModel):
     creates_outbound_records: bool = False
 
 
+class AutopilotExecutionProviderApprovalValidationItemOut(BaseModel):
+    key: str
+    label: str
+    status: str
+    required: bool = True
+    passed: bool = False
+    blocking: bool = True
+    summary: str
+    source: str
+
+
+class AutopilotExecutionProviderApprovalValidationOut(BaseModel):
+    validation_version: str
+    manifest_version: str
+    packet_version: str
+    provider_name: str
+    provider_label: str
+    approval_status: str
+    approved_for_registration: bool = False
+    ready_for_approval_review: bool = False
+    evidence_score: int
+    evidence_score_max: int
+    evidence_score_percent: float
+    missing_required_count: int
+    required_evidence: list[AutopilotExecutionProviderApprovalValidationItemOut] = Field(default_factory=list)
+    blockers: list[str] = Field(default_factory=list)
+    recommendation: str
+    read_only: bool = True
+    non_executing: bool = True
+    live_outbound_enabled: bool = False
+    external_provider_enabled: bool = False
+    creates_outbound_records: bool = False
+    external_provider_called: bool = False
+    outbound_record_created: bool = False
+
+
+class AutopilotExecutionProviderApprovalValidationListOut(BaseModel):
+    validation_version: str
+    manifest_version: str
+    packet_version: str
+    validations: list[AutopilotExecutionProviderApprovalValidationOut] = Field(default_factory=list)
+    read_only: bool = True
+    non_executing: bool = True
+    live_outbound_enabled: bool = False
+    external_provider_enabled: bool = False
+    creates_outbound_records: bool = False
+    external_provider_called: bool = False
+    outbound_record_created: bool = False
+
+
 class AutopilotExecutionProviderValidateRequest(BaseModel):
     provider_name: str = Field(default="noop", min_length=1, max_length=64)
     target_envelope_id: int | None = None
