@@ -344,6 +344,16 @@ providers, or create outbound records. The operator console displays them next
 to the execution-provider registry so blocked providers remain visible without
 becoming executable.
 
+Operators can validate the same packets with the read-only checklist endpoints
+`GET /api/admin/autopilot-execution-providers/approval-checklist-validations`
+and
+`GET /api/admin/autopilot-execution-providers/approval-packets/:provider/validation`.
+The validator scores required evidence and explicitly reports missing counsel,
+channel-control, policy-middleware, no-outbound-regression, and CI evaluation
+proof. It keeps `sendgrid`, `private_email`, `webform`, `twilio_sms`, and
+`voice` blocked, does not call external providers, and does not create outbound
+records.
+
 The Autopilot no-op simulation evaluator in
 `services/evaluation/autopilot_noop_simulation.py` scores the pre-outreach
 chain against golden fixtures in

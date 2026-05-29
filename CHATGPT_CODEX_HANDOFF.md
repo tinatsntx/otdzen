@@ -2264,3 +2264,58 @@ Safety confirmations:
   scripts, and documentation only.
 - No live email, SMS, voice, webform, payment, deposit, checkout, provider, or
   dealer-contact path was enabled.
+
+## ChatGPT Pro instruction 37
+
+ChatGPT Pro requested Live Provider Approval Checklist Validator v1 as the next
+single implementation step.
+
+Scope:
+
+- Add an operator-only, read-only validator for blocked live-provider approval
+  packets.
+- Score required evidence and report blockers for missing counsel, channel,
+  policy, no-outbound, and evaluation proof.
+- Keep `noop` unchanged and keep `sendgrid`, `private_email`, `webform`,
+  `twilio_sms`, and `voice` blocked.
+- Do not create outbound records or call external providers.
+
+## Codex implementation notes 37
+
+- Created branch `codex/autonomous-chatgpt-loop-provider-approval-validator`
+  from deployed `main`.
+- Added approval-checklist validation dataclasses and payload builders in
+  `services/orchestrator/execution_provider_manifest.py`.
+- Added strict API schemas and operator-only endpoints:
+  - `GET /api/admin/autopilot-execution-providers/approval-checklist-validations`
+  - `GET /api/admin/autopilot-execution-providers/approval-packets/{provider}/validation`
+- Extended the Next.js API proxy allowlist for those read-only GET paths.
+- Added TypeScript types and an operator UI action/panel to validate a live
+  provider packet from the approval packet cards.
+- Updated README and vertical-slice dev notes.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_provider.py` -> `24 passed`
+- `.\.venv\Scripts\python.exe -m compileall services\orchestrator\execution_provider_manifest.py services\api\main.py packages\schemas\core.py test_autopilot_execution_provider.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `420 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> `1 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+
+Safety confirmations:
+
+- Validator responses are read-only, non-executing, and report
+  `external_provider_called=false` and `outbound_record_created=false`.
+- Live provider names remain blocked and hidden from the executable provider
+  registry; only `noop` remains registered.
+- No live email, SMS, voice, webform, payment, deposit, checkout, provider,
+  dealer-contact, used-car, loan marketplace, dealer CRM, or human-negotiator
+  path was enabled.

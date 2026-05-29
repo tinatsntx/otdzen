@@ -11,6 +11,7 @@ import type {
   AutopilotEvidencePackRecord,
   AutopilotExecutionReadinessRecord,
   AutopilotExecutionProviderApprovalPacketListRecord,
+  AutopilotExecutionProviderApprovalValidationRecord,
   AutopilotExecutionProviderRegistryRecord,
   AutopilotExecutionProviderResultRecord,
   AutopilotFinalOutreachReadinessRecord,
@@ -47,6 +48,7 @@ type BusyState =
   | "revalidateRun"
   | "executionReadiness"
   | "providerApprovalPackets"
+  | "providerApprovalValidation"
   | "providerRegistry"
   | "providerValidation"
   | "finalReadiness"
@@ -82,6 +84,8 @@ export default function OperatorAutopilotQueue({
   const [executionReadiness, setExecutionReadiness] = useState<AutopilotExecutionReadinessRecord | null>(null);
   const [executionProviders, setExecutionProviders] = useState(initialExecutionProviders);
   const [providerApprovalPackets, setProviderApprovalPackets] = useState(initialProviderApprovalPackets);
+  const [providerApprovalValidation, setProviderApprovalValidation] =
+    useState<AutopilotExecutionProviderApprovalValidationRecord | null>(null);
   const [providerValidationResult, setProviderValidationResult] = useState<AutopilotExecutionProviderResultRecord | null>(null);
   const [finalOutreachReadiness, setFinalOutreachReadiness] = useState<AutopilotFinalOutreachReadinessRecord | null>(null);
   const [noopExecutionReport, setNoopExecutionReport] = useState<AutopilotNoopExecutionReportRecord | null>(null);
@@ -354,9 +358,26 @@ export default function OperatorAutopilotQueue({
         "/api/admin/autopilot-execution-providers/approval-packets",
       );
       setProviderApprovalPackets(packets);
+      setProviderApprovalValidation(null);
       setMessage("Provider approval packets refreshed. They are read-only review artifacts; no provider was enabled.");
     } catch {
       setMessage("Execution provider approval packets could not be loaded.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function validateProviderApprovalPacket(providerName: string) {
+    setBusy("providerApprovalValidation");
+    setMessage(null);
+    try {
+      const validation = await fetchJson<AutopilotExecutionProviderApprovalValidationRecord>(
+        `/api/admin/autopilot-execution-providers/approval-packets/${encodeURIComponent(providerName)}/validation`,
+      );
+      setProviderApprovalValidation(validation);
+      setMessage("Provider approval checklist validation loaded. This is read-only; no provider was enabled.");
+    } catch {
+      setMessage("Provider approval checklist validation could not be loaded.");
     } finally {
       setBusy(null);
     }
@@ -865,10 +886,12 @@ export default function OperatorAutopilotQueue({
             <ExecutionProviderRegistryPanel
               registry={executionProviders}
               approvalPackets={providerApprovalPackets}
+              approvalValidation={providerApprovalValidation}
               validationResult={providerValidationResult}
               busy={busy}
               onRefresh={loadExecutionProviders}
               onRefreshPackets={loadProviderApprovalPackets}
+              onValidateApprovalPacket={validateProviderApprovalPacket}
               onValidate={validateExecutionProvider}
             />
             <ExecutionReadinessPanel readiness={executionReadiness} />
@@ -909,18 +932,22 @@ export default function OperatorAutopilotQueue({
 function ExecutionProviderRegistryPanel({
   registry,
   approvalPackets,
+  approvalValidation,
   validationResult,
   busy,
   onRefresh,
   onRefreshPackets,
+  onValidateApprovalPacket,
   onValidate,
 }: {
   registry: AutopilotExecutionProviderRegistryRecord;
   approvalPackets: AutopilotExecutionProviderApprovalPacketListRecord;
+  approvalValidation: AutopilotExecutionProviderApprovalValidationRecord | null;
   validationResult: AutopilotExecutionProviderResultRecord | null;
   busy: BusyState;
   onRefresh: () => void;
   onRefreshPackets: () => void;
+  onValidateApprovalPacket: (providerName: string) => void;
   onValidate: (providerName: string) => void;
 }) {
   const blockedProbeProviders = ["sendgrid", "webform", "twilio_sms", "voice", "unknown_provider"];
@@ -1011,6 +1038,15 @@ function ExecutionProviderRegistryPanel({
                   <Metric label="Evidence" value={`${missingEvidenceCount} required`} />
                 </div>
                 <p className="mt-3 text-xs leading-5 text-[var(--brand-slate)]">{firstBlocker}</p>
+                <button
+                  type="button"
+                  onClick={() => onValidateApprovalPacket(packet.provider_name)}
+                  disabled={busy === "providerApprovalValidation"}
+                  className="mt-3 inline-flex items-center justify-center gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs font-semibold text-amber-800 transition hover:border-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {busy === "providerApprovalValidation" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ClipboardList className="h-3.5 w-3.5" />}
+                  Validate approval checklist
+                </button>
                 <div className="mt-3 space-y-2">
                   {packet.required_evidence.slice(0, 4).map((item) => (
                     <div key={item.key} className="rounded-md border border-slate-200 bg-white p-2">
@@ -1035,6 +1071,55 @@ function ExecutionProviderRegistryPanel({
           ) : null}
         </div>
       </div>
+
+      {approvalValidation ? (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <p className="text-sm font-semibold text-amber-900">
+                Approval checklist validator: {approvalValidation.provider_label}
+              </p>
+              <p className="mt-1 text-sm leading-6 text-amber-900/80">{approvalValidation.recommendation}</p>
+            </div>
+            <span className={statusBadgeClassName(approvalValidation.approval_status)}>
+              {formatStatus(approvalValidation.approval_status)}
+            </span>
+          </div>
+          <div className="mt-3 grid gap-3 md:grid-cols-4">
+            <Metric
+              label="Evidence score"
+              value={`${approvalValidation.evidence_score}/${approvalValidation.evidence_score_max}`}
+            />
+            <Metric label="Missing required" value={String(approvalValidation.missing_required_count)} />
+            <Metric label="Ready for review" value={approvalValidation.ready_for_approval_review ? "Yes" : "No"} />
+            <Metric label="Outbound side effects" value={approvalValidation.outbound_record_created ? "Review" : "None"} />
+          </div>
+          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            <div className="rounded-lg border border-amber-200 bg-white p-3">
+              <p className="text-sm font-semibold text-[var(--brand-navy)]">Required evidence</p>
+              <div className="mt-2 space-y-2">
+                {approvalValidation.required_evidence.slice(0, 8).map((item) => (
+                  <div key={`${approvalValidation.provider_name}-${item.key}`} className="rounded-md border border-slate-200 bg-[#f8fafc] p-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-xs font-semibold text-[var(--brand-navy)]">{item.label}</p>
+                      <span className={item.passed ? "text-xs font-semibold text-emerald-700" : "text-xs font-semibold text-amber-700"}>
+                        {formatStatus(item.status)}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs leading-5 text-[var(--brand-slate)]">{item.summary}</p>
+                  </div>
+                ))}
+                {approvalValidation.required_evidence.length > 8 ? (
+                  <p className="text-xs text-[var(--brand-slate)]">
+                    +{approvalValidation.required_evidence.length - 8} more required evidence checks
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            <ListBlock title="Blocking approval gaps" items={approvalValidation.blockers.slice(0, 8)} />
+          </div>
+        </div>
+      ) : null}
 
       <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200 bg-white">
         <table className="min-w-full divide-y divide-[var(--border-soft)] text-sm">

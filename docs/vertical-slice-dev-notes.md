@@ -620,6 +620,8 @@ Operator endpoints:
 - `GET /api/admin/autopilot-execution-providers`
 - `GET /api/admin/autopilot-execution-providers/approval-packets`
 - `GET /api/admin/autopilot-execution-providers/approval-packets/{provider}`
+- `GET /api/admin/autopilot-execution-providers/approval-checklist-validations`
+- `GET /api/admin/autopilot-execution-providers/approval-packets/{provider}/validation`
 - `POST /api/admin/autopilot-execution-providers/validate`
 - `POST /api/admin/autopilot-outreach-runs/{id}/noop-execution/run`
 - `GET /api/admin/autopilot-outreach-runs/{id}/noop-execution`
@@ -650,6 +652,14 @@ create conversations, messages, webform attempts, SMS bindings, voice calls,
 delivery events, or any external provider call. The operator UI shows the
 packet list beside the registry so live provider risk is inspectable while the
 runtime still registers only `noop`.
+
+The approval checklist validator adds a read-only score over those packets. It
+reports missing required proof for counsel/compliance review, channel controls,
+policy-middleware regressions, no-outbound side-effect regressions, and CI
+evaluation gates. Validator reads keep `sendgrid`, `private_email`, `webform`,
+`twilio_sms`, and `voice` blocked, do not approve registration, do not call
+external providers, and do not create outbound records. The operator console can
+load the validator result from each packet card.
 
 Reports record `autopilot_noop_execution_completed` or
 `autopilot_noop_execution_blocked` product events and matching
