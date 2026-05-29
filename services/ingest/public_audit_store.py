@@ -60,6 +60,39 @@ async def list_public_audit_events(
     return result.scalars().all()
 
 
+async def find_public_audit_imported_request(
+    db: AsyncSession,
+    *,
+    session_id: str,
+) -> VehicleRequest | None:
+    events = await list_public_audit_events(db, session_id=session_id)
+    request_ids: set[int] = set()
+    artifact_ids: list[str] = []
+
+    for event in events:
+        payload = event.payload_json or {}
+        if event.event_type == "public_audit.imported_to_workspace":
+            vehicle_request_id = payload.get("vehicle_request_id")
+            if isinstance(vehicle_request_id, int):
+                request_ids.add(vehicle_request_id)
+        if event.event_type == "public_audit.artifact_uploaded" and isinstance(payload.get("artifact_id"), str):
+            artifact_ids.append(payload["artifact_id"])
+
+    if artifact_ids:
+        artifact_result = await db.execute(select(Artifact).where(Artifact.id.in_(artifact_ids)))
+        for artifact in artifact_result.scalars().all():
+            if artifact.vehicle_request_id is not None:
+                request_ids.add(artifact.vehicle_request_id)
+
+    if not request_ids:
+        return None
+
+    request_result = await db.execute(
+        select(VehicleRequest).where(VehicleRequest.id.in_(request_ids)).order_by(VehicleRequest.id.asc())
+    )
+    return request_result.scalars().first()
+
+
 async def load_public_audit_snapshot(
     db: AsyncSession,
     *,
@@ -116,7 +149,11 @@ async def attach_public_audit_to_request(
     if artifact_ids:
         result = await db.execute(select(Artifact).where(Artifact.id.in_(artifact_ids)))
         for artifact in result.scalars().all():
-            artifact.vehicle_request_id = vehicle_request.id
+            if artifact.vehicle_request_id is None:
+                artifact.vehicle_request_id = vehicle_request.id
+                artifact.buyer_id = vehicle_request.buyer_id
+            elif artifact.vehicle_request_id == vehicle_request.id:
+                artifact.buyer_id = artifact.buyer_id or vehicle_request.buyer_id
 
     import_note = build_public_audit_import_note(snapshot)
     if import_note:

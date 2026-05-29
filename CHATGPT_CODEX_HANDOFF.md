@@ -483,3 +483,36 @@ Requested acceptance:
   - `git diff --check` -> passed with LF-to-CRLF warnings only
   - Required `rg` checks for product analytics wiring, sensitive raw fields, and channel automation terms completed. New analytics UI files have no sensitive raw-field or channel-automation matches.
   - Local browser smoke: unauthenticated `http://127.0.0.1:3300/app/admin/analytics` redirected to `http://127.0.0.1:3300/access?next=/app/admin/analytics`.
+
+## ChatGPT Pro instruction 11
+
+Goal: implement Public Quote Audit to Buyer Workspace Activation v1.
+
+Requested acceptance:
+
+- Reuse the existing public `/audit` quote teardown, `public_audit_session_id`,
+  `import_path`, and authenticated request creation flow.
+- Preserve the public audit session through sign-up/sign-in using the existing
+  auth `next` redirect conventions and guard against unsafe redirects.
+- On `/app/requests/new`, load safe public audit metadata, prefill safe vehicle
+  and target OTD context, and show imported audit state without implying dealer
+  outreach has happened.
+- When the buyer creates a request from the audit, attach/import artifact and
+  normalized quote context, avoid duplicate imports, create audit evidence, and
+  record privacy-safe product events for started/converted/failed conversion.
+- Do not expose raw quote text, uploaded document bodies, emails, phone numbers,
+  tokens, blobs, transcripts, or full parser payloads in analytics or workspace
+  conversion surfaces.
+- Do not add billing, Stripe, checkout, external analytics, or any change to
+  OIDC, policy, approval, Voice, SMS, webform, email, or live-chat automation
+  behavior.
+- Leave unrelated untracked `AGENTS.md` and `output/` untouched.
+
+## Codex implementation notes 11
+
+- Created branch `codex/public-audit-workspace-activation` from merged `main`.
+- Added backend idempotency and cross-buyer public audit artifact claim
+  protection.
+- Added conversion product events and imported public-audit quote context.
+- Updated public audit CTAs and authenticated request import copy.
+- Added targeted public audit conversion and analytics tests.

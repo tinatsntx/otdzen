@@ -153,6 +153,8 @@ export default function PublicQuoteAuditWorkbench() {
 
   const incentiveTotal = sumLineAmounts(audit?.incentives ?? []);
   const addOnTotal = sumLineAmounts(audit?.add_ons ?? []);
+  const workspaceImportPath = audit?.import_path ?? "/app/requests/new";
+  const createWorkspaceHref = `/auth?mode=create&next=${encodeURIComponent(workspaceImportPath)}`;
 
   return (
     <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
@@ -427,17 +429,61 @@ export default function PublicQuoteAuditWorkbench() {
             <div className="grid gap-4 lg:grid-cols-[0.95fr_1.05fr]">
               <Panel title="Import into workspace">
                 <p className="text-sm leading-7 text-[var(--brand-slate)]">
-                  Bring this audit into your buyer workspace only if the quote is worth chasing.
-                  The imported request will keep the same flags, clarification state, and evidence trail.
+                  Save this audit into a buyer workspace when the quote is worth tracking. OTDZEN
+                  carries over the safe economics, flags, clarification state, and evidence trail.
+                  Nothing has been sent to a dealer yet.
                 </p>
+                <div className="mt-4 grid gap-2 text-sm leading-7 text-[var(--brand-slate)] sm:grid-cols-2">
+                  <div className="rounded-[1rem] border border-[var(--border-soft)] bg-white/70 px-3 py-3">
+                    <p className="font-semibold text-[var(--brand-navy)]">Track this quote</p>
+                    <p>Compare it against other dealers from a saved request.</p>
+                  </div>
+                  <div className="rounded-[1rem] border border-[var(--border-soft)] bg-white/70 px-3 py-3">
+                    <p className="font-semibold text-[var(--brand-navy)]">Start Autopilot when ready</p>
+                    <p>No dealer outreach happens until the workspace flow is created.</p>
+                  </div>
+                </div>
+                <ul className="mt-4 grid gap-2 text-sm leading-6 text-[var(--brand-slate)] sm:grid-cols-3">
+                  <li>No subscription required.</li>
+                  <li>No dealer kickbacks.</li>
+                  <li>Buyer approval stays in OTDZEN.</li>
+                </ul>
                 <div className="mt-4 flex flex-wrap gap-3">
+                  {audit.audit_session_id ? (
+                    <button
+                      type="button"
+                      onClick={copyAuditLink}
+                      className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] hover:text-[var(--brand-teal)]"
+                    >
+                      <Copy className="h-4 w-4" />
+                      {copyLinkState === "copied" ? "Audit link copied" : "Save this audit"}
+                    </button>
+                  ) : null}
                   <Link
-                    href={audit.import_path ?? "/app/requests/new"}
+                    href={createWorkspaceHref}
                     className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-navy)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102d63]"
                   >
-                    Continue with this quote
+                    Create my buyer workspace
                     <ArrowRight className="h-4 w-4" />
                   </Link>
+                  <Link
+                    href={workspaceImportPath}
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] hover:text-[var(--brand-teal)]"
+                  >
+                    Track this quote against dealers
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAudit(null);
+                      setRawText("");
+                      setFile(null);
+                      router.replace("/audit", { scroll: false });
+                    }}
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] hover:text-[var(--brand-teal)]"
+                  >
+                    Compare another quote
+                  </button>
                   <Link
                     href="/trust"
                     className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] hover:text-[var(--brand-teal)]"

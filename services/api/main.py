@@ -183,6 +183,7 @@ from services.ingest.public_audit import build_public_quote_audit
 from services.ingest.public_audit_store import (
     attach_public_audit_to_request,
     build_public_audit_session_id,
+    find_public_audit_imported_request,
     load_public_audit_snapshot,
     persist_public_audit_artifact,
 )
@@ -5297,6 +5298,111 @@ async def serialize_created_vehicle_request_response(db: AsyncSession, vehicle_r
     return payload
 
 
+def public_audit_conversion_properties(
+    audit: PublicQuoteAuditOut | None,
+    *,
+    failure_reason: str | None = None,
+    duplicate_import: bool = False,
+    quote_imported: bool | None = None,
+) -> dict[str, Any]:
+    properties: dict[str, Any] = {"duplicate_import": duplicate_import}
+    if failure_reason is not None:
+        properties["failure_reason"] = failure_reason
+    if quote_imported is not None:
+        properties["quote_imported"] = quote_imported
+    if audit is None:
+        return properties
+
+    properties.update(
+        {
+            "vehicle_hint_present": bool(audit.vehicle_hint),
+            "dealer_name_present": bool(audit.dealer_name),
+            "quoted_otd_present": audit.quoted_otd is not None,
+            "clean_otd_present": audit.clean_otd is not None,
+            "suspicious_flag_count": len(audit.suspicious_flags),
+            "missing_line_count": len(audit.missing_lines),
+            "confidence_tier": audit.confidence.tier,
+            "needs_clarification": audit.clarification is not None,
+            "has_workspace_seed": audit.workspace_seed is not None,
+        }
+    )
+    return properties
+
+
+async def import_public_audit_quote_context(
+    db: AsyncSession,
+    *,
+    buyer: Buyer,
+    vehicle_request: VehicleRequest,
+    audit: PublicQuoteAuditOut,
+) -> Quote | None:
+    parsed = audit.parsed_quote
+    if parsed.out_the_door_total <= 0:
+        return None
+
+    artifact_result = await db.execute(
+        select(Artifact)
+        .where(
+            Artifact.vehicle_request_id == vehicle_request.id,
+            Artifact.uploaded_by_email == "public_audit",
+        )
+        .order_by(Artifact.created_at.asc(), Artifact.id.asc())
+        .limit(1)
+    )
+    artifact = artifact_result.scalar_one_or_none()
+    conversation, _dealer = await create_upload_quote_conversation(
+        db,
+        buyer=buyer,
+        vehicle_request=vehicle_request,
+    )
+    if artifact is not None:
+        artifact.conversation_id = conversation.id
+        artifact.status = "parsed"
+
+    quote = await persist_quote_parse(
+        db,
+        conversation=conversation,
+        parsed=parsed,
+        source_artifact_id=artifact.id if artifact else None,
+    )
+    quote.source_type = "public_audit"
+    quote.needs_clarification = bool(audit.clarification or parsed.is_ambiguous)
+    quote.status = QuoteStatus.NEEDS_CLARIFICATION if quote.needs_clarification else QuoteStatus.PARSED
+    quote.clarification_reason = audit.clarification.question if audit.clarification else quote.clarification_reason
+    raw_output = dict(quote.raw_parser_output or {})
+    raw_output["public_audit_import"] = {
+        "audit_session_present": audit.audit_session_id is not None,
+        "confidence_tier": audit.confidence.tier,
+        "suspicious_flag_count": len(audit.suspicious_flags),
+        "missing_line_count": len(audit.missing_lines),
+        "needs_clarification": audit.clarification is not None,
+    }
+    quote.raw_parser_output = raw_output
+    vehicle_request.status = RequestStatus.QUOTE_PARSED
+
+    await record_product_event(
+        db,
+        event_name="quote_parsed",
+        actor_type="parser",
+        buyer_id=buyer.id,
+        anonymous_id=audit.audit_session_id,
+        vehicle_request_id=vehicle_request.id,
+        entity_type="quote",
+        entity_id=quote.id,
+        source="public_quote_audit_import",
+        properties={
+            "conversation_id": conversation.id,
+            "source_artifact_present": artifact is not None,
+            "out_the_door_total": quote.out_the_door_total,
+            "clean_out_the_door_total": quote.clean_out_the_door_total,
+            "parse_confidence": quote.parse_confidence,
+            "needs_clarification": quote.needs_clarification,
+            "fee_line_count": len(parsed.fees),
+        },
+    )
+    return quote
+
+
 @app.post("/api/vehicle-requests")
 async def create_vehicle_request(
     req: VehicleRequestCreate,
@@ -5305,6 +5411,85 @@ async def create_vehicle_request(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     buyer_record = await require_buyer(request, db)
+
+    existing_public_audit = None
+    if req.public_audit_session_id:
+        existing_public_audit = await load_public_audit_snapshot(
+            db,
+            session_id=req.public_audit_session_id,
+        )
+        if existing_public_audit is None:
+            await record_product_event(
+                db,
+                event_name="public_quote_audit_conversion_failed",
+                actor_type="buyer",
+                buyer_id=buyer_record.id,
+                anonymous_id=req.public_audit_session_id,
+                entity_type="public_audit_session",
+                entity_id=req.public_audit_session_id,
+                source="buyer_workspace",
+                route=request.url.path,
+                properties=public_audit_conversion_properties(None, failure_reason="session_not_found"),
+            )
+            await db.commit()
+            raise HTTPException(status_code=400, detail="Public audit session could not be imported")
+
+        imported_request = await find_public_audit_imported_request(
+            db,
+            session_id=req.public_audit_session_id,
+        )
+        if imported_request is not None:
+            if imported_request.buyer_id != buyer_record.id:
+                await record_product_event(
+                    db,
+                    event_name="public_quote_audit_conversion_failed",
+                    actor_type="buyer",
+                    buyer_id=buyer_record.id,
+                    anonymous_id=req.public_audit_session_id,
+                    entity_type="public_audit_session",
+                    entity_id=req.public_audit_session_id,
+                    source="buyer_workspace",
+                    route=request.url.path,
+                    properties=public_audit_conversion_properties(
+                        existing_public_audit,
+                        failure_reason="already_claimed",
+                    ),
+                )
+                await db.commit()
+                raise HTTPException(status_code=409, detail="Public audit session has already been imported")
+
+            await record_product_event(
+                db,
+                event_name="public_quote_audit_conversion_started",
+                actor_type="buyer",
+                buyer_id=buyer_record.id,
+                anonymous_id=req.public_audit_session_id,
+                vehicle_request_id=imported_request.id,
+                entity_type="public_audit_session",
+                entity_id=req.public_audit_session_id,
+                source="buyer_workspace",
+                route=request.url.path,
+                properties=public_audit_conversion_properties(existing_public_audit, duplicate_import=True),
+            )
+            await record_product_event(
+                db,
+                event_name="public_quote_audit_converted_to_request",
+                actor_type="buyer",
+                buyer_id=buyer_record.id,
+                anonymous_id=req.public_audit_session_id,
+                vehicle_request_id=imported_request.id,
+                entity_type="vehicle_request",
+                entity_id=imported_request.id,
+                source="buyer_workspace",
+                route=request.url.path,
+                properties=public_audit_conversion_properties(
+                    existing_public_audit,
+                    duplicate_import=True,
+                    quote_imported=True,
+                ),
+            )
+            await db.commit()
+            return await serialize_created_vehicle_request_response(db, imported_request)
 
     membership_plan = get_buyer_membership_plan(buyer_record)
     active_request_count = await count_active_requests_for_buyer(db, buyer_record.id)
@@ -5333,14 +5518,19 @@ async def create_vehicle_request(
             detail="Selected model is not a current supported offering for this make and model year",
         )
 
-    existing_public_audit = None
     if req.public_audit_session_id:
-        existing_public_audit = await load_public_audit_snapshot(
+        await record_product_event(
             db,
-            session_id=req.public_audit_session_id,
+            event_name="public_quote_audit_conversion_started",
+            actor_type="buyer",
+            buyer_id=buyer_record.id,
+            anonymous_id=req.public_audit_session_id,
+            entity_type="public_audit_session",
+            entity_id=req.public_audit_session_id,
+            source="buyer_workspace",
+            route=request.url.path,
+            properties=public_audit_conversion_properties(existing_public_audit),
         )
-        if existing_public_audit is None:
-            raise HTTPException(status_code=400, detail="Public audit session could not be imported")
 
     buyer_sms_phone = normalize_sms_phone(req.buyer_sms_phone)
     if req.sms_opt_in and not buyer_sms_phone:
@@ -5389,6 +5579,7 @@ async def create_vehicle_request(
     await db.flush()
 
     imported_public_audit = None
+    imported_public_quote = None
     if req.public_audit_session_id:
         imported_public_audit = await attach_public_audit_to_request(
             db,
@@ -5397,6 +5588,13 @@ async def create_vehicle_request(
         )
         if imported_public_audit is None:
             imported_public_audit = existing_public_audit
+        if imported_public_audit is not None:
+            imported_public_quote = await import_public_audit_quote_context(
+                db,
+                buyer=buyer_record,
+                vehicle_request=db_request,
+                audit=imported_public_audit,
+            )
         await record_audit_event(
             db,
             actor_type="buyer",
@@ -5407,7 +5605,24 @@ async def create_vehicle_request(
             payload={
                 "vehicle_request_id": db_request.id,
                 "buyer_id": buyer_record.id,
+                "quote_id": imported_public_quote.id if imported_public_quote else None,
             },
+        )
+        await record_product_event(
+            db,
+            event_name="public_quote_audit_converted_to_request",
+            actor_type="buyer",
+            buyer_id=buyer_record.id,
+            anonymous_id=req.public_audit_session_id,
+            vehicle_request_id=db_request.id,
+            entity_type="vehicle_request",
+            entity_id=db_request.id,
+            source="buyer_workspace",
+            route=request.url.path,
+            properties=public_audit_conversion_properties(
+                imported_public_audit,
+                quote_imported=imported_public_quote is not None,
+            ),
         )
 
     await record_request_audit_event(

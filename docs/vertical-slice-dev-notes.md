@@ -30,6 +30,34 @@ Run the golden parser harness:
 .\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json
 ```
 
+## Public audit workspace activation
+
+The public `/audit` flow can hand a saved quote teardown into the authenticated
+buyer workspace through `import_path` (`/app/requests/new?public_audit=...`).
+The auth page preserves that internal `next` path after sign-up or sign-in and
+sanitizes unsafe external/recursive redirects before creating the buyer session.
+
+When a buyer creates a request from a public audit, the API loads the persisted
+public audit snapshot, imports only safe normalized quote context, attaches the
+public upload artifact without exposing raw text in analytics, creates a
+workspace quote/conversation context for leaderboard comparison, and writes
+`public_audit.imported_to_workspace` plus product analytics events:
+
+- `public_quote_audit_conversion_started`
+- `public_quote_audit_converted_to_request`
+- `public_quote_audit_conversion_failed`
+
+Import is idempotent for the same buyer: repeat submits return the already
+created request instead of duplicating the request, quote, or artifact import.
+Once an uploaded public audit artifact is claimed into a buyer workspace it is
+not reassigned to another buyer. Missing or already-claimed sessions emit
+privacy-safe failure analytics without storing pasted quote text, uploaded
+document content, emails, phone numbers, tokens, or raw parser payloads.
+
+The authenticated request form displays the imported audit's quoted OTD, clean
+OTD, suspicious-flag count, confidence/clarification state, and explicit copy
+that nothing has been sent to a dealer yet.
+
 ## Email stub
 
 Production dealer email delivery remains disabled for the buyer vertical slice. Outbound actions create or update `Message` rows with stub/draft/blocked state and are audited. A real provider can replace the adapter later, but delivery must still pass policy middleware first.

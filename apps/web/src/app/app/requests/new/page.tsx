@@ -66,7 +66,7 @@ async function fetchCatalogOptions<T>(path: string): Promise<T> {
 export default function NewRequestPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const publicAuditSessionId = searchParams.get("public_audit");
+  const publicAuditSessionId = searchParams.get("public_audit") ?? searchParams.get("public_audit_session_id");
   const [loading, setLoading] = useState(false);
   const [buyerSessionStatus, setBuyerSessionStatus] = useState<"checking" | "present" | "missing">("checking");
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -767,14 +767,34 @@ export default function NewRequestPage() {
             <p className="mt-2 leading-7">
               {publicAudit.vehicle_hint ?? "Dealer quote"} • {publicAudit.dealer_name ?? "Dealer name unresolved"}
             </p>
-            <p className="mt-2 leading-7">
-              {publicAudit.clean_otd !== null
-                ? `Clean OTD ${formatMoney(publicAudit.clean_otd)}`
-                : "Clean OTD is still on hold pending clarification."}
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <div className="rounded-[1rem] bg-white/70 px-3 py-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-teal)]">Quoted OTD</p>
+                <p className="mt-1 text-lg font-semibold text-[var(--brand-navy)]">{formatMoney(publicAudit.quoted_otd)}</p>
+              </div>
+              <div className="rounded-[1rem] bg-white/70 px-3 py-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-teal)]">Clean OTD</p>
+                <p className="mt-1 text-lg font-semibold text-[var(--brand-navy)]">
+                  {publicAudit.clean_otd !== null ? formatMoney(publicAudit.clean_otd) : "Needs clarification"}
+                </p>
+              </div>
+              <div className="rounded-[1rem] bg-white/70 px-3 py-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-teal)]">Audit state</p>
+                <p className="mt-1 text-lg font-semibold text-[var(--brand-navy)]">
+                  {publicAudit.suspicious_flags.length} flag{publicAudit.suspicious_flags.length === 1 ? "" : "s"} • {publicAudit.confidence_label}
+                </p>
+              </div>
+            </div>
+            <p className="mt-3 leading-7">
+              Nothing has been sent to a dealer yet. Creating this request saves the audit evidence,
+              imports the normalized quote context, and lets you track this quote against other dealers.
             </p>
             {publicAudit.clarification ? (
               <p className="mt-2 leading-7">Open clarification: {publicAudit.clarification.question}</p>
             ) : null}
+            <p className="mt-2 leading-7">
+              Start Autopilot only when you are ready. Money, credit, title, trade, and signature decisions still require explicit buyer approval.
+            </p>
           </div>
         ) : null}
 

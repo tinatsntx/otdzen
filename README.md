@@ -94,6 +94,14 @@ The audit response returns:
 - parse confidence plus comparable score
 - a buyer-facing verdict and next-step recommendation
 - a copyable dealer clarification reply
+- a safe `import_path` that preserves the public audit through buyer sign-up or sign-in
+
+When a buyer creates a workspace request from that import path, OTDZEN attaches
+the public audit artifact, imports normalized quote context for leaderboard
+comparison, and records privacy-safe conversion product events. Repeat submits
+by the same buyer return the already-created request; a claimed public upload
+artifact is not reassigned to another buyer. Nothing is sent to a dealer by the
+public audit import itself.
 
 Image uploads can use OpenAI OCR when `OPENAI_API_KEY` is present. Override the OCR model with:
 
