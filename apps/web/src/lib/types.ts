@@ -749,9 +749,35 @@ export interface AutopilotTargetEnvelopeSetRecord {
   side_effect_counts_json: Record<string, unknown>;
   forbidden_side_effects_confirmed: boolean;
   created_by_operator_id: number | null;
+  buyer_review_status: string;
+  approval_gate_id: number | null;
+  approval_gate_status: string | null;
+  approval_gate_summary: string | null;
+  buyer_review_requested_at: string | null;
+  buyer_review_decided_at: string | null;
   created_at: string | null;
   updated_at: string | null;
   envelopes: AutopilotTargetEnvelopeRecord[];
+}
+
+export interface AutopilotTargetEnvelopeReviewRecord {
+  review_status: string;
+  approval_gate_id: number | null;
+  approval_gate_status: string | null;
+  envelope_set_id: number | null;
+  target_set_id: number | null;
+  activation_request_id: number | null;
+  outreach_run_id: number | null;
+  vehicle_request_id: number;
+  envelope_count: number;
+  prepared_count: number;
+  blocked_count: number;
+  missing_context_count: number;
+  forbidden_side_effects: string[];
+  buyer_safe_explanation: string;
+  envelopes: AutopilotTargetEnvelopeRecord[];
+  created_at: string | null;
+  decided_at: string | null;
 }
 
 export interface AutopilotExecutionReadinessChecklistItemRecord {

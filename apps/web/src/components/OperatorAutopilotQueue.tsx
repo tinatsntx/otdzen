@@ -42,6 +42,7 @@ type BusyState =
   | "targetSet"
   | "targetReview"
   | "targetEnvelopes"
+  | "targetEnvelopeReview"
   | null;
 
 const statusOptions = [
@@ -88,6 +89,12 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
   const canBuildDealerTargetSet = latestOutreachRun?.status === "staged";
   const canPrepareTargetEnvelopes =
     latestOutreachRun?.status === "staged" && dealerTargetSet?.buyer_review_status === "approved";
+  const canRequestTargetEnvelopeReview =
+    latestOutreachRun?.status === "staged" &&
+    Boolean(targetEnvelopeSet) &&
+    Number(targetEnvelopeSet?.prepared_count ?? 0) > 0 &&
+    targetEnvelopeSet?.buyer_review_status !== "pending_buyer" &&
+    targetEnvelopeSet?.buyer_review_status !== "approved";
 
   async function refreshQueue(nextStatus = statusFilter) {
     setBusy("refresh");
@@ -355,6 +362,26 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
     }
   }
 
+  async function requestTargetEnvelopeBuyerReview() {
+    if (!targetEnvelopeSet) {
+      return;
+    }
+    setBusy("targetEnvelopeReview");
+    setMessage(null);
+    try {
+      const envelopeSet = await fetchJson<AutopilotTargetEnvelopeSetRecord>(
+        `/api/admin/autopilot-target-envelope-sets/${targetEnvelopeSet.id}/request-buyer-review`,
+        { method: "POST" },
+      );
+      setTargetEnvelopeSet(envelopeSet);
+      setMessage("Buyer message-preview review requested. No dealer contact or outbound records were created.");
+    } catch {
+      setMessage("Buyer message-preview review could not be requested. Confirm the staged run is still active and previews are prepared.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function updateOutreachRunLifecycle(action: "cancel" | "expire" | "revalidate") {
     if (!latestOutreachRun) {
       return;
@@ -598,6 +625,15 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
           >
             {busy === "targetEnvelopes" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
             Prepare target envelopes
+          </button>
+          <button
+            type="button"
+            onClick={requestTargetEnvelopeBuyerReview}
+            disabled={!canRequestTargetEnvelopeReview || busy === "targetEnvelopeReview"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-white px-4 py-3 text-sm font-semibold text-emerald-950 transition hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "targetEnvelopeReview" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Request buyer message-preview review
           </button>
         </div>
 
@@ -910,18 +946,23 @@ function TargetEnvelopeSetPanel({
         </span>
       </div>
 
-      <div className="mt-4 grid gap-3 md:grid-cols-5">
+      <div className="mt-4 grid gap-3 md:grid-cols-6">
         <Metric label="Envelopes" value={String(envelopeSet.envelope_count)} />
         <Metric label="Prepared" value={String(envelopeSet.prepared_count)} />
         <Metric label="Blocked" value={String(envelopeSet.blocked_count)} />
         <Metric label="Needs context" value={String(envelopeSet.missing_context_count)} />
         <Metric label="Side effects" value={envelopeSet.forbidden_side_effects_confirmed ? "Zero changes" : "Review"} />
+        <Metric label="Buyer review" value={formatStatus(envelopeSet.buyer_review_status)} />
       </div>
 
       <div className="mt-4 rounded-lg border border-emerald-200 bg-white p-3 text-sm leading-6 text-emerald-950">
         Envelope preview only - no dealer outreach performed. These rows do not bootstrap conversations, create Message
         records, send email, submit webforms, send SMS, place calls, start live chat, start contact discovery, or create
         delivery/channel records.
+        <p className="mt-2">
+          Review gate: {envelopeSet.approval_gate_id ? `#${envelopeSet.approval_gate_id}` : "not requested"} · status:{" "}
+          {formatStatus(envelopeSet.approval_gate_status ?? envelopeSet.buyer_review_status)}
+        </p>
       </div>
 
       <div className="mt-4 overflow-x-auto rounded-lg border border-emerald-200 bg-white">

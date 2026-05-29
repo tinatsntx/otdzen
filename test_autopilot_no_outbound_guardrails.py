@@ -152,6 +152,27 @@ def test_autopilot_pre_outreach_chain_has_zero_forbidden_side_effects(monkeypatc
         )
         assert envelope_response.json()["status"] == "prepared"
         assert envelope_response.json()["side_effect_counts_json"]["all_zero"] is True
+        envelope_set_id = envelope_response.json()["id"]
+
+        envelope_review_response = await _assert_no_forbidden_outbound_delta(
+            session_factory,
+            label="request buyer target-envelope review",
+            operation=lambda: client.post(
+                f"/api/admin/autopilot-target-envelope-sets/{envelope_set_id}/request-buyer-review",
+                headers=_admin_headers(),
+            ),
+        )
+        assert envelope_review_response.json()["buyer_review_status"] == "pending_buyer"
+
+        envelope_approve_response = await _assert_no_forbidden_outbound_delta(
+            session_factory,
+            label="buyer approve target-envelope review",
+            operation=lambda: client.post(
+                "/api/vehicle-requests/1/autopilot-target-envelope-review/approve",
+                headers=_buyer_headers(1),
+            ),
+        )
+        assert envelope_approve_response.json()["review_status"] == "approved"
 
         revalidate_response = await _assert_no_forbidden_outbound_delta(
             session_factory,
@@ -263,6 +284,70 @@ def test_buyer_reject_target_set_review_has_zero_forbidden_side_effects(monkeypa
             label="buyer reject target-set review",
             operation=lambda: client.post(
                 "/api/vehicle-requests/1/autopilot-target-set-review/reject",
+                headers=_buyer_headers(1),
+            ),
+        )
+        assert reject_response.json()["review_status"] == "rejected"
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_buyer_reject_target_envelope_review_has_zero_forbidden_side_effects(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+
+        activation_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
+        assert activation_response.status_code == 200
+        activation_id = activation_response.json()["activation"]["id"]
+        assert client.post(
+            f"/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-draft",
+            headers=_admin_headers(),
+        ).status_code == 200
+        assert client.post(
+            f"/api/admin/autopilot-activations/{activation_id}/request-buyer-authorization",
+            headers=_admin_headers(),
+        ).status_code == 200
+        assert client.post("/api/vehicle-requests/1/autopilot-authorization/approve", headers=_buyer_headers(1)).status_code == 200
+        assert client.post(
+            f"/api/admin/autopilot-activations/{activation_id}/run-final-preflight",
+            headers=_admin_headers(),
+        ).status_code == 200
+        stage_response = client.post(
+            f"/api/admin/autopilot-activations/{activation_id}/stage-outreach-run",
+            headers=_admin_headers(),
+        )
+        assert stage_response.status_code == 200
+        run_id = stage_response.json()["run"]["id"]
+        target_set_response = client.post(
+            f"/api/admin/autopilot-outreach-runs/{run_id}/dealer-target-set/build",
+            headers=_admin_headers(),
+        )
+        assert target_set_response.status_code == 200
+        target_set_id = target_set_response.json()["id"]
+        assert client.post(
+            f"/api/admin/autopilot-dealer-target-sets/{target_set_id}/request-buyer-review",
+            headers=_admin_headers(),
+        ).status_code == 200
+        assert client.post(
+            "/api/vehicle-requests/1/autopilot-target-set-review/approve",
+            headers=_buyer_headers(1),
+        ).status_code == 200
+        envelope_response = client.post(
+            f"/api/admin/autopilot-dealer-target-sets/{target_set_id}/target-envelopes/prepare",
+            headers=_admin_headers(),
+        )
+        assert envelope_response.status_code == 200
+        envelope_set_id = envelope_response.json()["id"]
+        assert client.post(
+            f"/api/admin/autopilot-target-envelope-sets/{envelope_set_id}/request-buyer-review",
+            headers=_admin_headers(),
+        ).status_code == 200
+
+        reject_response = await _assert_no_forbidden_outbound_delta(
+            session_factory,
+            label="buyer reject target-envelope review",
+            operation=lambda: client.post(
+                "/api/vehicle-requests/1/autopilot-target-envelope-review/reject",
                 headers=_buyer_headers(1),
             ),
         )
