@@ -488,7 +488,7 @@ function OutreachRunPanel({
         <div>
           <p className="font-semibold text-[var(--brand-navy)]">Staged outreach run</p>
           <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
-            Locked staging record only. No live execution button is available, and this state does not send email, submit
+            Locked staging record only. No live outreach button is available, and this state does not send email, submit
             webforms, text, call, chat, or discover dealer contacts.
           </p>
           {run.staged_at ? (
@@ -511,7 +511,7 @@ function OutreachRunPanel({
         <Metric label="Side effects" value={run.forbidden_side_effects_confirmed ? "Zero changes" : "Review required"} />
       </div>
       <div className="mt-3 grid gap-3 md:grid-cols-2">
-        <Metric label="Execution enabled" value={dealerPlan.execution_enabled === true ? "Review required" : "No"} />
+        <Metric label="Live outreach" value={dealerPlan.execution_enabled === true ? "Review required" : "No"} />
         <Metric label="Expires" value={run.expires_at ? "See timestamp below" : "Not set"} />
       </div>
       {run.expires_at ? (

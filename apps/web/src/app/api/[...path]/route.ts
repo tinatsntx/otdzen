@@ -29,6 +29,9 @@ const ALLOWED_POST_PROXY_PATHS = [
   /^admin\/autopilot-activations\/\d+\/stage-outreach-run$/,
   /^admin\/autopilot-activations\/\d+\/prepare-kickoff-draft$/,
   /^admin\/autopilot-activations\/\d+\/prepare-kickoff-plan$/,
+  // Autopilot admin proxy entries are pre-outreach only. Do not add launch,
+  // send, execute, deliver, webform, SMS, voice, live-chat, or contact-discovery
+  // paths here without a separate policy-gated live-outreach implementation.
   /^admin\/autopilot-outreach-runs\/\d+\/cancel$/,
   /^admin\/autopilot-outreach-runs\/\d+\/expire$/,
   /^admin\/autopilot-outreach-runs\/\d+\/revalidate$/,
