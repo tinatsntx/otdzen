@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float, Enum, JSON, LargeBinary, Text, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float, Enum, JSON, LargeBinary, Text, UniqueConstraint, Index
 
 from packages.core.time import utc_now
 
@@ -409,6 +409,9 @@ class AutopilotNoopExecutionItem(Base):
 
 class AutopilotExecutionProviderApprovalEvidence(Base):
     __tablename__ = "autopilot_execution_provider_approval_evidence"
+    __table_args__ = (
+        Index("ix_autopilot_provider_evidence_reviewer_id", "reviewer_operator_id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     provider_name = Column(String, nullable=False, index=True)
@@ -417,7 +420,7 @@ class AutopilotExecutionProviderApprovalEvidence(Base):
     note = Column(Text, nullable=True)
     source_ref = Column(String, nullable=True)
     reviewer = Column(String, nullable=False, index=True)
-    reviewer_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    reviewer_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True)
     created_at = Column(DateTime, default=utc_now, index=True)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 

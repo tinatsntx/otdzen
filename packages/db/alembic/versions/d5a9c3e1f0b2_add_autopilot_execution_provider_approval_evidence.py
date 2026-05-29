@@ -62,11 +62,7 @@ def upgrade() -> None:
         ("ix_autopilot_execution_provider_approval_evidence_checklist_key", ["checklist_key"], False),
         ("ix_autopilot_execution_provider_approval_evidence_status", ["status"], False),
         ("ix_autopilot_execution_provider_approval_evidence_reviewer", ["reviewer"], False),
-        (
-            "ix_autopilot_execution_provider_approval_evidence_reviewer_operator_id",
-            ["reviewer_operator_id"],
-            False,
-        ),
+        ("ix_autopilot_provider_evidence_reviewer_id", ["reviewer_operator_id"], False),
         ("ix_autopilot_execution_provider_approval_evidence_created_at", ["created_at"], False),
     ):
         _create_index_if_missing(
@@ -86,7 +82,7 @@ def downgrade() -> None:
     if "autopilot_execution_provider_approval_evidence" in _existing_tables(inspector):
         for index_name in (
             "ix_autopilot_execution_provider_approval_evidence_created_at",
-            "ix_autopilot_execution_provider_approval_evidence_reviewer_operator_id",
+            "ix_autopilot_provider_evidence_reviewer_id",
             "ix_autopilot_execution_provider_approval_evidence_reviewer",
             "ix_autopilot_execution_provider_approval_evidence_status",
             "ix_autopilot_execution_provider_approval_evidence_checklist_key",
