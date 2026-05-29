@@ -334,6 +334,16 @@ Runtime provider lookup and registry listing consult the manifest, so an
 accidentally added non-approved provider remains blocked and hidden from the
 registered-provider list.
 
+The same manifest exposes read-only live-provider approval packets through
+`GET /api/admin/autopilot-execution-providers/approval-packets` and
+`GET /api/admin/autopilot-execution-providers/approval-packets/:provider`.
+These packets are review artifacts for future email, webform, SMS, and voice
+provider work. They list required evidence, blockers, and operator notes, but
+they do not approve registration, enable live outbound, call external
+providers, or create outbound records. The operator console displays them next
+to the execution-provider registry so blocked providers remain visible without
+becoming executable.
+
 The Autopilot no-op simulation evaluator in
 `services/evaluation/autopilot_noop_simulation.py` scores the pre-outreach
 chain against golden fixtures in

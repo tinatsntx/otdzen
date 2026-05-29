@@ -6,6 +6,7 @@ import { OPERATOR_ACCESS_PATH, OPERATOR_SESSION_COOKIE, getOperatorSession } fro
 import { fetchApiJson } from "@/lib/server-api";
 import type {
   AutopilotActivationListItemRecord,
+  AutopilotExecutionProviderApprovalPacketListRecord,
   AutopilotExecutionProviderRegistryRecord,
   AutopilotLaunchEligibilityRuleRecord,
 } from "@/lib/types";
@@ -49,6 +50,29 @@ async function getExecutionProviders() {
   }
 }
 
+async function getExecutionProviderApprovalPackets() {
+  const fallback: AutopilotExecutionProviderApprovalPacketListRecord = {
+    packet_version: "unknown",
+    manifest_version: "unknown",
+    packets: [],
+    approved_provider_names: [],
+    blocked_provider_names: [],
+    read_only: true,
+    non_executing: true,
+    live_outbound_enabled: false,
+    external_provider_enabled: false,
+    creates_outbound_records: false,
+  };
+  try {
+    return (await fetchApiJson<AutopilotExecutionProviderApprovalPacketListRecord>(
+      "/api/admin/autopilot-execution-providers/approval-packets",
+    )) ?? fallback;
+  } catch (error) {
+    console.error("Failed to fetch Autopilot execution provider approval packets:", error);
+    return fallback;
+  }
+}
+
 export default async function OperatorAutopilotPage() {
   const cookieStore = await cookies();
   const operatorSession = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
@@ -57,10 +81,11 @@ export default async function OperatorAutopilotPage() {
     redirect(`${OPERATOR_ACCESS_PATH}?next=/app/admin/autopilot`);
   }
 
-  const [initialActivations, launchEligibilityRules, executionProviders] = await Promise.all([
+  const [initialActivations, launchEligibilityRules, executionProviders, providerApprovalPackets] = await Promise.all([
     getInitialActivations(),
     getLaunchEligibilityRules(),
     getExecutionProviders(),
+    getExecutionProviderApprovalPackets(),
   ]);
 
   return (
@@ -82,6 +107,7 @@ export default async function OperatorAutopilotPage() {
         initialActivations={initialActivations}
         initialLaunchEligibilityRules={launchEligibilityRules}
         initialExecutionProviders={executionProviders}
+        initialProviderApprovalPackets={providerApprovalPackets}
       />
     </div>
   );

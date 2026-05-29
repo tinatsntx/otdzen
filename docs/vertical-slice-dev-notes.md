@@ -618,6 +618,8 @@ reference, and explicit `external_provider_called=false` and
 Operator endpoints:
 
 - `GET /api/admin/autopilot-execution-providers`
+- `GET /api/admin/autopilot-execution-providers/approval-packets`
+- `GET /api/admin/autopilot-execution-providers/approval-packets/{provider}`
 - `POST /api/admin/autopilot-execution-providers/validate`
 - `POST /api/admin/autopilot-outreach-runs/{id}/noop-execution/run`
 - `GET /api/admin/autopilot-outreach-runs/{id}/noop-execution`
@@ -639,6 +641,15 @@ live provider object to the registry is not enough to make it executable or
 visible as registered. Tests validate the manifest, prove the current registry
 passes with only `noop`, and prove an accidentally registered live provider
 stays blocked without external calls or outbound records.
+
+The approval-packet endpoints are read-only governance artifacts for future
+provider review. They expose blocked packets for `sendgrid`, `private_email`,
+`webform`, `twilio_sms`, and `voice`, including required evidence checklists,
+approval blockers, operator notes, and manifest linkage. Packet reads do not
+create conversations, messages, webform attempts, SMS bindings, voice calls,
+delivery events, or any external provider call. The operator UI shows the
+packet list beside the registry so live provider risk is inspectable while the
+runtime still registers only `noop`.
 
 Reports record `autopilot_noop_execution_completed` or
 `autopilot_noop_execution_blocked` product events and matching

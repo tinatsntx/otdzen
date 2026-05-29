@@ -847,6 +847,50 @@ export interface AutopilotExecutionProviderRegistryRecord {
   validation_only: boolean;
 }
 
+export interface AutopilotExecutionProviderApprovalChecklistItemRecord {
+  key: string;
+  label: string;
+  status: string;
+  required: boolean;
+  summary: string;
+}
+
+export interface AutopilotExecutionProviderApprovalPacketRecord {
+  packet_version: string;
+  manifest_version: string;
+  provider_name: string;
+  provider_label: string;
+  channel_family: string;
+  adapter_kind: string;
+  approval_status: string;
+  registration_approved: boolean;
+  reason: string;
+  requested_channels: string[];
+  required_evidence: AutopilotExecutionProviderApprovalChecklistItemRecord[];
+  approval_blockers: string[];
+  operator_review_notes: string[];
+  next_review_step: string;
+  read_only: boolean;
+  non_executing: boolean;
+  live_outbound_enabled: boolean;
+  external_provider_enabled: boolean;
+  creates_outbound_records: boolean;
+  manifest_entry: Record<string, unknown>;
+}
+
+export interface AutopilotExecutionProviderApprovalPacketListRecord {
+  packet_version: string;
+  manifest_version: string;
+  packets: AutopilotExecutionProviderApprovalPacketRecord[];
+  approved_provider_names: string[];
+  blocked_provider_names: string[];
+  read_only: boolean;
+  non_executing: boolean;
+  live_outbound_enabled: boolean;
+  external_provider_enabled: boolean;
+  creates_outbound_records: boolean;
+}
+
 export interface AutopilotExecutionProviderResultRecord {
   provider_name: string;
   provider_contract_version: string;
