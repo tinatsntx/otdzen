@@ -884,6 +884,47 @@ class AutopilotTargetEnvelopeReviewOut(BaseModel):
     decided_at: datetime | None = None
 
 
+class AutopilotExecutionProviderCapabilitiesOut(BaseModel):
+    name: str
+    contract_version: str
+    adapter_kind: str
+    registered: bool = False
+    enabled: bool = False
+    supported_channels: list[str] = Field(default_factory=list)
+    required_inputs: list[str] = Field(default_factory=list)
+    forbidden_side_effects: list[str] = Field(default_factory=list)
+    live_outbound_enabled: bool = False
+    external_provider_enabled: bool = False
+    creates_outbound_records: bool = False
+    disclosure: str | None = None
+
+
+class AutopilotExecutionProviderResultOut(BaseModel):
+    provider_name: str
+    provider_contract_version: str
+    adapter: str
+    status: str
+    allowed: bool = False
+    reason: str
+    capabilities: AutopilotExecutionProviderCapabilitiesOut
+    provider_registered: bool = False
+    provider_enabled: bool = False
+    live_outbound_enabled: bool = False
+    external_provider_enabled: bool = False
+    creates_outbound_records: bool = False
+    supported_channels: list[str] = Field(default_factory=list)
+    required_inputs: list[str] = Field(default_factory=list)
+    required_inputs_missing: list[str] = Field(default_factory=list)
+    forbidden_side_effects: list[str] = Field(default_factory=list)
+    would_prepare_channel: str | None = None
+    would_reference_template_id: str | None = None
+    would_reference_fingerprint: str | None = None
+    external_provider_called: bool = False
+    outbound_record_created: bool = False
+    forbidden_side_effects_confirmed: bool = True
+    audit_payload: Dict[str, Any] = Field(default_factory=dict)
+
+
 class AutopilotNoopExecutionItemOut(BaseModel):
     id: int
     report_id: int

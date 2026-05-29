@@ -35,6 +35,13 @@ from services.orchestrator.autopilot_targeting import (
     autopilot_targeting_side_effect_delta,
     latest_autopilot_dealer_target_set_for_run,
 )
+from services.orchestrator.execution_provider import (
+    EXECUTION_PROVIDER_CONTRACT_VERSION,
+    EXECUTION_PROVIDER_NOOP,
+    ExecutionProviderRequest,
+    execute_execution_provider,
+    list_execution_provider_capabilities,
+)
 from services.orchestrator.sourcing import resolve_request_purchase_state
 from services.policy.launch_eligibility import (
     AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
@@ -44,7 +51,7 @@ from services.policy.middleware import policy_service
 
 
 NOOP_EXECUTION_STRATEGY_VERSION = "autopilot-noop-execution-v1"
-NOOP_EXECUTION_ADAPTER = "noop"
+NOOP_EXECUTION_ADAPTER = EXECUTION_PROVIDER_NOOP
 NOOP_REPORT_COMPLETED = "completed"
 NOOP_REPORT_BLOCKED = "blocked"
 NOOP_REPORT_MISSING_CONTEXT = "missing_context"
@@ -245,15 +252,27 @@ async def _quote_context(db: AsyncSession, *, vehicle_request_id: int) -> dict[s
     }
 
 
-def _noop_provider_result(envelope: AutopilotTargetEnvelope) -> dict[str, Any]:
-    return {
-        "adapter": NOOP_EXECUTION_ADAPTER,
-        "would_prepare_channel": "email_draft_review",
-        "would_reference_template_id": envelope.template_id,
-        "would_reference_fingerprint": envelope.draft_fingerprint,
-        "external_provider_called": False,
-        "outbound_record_created": False,
-    }
+def _noop_provider_result(
+    envelope: AutopilotTargetEnvelope,
+    *,
+    policy_decision: dict[str, Any] | None = None,
+    launch_eligibility_status: str | None = None,
+) -> dict[str, Any]:
+    result = execute_execution_provider(
+        ExecutionProviderRequest(
+            provider_name=NOOP_EXECUTION_ADAPTER,
+            target_envelope_id=envelope.id,
+            channel=envelope.channel,
+            template_id=envelope.template_id,
+            template_version=envelope.template_version,
+            draft_fingerprint=envelope.draft_fingerprint,
+            policy_decision=policy_decision or _json_dict(envelope.policy_decision_json),
+            launch_eligibility_status=launch_eligibility_status or envelope.launch_eligibility_status,
+            dealer_id=envelope.dealer_id,
+            dealer_name=envelope.dealer_name,
+        )
+    )
+    return result.to_payload()
 
 
 def _blocked_readiness_reasons(final_readiness: dict[str, Any]) -> list[str]:
@@ -370,7 +389,11 @@ async def _item_payload_for_envelope(
         "template_id": envelope.template_id,
         "template_version": envelope.template_version,
         "draft_fingerprint": envelope.draft_fingerprint,
-        "simulated_provider_result_json": _noop_provider_result(envelope),
+        "simulated_provider_result_json": _noop_provider_result(
+            envelope,
+            policy_decision=policy_json,
+            launch_eligibility_status=launch.status,
+        ),
         "blocking_reasons_json": blocking_reasons,
         "warnings_json": warnings,
     }
@@ -527,6 +550,8 @@ async def run_autopilot_noop_execution(
             **final_readiness,
             "readiness_signature": _final_readiness_signature(final_readiness),
             "noop_strategy_version": NOOP_EXECUTION_STRATEGY_VERSION,
+            "execution_provider_contract_version": EXECUTION_PROVIDER_CONTRACT_VERSION,
+            "registered_execution_providers": list_execution_provider_capabilities(),
         },
         target_count=len(item_payloads),
         simulated_success_count=sum(1 for payload in item_payloads if payload["status"] == NOOP_ITEM_READY),

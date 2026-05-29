@@ -300,16 +300,21 @@ ready for future execution review. The protected
 `POST /api/admin/autopilot-outreach-runs/:id/noop-execution/run` endpoint
 persists `AutopilotNoopExecutionReport` and `AutopilotNoopExecutionItem` rows,
 re-runs policy and launch eligibility per target envelope, and records what the
-no-op adapter would prepare. The adapter is deterministic and never calls an
-external provider; report payloads explicitly record `external_provider_called:
-false` and `outbound_record_created: false`. Operators can fetch the latest
-report with `GET /api/admin/autopilot-outreach-runs/:id/noop-execution` or a
-specific report with `GET /api/admin/autopilot-noop-execution-reports/:id`.
-Completed or blocked rehearsals record privacy-safe `AuditEvent` and
-`ProductEvent` evidence. This rehearsal does not contact dealers, send email,
-submit webforms, send SMS, place calls, start live chat, start contact
-discovery, bootstrap conversations, create messages, create outbound channel
-records, bill, or call external analytics providers.
+no-op execution provider would prepare. `services/orchestrator/execution_provider.py`
+defines the provider contract and registry. The only registered provider is
+`noop`; unknown or live provider names return blocked results. The contract
+records required inputs, supported channels, forbidden side effects, capability
+flags, and contract version `autopilot-execution-provider-contract-v1`. The
+noop provider is deterministic and never calls an external provider; report
+payloads explicitly record `external_provider_called: false` and
+`outbound_record_created: false`. Operators can fetch the latest report with
+`GET /api/admin/autopilot-outreach-runs/:id/noop-execution` or a specific
+report with `GET /api/admin/autopilot-noop-execution-reports/:id`. Completed
+or blocked rehearsals record privacy-safe `AuditEvent` and `ProductEvent`
+evidence. This rehearsal does not contact dealers, send email, submit webforms,
+send SMS, place calls, start live chat, start contact discovery, bootstrap
+conversations, create messages, create outbound channel records, bill, or call
+external analytics providers.
 
 ### Autopilot pre-outreach safety boundary
 
