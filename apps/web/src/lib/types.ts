@@ -678,9 +678,36 @@ export interface AutopilotDealerTargetSetRecord {
   side_effect_counts_json: Record<string, unknown>;
   forbidden_side_effects_confirmed: boolean;
   created_by_operator_id: number | null;
+  buyer_review_status: string;
+  approval_gate_id: number | null;
+  approval_gate_status: string | null;
+  approval_gate_summary: string | null;
+  buyer_review_requested_at: string | null;
+  buyer_review_decided_at: string | null;
   created_at: string | null;
   updated_at: string | null;
   targets: AutopilotDealerTargetRecord[];
+}
+
+export interface AutopilotDealerTargetSetReviewRecord {
+  review_status: string;
+  approval_gate_id: number | null;
+  approval_gate_status: string | null;
+  target_set_id: number | null;
+  activation_request_id: number | null;
+  outreach_run_id: number | null;
+  vehicle_request_id: number;
+  target_count: number;
+  included_target_count: number;
+  blocked_target_count: number;
+  review_required_target_count: number;
+  missing_context_target_count: number;
+  recommended_channels: string[];
+  forbidden_side_effects: string[];
+  buyer_safe_explanation: string;
+  targets: AutopilotDealerTargetRecord[];
+  created_at: string | null;
+  decided_at: string | null;
 }
 
 export interface AutopilotExecutionReadinessChecklistItemRecord {

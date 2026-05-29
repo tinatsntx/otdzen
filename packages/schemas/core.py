@@ -765,9 +765,36 @@ class AutopilotDealerTargetSetOut(BaseModel):
     side_effect_counts_json: Dict[str, Any] = Field(default_factory=dict)
     forbidden_side_effects_confirmed: bool = False
     created_by_operator_id: int | None = None
+    buyer_review_status: str = "not_requested"
+    approval_gate_id: int | None = None
+    approval_gate_status: str | None = None
+    approval_gate_summary: str | None = None
+    buyer_review_requested_at: datetime | None = None
+    buyer_review_decided_at: datetime | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
     targets: list[AutopilotDealerTargetOut] = Field(default_factory=list)
+
+
+class AutopilotDealerTargetSetReviewOut(BaseModel):
+    review_status: str
+    approval_gate_id: int | None = None
+    approval_gate_status: str | None = None
+    target_set_id: int | None = None
+    activation_request_id: int | None = None
+    outreach_run_id: int | None = None
+    vehicle_request_id: int
+    target_count: int = 0
+    included_target_count: int = 0
+    blocked_target_count: int = 0
+    review_required_target_count: int = 0
+    missing_context_target_count: int = 0
+    recommended_channels: list[str] = Field(default_factory=list)
+    forbidden_side_effects: list[str] = Field(default_factory=list)
+    buyer_safe_explanation: str
+    targets: list[AutopilotDealerTargetOut] = Field(default_factory=list)
+    created_at: datetime | None = None
+    decided_at: datetime | None = None
 
 
 class AutopilotLaunchEligibilityRuleOut(BaseModel):

@@ -19,6 +19,7 @@ import type {
   AuditEventRecord,
   ArtifactRecord,
   AutopilotAuthorizationRecord,
+  AutopilotDealerTargetSetReviewRecord,
   AutopilotReadinessRecord,
   AutomationHealthRecord,
   ClosingAuditRecord,
@@ -153,6 +154,15 @@ async function getAutopilotAuthorization(id: string) {
   }
 }
 
+async function getAutopilotTargetSetReview(id: string) {
+  try {
+    return await fetchApiJson<AutopilotDealerTargetSetReviewRecord>(`/api/vehicle-requests/${id}/autopilot-target-set-review`);
+  } catch (error) {
+    console.error("Failed to fetch Autopilot target set review:", error);
+    return null;
+  }
+}
+
 export default async function RequestDetailPage({
   params,
 }: {
@@ -173,6 +183,7 @@ export default async function RequestDetailPage({
     closingAudits,
     autopilotReadiness,
     autopilotAuthorization,
+    autopilotTargetSetReview,
   ] = await Promise.all([
     getRequestDetail(id),
     getRequestConversations(id),
@@ -187,6 +198,7 @@ export default async function RequestDetailPage({
     getClosingAudits(id),
     getAutopilotReadiness(id),
     getAutopilotAuthorization(id),
+    getAutopilotTargetSetReview(id),
   ]);
 
   if (!request) {
@@ -438,6 +450,7 @@ export default async function RequestDetailPage({
         requestId={request.id}
         initialReadiness={autopilotReadiness}
         initialAuthorization={autopilotAuthorization}
+        initialTargetSetReview={autopilotTargetSetReview}
       />
 
       {strategy ? (

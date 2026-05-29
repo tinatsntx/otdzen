@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CheckCircle2, CircleAlert, Loader2, ShieldCheck } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
-import type { AutopilotAuthorizationRecord, AutopilotReadinessRecord } from "@/lib/types";
+import type { AutopilotAuthorizationRecord, AutopilotDealerTargetSetReviewRecord, AutopilotReadinessRecord } from "@/lib/types";
 
 type ApiErrorPayload = { detail?: string };
 
@@ -11,15 +11,19 @@ export default function AutopilotReadinessPanel({
   requestId,
   initialReadiness,
   initialAuthorization,
+  initialTargetSetReview,
 }: {
   requestId: number;
   initialReadiness: AutopilotReadinessRecord | null;
   initialAuthorization: AutopilotAuthorizationRecord | null;
+  initialTargetSetReview: AutopilotDealerTargetSetReviewRecord | null;
 }) {
   const [readiness, setReadiness] = useState(initialReadiness);
   const [authorization, setAuthorization] = useState(initialAuthorization);
+  const [targetSetReview, setTargetSetReview] = useState(initialTargetSetReview);
   const [isRequesting, setIsRequesting] = useState(false);
   const [authorizationAction, setAuthorizationAction] = useState<"approve" | "reject" | null>(null);
+  const [targetSetAction, setTargetSetAction] = useState<"approve" | "reject" | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const isReady = readiness?.ready === true;
@@ -91,6 +95,39 @@ export default function AutopilotReadinessPanel({
       setStatusMessage("Could not record Autopilot authorization decision.");
     } finally {
       setAuthorizationAction(null);
+    }
+  }
+
+  async function decideTargetSetReview(action: "approve" | "reject") {
+    if (!targetSetReview || targetSetReview.review_status !== "pending_buyer") {
+      return;
+    }
+
+    setTargetSetAction(action);
+    setStatusMessage(null);
+
+    try {
+      const response = await fetch(getApiUrl(`/api/vehicle-requests/${requestId}/autopilot-target-set-review/${action}`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      });
+      const payload = (await response.json().catch(() => null)) as AutopilotDealerTargetSetReviewRecord | ApiErrorPayload | null;
+      if (!response.ok || !payload || isApiErrorPayload(payload)) {
+        setStatusMessage((isApiErrorPayload(payload) ? payload.detail : null) ?? "Could not record dealer target review decision.");
+        return;
+      }
+
+      setTargetSetReview(payload);
+      setStatusMessage(
+        action === "approve"
+          ? "Dealer target set approved for a future policy-checked step only. No outreach was started."
+          : "Dealer target set is on hold. No outreach was started.",
+      );
+    } catch (error) {
+      console.error(error);
+      setStatusMessage("Could not record dealer target review decision.");
+    } finally {
+      setTargetSetAction(null);
     }
   }
 
@@ -176,6 +213,14 @@ export default function AutopilotReadinessPanel({
               authorization={authorization}
               busyAction={authorizationAction}
               onDecide={decideAuthorization}
+            />
+          ) : null}
+
+          {targetSetReview && targetSetReview.review_status !== "not_available" ? (
+            <AutopilotTargetSetReviewPanel
+              review={targetSetReview}
+              busyAction={targetSetAction}
+              onDecide={decideTargetSetReview}
             />
           ) : null}
 
@@ -312,6 +357,134 @@ function AutopilotAuthorizationPanel({
   );
 }
 
+function AutopilotTargetSetReviewPanel({
+  review,
+  busyAction,
+  onDecide,
+}: {
+  review: AutopilotDealerTargetSetReviewRecord;
+  busyAction: "approve" | "reject" | null;
+  onDecide: (action: "approve" | "reject") => void;
+}) {
+  const isPending = review.review_status === "pending_buyer";
+  const isApproved = review.review_status === "approved";
+  const isRejected = review.review_status === "rejected";
+
+  return (
+    <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-sky-950">Autopilot dealer review</p>
+          <p className="mt-1 text-sm leading-6 text-sky-900">{review.buyer_safe_explanation}</p>
+        </div>
+        <span className={authorizationBadgeClassName(review.review_status)}>{targetSetReviewStatusLabel(review.review_status)}</span>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-4">
+        <div className="rounded-lg border border-sky-200 bg-white p-3 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Dealers</p>
+          <p className="mt-1 font-semibold text-[var(--brand-navy)]">{review.target_count}</p>
+        </div>
+        <div className="rounded-lg border border-sky-200 bg-white p-3 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Included</p>
+          <p className="mt-1 font-semibold text-[var(--brand-navy)]">{review.included_target_count}</p>
+        </div>
+        <div className="rounded-lg border border-sky-200 bg-white p-3 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Needs context</p>
+          <p className="mt-1 font-semibold text-[var(--brand-navy)]">{review.missing_context_target_count}</p>
+        </div>
+        <div className="rounded-lg border border-sky-200 bg-white p-3 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Gate</p>
+          <p className="mt-1 font-semibold text-[var(--brand-navy)]">
+            {review.approval_gate_id ? `#${review.approval_gate_id}` : "Not requested"}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4 overflow-x-auto rounded-lg border border-sky-200 bg-white">
+        <table className="min-w-full divide-y divide-[var(--border-soft)] text-sm">
+          <thead className="bg-[#f8fafc] text-left text-xs uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            <tr>
+              <th className="px-3 py-2">Dealer</th>
+              <th className="px-3 py-2">Channel</th>
+              <th className="px-3 py-2">Status</th>
+              <th className="px-3 py-2">Why</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-soft)]">
+            {review.targets.map((target) => (
+              <tr key={target.id}>
+                <td className="px-3 py-3">
+                  <p className="font-semibold text-[var(--brand-navy)]">{target.dealer_name}</p>
+                  <p className="text-xs text-[var(--brand-slate)]">Launch: {formatStatusLabel(target.launch_eligibility_status ?? "unknown")}</p>
+                </td>
+                <td className="px-3 py-3 text-[var(--brand-slate)]">{formatStatusLabel(target.channel)}</td>
+                <td className="px-3 py-3">
+                  <span className={authorizationBadgeClassName(target.status)}>{formatStatusLabel(target.status)}</span>
+                </td>
+                <td className="px-3 py-3 text-xs leading-5 text-[var(--brand-slate)]">
+                  {target.blocking_reasons_json.length > 0
+                    ? target.blocking_reasons_json.join("; ")
+                    : target.warnings_json.length > 0
+                      ? target.warnings_json.join("; ")
+                      : "Included from existing dealer, quote, route, and launch-policy evidence."}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+        <p className="font-semibold">This approval does not authorize:</p>
+        <ul className="mt-2 space-y-1">
+          {(review.forbidden_side_effects.length > 0
+            ? review.forbidden_side_effects
+            : ["money, credit, title, trade, deposit, contract, or signature actions"]
+          ).map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </div>
+
+      {isPending ? (
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+          <button
+            type="button"
+            onClick={() => onDecide("approve")}
+            disabled={busyAction !== null}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busyAction === "approve" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Approve target set
+          </button>
+          <button
+            type="button"
+            onClick={() => onDecide("reject")}
+            disabled={busyAction !== null}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-navy)] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busyAction === "reject" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            Hold target set
+          </button>
+        </div>
+      ) : null}
+
+      {isApproved ? (
+        <p className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          Approved for future policy-checked outreach review only. No outreach was started.
+        </p>
+      ) : null}
+
+      {isRejected ? (
+        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          Target set is on hold. No outreach was started.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function isApiErrorPayload(payload: unknown): payload is ApiErrorPayload {
   return Boolean(payload && typeof payload === "object" && "detail" in payload);
 }
@@ -344,6 +517,22 @@ function authorizationStatusLabel(status: string) {
   }
   if (status === "rejected_or_on_hold") {
     return "On hold";
+  }
+  return status.replaceAll("_", " ");
+}
+
+function targetSetReviewStatusLabel(status: string) {
+  if (status === "pending_buyer") {
+    return "Pending buyer review";
+  }
+  if (status === "approved") {
+    return "Approved - outreach not started";
+  }
+  if (status === "rejected") {
+    return "On hold";
+  }
+  if (status === "not_requested") {
+    return "Not requested";
   }
   return status.replaceAll("_", " ");
 }

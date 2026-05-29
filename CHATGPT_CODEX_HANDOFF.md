@@ -1276,3 +1276,62 @@ Requested acceptance:
 - Local in-app browser smoke was attempted, but the Codex browser pane was not
   available in this desktop session; build/lint and backend/UI integration tests
   are the current verification evidence.
+
+## ChatGPT Pro instruction 25
+
+- Implement Autopilot Dealer Target Set Buyer Review v1.
+- Reuse the existing `ApprovalGate` system where possible; do not create a
+  parallel approval model.
+- Add an operator endpoint to request buyer review for a built dealer target
+  set and make that request idempotent.
+- Add buyer-scoped endpoints to view, approve, and reject the target-set review.
+- Show buyer review status in the operator Autopilot UI and show the proposed
+  dealer/channel target list on the buyer request detail page.
+- Record privacy-safe `AuditEvent` and `ProductEvent` evidence for requested,
+  approved, and rejected review decisions.
+- Prove that requesting, approving, and rejecting the review creates no
+  outbound/channel records.
+- Do not add live outreach, dealer contact, conversations, messages, email
+  sends, webform submits, SMS, voice calls, live chat, contact discovery,
+  billing, external analytics providers, OIDC changes, or quote-audit rebuilds.
+
+## Codex implementation notes 25
+
+- Created branch `codex/autopilot-target-set-buyer-review` from live `main`.
+- Reused `ApprovalGate` with `gate_type=outbound_message` and
+  `metadata_json.kind=autopilot_dealer_target_set_review`; no migration was
+  needed.
+- Added strict `AutopilotDealerTargetSetReviewOut` response schema and extended
+  `AutopilotDealerTargetSetOut` with buyer review status and gate fields.
+- Added protected endpoints:
+  - `POST /api/admin/autopilot-dealer-target-sets/{id}/request-buyer-review`
+  - `GET /api/vehicle-requests/{id}/autopilot-target-set-review`
+  - `POST /api/vehicle-requests/{id}/autopilot-target-set-review/approve`
+  - `POST /api/vehicle-requests/{id}/autopilot-target-set-review/reject`
+- Added backend regression coverage in
+  `test_autopilot_dealer_target_set_review.py` and extended
+  `test_autopilot_no_outbound_guardrails.py` for target-set review request,
+  approval, and rejection.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m compileall services\api\main.py packages\schemas\core.py test_autopilot_dealer_target_set_review.py test_autopilot_no_outbound_guardrails.py`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_dealer_target_set_review.py` -> `4 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_no_outbound_guardrails.py` -> `4 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_dealer_target_set_review.py test_autopilot_dealer_target_set.py test_autopilot_no_outbound_guardrails.py` -> `13 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_product_analytics.py` -> `8 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_authorization.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_readiness.py` -> `8 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_evidence_pack.py` -> `6 passed`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe seed_db.py`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `366 passed`
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - Targeted review search found the new endpoints, event names, schemas, UI,
+    docs, and tests.
+  - Diff-specific forbidden-constructor search found no new
+    Conversation/Message/channel-side-effect row creation.
+  - Diff-specific live-channel and billing searches found only negated safety
+    copy and ordinary database query wording, not new delivery/billing code.

@@ -39,6 +39,7 @@ type BusyState =
   | "revalidateRun"
   | "executionReadiness"
   | "targetSet"
+  | "targetReview"
   | null;
 
 const statusOptions = [
@@ -296,6 +297,26 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
     }
   }
 
+  async function requestTargetSetBuyerReview() {
+    if (!dealerTargetSet) {
+      return;
+    }
+    setBusy("targetReview");
+    setMessage(null);
+    try {
+      const targetSet = await fetchJson<AutopilotDealerTargetSetRecord>(
+        `/api/admin/autopilot-dealer-target-sets/${dealerTargetSet.id}/request-buyer-review`,
+        { method: "POST" },
+      );
+      setDealerTargetSet(targetSet);
+      setMessage("Buyer dealer target review requested. No dealer contact or outbound records were created.");
+    } catch {
+      setMessage("Buyer dealer target review could not be requested.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function updateOutreachRunLifecycle(action: "cancel" | "expire" | "revalidate") {
     if (!latestOutreachRun) {
       return;
@@ -516,6 +537,20 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
             {busy === "targetSet" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardList className="h-4 w-4" />}
             Build dealer target set
           </button>
+          <button
+            type="button"
+            onClick={requestTargetSetBuyerReview}
+            disabled={
+              !dealerTargetSet ||
+              dealerTargetSet.buyer_review_status === "pending_buyer" ||
+              dealerTargetSet.buyer_review_status === "approved" ||
+              busy === "targetReview"
+            }
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-teal-300 bg-teal-50 px-4 py-3 text-sm font-semibold text-teal-950 transition hover:border-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "targetReview" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Request buyer dealer review
+          </button>
         </div>
 
         {message ? (
@@ -681,6 +716,17 @@ function DealerTargetSetPanel({ targetSet }: { targetSet: AutopilotDealerTargetS
         <Metric label="Blocked" value={String(targetSet.blocked_target_count)} />
         <Metric label="Needs context" value={String(targetSet.missing_context_target_count)} />
         <Metric label="Side effects" value={targetSet.forbidden_side_effects_confirmed ? "Zero changes" : "Review"} />
+      </div>
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <Metric label="Buyer review" value={formatStatus(targetSet.buyer_review_status)} />
+        <Metric label="Approval gate" value={targetSet.approval_gate_id ? `#${targetSet.approval_gate_id}` : "Not requested"} />
+        <Metric label="Gate status" value={targetSet.approval_gate_status ? formatStatus(targetSet.approval_gate_status) : "None"} />
+      </div>
+
+      <div className="mt-4 rounded-lg border border-sky-200 bg-white p-3 text-sm leading-6 text-sky-950">
+        Target set only - no outbound action performed. Requesting buyer review does not contact dealers, send email,
+        submit webforms, send SMS, place calls, start live chat, start contact discovery, create conversations, or
+        create outbound messages.
       </div>
 
       <div className="mt-4 overflow-x-auto rounded-lg border border-sky-200 bg-white">
