@@ -185,6 +185,19 @@ def test_autopilot_pre_outreach_chain_has_zero_forbidden_side_effects(monkeypatc
         assert final_readiness_response.json()["status"] == "ready_for_future_execution_review"
         assert final_readiness_response.json()["side_effect_counts"]["all_zero"] is True
 
+        noop_execution_response = await _assert_no_forbidden_outbound_delta(
+            session_factory,
+            label="no-op execution rehearsal",
+            operation=lambda: client.post(
+                f"/api/admin/autopilot-outreach-runs/{run_id}/noop-execution/run",
+                headers=_admin_headers(),
+            ),
+        )
+        assert noop_execution_response.json()["status"] == "completed"
+        assert noop_execution_response.json()["adapter_name"] == "noop"
+        assert noop_execution_response.json()["side_effect_counts_json"]["all_zero"] is True
+        assert noop_execution_response.json()["forbidden_side_effects_confirmed"] is True
+
         revalidate_response = await _assert_no_forbidden_outbound_delta(
             session_factory,
             label="revalidate staged run",

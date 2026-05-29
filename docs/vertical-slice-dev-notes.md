@@ -590,6 +590,48 @@ discovery, bootstrap conversations, create messages, create outbound channel
 records, bill, use external analytics providers, or authorize money, credit,
 title, trade, deposit, contract, or signature actions.
 
+## Autopilot no-op execution rehearsal
+
+`services/orchestrator/autopilot_noop_execution.py` adds the first
+execution-shaped rehearsal after final outreach readiness. It is still
+pre-outreach. The service requires an existing staged run, dealer target set,
+target envelope set, and final readiness snapshot. If final readiness or buyer
+target-envelope approval is missing, the rehearsal persists a blocked report
+instead of contacting dealers.
+
+The durable tables are:
+
+- `AutopilotNoopExecutionReport`
+- `AutopilotNoopExecutionItem`
+
+Reports are idempotent for the staged run, envelope set, final-readiness
+signature, and target-envelope fingerprints. Items re-run policy middleware and
+launch eligibility per envelope, then call a deterministic no-op adapter. The
+adapter returns `adapter=noop`, the template/fingerprint it would reference,
+and explicit `external_provider_called=false` and
+`outbound_record_created=false`.
+
+Operator endpoints:
+
+- `POST /api/admin/autopilot-outreach-runs/{id}/noop-execution/run`
+- `GET /api/admin/autopilot-outreach-runs/{id}/noop-execution`
+- `GET /api/admin/autopilot-noop-execution-reports/{id}`
+
+Reports record `autopilot_noop_execution_completed` or
+`autopilot_noop_execution_blocked` product events and matching
+`autopilot.noop_execution_completed` or `autopilot.noop_execution_blocked`
+audit events. Payloads include IDs, counts, adapter name, status,
+template/fingerprint summaries, policy/launch summaries, and side-effect
+deltas only. They must not include message bodies, raw documents, transcripts,
+tokens, secrets, full phone numbers, or full emails.
+
+The operator UI labels this as "No-op rehearsal only - no dealer contacted" and
+shows per-target simulated results plus zero-delta proof. It does not expose a
+live launch control. The rehearsal does not send email, submit webforms, send
+SMS, place voice calls, start live chat, start contact discovery, bootstrap
+conversations, create messages, create outbound channel records, bill, call
+external analytics providers, or use a live provider adapter.
+
 ## Autopilot pre-outreach safety boundary
 
 Autopilot can currently record buyer intent, prepare an operator-reviewed plan,
@@ -597,9 +639,9 @@ prepare a policy-checked kickoff draft packet, request and record buyer
 authorization, run a final preflight, stage an outreach run for review, and
 cancel, expire, revalidate, build a dealer target set for that staged run, or
 record buyer review of that target set, and prepare per-target envelope
-previews, record buyer review of those message previews, and refresh final
-outreach readiness. These actions are all pre-outreach. They are not dealer
-contact.
+previews, record buyer review of those message previews, refresh final
+outreach readiness, and record a no-op execution rehearsal. These actions are
+all pre-outreach. They are not dealer contact.
 
 The no-outbound endpoints are:
 
@@ -624,6 +666,9 @@ The no-outbound endpoints are:
 - `GET /api/admin/autopilot-dealer-target-sets/{id}/target-envelopes`
 - `GET /api/admin/autopilot-target-envelope-sets/{id}`
 - `POST /api/admin/autopilot-target-envelope-sets/{id}/request-buyer-review`
+- `POST /api/admin/autopilot-outreach-runs/{id}/noop-execution/run`
+- `GET /api/admin/autopilot-outreach-runs/{id}/noop-execution`
+- `GET /api/admin/autopilot-noop-execution-reports/{id}`
 - `GET /api/vehicle-requests/{id}/autopilot-target-set-review`
 - `POST /api/vehicle-requests/{id}/autopilot-target-set-review/approve`
 - `POST /api/vehicle-requests/{id}/autopilot-target-set-review/reject`

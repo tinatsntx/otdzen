@@ -14,6 +14,7 @@ import type {
   AutopilotKickoffDraftPacketRecord,
   AutopilotLaunchEligibilityRuleRecord,
   AutopilotKickoffPlanRecord,
+  AutopilotNoopExecutionReportRecord,
   AutopilotOutreachRunLifecycleRecord,
   AutopilotOutreachRunRecord,
   AutopilotOutreachRunStageRecord,
@@ -41,6 +42,7 @@ type BusyState =
   | "revalidateRun"
   | "executionReadiness"
   | "finalReadiness"
+  | "noopExecution"
   | "targetSet"
   | "targetReview"
   | "targetEnvelopes"
@@ -66,6 +68,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
   const [evidencePack, setEvidencePack] = useState<AutopilotEvidencePackRecord | null>(null);
   const [executionReadiness, setExecutionReadiness] = useState<AutopilotExecutionReadinessRecord | null>(null);
   const [finalOutreachReadiness, setFinalOutreachReadiness] = useState<AutopilotFinalOutreachReadinessRecord | null>(null);
+  const [noopExecutionReport, setNoopExecutionReport] = useState<AutopilotNoopExecutionReportRecord | null>(null);
   const [dealerTargetSet, setDealerTargetSet] = useState<AutopilotDealerTargetSetRecord | null>(null);
   const [targetEnvelopeSet, setTargetEnvelopeSet] = useState<AutopilotTargetEnvelopeSetRecord | null>(null);
   const [cancelReason, setCancelReason] = useState("Operator cancelled staged run before live outreach review.");
@@ -98,6 +101,10 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
     Number(targetEnvelopeSet?.prepared_count ?? 0) > 0 &&
     targetEnvelopeSet?.buyer_review_status !== "pending_buyer" &&
     targetEnvelopeSet?.buyer_review_status !== "approved";
+  const canRunNoopExecution =
+    latestOutreachRun?.status === "staged" &&
+    finalOutreachReadiness?.ready === true &&
+    finalOutreachReadiness.status === "ready_for_future_execution_review";
 
   async function refreshQueue(nextStatus = statusFilter) {
     setBusy("refresh");
@@ -111,6 +118,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setEvidencePack(null);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
     } catch {
@@ -127,6 +135,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
     setEvidencePack(null);
     setExecutionReadiness(null);
     setFinalOutreachReadiness(null);
+    setNoopExecutionReport(null);
     setDealerTargetSet(null);
     setTargetEnvelopeSet(null);
     try {
@@ -152,6 +161,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
       setActivations((items) =>
@@ -182,6 +192,8 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setSelectedDetail(activation);
       setExecutionReadiness(null);
+      setFinalOutreachReadiness(null);
+      setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
       setMessage("Draft packet prepared for operator review only. No outbound action was performed.");
@@ -205,6 +217,8 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setSelectedDetail(activation);
       setExecutionReadiness(null);
+      setFinalOutreachReadiness(null);
+      setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
       setMessage("Buyer authorization requested. No outbound action was performed.");
@@ -229,6 +243,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
       setMessage("Final preflight dry run complete. No outreach, messages, webforms, SMS, calls, chat, or contact discovery were started.");
@@ -252,6 +267,8 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
+      setFinalOutreachReadiness(null);
+      setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
       setMessage("Outreach run staged for operator review only. No dealer contact, message, webform, SMS, call, chat, or contact discovery was performed.");
@@ -311,9 +328,54 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/final-outreach-readiness`,
       );
       setFinalOutreachReadiness(readiness);
+      setNoopExecutionReport(null);
       setMessage("Final outreach readiness refreshed. No dealer contact or outbound records were created.");
     } catch {
       setMessage("Final outreach readiness could not be loaded.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function loadNoopExecutionReport() {
+    if (!latestOutreachRun) {
+      setMessage("Stage an outreach run before loading a no-op rehearsal report.");
+      return;
+    }
+    setBusy("noopExecution");
+    setMessage(null);
+    try {
+      const report = await fetchJson<AutopilotNoopExecutionReportRecord>(
+        `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/noop-execution`,
+      );
+      setNoopExecutionReport(report);
+      setMessage("No-op rehearsal report loaded. It did not contact dealers or create outbound records.");
+    } catch {
+      setMessage("No no-op rehearsal report is available for this staged run yet.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runNoopExecution() {
+    if (!latestOutreachRun) {
+      return;
+    }
+    setBusy("noopExecution");
+    setMessage(null);
+    try {
+      const report = await fetchJson<AutopilotNoopExecutionReportRecord>(
+        `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/noop-execution/run`,
+        { method: "POST" },
+      );
+      setNoopExecutionReport(report);
+      setMessage(
+        report.status === "completed"
+          ? "No-op execution rehearsal complete. No dealer contacted and no outbound records were created."
+          : "No-op execution rehearsal recorded a blocker. No dealer contacted and no outbound records were created.",
+      );
+    } catch {
+      setMessage("No-op execution rehearsal could not run. Confirm final outreach readiness is ready and buyer reviews are approved.");
     } finally {
       setBusy(null);
     }
@@ -333,6 +395,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setDealerTargetSet(targetSet);
       setTargetEnvelopeSet(null);
       setFinalOutreachReadiness(null);
+      setNoopExecutionReport(null);
       setMessage(
         targetSet.status === "ready"
           ? "Dealer target set built from existing evidence only. No dealer contact or outbound records were created."
@@ -359,6 +422,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setDealerTargetSet(targetSet);
       setTargetEnvelopeSet(null);
       setFinalOutreachReadiness(null);
+      setNoopExecutionReport(null);
       setMessage("Buyer dealer target review requested. No dealer contact or outbound records were created.");
     } catch {
       setMessage("Buyer dealer target review could not be requested.");
@@ -380,6 +444,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setTargetEnvelopeSet(envelopeSet);
       setFinalOutreachReadiness(null);
+      setNoopExecutionReport(null);
       setMessage(
         envelopeSet.status === "prepared"
           ? "Target envelope previews prepared. Policy and launch checks ran; no dealer contact or outbound records were created."
@@ -405,6 +470,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setTargetEnvelopeSet(envelopeSet);
       setFinalOutreachReadiness(null);
+      setNoopExecutionReport(null);
       setMessage("Buyer message-preview review requested. No dealer contact or outbound records were created.");
     } catch {
       setMessage("Buyer message-preview review could not be requested. Confirm the staged run is still active and previews are prepared.");
@@ -438,6 +504,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       }
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
       if (action === "revalidate") {
@@ -637,6 +704,24 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
           </button>
           <button
             type="button"
+            onClick={runNoopExecution}
+            disabled={!canRunNoopExecution || busy === "noopExecution"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-lime-300 bg-lime-50 px-4 py-3 text-sm font-semibold text-lime-950 transition hover:border-lime-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "noopExecution" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardList className="h-4 w-4" />}
+            Run no-op execution rehearsal
+          </button>
+          <button
+            type="button"
+            onClick={loadNoopExecutionReport}
+            disabled={!latestOutreachRun || busy === "noopExecution"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-lime-300 bg-white px-4 py-3 text-sm font-semibold text-lime-950 transition hover:border-lime-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "noopExecution" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+            View no-op rehearsal
+          </button>
+          <button
+            type="button"
             onClick={buildDealerTargetSet}
             disabled={!canBuildDealerTargetSet || busy === "targetSet"}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-950 transition hover:border-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
@@ -689,6 +774,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
             <SummaryGrid detail={detail} fallback={selectedListItem} />
             <ExecutionReadinessPanel readiness={executionReadiness} />
             <FinalOutreachReadinessPanel readiness={finalOutreachReadiness} />
+            <NoopExecutionReportPanel report={noopExecutionReport} finalReadiness={finalOutreachReadiness} />
             <DealerTargetSetPanel targetSet={dealerTargetSet} />
             <TargetEnvelopeSetPanel envelopeSet={targetEnvelopeSet} targetSet={dealerTargetSet} />
             <EvidencePackPanel pack={evidencePack} />
@@ -879,6 +965,145 @@ function FinalOutreachReadinessPanel({ readiness }: { readiness: AutopilotFinalO
             </div>
           ))}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function NoopExecutionReportPanel({
+  report,
+  finalReadiness,
+}: {
+  report: AutopilotNoopExecutionReportRecord | null;
+  finalReadiness: AutopilotFinalOutreachReadinessRecord | null;
+}) {
+  if (!report) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+        No no-op execution rehearsal has been recorded yet. Refresh final outreach readiness first; rehearsal is enabled
+        only when the staged run is ready for future execution review. No dealer will be contacted.
+        {finalReadiness?.ready !== true ? " Final readiness is not ready yet." : ""}
+      </div>
+    );
+  }
+
+  const sideEffects = asRecord(report.side_effect_counts_json);
+  const sideEffectDelta = asRecord(sideEffects.delta);
+  const deltaEntries = Object.entries(sideEffectDelta);
+  const statusClassName =
+    report.status === "completed"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+      : report.status === "missing_context"
+        ? "border-amber-200 bg-amber-50 text-amber-700"
+        : "border-rose-200 bg-rose-50 text-rose-700";
+
+  return (
+    <div className="rounded-xl border border-lime-200 bg-lime-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-lime-950">No-op execution rehearsal</p>
+          <div className="mt-1 space-y-1 text-sm leading-6 text-lime-900">
+            <p>No-op rehearsal only — no dealer contacted.</p>
+            <p>No email sent.</p>
+            <p>No webform submitted.</p>
+            <p>No SMS sent.</p>
+            <p>No voice call placed.</p>
+            <p>No live chat started.</p>
+            <p>No contact discovery started.</p>
+            <p>No live conversation or outbound message created.</p>
+          </div>
+          {report.created_at ? (
+            <p className="mt-2 text-xs text-lime-900">
+              Recorded <LocalTimestamp value={report.created_at} /> · adapter {report.adapter_name}
+            </p>
+          ) : null}
+        </div>
+        <span className={`inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize ${statusClassName}`}>
+          {formatStatus(report.status)}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-6">
+        <Metric label="Targets" value={String(report.target_count)} />
+        <Metric label="Ready" value={String(report.simulated_success_count)} />
+        <Metric label="Blocked" value={String(report.simulated_blocked_count)} />
+        <Metric label="Needs context" value={String(report.simulated_missing_context_count)} />
+        <Metric label="Adapter" value={report.adapter_name} />
+        <Metric label="No-outbound proof" value={report.forbidden_side_effects_confirmed ? "Zero changes" : "Review"} />
+      </div>
+
+      <div className="mt-4 overflow-x-auto rounded-lg border border-lime-200 bg-white">
+        <table className="min-w-full divide-y divide-[var(--border-soft)] text-sm">
+          <thead className="bg-[#f8fafc] text-left text-xs uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            <tr>
+              <th className="px-3 py-2">Dealer</th>
+              <th className="px-3 py-2">Channel</th>
+              <th className="px-3 py-2">Simulated result</th>
+              <th className="px-3 py-2">Policy</th>
+              <th className="px-3 py-2">Launch</th>
+              <th className="px-3 py-2">Template</th>
+              <th className="px-3 py-2">No-outbound proof</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-soft)]">
+            {report.items.map((item) => {
+              const policy = asRecord(item.policy_decision_json);
+              const provider = asRecord(item.simulated_provider_result_json);
+              return (
+                <tr key={item.id}>
+                  <td className="px-3 py-3">
+                    <p className="font-semibold text-[var(--brand-navy)]">{item.dealer_name}</p>
+                    <p className="text-xs text-[var(--brand-slate)]">Envelope #{item.target_envelope_id}</p>
+                  </td>
+                  <td className="px-3 py-3 text-[var(--brand-slate)]">{formatStatus(item.channel)}</td>
+                  <td className="px-3 py-3">
+                    <span className={statusBadgeClassName(item.status)}>{formatStatus(item.status)}</span>
+                    {item.blocking_reasons_json.length > 0 ? (
+                      <p className="mt-2 max-w-[18rem] text-xs leading-5 text-amber-800">{item.blocking_reasons_json[0]}</p>
+                    ) : null}
+                  </td>
+                  <td className="px-3 py-3 text-xs leading-5 text-[var(--brand-slate)]">
+                    <p className={policy.allowed === true ? "font-semibold text-emerald-700" : "font-semibold text-amber-700"}>
+                      {policy.allowed === true ? "Allowed" : "Blocked"}
+                    </p>
+                    <p>{String(policy.severity ?? "not checked")}</p>
+                  </td>
+                  <td className="px-3 py-3 text-[var(--brand-slate)]">{formatStatus(item.launch_eligibility_status ?? "unknown")}</td>
+                  <td className="px-3 py-3 text-xs leading-5 text-[var(--brand-slate)]">
+                    <p>{item.template_id || "Missing template"}</p>
+                    <p>{item.template_version || "Missing version"}</p>
+                    <p className="break-all">{item.draft_fingerprint || "Missing fingerprint"}</p>
+                  </td>
+                  <td className="px-3 py-3 text-xs leading-5 text-[var(--brand-slate)]">
+                    <p>Provider called: {provider.external_provider_called === true ? "review" : "no"}</p>
+                    <p>Outbound record: {provider.outbound_record_created === true ? "review" : "no"}</p>
+                    <p>Would prepare: {formatStatus(String(provider.would_prepare_channel ?? "draft review"))}</p>
+                  </td>
+                </tr>
+              );
+            })}
+            {report.items.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-3 py-5 text-center text-[var(--brand-slate)]">
+                  No target envelopes were available for no-op rehearsal.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-4 rounded-lg border border-emerald-200 bg-white p-3 text-sm text-emerald-800">
+        Side-effect proof: {sideEffects.all_zero === true ? "all tracked outbound deltas are zero" : "operator review required"}.
+        {deltaEntries.length > 0 ? (
+          <div className="mt-2 grid gap-1 sm:grid-cols-2">
+            {deltaEntries.map(([name, value]) => (
+              <span key={name}>
+                {formatStatus(name)}: {String(value)}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   );
