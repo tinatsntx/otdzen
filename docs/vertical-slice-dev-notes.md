@@ -279,6 +279,7 @@ Operator endpoints:
 
 - `GET /api/admin/autopilot-activations`
 - `GET /api/admin/autopilot-activations/{id}`
+- `GET /api/admin/autopilot-activations/{id}/execution-readiness`
 - `POST /api/admin/autopilot-activations/{id}/prepare-kickoff-plan`
 - `POST /api/admin/autopilot-activations/{id}/prepare-kickoff-draft`
 - `POST /api/admin/autopilot-activations/{id}/request-buyer-authorization`
@@ -287,6 +288,7 @@ Operator endpoints:
 - `POST /api/admin/autopilot-activations/{id}/stage-outreach-run`
 - `GET /api/admin/autopilot-outreach-runs`
 - `GET /api/admin/autopilot-outreach-runs/{id}`
+- `GET /api/admin/autopilot-outreach-runs/{id}/execution-readiness`
 - `POST /api/admin/autopilot-outreach-runs/{id}/cancel`
 - `POST /api/admin/autopilot-outreach-runs/{id}/expire`
 - `POST /api/admin/autopilot-outreach-runs/{id}/revalidate`
@@ -408,6 +410,40 @@ Lifecycle product/audit events:
 - `autopilot_outreach_run_revalidated` / `autopilot.outreach_run_revalidated`
 - `autopilot_outreach_run_revalidation_blocked` / `autopilot.outreach_run_revalidation_blocked`
 
+## Autopilot execution readiness gate
+
+`services/orchestrator/autopilot_execution_readiness.py` computes the
+operator-facing execution-readiness gate on demand from existing records. It
+does not create new tables, conversations, messages, delivery attempts, billing
+records, external analytics events, or live channel work.
+
+Operator endpoints:
+
+- `GET /api/admin/autopilot-activations/{id}/execution-readiness`
+- `GET /api/admin/autopilot-outreach-runs/{id}/execution-readiness`
+
+The response includes `status`, `ready`, `blocking_reasons`, `warnings`,
+`checklist`, `recommended_next_action`, `generated_at`, `outreach_triggered:
+false`, and side-effect confirmation. Checklist items use the canonical shape
+`key`, `label`, `status`, `blocking`, `summary`, and optional source entity
+links.
+
+The v1 checklist covers activation/request existence, initial Autopilot
+readiness, kickoff plan, kickoff draft, static template metadata, draft
+fingerprint, policy-checked matching fingerprint, approved buyer authorization,
+passed final preflight, zero preflight side effects, staged-run existence,
+staged status, staged-run freshness, zero staged side effects, launch
+eligibility, and evidence-pack availability.
+
+`ready_for_future_execution_review` is returned only when every blocking check
+passes. Missing prerequisites return `not_ready`; policy, authorization, launch
+eligibility, side-effect proof, or staged-run status failures return `blocked`;
+expired staged runs return `expired`; cancelled runs return `cancelled`. The
+operator UI exposes a "Refresh readiness" action with status, blockers,
+warnings, checklist, recommended next action, and explicit no-outbound copy.
+This GET remains read-only; unlike evidence-pack viewing, it does not currently
+record product or audit events.
+
 ## Autopilot pre-outreach safety boundary
 
 Autopilot can currently record buyer intent, prepare an operator-reviewed plan,
@@ -427,7 +463,9 @@ The no-outbound endpoints are:
 - `POST /api/admin/autopilot-activations/{id}/run-final-preflight`
 - `POST /api/admin/autopilot-activations/{id}/stage-outreach-run`
 - `GET /api/admin/autopilot-activations/{id}/evidence-pack`
+- `GET /api/admin/autopilot-activations/{id}/execution-readiness`
 - `GET /api/admin/autopilot-outreach-runs/{id}/evidence-pack`
+- `GET /api/admin/autopilot-outreach-runs/{id}/execution-readiness`
 - `POST /api/admin/autopilot-outreach-runs/{id}/cancel`
 - `POST /api/admin/autopilot-outreach-runs/{id}/expire`
 - `POST /api/admin/autopilot-outreach-runs/{id}/revalidate`

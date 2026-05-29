@@ -1130,3 +1130,63 @@ Requested acceptance:
 - Added and updated regression tests for registry behavior, fingerprint
   determinism, policy metadata stamping, preflight/staging propagation,
   evidence-pack legacy degradation, and no-outbound safety.
+
+## Codex ship notes 22
+
+- Committed branch `codex/autopilot-template-versioning` as
+  `0896d9dd38373bf6b981805fd59965b9bbefb8a0`.
+- Opened PR #23: `https://github.com/tinatsntx/otdzen/pull/23`.
+- PR checks passed:
+  - Backend tests and evaluation harnesses -> pass
+  - Web lint and build -> pass
+- Merged PR #23 into `main` as
+  `f89dc6e75747ef807ee1a6de47f501345eb3f102`.
+- Main CI run `26620438626` passed:
+  - Backend tests and evaluation harnesses in 2m06s
+  - Web lint and build in 52s
+- Render deploys are live on `f89dc6e75747ef807ee1a6de47f501345eb3f102`:
+  - API `dep-d8cifg4vikkc73bpunmg`
+  - Web `dep-d8cifg4vikkc73bpuorg`
+  - Worker `dep-d8cifg4vikkc73bpumr0`
+- Production smoke passed:
+  - `https://api.otdzen.app/health` -> 200 `{"status":"ok"}`
+  - `https://otdzen.app/audit` -> 200
+  - `https://otdzen.app/app/admin/autopilot` -> 307 to
+    `/access?next=%2Fapp%2Fadmin%2Fautopilot`
+
+## ChatGPT Pro instruction 23
+
+- Implement Autopilot Execution Readiness Checklist + Release Gate v1.
+- Add a read-only evaluator that accepts activation requests and staged runs,
+  returns status, ready flag, blockers, warnings, checklist, recommended next
+  action, and generated timestamp.
+- Cover activation/request existence, initial readiness, plan/draft/template
+  metadata, draft fingerprint, policy-checked matching fingerprint, buyer
+  authorization, final preflight, staged run, side-effect proof, launch
+  eligibility, and evidence-pack availability.
+- Add operator-protected endpoints for activation and staged-run execution
+  readiness.
+- Surface the gate in `/app/admin/autopilot` with no-outbound copy.
+- Add regression tests and docs.
+- Do not start dealer outreach or create conversations, messages, webforms, SMS
+  bridge state, masked numbers, voice attempts, contact discovery, webchat
+  transcripts, email delivery events, billing, checkout, external analytics,
+  OIDC changes, quote-audit rebuilds, prompt editor, PDF export, or runtime
+  channel behavior changes.
+
+## Codex implementation notes 23
+
+- Created branch `codex/autopilot-execution-readiness` from live `main`.
+- Added `services/orchestrator/autopilot_execution_readiness.py` with an
+  on-demand, read-only checklist evaluator and status logic for
+  `ready_for_future_execution_review`, `not_ready`, `blocked`, `expired`, and
+  `cancelled`.
+- Added strict backend/TypeScript schemas and operator-protected GET endpoints
+  for activation and staged-run execution readiness.
+- Updated the admin autopilot proxy and operator queue UI with a "Refresh
+  readiness" action, status badge, blockers/warnings, checklist, recommended
+  next action, and explicit no-outbound copy.
+- Added targeted regression tests for ready, missing, blocked, expired,
+  cancelled, operator protection, run-specific lookup, fingerprint mismatch,
+  launch eligibility hold, and zero outbound side effects.
+- Updated README and vertical-slice developer notes.

@@ -8,6 +8,7 @@ import type {
   AutopilotActivationListItemRecord,
   AutopilotActivationRecord,
   AutopilotEvidencePackRecord,
+  AutopilotExecutionReadinessRecord,
   AutopilotKickoffDraftPacketRecord,
   AutopilotLaunchEligibilityRuleRecord,
   AutopilotKickoffPlanRecord,
@@ -35,6 +36,7 @@ type BusyState =
   | "cancelRun"
   | "expireRun"
   | "revalidateRun"
+  | "executionReadiness"
   | null;
 
 const statusOptions = [
@@ -54,6 +56,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
   const [busy, setBusy] = useState<BusyState>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [evidencePack, setEvidencePack] = useState<AutopilotEvidencePackRecord | null>(null);
+  const [executionReadiness, setExecutionReadiness] = useState<AutopilotExecutionReadinessRecord | null>(null);
   const [cancelReason, setCancelReason] = useState("Operator cancelled staged run before live outreach review.");
 
   const selectedListItem = useMemo(
@@ -86,6 +89,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setSelectedId((current) => (current && refreshed.some((item) => item.id === current) ? current : refreshed[0]?.id ?? null));
       setSelectedDetail(null);
       setEvidencePack(null);
+      setExecutionReadiness(null);
     } catch {
       setMessage("Autopilot queue could not be refreshed.");
     } finally {
@@ -98,6 +102,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
     setBusy("detail");
     setMessage(null);
     setEvidencePack(null);
+    setExecutionReadiness(null);
     try {
       setSelectedDetail(await fetchJson<AutopilotActivationRecord>(`/api/admin/autopilot-activations/${activationId}`));
     } catch {
@@ -119,6 +124,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         { method: "POST" },
       );
       setSelectedDetail(result.activation);
+      setExecutionReadiness(null);
       setActivations((items) =>
         items.map((item) =>
           item.id === result.activation.id
@@ -146,6 +152,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         { method: "POST" },
       );
       setSelectedDetail(activation);
+      setExecutionReadiness(null);
       setMessage("Draft packet prepared for operator review only. No outbound action was performed.");
     } catch {
       setMessage("Kickoff draft packet could not be prepared.");
@@ -166,6 +173,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         { method: "POST" },
       );
       setSelectedDetail(activation);
+      setExecutionReadiness(null);
       setMessage("Buyer authorization requested. No outbound action was performed.");
     } catch {
       setMessage("Buyer authorization could not be requested.");
@@ -186,6 +194,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         { method: "POST" },
       );
       setSelectedDetail(result.activation);
+      setExecutionReadiness(null);
       setMessage("Final preflight dry run complete. No outreach, messages, webforms, SMS, calls, chat, or contact discovery were started.");
     } catch {
       setMessage("Final preflight dry run could not be completed.");
@@ -206,6 +215,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         { method: "POST" },
       );
       setSelectedDetail(result.activation);
+      setExecutionReadiness(null);
       setMessage("Outreach run staged for operator review only. No dealer contact, message, webform, SMS, call, chat, or contact discovery was performed.");
     } catch {
       setMessage("Outreach run could not be staged. Confirm buyer authorization and a passed final preflight first.");
@@ -226,6 +236,26 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setMessage("Evidence pack loaded for review only. No outbound action was performed.");
     } catch {
       setMessage("Evidence pack could not be loaded.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function loadExecutionReadiness() {
+    if (!selectedId) {
+      return;
+    }
+    setBusy("executionReadiness");
+    setMessage(null);
+    try {
+      const path = latestOutreachRun
+        ? `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/execution-readiness`
+        : `/api/admin/autopilot-activations/${selectedId}/execution-readiness`;
+      const readiness = await fetchJson<AutopilotExecutionReadinessRecord>(path);
+      setExecutionReadiness(readiness);
+      setMessage("Execution readiness refreshed for review only. No outbound action was performed.");
+    } catch {
+      setMessage("Execution readiness could not be loaded.");
     } finally {
       setBusy(null);
     }
@@ -254,6 +284,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       if (result.activation) {
         setSelectedDetail(result.activation);
       }
+      setExecutionReadiness(null);
       if (action === "revalidate") {
         const status = String(result.result.status ?? "review");
         setMessage(
@@ -431,6 +462,15 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
             {busy === "evidence" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
             View evidence pack
           </button>
+          <button
+            type="button"
+            onClick={loadExecutionReadiness}
+            disabled={!selectedId || busy === "executionReadiness"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-violet-300 bg-violet-50 px-4 py-3 text-sm font-semibold text-violet-950 transition hover:border-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "executionReadiness" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Refresh readiness
+          </button>
         </div>
 
         {message ? (
@@ -442,6 +482,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         {selectedId ? (
           <div className="mt-5 space-y-4">
             <SummaryGrid detail={detail} fallback={selectedListItem} />
+            <ExecutionReadinessPanel readiness={executionReadiness} />
             <EvidencePackPanel pack={evidencePack} />
             <ReadinessSnapshot snapshot={readinessSnapshot} />
             <LaunchEligibilityRulesPanel rules={initialLaunchEligibilityRules} />
@@ -469,6 +510,82 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         )}
       </div>
     </section>
+  );
+}
+
+function ExecutionReadinessPanel({ readiness }: { readiness: AutopilotExecutionReadinessRecord | null }) {
+  if (!readiness) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+        No execution readiness check is loaded yet. Refresh readiness after the draft, buyer authorization, final
+        preflight, and staged review record are in place.
+      </div>
+    );
+  }
+
+  const statusClassName =
+    readiness.ready || readiness.status === "ready_for_future_execution_review"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+      : readiness.status === "blocked" || readiness.status === "expired" || readiness.status === "cancelled"
+        ? "border-amber-200 bg-amber-50 text-amber-700"
+        : "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]";
+
+  return (
+    <div className="rounded-xl border border-violet-200 bg-violet-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-violet-950">Execution readiness review</p>
+          <p className="mt-1 text-sm leading-6 text-violet-900">
+            Review gate only. No dealer contact, message, webform, SMS, call, live chat, or contact discovery is
+            performed by this check.
+          </p>
+          <p className="mt-2 text-xs text-violet-900">
+            Generated <LocalTimestamp value={readiness.generated_at} />
+          </p>
+        </div>
+        <span className={`inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize ${statusClassName}`}>
+          {formatStatus(readiness.status)}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-4">
+        <Metric label="Ready" value={readiness.ready ? "Yes" : "Not yet"} />
+        <Metric label="Activation" value={`#${readiness.activation_request_id}`} />
+        <Metric label="Staged run" value={readiness.staged_run_id ? `#${readiness.staged_run_id}` : "Not staged"} />
+        <Metric label="Side effects" value={readiness.forbidden_side_effects_confirmed ? "Zero changes" : "Review required"} />
+      </div>
+
+      <div className="mt-4 rounded-lg border border-white/70 bg-white p-3 text-sm leading-6 text-[var(--brand-slate)]">
+        <p className="font-semibold text-[var(--brand-navy)]">Recommended next action</p>
+        <p className="mt-1">{readiness.recommended_next_action}</p>
+      </div>
+
+      {readiness.blocking_reasons.length > 0 || readiness.warnings.length > 0 ? (
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <ListBlock
+            title="Blockers"
+            items={readiness.blocking_reasons.length > 0 ? readiness.blocking_reasons : ["No blocking reasons recorded."]}
+          />
+          <ListBlock title="Warnings" items={readiness.warnings.length > 0 ? readiness.warnings : ["No warnings recorded."]} />
+        </div>
+      ) : null}
+
+      <div className="mt-4 rounded-lg border border-white/70 bg-white p-3">
+        <p className="text-sm font-semibold text-[var(--brand-navy)]">Readiness checklist</p>
+        <div className="mt-3 grid gap-2 md:grid-cols-2">
+          {readiness.checklist.map((item) => (
+            <div key={item.key} className="rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+              <div className="flex items-start justify-between gap-3">
+                <p className="text-sm font-semibold text-[var(--brand-navy)]">{item.label}</p>
+                <span className={statusBadgeClassName(item.status)}>{formatStatus(item.status)}</span>
+              </div>
+              <p className="mt-2 text-xs leading-5 text-[var(--brand-slate)]">{item.summary}</p>
+              {item.blocking ? <p className="mt-2 text-xs font-semibold text-amber-700">Required before review.</p> : null}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -641,6 +641,31 @@ export interface AutopilotOutreachRunLifecycleRecord {
   result: Record<string, unknown>;
 }
 
+export interface AutopilotExecutionReadinessChecklistItemRecord {
+  key: string;
+  label: string;
+  status: "pass" | "warning" | "missing" | "blocked" | string;
+  blocking: boolean;
+  summary: string;
+  source_entity_type?: string | null;
+  source_entity_id?: number | string | null;
+}
+
+export interface AutopilotExecutionReadinessRecord {
+  activation_request_id: number;
+  vehicle_request_id: number;
+  staged_run_id: number | null;
+  status: string;
+  ready: boolean;
+  blocking_reasons: string[];
+  warnings: string[];
+  checklist: AutopilotExecutionReadinessChecklistItemRecord[];
+  recommended_next_action: string;
+  generated_at: string;
+  outreach_triggered: boolean;
+  forbidden_side_effects_confirmed: boolean;
+}
+
 export interface AutopilotLaunchEligibilityRuleRecord {
   id: number;
   state_code: string;

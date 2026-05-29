@@ -87,6 +87,7 @@ from packages.schemas.core import (
     AutopilotActivationSummaryOut,
     AutopilotActivationStatusOut,
     AutopilotAuthorizationOut,
+    AutopilotExecutionReadinessOut,
     AutopilotEvidencePackOut,
     AutopilotLaunchEligibilityDecisionOut,
     AutopilotLaunchEligibilityEvaluateRequest,
@@ -325,6 +326,7 @@ from services.messaging.webchat_discovery.models import (
 from services.messaging.webforms import build_webform_submission_payload, execute_webform_recipe
 from services.closing.audit import audit_closing_terms, closing_audit_from_payload
 from services.orchestrator.autopilot_evidence import build_autopilot_evidence_pack
+from services.orchestrator.autopilot_execution_readiness import build_autopilot_execution_readiness
 from services.orchestrator.autopilot_readiness import AutopilotReadinessSignals, evaluate_autopilot_readiness
 from services.orchestrator.counter import evaluate_quote_and_draft_counter
 from services.orchestrator.sourcing import (
@@ -11575,6 +11577,23 @@ async def get_admin_autopilot_activation_evidence_pack(
     return AutopilotEvidencePackOut.model_validate(pack)
 
 
+@app.get(
+    "/api/admin/autopilot-activations/{activation_id}/execution-readiness",
+    response_model=AutopilotExecutionReadinessOut,
+)
+async def get_admin_autopilot_activation_execution_readiness(
+    activation_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotExecutionReadinessOut:
+    require_operator(request)
+    activation = await db.get(AutopilotActivationRequest, activation_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    payload = await build_autopilot_execution_readiness(db, activation=activation)
+    return AutopilotExecutionReadinessOut.model_validate(payload)
+
+
 @app.post("/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-plan", response_model=AutopilotKickoffPlanOut)
 async def prepare_admin_autopilot_kickoff_plan(
     activation_id: int,
@@ -13161,6 +13180,26 @@ async def get_admin_autopilot_outreach_run_evidence_pack(
     )
     await db.commit()
     return AutopilotEvidencePackOut.model_validate(pack)
+
+
+@app.get(
+    "/api/admin/autopilot-outreach-runs/{run_id}/execution-readiness",
+    response_model=AutopilotExecutionReadinessOut,
+)
+async def get_admin_autopilot_outreach_run_execution_readiness(
+    run_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotExecutionReadinessOut:
+    require_operator(request)
+    run = await db.get(AutopilotOutreachRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    activation = await db.get(AutopilotActivationRequest, run.activation_request_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    payload = await build_autopilot_execution_readiness(db, activation=activation, staged_run=run)
+    return AutopilotExecutionReadinessOut.model_validate(payload)
 
 
 @app.post(

@@ -636,6 +636,31 @@ class AutopilotPreflightReportOut(BaseModel):
     created_at: datetime | None = None
 
 
+class AutopilotExecutionReadinessChecklistItemOut(BaseModel):
+    key: str
+    label: str
+    status: str
+    blocking: bool
+    summary: str
+    source_entity_type: str | None = None
+    source_entity_id: int | str | None = None
+
+
+class AutopilotExecutionReadinessOut(BaseModel):
+    activation_request_id: int
+    vehicle_request_id: int
+    staged_run_id: int | None = None
+    status: str
+    ready: bool
+    blocking_reasons: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    checklist: list[AutopilotExecutionReadinessChecklistItemOut] = Field(default_factory=list)
+    recommended_next_action: str
+    generated_at: str
+    outreach_triggered: bool = False
+    forbidden_side_effects_confirmed: bool = False
+
+
 class AutopilotActivationListItemOut(BaseModel):
     id: int
     buyer_id: int
