@@ -359,6 +359,54 @@ class AutopilotTargetEnvelope(Base):
     created_at = Column(DateTime, default=utc_now, index=True)
 
 
+class AutopilotNoopExecutionReport(Base):
+    __tablename__ = "autopilot_noop_execution_reports"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_autopilot_noop_execution_reports_idempotency_key"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=False, index=True)
+    outreach_run_id = Column(Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=False, index=True)
+    envelope_set_id = Column(Integer, ForeignKey("autopilot_target_envelope_sets.id"), nullable=False, index=True)
+    status = Column(String, nullable=False, index=True)
+    idempotency_key = Column(String, nullable=False, index=True)
+    adapter_name = Column(String, nullable=False, default="noop", index=True)
+    final_readiness_snapshot_json = Column(JSON, default=dict)
+    target_count = Column(Integer, default=0)
+    simulated_success_count = Column(Integer, default=0)
+    simulated_blocked_count = Column(Integer, default=0)
+    simulated_missing_context_count = Column(Integer, default=0)
+    side_effect_counts_json = Column(JSON, default=dict)
+    forbidden_side_effects_confirmed = Column(Boolean, default=False)
+    created_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class AutopilotNoopExecutionItem(Base):
+    __tablename__ = "autopilot_noop_execution_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    report_id = Column(Integer, ForeignKey("autopilot_noop_execution_reports.id"), nullable=False, index=True)
+    target_envelope_id = Column(Integer, ForeignKey("autopilot_target_envelopes.id"), nullable=False, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
+    dealer_name = Column(String, nullable=False)
+    channel = Column(String, nullable=False, index=True)
+    status = Column(String, nullable=False, index=True)
+    policy_decision_json = Column(JSON, default=dict)
+    launch_eligibility_status = Column(String, nullable=True, index=True)
+    template_id = Column(String, nullable=True, index=True)
+    template_version = Column(String, nullable=True, index=True)
+    draft_fingerprint = Column(String, nullable=True, index=True)
+    simulated_provider_result_json = Column(JSON, default=dict)
+    blocking_reasons_json = Column(JSON, default=list)
+    warnings_json = Column(JSON, default=list)
+    created_at = Column(DateTime, default=utc_now, index=True)
+
+
 class AutopilotLaunchEligibilityRule(Base):
     __tablename__ = "autopilot_launch_eligibility_rules"
 

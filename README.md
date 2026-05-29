@@ -295,14 +295,30 @@ buyer review statuses, and no-outbound proof. This gate does not contact
 dealers, send email, submit webforms, send SMS, place calls, start live chat,
 start contact discovery, bootstrap conversations, or create messages.
 
+Operators can then run a no-op execution rehearsal for a staged run that is
+ready for future execution review. The protected
+`POST /api/admin/autopilot-outreach-runs/:id/noop-execution/run` endpoint
+persists `AutopilotNoopExecutionReport` and `AutopilotNoopExecutionItem` rows,
+re-runs policy and launch eligibility per target envelope, and records what the
+no-op adapter would prepare. The adapter is deterministic and never calls an
+external provider; report payloads explicitly record `external_provider_called:
+false` and `outbound_record_created: false`. Operators can fetch the latest
+report with `GET /api/admin/autopilot-outreach-runs/:id/noop-execution` or a
+specific report with `GET /api/admin/autopilot-noop-execution-reports/:id`.
+Completed or blocked rehearsals record privacy-safe `AuditEvent` and
+`ProductEvent` evidence. This rehearsal does not contact dealers, send email,
+submit webforms, send SMS, place calls, start live chat, start contact
+discovery, bootstrap conversations, create messages, create outbound channel
+records, bill, or call external analytics providers.
+
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent, prepare a plan, prepare a policy-checked
 draft packet, request buyer authorization, run final preflight, stage a run, and
 cancel, expire, revalidate, build a dealer target set for that staged run, or
 record buyer review of that target set, prepare policy-checked per-target
-envelope previews, record buyer review of those message previews, and refresh
-the final outreach-readiness gate.
+envelope previews, record buyer review of those message previews, refresh the
+final outreach-readiness gate, and record no-op execution rehearsal reports.
 These are all pre-outreach
 actions. They must not create `Conversation`, `Message`, `WebformAttempt`,
 `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,

@@ -38,6 +38,7 @@ const ALLOWED_POST_PROXY_PATHS = [
   // send, execute, deliver, webform, SMS, voice, live-chat, or contact-discovery
   // paths here without a separate policy-gated live-outreach implementation.
   /^admin\/autopilot-outreach-runs\/\d+\/dealer-target-set\/build$/,
+  /^admin\/autopilot-outreach-runs\/\d+\/noop-execution\/run$/,
   /^admin\/autopilot-dealer-target-sets\/\d+\/request-buyer-review$/,
   /^admin\/autopilot-dealer-target-sets\/\d+\/target-envelopes\/prepare$/,
   /^admin\/autopilot-target-envelope-sets\/\d+\/request-buyer-review$/,
@@ -96,6 +97,8 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^admin\/autopilot-outreach-runs\/\d+\/execution-readiness$/,
   /^admin\/autopilot-outreach-runs\/\d+\/final-outreach-readiness$/,
   /^admin\/autopilot-outreach-runs\/\d+\/dealer-target-set$/,
+  /^admin\/autopilot-outreach-runs\/\d+\/noop-execution$/,
+  /^admin\/autopilot-noop-execution-reports\/\d+$/,
   /^admin\/autopilot-dealer-target-sets\/\d+$/,
   /^admin\/autopilot-dealer-target-sets\/\d+\/target-envelopes$/,
   /^admin\/autopilot-target-envelope-sets\/\d+$/,

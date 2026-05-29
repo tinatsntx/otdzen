@@ -884,6 +884,48 @@ class AutopilotTargetEnvelopeReviewOut(BaseModel):
     decided_at: datetime | None = None
 
 
+class AutopilotNoopExecutionItemOut(BaseModel):
+    id: int
+    report_id: int
+    target_envelope_id: int
+    dealer_id: int | None = None
+    dealer_name: str
+    channel: str
+    status: str
+    policy_decision_json: Dict[str, Any] = Field(default_factory=dict)
+    launch_eligibility_status: str | None = None
+    template_id: str | None = None
+    template_version: str | None = None
+    draft_fingerprint: str | None = None
+    simulated_provider_result_json: Dict[str, Any] = Field(default_factory=dict)
+    blocking_reasons_json: list[str] = Field(default_factory=list)
+    warnings_json: list[str] = Field(default_factory=list)
+    created_at: datetime | None = None
+
+
+class AutopilotNoopExecutionReportOut(BaseModel):
+    id: int
+    buyer_id: int
+    vehicle_request_id: int
+    activation_request_id: int
+    outreach_run_id: int
+    envelope_set_id: int
+    status: str
+    idempotency_key: str
+    adapter_name: str
+    final_readiness_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    target_count: int = 0
+    simulated_success_count: int = 0
+    simulated_blocked_count: int = 0
+    simulated_missing_context_count: int = 0
+    side_effect_counts_json: Dict[str, Any] = Field(default_factory=dict)
+    forbidden_side_effects_confirmed: bool = False
+    created_by_operator_id: int | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    items: list[AutopilotNoopExecutionItemOut] = Field(default_factory=list)
+
+
 class AutopilotLaunchEligibilityRuleOut(BaseModel):
     id: int
     state_code: str

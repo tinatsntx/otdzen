@@ -822,6 +822,48 @@ export interface AutopilotFinalOutreachReadinessRecord {
   summary: Record<string, unknown>;
 }
 
+export interface AutopilotNoopExecutionItemRecord {
+  id: number;
+  report_id: number;
+  target_envelope_id: number;
+  dealer_id: number | null;
+  dealer_name: string;
+  channel: string;
+  status: string;
+  policy_decision_json: Record<string, unknown>;
+  launch_eligibility_status: string | null;
+  template_id: string | null;
+  template_version: string | null;
+  draft_fingerprint: string | null;
+  simulated_provider_result_json: Record<string, unknown>;
+  blocking_reasons_json: string[];
+  warnings_json: string[];
+  created_at: string | null;
+}
+
+export interface AutopilotNoopExecutionReportRecord {
+  id: number;
+  buyer_id: number;
+  vehicle_request_id: number;
+  activation_request_id: number;
+  outreach_run_id: number;
+  envelope_set_id: number;
+  status: string;
+  idempotency_key: string;
+  adapter_name: string;
+  final_readiness_snapshot_json: Record<string, unknown>;
+  target_count: number;
+  simulated_success_count: number;
+  simulated_blocked_count: number;
+  simulated_missing_context_count: number;
+  side_effect_counts_json: Record<string, unknown>;
+  forbidden_side_effects_confirmed: boolean;
+  created_by_operator_id: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+  items: AutopilotNoopExecutionItemRecord[];
+}
+
 export interface AutopilotLaunchEligibilityRuleRecord {
   id: number;
   state_code: string;

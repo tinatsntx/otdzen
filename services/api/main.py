@@ -46,6 +46,8 @@ from packages.db.models import (
     AutopilotDealerTarget,
     AutopilotDealerTargetSet,
     AutopilotLaunchEligibilityRule,
+    AutopilotNoopExecutionItem,
+    AutopilotNoopExecutionReport,
     AutopilotOutreachRun,
     AutopilotPreflightReport,
     AutopilotTargetEnvelope,
@@ -100,6 +102,8 @@ from packages.schemas.core import (
     AutopilotLaunchEligibilityDecisionOut,
     AutopilotLaunchEligibilityEvaluateRequest,
     AutopilotLaunchEligibilityRuleOut,
+    AutopilotNoopExecutionItemOut,
+    AutopilotNoopExecutionReportOut,
     AutopilotOutreachRunCancelRequest,
     AutopilotOutreachRunLifecycleOut,
     AutopilotKickoffPlanOut,
@@ -340,6 +344,14 @@ from services.orchestrator.autopilot_evidence import build_autopilot_evidence_pa
 from services.orchestrator.autopilot_execution_readiness import (
     build_autopilot_execution_readiness,
     evaluate_autopilot_final_outreach_readiness,
+)
+from services.orchestrator.autopilot_noop_execution import (
+    AutopilotNoopExecutionError,
+    AutopilotNoopExecutionNotFound,
+    latest_autopilot_noop_execution_report_for_run,
+    load_autopilot_noop_execution_items,
+    noop_execution_event_payload,
+    run_autopilot_noop_execution,
 )
 from services.orchestrator.autopilot_envelopes import (
     AutopilotEnvelopeError,
@@ -13139,6 +13151,95 @@ async def record_autopilot_target_envelope_set_events(
     )
 
 
+def serialize_autopilot_noop_execution_item(item: AutopilotNoopExecutionItem) -> AutopilotNoopExecutionItemOut:
+    return AutopilotNoopExecutionItemOut(
+        id=item.id,
+        report_id=item.report_id,
+        target_envelope_id=item.target_envelope_id,
+        dealer_id=item.dealer_id,
+        dealer_name=item.dealer_name,
+        channel=item.channel,
+        status=item.status,
+        policy_decision_json=item.policy_decision_json or {},
+        launch_eligibility_status=item.launch_eligibility_status,
+        template_id=item.template_id,
+        template_version=item.template_version,
+        draft_fingerprint=item.draft_fingerprint,
+        simulated_provider_result_json=item.simulated_provider_result_json or {},
+        blocking_reasons_json=[str(reason) for reason in (item.blocking_reasons_json or [])],
+        warnings_json=[str(warning) for warning in (item.warnings_json or [])],
+        created_at=item.created_at,
+    )
+
+
+async def serialize_autopilot_noop_execution_report(
+    db: AsyncSession,
+    report: AutopilotNoopExecutionReport,
+) -> AutopilotNoopExecutionReportOut:
+    items = await load_autopilot_noop_execution_items(db, report_id=report.id)
+    return AutopilotNoopExecutionReportOut(
+        id=report.id,
+        buyer_id=report.buyer_id,
+        vehicle_request_id=report.vehicle_request_id,
+        activation_request_id=report.activation_request_id,
+        outreach_run_id=report.outreach_run_id,
+        envelope_set_id=report.envelope_set_id,
+        status=report.status,
+        idempotency_key=report.idempotency_key,
+        adapter_name=report.adapter_name,
+        final_readiness_snapshot_json=report.final_readiness_snapshot_json or {},
+        target_count=int(report.target_count or 0),
+        simulated_success_count=int(report.simulated_success_count or 0),
+        simulated_blocked_count=int(report.simulated_blocked_count or 0),
+        simulated_missing_context_count=int(report.simulated_missing_context_count or 0),
+        side_effect_counts_json=report.side_effect_counts_json or {},
+        forbidden_side_effects_confirmed=bool(report.forbidden_side_effects_confirmed),
+        created_by_operator_id=report.created_by_operator_id,
+        created_at=report.created_at,
+        updated_at=report.updated_at,
+        items=[serialize_autopilot_noop_execution_item(item) for item in items],
+    )
+
+
+async def record_autopilot_noop_execution_events(
+    db: AsyncSession,
+    request: Request,
+    *,
+    operator_email: str,
+    report: AutopilotNoopExecutionReport,
+    created: bool,
+) -> None:
+    if not created:
+        return
+    items = await load_autopilot_noop_execution_items(db, report_id=report.id)
+    payload = noop_execution_event_payload(report, items)
+    event_suffix = "completed" if report.status == "completed" else "blocked"
+    await record_audit_event(
+        db,
+        actor_type="operator",
+        actor_id=operator_email,
+        event_type=f"autopilot.noop_execution_{event_suffix}",
+        entity_type="autopilot_noop_execution_report",
+        entity_id=str(report.id),
+        payload=payload,
+    )
+    try:
+        await record_product_event(
+            db,
+            event_name=f"autopilot_noop_execution_{event_suffix}",
+            actor_type="operator",
+            buyer_id=report.buyer_id,
+            vehicle_request_id=report.vehicle_request_id,
+            entity_type="autopilot_noop_execution_report",
+            entity_id=report.id,
+            source="operator_autopilot_queue",
+            route=request.url.path,
+            properties=payload,
+        )
+    except Exception:
+        logger.warning("autopilot_noop_execution_product_event_failed", exc_info=True)
+
+
 async def get_autopilot_outreach_run_by_key(
     db: AsyncSession,
     *,
@@ -14084,6 +14185,74 @@ async def get_admin_autopilot_outreach_run_final_outreach_readiness(
     if payload is None:
         raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
     return AutopilotFinalOutreachReadinessOut.model_validate(payload)
+
+
+@app.post(
+    "/api/admin/autopilot-outreach-runs/{run_id}/noop-execution/run",
+    response_model=AutopilotNoopExecutionReportOut,
+)
+async def run_admin_autopilot_noop_execution(
+    run_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotNoopExecutionReportOut:
+    operator_email, _, _ = require_operator(request)
+    operator_user_id = await operator_user_id_for_email(db, operator_email)
+    try:
+        report, created = await run_autopilot_noop_execution(
+            db,
+            outreach_run_id=run_id,
+            created_by_operator_id=operator_user_id,
+        )
+    except AutopilotNoopExecutionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AutopilotNoopExecutionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await record_autopilot_noop_execution_events(
+        db,
+        request,
+        operator_email=operator_email,
+        report=report,
+        created=created,
+    )
+    await db.commit()
+    await db.refresh(report)
+    return await serialize_autopilot_noop_execution_report(db, report)
+
+
+@app.get(
+    "/api/admin/autopilot-outreach-runs/{run_id}/noop-execution",
+    response_model=AutopilotNoopExecutionReportOut,
+)
+async def get_admin_autopilot_noop_execution_for_run(
+    run_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotNoopExecutionReportOut:
+    require_operator(request)
+    run = await db.get(AutopilotOutreachRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    report = await latest_autopilot_noop_execution_report_for_run(db, outreach_run_id=run.id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Autopilot no-op execution report not found")
+    return await serialize_autopilot_noop_execution_report(db, report)
+
+
+@app.get(
+    "/api/admin/autopilot-noop-execution-reports/{report_id}",
+    response_model=AutopilotNoopExecutionReportOut,
+)
+async def get_admin_autopilot_noop_execution_report(
+    report_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotNoopExecutionReportOut:
+    require_operator(request)
+    report = await db.get(AutopilotNoopExecutionReport, report_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Autopilot no-op execution report not found")
+    return await serialize_autopilot_noop_execution_report(db, report)
 
 
 @app.post(

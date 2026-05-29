@@ -1672,3 +1672,182 @@ Please review and give Codex the next single implementation step.
     matches were either the new read-only final-readiness surfaces/safety copy
     or pre-existing repo surfaces. A diff-only check showed no new channel
     constructors or live send/delivery paths.
+
+## Codex implementation report 28 - local handoff
+
+Completed step:
+Autopilot Final Outreach Readiness Gate v1.
+
+Files changed:
+
+- `CHATGPT_CODEX_HANDOFF.md`
+- `README.md`
+- `apps/web/src/app/api/[...path]/route.ts`
+- `apps/web/src/components/OperatorAutopilotQueue.tsx`
+- `apps/web/src/lib/types.ts`
+- `docs/vertical-slice-dev-notes.md`
+- `packages/schemas/core.py`
+- `services/api/main.py`
+- `services/orchestrator/autopilot_execution_readiness.py`
+- `test_autopilot_final_outreach_readiness.py`
+- `test_autopilot_no_outbound_guardrails.py`
+
+What changed:
+
+- Added a read-only final outreach-readiness evaluator for staged autopilot
+  runs.
+- Added protected operator endpoint
+  `GET /api/admin/autopilot-outreach-runs/{id}/final-outreach-readiness`.
+- Added an operator Final Outreach Readiness panel with final status,
+  checklist, blockers, warnings, buyer target-set and target-envelope review
+  statuses, recommended next action, and no-outbound proof.
+- Added tests proving final readiness is side-effect-free, operator-protected,
+  and blocks missing buyer reviews, launch eligibility regressions, expired
+  runs, and cancelled runs.
+- Extended the full no-outbound guardrail chain to include final readiness.
+- Updated docs and shared schemas/types.
+
+Verification performed:
+
+- Local verification:
+  - `.\.venv\Scripts\python.exe -m compileall services\orchestrator\autopilot_execution_readiness.py services\api\main.py packages\schemas\core.py test_autopilot_final_outreach_readiness.py test_autopilot_no_outbound_guardrails.py`
+  - `pnpm --dir apps/web exec tsc --noEmit --pretty false`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_final_outreach_readiness.py` -> `7 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_final_outreach_readiness.py test_autopilot_execution_readiness.py test_autopilot_target_envelope_review.py test_autopilot_no_outbound_guardrails.py` -> `24 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_final_outreach_readiness.py test_autopilot_execution_readiness.py test_autopilot_target_envelope_review.py test_autopilot_target_envelopes.py test_autopilot_dealer_target_set_review.py test_autopilot_no_outbound_guardrails.py test_product_analytics.py` -> `40 passed`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe seed_db.py`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `382 passed`
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check`
+- PR verification:
+  - PR #29 checks passed:
+    - Backend tests and evaluation harnesses
+    - Web lint and build
+- Main verification:
+  - Main CI run `26637751347` passed both jobs.
+- Production/Render verification:
+  - `otdzen-worker`, `otdzen-api`, and `otdzen-web` Render deploys are live
+    on merge commit `1b18c8f1a84d52667cc576f5a72e58375bfe1009`.
+  - `https://api.otdzen.app/health` -> `{"status":"ok"}`
+  - `https://otdzen.app/` -> `200`
+
+Result:
+
+- Branch `codex/autopilot-final-outreach-readiness`
+- Commit `4c56837ed55446417523069db8f4a21025b91e3a`
+- PR `https://github.com/tinatsntx/otdzen/pull/29`
+- Merge commit `1b18c8f1a84d52667cc576f5a72e58375bfe1009`
+
+Bugs fixed during implementation:
+None beyond normal implementation wiring.
+
+Assumptions made:
+
+- Final readiness is read-only and does not record product/audit events for
+  this pass, consistent with the earlier execution-readiness endpoint pattern.
+
+Known issues:
+
+- Chrome coordination could not complete after deployment. The correct OTDZEN
+  ChatGPT project thread was found by URL/title and opened, but subsequent
+  full-thread DOM reads timed out and reset the browser bridge. Repeated
+  extension runtime setup attempts then timed out even though plugin health
+  checks showed Chrome running, the Codex Chrome Extension installed/enabled,
+  and the native host manifest correct.
+- After user approval, Codex opened a fresh Chrome window for the selected
+  `Default` profile using the Chrome skill recovery script, reset the browser
+  bridge, and retried extension communication. The retry still returned
+  `Browser is not available: extension`.
+
+Blockers:
+
+- The Chrome skill recovery path is exhausted. The next safe action is to
+  reinstall or repair the Codex Chrome Extension from the Codex plugin UI, or
+  manually paste the report above into the OTDZEN ChatGPT Pro thread and return
+  the next single implementation step.
+
+Recommended next focus:
+
+- Ask ChatGPT Pro for the next single implementation step after reviewing the
+  shipped final-readiness gate.
+
+## ChatGPT Pro instruction 29
+
+ChatGPT Pro requested Autopilot No-Op Execution Harness v1 as the next single
+highest-value implementation step.
+
+Scope:
+
+- Add durable `AutopilotNoopExecutionReport` and
+  `AutopilotNoopExecutionItem` persistence with an Alembic migration.
+- Add a no-op execution service for staged runs that requires the existing
+  final outreach-readiness chain, buyer target-envelope approval, policy
+  checks, launch eligibility checks, idempotency, and zero forbidden
+  side-effect proof.
+- Add protected operator endpoints:
+  `POST /api/admin/autopilot-outreach-runs/{id}/noop-execution/run`,
+  `GET /api/admin/autopilot-outreach-runs/{id}/noop-execution`, and
+  `GET /api/admin/autopilot-noop-execution-reports/{id}`.
+- Add an operator UI panel and controls for "Run no-op execution rehearsal" and
+  report review, with explicit copy that no dealer was contacted and no email,
+  webform, SMS, voice, live chat, contact discovery, conversation, or outbound
+  message was created.
+- Add tests proving idempotency, policy re-checking, blocked readiness handling,
+  operator protection, zero outbound deltas, and audit/product events.
+- Do not add live execution, real provider adapters, conversation bootstrap,
+  `Message` creation, email send, webform submission, SMS, voice, live chat,
+  contact discovery execution, billing, checkout, payment provider, external
+  analytics provider, OIDC rework, or quote-audit rebuilds.
+
+## Codex implementation notes 29
+
+- Created branch `codex/autopilot-noop-execution` from merged `main`.
+- Added SQLAlchemy models and migration
+  `packages/db/alembic/versions/c9f1a2b3d4e5_add_autopilot_noop_execution_reports.py`.
+- Added `services/orchestrator/autopilot_noop_execution.py` with a deterministic
+  `noop` adapter, final-readiness signature idempotency, per-envelope policy
+  and launch re-checks, and side-effect proof for the existing forbidden
+  outbound/channel table set.
+- Added strict Pydantic response DTOs and TypeScript records for reports/items.
+- Added protected admin API endpoints and Next proxy allowlist entries.
+- Added operator UI no-op rehearsal controls and report table in
+  `OperatorAutopilotQueue`.
+- Added `test_autopilot_noop_execution.py` and extended
+  `test_autopilot_no_outbound_guardrails.py`.
+- Updated README and `docs/vertical-slice-dev-notes.md`.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall services\orchestrator\autopilot_noop_execution.py services\api\main.py packages\schemas\core.py packages\db\models.py test_autopilot_noop_execution.py test_autopilot_no_outbound_guardrails.py`
+- `pnpm --dir apps/web exec tsc --noEmit --pretty false`
+- `.\.venv\Scripts\python.exe -m alembic upgrade head`
+- `.\.venv\Scripts\python.exe seed_db.py`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_noop_execution.py` -> `4 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_no_outbound_guardrails.py` -> `5 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_final_outreach_readiness.py` -> `7 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_target_envelope_review.py` -> `4 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_product_analytics.py` -> `8 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_noop_execution.py test_autopilot_final_outreach_readiness.py test_autopilot_target_envelope_review.py test_autopilot_no_outbound_guardrails.py test_product_analytics.py` -> `28 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_target_envelopes.py test_autopilot_dealer_target_set_review.py` -> `8 passed`
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `386 passed`
+- `pnpm --dir apps/web lint`
+- `pnpm --dir apps/web build`
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+- Required `rg` sweeps for no-op names, channel constructors, live-channel
+  terms, and billing/payment terms. New matches are the no-op surfaces and
+  explicit no-outbound proof/copy; channel constructor and live-channel matches
+  are pre-existing surfaces outside the no-op service.
+
+Known limitations:
+
+- The no-op adapter is intentionally rehearsal-only and does not create any
+  live provider, conversation, message, delivery, webform, SMS, voice, live
+  chat, or contact-discovery records.
+- Live outreach remains out of scope and would need a separate policy-gated
+  implementation.
