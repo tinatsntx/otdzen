@@ -136,6 +136,9 @@ The API routes are:
 - `POST /api/admin/autopilot-activations/:id/request-buyer-authorization`
 - `POST /api/admin/autopilot-activations/:id/run-final-preflight`
 - `GET /api/admin/autopilot-activations/:id/preflight-reports`
+- `POST /api/admin/autopilot-activations/:id/stage-outreach-run`
+- `GET /api/admin/autopilot-outreach-runs`
+- `GET /api/admin/autopilot-outreach-runs/:id`
 
 Readiness checks vehicle identity, target OTD, walk-away OTD, finance mode,
 search area, quote or public-audit context, dealer or sourcing context, buyer
@@ -171,6 +174,15 @@ conversations, messages, webforms, SMS bridge state, masked numbers, voice
 attempts, contact discovery, webchat transcripts, and email delivery events. The
 preflight report is simulation-only and must have zero side-effect deltas before
 it can pass.
+
+After a passed final preflight, operators can stage an Autopilot outreach run
+for later review. Staging persists an `AutopilotOutreachRun` with locked
+snapshots of the kickoff draft summary, buyer authorization scope, final
+preflight, policy decision, recommended first draft channel, dealer/channel
+summary, and before/after side-effect counts. The only v1 run statuses are
+`staged`, `blocked`, `expired`, and `cancelled`; there is no live execution,
+send, contact, or runtime status. Staging is idempotent by activation and
+preflight report and remains operator-only.
 
 ## Launch pricing
 
@@ -271,6 +283,8 @@ Current server-side product events:
 - `autopilot_final_preflight_passed`
 - `autopilot_final_preflight_blocked`
 - `autopilot_final_preflight_missing_context`
+- `autopilot_outreach_run_staged`
+- `autopilot_outreach_run_blocked`
 - `automation_recovery_action_created`
 
 The protected operator summary endpoint is:
