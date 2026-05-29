@@ -189,6 +189,27 @@ class AutomationRecoveryAction(Base):
     executed_at = Column(DateTime, nullable=True)
 
 
+class AutopilotActivationRequest(Base):
+    __tablename__ = "autopilot_activation_requests"
+    __table_args__ = (
+        UniqueConstraint("vehicle_request_id", name="uq_autopilot_activation_requests_vehicle_request_id"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    status = Column(String, nullable=False, default="requested", index=True)
+    readiness_snapshot_json = Column(JSON, default=dict)
+    requested_at = Column(DateTime, default=utc_now, index=True)
+    requested_by_buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    reviewed_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    kickoff_plan_json = Column(JSON, default=dict)
+    blocked_reason = Column(String, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
 class WebformRecipe(Base):
     __tablename__ = "webform_recipes"
     id = Column(Integer, primary_key=True, index=True)

@@ -23,6 +23,7 @@ from packages.db.models import (
     ApprovalGate,
     Artifact,
     AuditEvent,
+    AutopilotActivationRequest,
     AuthIdentity,
     Conversation,
     Dealer,
@@ -30,6 +31,7 @@ from packages.db.models import (
     FeeLine,
     Message,
     MessageAttachment,
+    ProductEvent,
     Quote,
     VehicleRequest,
     Buyer,
@@ -272,6 +274,36 @@ async def seed_data() -> None:
                         decision_reason="Rejected in seed data.",
                         resolved_at=utc_now(),
                         decided_at=utc_now(),
+                    )
+                )
+            existing_activation = (
+                await db.execute(
+                    select(AutopilotActivationRequest).where(AutopilotActivationRequest.vehicle_request_id == 1)
+                )
+            ).scalar_one_or_none()
+            if existing_activation is None:
+                db.add(
+                    AutopilotActivationRequest(
+                        id=1,
+                        buyer_id=1,
+                        vehicle_request_id=1,
+                        status="ready_for_operator_review",
+                        readiness_snapshot_json={
+                            "ready": True,
+                            "status": "requested",
+                            "blocking_reasons": [],
+                            "warnings": ["Seeded request has pending approval gates."],
+                            "checklist": [
+                                {"key": "vehicle_identity", "status": "complete", "required": True},
+                                {"key": "target_otd", "status": "complete", "required": True},
+                                {"key": "dealer_or_sourcing_context", "status": "complete", "required": True},
+                            ],
+                            "activation_requested": True,
+                            "non_binding": True,
+                            "outreach_triggered": False,
+                        },
+                        kickoff_plan_json={},
+                        requested_by_buyer_id=1,
                     )
                 )
             await seed_closing_audit_data(db)
@@ -829,6 +861,30 @@ async def seed_data() -> None:
             )
         )
         db.add(
+            AutopilotActivationRequest(
+                id=1,
+                buyer_id=1,
+                vehicle_request_id=1,
+                status="ready_for_operator_review",
+                readiness_snapshot_json={
+                    "ready": True,
+                    "status": "requested",
+                    "blocking_reasons": [],
+                    "warnings": ["Seeded request has pending approval gates."],
+                    "checklist": [
+                        {"key": "vehicle_identity", "status": "complete", "required": True},
+                        {"key": "target_otd", "status": "complete", "required": True},
+                        {"key": "dealer_or_sourcing_context", "status": "complete", "required": True},
+                    ],
+                    "activation_requested": True,
+                    "non_binding": True,
+                    "outreach_triggered": False,
+                },
+                kickoff_plan_json={},
+                requested_by_buyer_id=1,
+            )
+        )
+        db.add(
             AuditEvent(
                 actor_type=ActorType.SYSTEM,
                 actor_id="seed",
@@ -848,6 +904,19 @@ async def seed_data() -> None:
                 entity_type="vehicle_request",
                 entity_id="3",
                 payload_json={"seed": True, "buyer_id": 2},
+            )
+        )
+        db.add(
+            ProductEvent(
+                event_name="autopilot_activation_queued",
+                actor_type="buyer",
+                buyer_id=1,
+                vehicle_request_id=1,
+                entity_type="autopilot_activation_request",
+                entity_id="1",
+                source="seed",
+                route="/seed",
+                properties_json={"seed": True, "non_binding": True, "outreach_triggered": False},
             )
         )
 

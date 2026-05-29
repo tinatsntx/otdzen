@@ -482,6 +482,61 @@ export interface AutopilotReadinessRecord {
   warnings: string[];
   recommended_next_action: string;
   activation_requested: boolean;
+  activation: AutopilotActivationSummaryRecord | null;
+}
+
+export interface AutopilotActivationSummaryRecord {
+  id: number;
+  vehicle_request_id: number;
+  buyer_id: number;
+  status: string;
+  requested_at: string | null;
+  blocked_reason: string | null;
+  kickoff_plan_prepared: boolean;
+}
+
+export interface AutopilotActivationRecord {
+  id: number;
+  buyer_id: number;
+  vehicle_request_id: number;
+  status: string;
+  readiness_snapshot_json: Record<string, unknown>;
+  requested_at: string | null;
+  requested_by_buyer_id: number | null;
+  reviewed_at: string | null;
+  reviewed_by_operator_id: number | null;
+  kickoff_plan_json: Record<string, unknown>;
+  blocked_reason: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  buyer_summary: Record<string, unknown>;
+  vehicle_request_summary: Record<string, unknown>;
+}
+
+export interface AutopilotActivationStatusRecord {
+  vehicle_request_id: number;
+  activation: AutopilotActivationRecord | null;
+}
+
+export interface AutopilotActivationListItemRecord {
+  id: number;
+  buyer_id: number;
+  vehicle_request_id: number;
+  status: string;
+  requested_at: string | null;
+  reviewed_at: string | null;
+  blocked_reason: string | null;
+  ready: boolean;
+  blocking_reason_count: number;
+  warning_count: number;
+  kickoff_plan_prepared: boolean;
+  buyer_summary: Record<string, unknown>;
+  vehicle_request_summary: Record<string, unknown>;
+}
+
+export interface AutopilotKickoffPlanRecord {
+  activation: AutopilotActivationRecord;
+  plan: Record<string, unknown>;
 }
 
 export interface AutomationRecoveryActionRecord {

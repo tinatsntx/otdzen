@@ -124,16 +124,26 @@ chat, or run contact discovery.
 The API routes are:
 
 - `GET /api/vehicle-requests/:id/autopilot-readiness`
+- `GET /api/vehicle-requests/:id/autopilot-activation`
 - `POST /api/vehicle-requests/:id/request-autopilot`
+- `GET /api/admin/autopilot-activations`
+- `GET /api/admin/autopilot-activations/:id`
+- `POST /api/admin/autopilot-activations/:id/prepare-kickoff-plan`
 
 Readiness checks vehicle identity, target OTD, walk-away OTD, finance mode,
 search area, quote or public-audit context, dealer or sourcing context, buyer
 contact availability, approval-gate understanding, and policy-channel
-readiness. If ready, the POST records non-binding buyer intent through
-`AuditEvent` and privacy-safe `ProductEvent` rows. If not ready, it records a
-blocked activation attempt and returns the missing items. Activation is
-idempotent and never performs money, credit, title, trade, deposit, contract, or
-signature actions.
+readiness. If ready, the POST records non-binding buyer intent through a durable
+`AutopilotActivationRequest` queue row plus `AuditEvent` and privacy-safe
+`ProductEvent` rows. If not ready, it records a blocked activation attempt and
+returns the missing items without creating a queue row. Activation is idempotent
+and never performs money, credit, title, trade, deposit, contract, or signature
+actions.
+
+The operator-only `/app/admin/autopilot` page shows the activation queue and can
+prepare a kickoff plan. Kickoff plans are plan-only: they do not create
+conversations, outbound messages, webforms, SMS, calls, live chat, contact
+discovery, or dealer outreach.
 
 ## Launch pricing
 

@@ -1,0 +1,49 @@
+import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { ShieldCheck } from "lucide-react";
+import OperatorAutopilotQueue from "@/components/OperatorAutopilotQueue";
+import { OPERATOR_ACCESS_PATH, OPERATOR_SESSION_COOKIE, getOperatorSession } from "@/lib/operator-auth";
+import { fetchApiJson } from "@/lib/server-api";
+import type { AutopilotActivationListItemRecord } from "@/lib/types";
+import { SectionHeader, Surface } from "@otdzen/ui";
+
+export const dynamic = "force-dynamic";
+
+async function getInitialActivations() {
+  try {
+    return (await fetchApiJson<AutopilotActivationListItemRecord[]>("/api/admin/autopilot-activations")) ?? [];
+  } catch (error) {
+    console.error("Failed to fetch Autopilot activation queue:", error);
+    return [];
+  }
+}
+
+export default async function OperatorAutopilotPage() {
+  const cookieStore = await cookies();
+  const operatorSession = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
+
+  if (!operatorSession) {
+    redirect(`${OPERATOR_ACCESS_PATH}?next=/app/admin/autopilot`);
+  }
+
+  const initialActivations = await getInitialActivations();
+
+  return (
+    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000">
+      <Surface padding="lg">
+        <SectionHeader
+          eyebrow="Admin"
+          title={
+            <span className="flex items-center gap-3">
+              <ShieldCheck className="h-7 w-7 text-[var(--brand-teal)]" />
+              Autopilot activation queue
+            </span>
+          }
+          description="Review buyer activation intent and prepare plan-only kickoff checklists. This surface does not start dealer outreach."
+        />
+      </Surface>
+
+      <OperatorAutopilotQueue initialActivations={initialActivations} />
+    </div>
+  );
+}

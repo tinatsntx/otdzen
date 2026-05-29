@@ -174,10 +174,12 @@ def test_not_ready_request_returns_blockers_and_records_blocked_events(monkeypat
                 assert [event.event_type for event in audit_events] == [
                     "autopilot.readiness_checked",
                     "autopilot.activation_blocked",
+                    "autopilot.activation_queue_blocked",
                 ]
                 assert [event.event_name for event in product_events] == [
                     "autopilot_readiness_viewed",
                     "autopilot_activation_blocked",
+                    "autopilot_activation_queue_blocked",
                 ]
                 assert product_events[-1].properties_json["ready"] is False
                 assert "actor_email" not in (audit_events[-1].payload_json or {})
@@ -334,9 +336,12 @@ def test_ready_request_records_non_binding_activation_intent_without_outbound_ac
                 assert [event.event_name for event in product_events] == [
                     "autopilot_readiness_viewed",
                     "autopilot_activation_requested",
+                    "autopilot_activation_queued",
                 ]
                 activation_audits = [event for event in audit_events if event.event_type == "autopilot.activation_requested"]
+                queued_audits = [event for event in audit_events if event.event_type == "autopilot.activation_queued"]
                 assert len(activation_audits) == 1
+                assert len(queued_audits) == 1
                 assert activation_audits[0].payload_json["non_binding"] is True
                 assert activation_audits[0].payload_json["outreach_triggered"] is False
                 assert len(messages) == 1

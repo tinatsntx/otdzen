@@ -1,0 +1,367 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { ClipboardList, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import LocalTimestamp from "@/components/LocalTimestamp";
+import { getApiUrl } from "@/lib/api";
+import type {
+  AutopilotActivationListItemRecord,
+  AutopilotActivationRecord,
+  AutopilotKickoffPlanRecord,
+} from "@/lib/types";
+
+type OperatorAutopilotQueueProps = {
+  initialActivations: AutopilotActivationListItemRecord[];
+};
+
+const statusOptions = [
+  { value: "", label: "All statuses" },
+  { value: "ready_for_operator_review", label: "Ready for review" },
+  { value: "kickoff_plan_prepared", label: "Plan prepared" },
+  { value: "blocked_missing_requirements", label: "Blocked" },
+  { value: "requested", label: "Requested" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
+export default function OperatorAutopilotQueue({ initialActivations }: OperatorAutopilotQueueProps) {
+  const [activations, setActivations] = useState(initialActivations);
+  const [selectedId, setSelectedId] = useState(initialActivations[0]?.id ?? null);
+  const [selectedDetail, setSelectedDetail] = useState<AutopilotActivationRecord | null>(null);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [busy, setBusy] = useState<"refresh" | "detail" | "plan" | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const selectedListItem = useMemo(
+    () => activations.find((activation) => activation.id === selectedId) ?? null,
+    [activations, selectedId],
+  );
+  const detail = selectedDetail?.id === selectedId ? selectedDetail : null;
+  const readinessSnapshot = asRecord(detail?.readiness_snapshot_json ?? selectedListItem ?? {});
+  const kickoffPlan = asRecord(detail?.kickoff_plan_json ?? {});
+
+  async function refreshQueue(nextStatus = statusFilter) {
+    setBusy("refresh");
+    setMessage(null);
+    try {
+      const query = nextStatus ? `?status=${encodeURIComponent(nextStatus)}` : "";
+      const refreshed = (await fetchJson<AutopilotActivationListItemRecord[]>(`/api/admin/autopilot-activations${query}`)) ?? [];
+      setActivations(refreshed);
+      setSelectedId((current) => (current && refreshed.some((item) => item.id === current) ? current : refreshed[0]?.id ?? null));
+      setSelectedDetail(null);
+    } catch {
+      setMessage("Autopilot queue could not be refreshed.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function loadDetail(activationId: number) {
+    setSelectedId(activationId);
+    setBusy("detail");
+    setMessage(null);
+    try {
+      setSelectedDetail(await fetchJson<AutopilotActivationRecord>(`/api/admin/autopilot-activations/${activationId}`));
+    } catch {
+      setMessage("Activation detail could not be loaded.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function prepareKickoffPlan() {
+    if (!selectedId) {
+      return;
+    }
+    setBusy("plan");
+    setMessage(null);
+    try {
+      const result = await fetchJson<AutopilotKickoffPlanRecord>(
+        `/api/admin/autopilot-activations/${selectedId}/prepare-kickoff-plan`,
+        { method: "POST" },
+      );
+      setSelectedDetail(result.activation);
+      setActivations((items) =>
+        items.map((item) =>
+          item.id === result.activation.id
+            ? { ...item, status: result.activation.status, kickoff_plan_prepared: true, reviewed_at: result.activation.reviewed_at }
+            : item,
+        ),
+      );
+      setMessage("Plan prepared. No outreach, messages, webforms, SMS, calls, chat, or contact discovery were started.");
+    } catch {
+      setMessage("Kickoff plan could not be prepared.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function onStatusChange(value: string) {
+    setStatusFilter(value);
+    void refreshQueue(value);
+  }
+
+  return (
+    <section className="grid gap-5 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.25fr)]">
+      <div className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">Queue</p>
+            <h2 className="mt-1 text-lg font-semibold text-[var(--brand-navy)]">Activation requests</h2>
+          </div>
+          <div className="flex gap-2">
+            <select
+              value={statusFilter}
+              onChange={(event) => onStatusChange(event.target.value)}
+              className="rounded-xl border border-[var(--border-soft)] bg-white px-3 py-2 text-sm text-[var(--brand-navy)]"
+            >
+              {statusOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => refreshQueue()}
+              className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-soft)] px-3 py-2 text-sm font-semibold text-[var(--brand-navy)]"
+            >
+              {busy === "refresh" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          {activations.length > 0 ? (
+            activations.map((activation) => (
+              <button
+                key={activation.id}
+                type="button"
+                onClick={() => loadDetail(activation.id)}
+                className={`w-full rounded-xl border p-4 text-left transition ${
+                  activation.id === selectedId
+                    ? "border-[var(--brand-teal)] bg-[var(--brand-teal)]/5"
+                    : "border-[var(--border-soft)] bg-[#f8fafc] hover:border-[var(--brand-teal)]/50"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-[var(--brand-navy)]">
+                      Request #{activation.vehicle_request_id} · {vehicleLabel(activation.vehicle_request_summary)}
+                    </p>
+                    <p className="mt-1 text-sm text-[var(--brand-slate)]">
+                      Buyer #{activation.buyer_id} · {formatStatus(activation.status)}
+                    </p>
+                  </div>
+                  <span className={statusBadgeClassName(activation.status)}>{formatStatus(activation.status)}</span>
+                </div>
+                <div className="mt-3 grid gap-2 text-xs text-[var(--brand-slate)] sm:grid-cols-3">
+                  <span>Ready: {activation.ready ? "yes" : "review"}</span>
+                  <span>Blockers: {activation.blocking_reason_count}</span>
+                  <span>Warnings: {activation.warning_count}</span>
+                </div>
+                {activation.requested_at ? (
+                  <p className="mt-3 text-xs text-[var(--brand-slate)]">
+                    Requested <LocalTimestamp value={activation.requested_at} />
+                  </p>
+                ) : null}
+              </button>
+            ))
+          ) : (
+            <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-6 text-sm text-[var(--brand-slate)]">
+              No Autopilot activation requests match this filter.
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">Plan-only review</p>
+            <h2 className="mt-1 flex items-center gap-2 text-lg font-semibold text-[var(--brand-navy)]">
+              <ClipboardList className="h-5 w-5 text-[var(--brand-teal)]" />
+              Kickoff plan
+            </h2>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--brand-slate)]">
+              Preparing a plan does not create conversations, outbound messages, webforms, SMS, calls, live chat, contact
+              discovery, or dealer outreach.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={prepareKickoffPlan}
+            disabled={!selectedId || busy === "plan"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "plan" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Prepare kickoff plan
+          </button>
+        </div>
+
+        {message ? (
+          <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
+            {message}
+          </div>
+        ) : null}
+
+        {selectedId ? (
+          <div className="mt-5 space-y-4">
+            <SummaryGrid detail={detail} fallback={selectedListItem} />
+            <ReadinessSnapshot snapshot={readinessSnapshot} />
+            <PlanPanel plan={kickoffPlan} />
+          </div>
+        ) : (
+          <div className="mt-5 rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-6 text-sm text-[var(--brand-slate)]">
+            Select an activation request to review readiness and prepare a plan.
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SummaryGrid({
+  detail,
+  fallback,
+}: {
+  detail: AutopilotActivationRecord | null;
+  fallback: AutopilotActivationListItemRecord | null;
+}) {
+  const vehicle = asRecord(detail?.vehicle_request_summary ?? fallback?.vehicle_request_summary ?? {});
+  return (
+    <div className="grid gap-3 md:grid-cols-3">
+      <Metric label="Vehicle" value={vehicleLabel(vehicle)} />
+      <Metric label="Target OTD" value={formatMoney(asNumber(vehicle.target_otd))} />
+      <Metric label="Walk-away OTD" value={formatMoney(asNumber(vehicle.walk_away_otd))} />
+    </div>
+  );
+}
+
+function ReadinessSnapshot({ snapshot }: { snapshot: Record<string, unknown> }) {
+  const checklist = Array.isArray(snapshot.checklist) ? snapshot.checklist : [];
+  const blockingReasons = Array.isArray(snapshot.blocking_reasons) ? snapshot.blocking_reasons : [];
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+      <p className="font-semibold text-[var(--brand-navy)]">Readiness snapshot</p>
+      <div className="mt-3 grid gap-2 md:grid-cols-2">
+        {checklist.map((rawItem, index) => {
+          const item = asRecord(rawItem);
+          return (
+            <div key={`${String(item.key ?? "item")}-${index}`} className="rounded-lg border border-[var(--border-soft)] bg-white p-3">
+              <p className="text-sm font-semibold text-[var(--brand-navy)]">{String(item.key ?? "checklist item")}</p>
+              <p className="mt-1 text-xs text-[var(--brand-slate)]">Status: {String(item.status ?? "unknown")}</p>
+            </div>
+          );
+        })}
+      </div>
+      {blockingReasons.length > 0 ? (
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          {blockingReasons.map((reason, index) => (
+            <p key={`${String(reason)}-${index}`}>{String(reason)}</p>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PlanPanel({ plan }: { plan: Record<string, unknown> }) {
+  const forbiddenActions = Array.isArray(plan.forbidden_actions) ? plan.forbidden_actions : [];
+  const policyReminders = Array.isArray(plan.policy_reminders) ? plan.policy_reminders : [];
+  if (Object.keys(plan).length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm text-[var(--brand-slate)]">
+        No kickoff plan has been prepared yet.
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+      <p className="font-semibold text-emerald-800">Kickoff plan prepared</p>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <Metric label="First channel" value={String(plan.recommended_first_channel ?? "operator review")} />
+        <Metric label="Next internal action" value={String(plan.recommended_next_internal_action ?? "review")} />
+      </div>
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
+        <ListBlock title="Policy reminders" items={policyReminders.map(String)} />
+        <ListBlock title="Forbidden side effects" items={forbiddenActions.map(String)} />
+      </div>
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-white p-3">
+      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">{label}</p>
+      <p className="mt-1 text-sm font-semibold text-[var(--brand-navy)]">{value}</p>
+    </div>
+  );
+}
+
+function ListBlock({ title, items }: { title: string; items: string[] }) {
+  return (
+    <div className="rounded-xl border border-emerald-200 bg-white p-3">
+      <p className="text-sm font-semibold text-[var(--brand-navy)]">{title}</p>
+      <ul className="mt-2 space-y-1 text-sm leading-6 text-[var(--brand-slate)]">
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  headers.set("content-type", "application/json");
+  const response = await fetch(getApiUrl(path), {
+    ...init,
+    headers,
+  });
+  if (!response.ok) {
+    throw new Error(`Request failed: ${response.status}`);
+  }
+  return (await response.json()) as T;
+}
+
+function vehicleLabel(vehicle: Record<string, unknown>) {
+  return [vehicle.year_range, vehicle.make, vehicle.model, vehicle.trim].filter(Boolean).map(String).join(" ") || "Vehicle";
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function asNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  return null;
+}
+
+function formatMoney(value: number | null) {
+  if (value === null) {
+    return "Not set";
+  }
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(value);
+}
+
+function formatStatus(status: string) {
+  return status.replaceAll("_", " ");
+}
+
+function statusBadgeClassName(status: string) {
+  const base = "inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize";
+  if (status === "kickoff_plan_prepared") {
+    return `${base} border-emerald-200 bg-emerald-50 text-emerald-700`;
+  }
+  if (status === "ready_for_operator_review" || status === "requested") {
+    return `${base} border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
+  }
+  if (status.includes("blocked")) {
+    return `${base} border-amber-200 bg-amber-50 text-amber-700`;
+  }
+  return `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
+}

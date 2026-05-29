@@ -92,6 +92,13 @@ function resolveTopBarCopy(pathname: string, mode: "buyer" | "operator") {
     };
   }
 
+  if (pathname.startsWith("/app/admin/autopilot")) {
+    return {
+      title: "Autopilot Queue",
+      subtitle: "Review activation intent and prepare plan-only kickoff checklists without starting outreach.",
+    };
+  }
+
   if (pathname.startsWith("/app/admin/analytics")) {
     return {
       title: "Analytics",
