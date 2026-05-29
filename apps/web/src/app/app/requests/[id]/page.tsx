@@ -18,6 +18,7 @@ import { fetchApiJson } from "@/lib/server-api";
 import type {
   AuditEventRecord,
   ArtifactRecord,
+  AutopilotAuthorizationRecord,
   AutopilotReadinessRecord,
   AutomationHealthRecord,
   ClosingAuditRecord,
@@ -143,13 +144,36 @@ async function getAutopilotReadiness(id: string) {
   }
 }
 
+async function getAutopilotAuthorization(id: string) {
+  try {
+    return await fetchApiJson<AutopilotAuthorizationRecord>(`/api/vehicle-requests/${id}/autopilot-authorization`);
+  } catch (error) {
+    console.error("Failed to fetch Autopilot authorization:", error);
+    return null;
+  }
+}
+
 export default async function RequestDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [request, conversations, artifacts, compareTable, strategy, pricePlan, coverage, inventoryCandidates, activity, automationHealth, closingAudits, autopilotReadiness] = await Promise.all([
+  const [
+    request,
+    conversations,
+    artifacts,
+    compareTable,
+    strategy,
+    pricePlan,
+    coverage,
+    inventoryCandidates,
+    activity,
+    automationHealth,
+    closingAudits,
+    autopilotReadiness,
+    autopilotAuthorization,
+  ] = await Promise.all([
     getRequestDetail(id),
     getRequestConversations(id),
     getRequestArtifacts(id),
@@ -162,6 +186,7 @@ export default async function RequestDetailPage({
     getRequestAutomationHealth(id),
     getClosingAudits(id),
     getAutopilotReadiness(id),
+    getAutopilotAuthorization(id),
   ]);
 
   if (!request) {
@@ -409,7 +434,11 @@ export default async function RequestDetailPage({
         />
       ) : null}
 
-      <AutopilotReadinessPanel requestId={request.id} initialReadiness={autopilotReadiness} />
+      <AutopilotReadinessPanel
+        requestId={request.id}
+        initialReadiness={autopilotReadiness}
+        initialAuthorization={autopilotAuthorization}
+      />
 
       {strategy ? (
         <section id="strategy" className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">

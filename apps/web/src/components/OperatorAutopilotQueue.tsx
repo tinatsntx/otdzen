@@ -29,7 +29,7 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
   const [selectedId, setSelectedId] = useState(initialActivations[0]?.id ?? null);
   const [selectedDetail, setSelectedDetail] = useState<AutopilotActivationRecord | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
-  const [busy, setBusy] = useState<"refresh" | "detail" | "plan" | "draft" | null>(null);
+  const [busy, setBusy] = useState<"refresh" | "detail" | "plan" | "draft" | "authorization" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const selectedListItem = useMemo(
@@ -40,6 +40,8 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
   const readinessSnapshot = asRecord(detail?.readiness_snapshot_json ?? selectedListItem ?? {});
   const kickoffPlan = asRecord(detail?.kickoff_plan_json ?? {});
   const draftPacket = asDraftPacket(kickoffPlan.kickoff_draft_packet);
+  const authorization = asRecord(kickoffPlan.autopilot_authorization);
+  const authorizationStatus = String(authorization.status ?? "authorization_not_requested");
 
   async function refreshQueue(nextStatus = statusFilter) {
     setBusy("refresh");
@@ -112,6 +114,26 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
       setMessage("Draft packet prepared for operator review only. No outbound action was performed.");
     } catch {
       setMessage("Kickoff draft packet could not be prepared.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function requestBuyerAuthorization() {
+    if (!selectedId) {
+      return;
+    }
+    setBusy("authorization");
+    setMessage(null);
+    try {
+      const activation = await fetchJson<AutopilotActivationRecord>(
+        `/api/admin/autopilot-activations/${selectedId}/request-buyer-authorization`,
+        { method: "POST" },
+      );
+      setSelectedDetail(activation);
+      setMessage("Buyer authorization requested. No outbound action was performed.");
+    } catch {
+      setMessage("Buyer authorization could not be requested.");
     } finally {
       setBusy(null);
     }
@@ -228,6 +250,20 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
             {busy === "draft" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardList className="h-4 w-4" />}
             Prepare kickoff draft
           </button>
+          <button
+            type="button"
+            onClick={requestBuyerAuthorization}
+            disabled={
+              !selectedId ||
+              busy === "authorization" ||
+              draftPacket?.draft_status !== "prepared" ||
+              ["pending_buyer_authorization", "approved_no_outreach_started"].includes(authorizationStatus)
+            }
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 transition hover:border-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "authorization" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Request buyer authorization
+          </button>
         </div>
 
         {message ? (
@@ -242,6 +278,7 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
             <ReadinessSnapshot snapshot={readinessSnapshot} />
             <PlanPanel plan={kickoffPlan} />
             <DraftPacketPanel packet={draftPacket} />
+            <AuthorizationPanel authorization={authorization} draftPacket={draftPacket} />
           </div>
         ) : (
           <div className="mt-5 rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-6 text-sm text-[var(--brand-slate)]">
@@ -250,6 +287,35 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
         )}
       </div>
     </section>
+  );
+}
+
+function AuthorizationPanel({
+  authorization,
+  draftPacket,
+}: {
+  authorization: Record<string, unknown>;
+  draftPacket: AutopilotKickoffDraftPacketRecord | null;
+}) {
+  const status = String(authorization.status ?? (draftPacket?.draft_status === "prepared" ? "authorization_not_requested" : "no_draft_yet"));
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-white p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-[var(--brand-navy)]">Buyer authorization</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
+            Authorization records buyer consent for later policy-checked outreach only. It does not send, submit, call, text,
+            chat, bootstrap conversations, or start contact discovery.
+          </p>
+        </div>
+        <span className={statusBadgeClassName(status)}>{formatStatus(status)}</span>
+      </div>
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <Metric label="Approval gate" value={authorization.approval_gate_id ? `#${String(authorization.approval_gate_id)}` : "Not created"} />
+        <Metric label="Gate status" value={String(authorization.approval_gate_status ?? "none")} />
+        <Metric label="Outreach started" value={authorization.outreach_triggered === true ? "review required" : "No"} />
+      </div>
+    </div>
   );
 }
 

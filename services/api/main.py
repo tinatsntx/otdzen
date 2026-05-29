@@ -83,6 +83,7 @@ from packages.schemas.core import (
     AutopilotActivationRequestOut,
     AutopilotActivationSummaryOut,
     AutopilotActivationStatusOut,
+    AutopilotAuthorizationOut,
     AutopilotKickoffPlanOut,
     AutopilotReadinessOut,
     AutomationHealthOut,
@@ -6252,6 +6253,121 @@ async def get_vehicle_request_autopilot_activation(
     )
 
 
+@app.get("/api/vehicle-requests/{request_id}/autopilot-authorization", response_model=AutopilotAuthorizationOut)
+async def get_vehicle_request_autopilot_authorization(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotAuthorizationOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
+    activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+    if activation is not None and activation.buyer_id != buyer.id:
+        raise HTTPException(status_code=404, detail="Autopilot authorization not found")
+    return await serialize_autopilot_authorization(db, vehicle_request=vehicle_request, activation=activation)
+
+
+async def resolve_vehicle_request_autopilot_authorization(
+    request_id: int,
+    action: str,
+    request: Request,
+    db: AsyncSession,
+) -> AutopilotAuthorizationOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
+    activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+    if activation is None or activation.buyer_id != buyer.id:
+        raise HTTPException(status_code=404, detail="Autopilot authorization not found")
+    gates = await autopilot_authorization_gates(db, activation=activation)
+    pending_gate = next((gate for gate in gates if gate.status == GateStatus.PENDING), None)
+    current_gate = choose_autopilot_authorization_gate(gates)
+    if pending_gate is None:
+        if current_gate is not None and (
+            (action == "approve" and current_gate.status == GateStatus.APPROVED)
+            or (action == "reject" and current_gate.status == GateStatus.REJECTED)
+        ):
+            return await serialize_autopilot_authorization(
+                db,
+                vehicle_request=vehicle_request,
+                activation=activation,
+                gate=current_gate,
+            )
+        if current_gate is not None:
+            raise HTTPException(status_code=409, detail="Autopilot authorization has already been decided")
+        raise HTTPException(status_code=404, detail="Pending Autopilot authorization not found")
+
+    now = utc_now()
+    pending_gate.status = GateStatus.APPROVED if action == "approve" else GateStatus.REJECTED
+    pending_gate.resolved_at = now
+    pending_gate.decided_at = now
+    pending_gate.decision_reason = f"autopilot_authorization_{action}"
+    scope = pending_gate.metadata_json if isinstance(pending_gate.metadata_json, dict) else {}
+    status = autopilot_authorization_status_for_gate(activation, pending_gate)
+    update_activation_authorization_snapshot(activation, gate=pending_gate, status=status, scope=scope)
+    event_suffix = "approved" if action == "approve" else "rejected"
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type=f"autopilot.authorization_{event_suffix}",
+        entity_type="approval_gate",
+        entity_id=str(pending_gate.id),
+        payload={
+            "buyer_id": buyer.id,
+            "vehicle_request_id": vehicle_request.id,
+            "activation_request_id": activation.id,
+            "approval_gate_id": pending_gate.id,
+            "gate_type": enum_value(pending_gate.gate_type),
+            "new_status": enum_value(pending_gate.status),
+            "outreach_triggered": False,
+            "outbound_records_created": False,
+        },
+    )
+    await record_product_event(
+        db,
+        event_name=f"autopilot_authorization_{event_suffix}",
+        actor_type="buyer",
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+        entity_type="approval_gate",
+        entity_id=pending_gate.id,
+        source="buyer_workspace",
+        route=request.url.path,
+        properties={
+            "status": status,
+            "gate_status": enum_value(pending_gate.status),
+            "gate_type": enum_value(pending_gate.gate_type),
+            "outreach_triggered": False,
+            "outbound_records_created": False,
+        },
+    )
+    await db.commit()
+    await db.refresh(pending_gate)
+    await db.refresh(activation)
+    return await serialize_autopilot_authorization(
+        db,
+        vehicle_request=vehicle_request,
+        activation=activation,
+        gate=pending_gate,
+    )
+
+
+@app.post("/api/vehicle-requests/{request_id}/autopilot-authorization/approve", response_model=AutopilotAuthorizationOut)
+async def approve_vehicle_request_autopilot_authorization(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotAuthorizationOut:
+    return await resolve_vehicle_request_autopilot_authorization(request_id, "approve", request, db)
+
+
+@app.post("/api/vehicle-requests/{request_id}/autopilot-authorization/reject", response_model=AutopilotAuthorizationOut)
+async def reject_vehicle_request_autopilot_authorization(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotAuthorizationOut:
+    return await resolve_vehicle_request_autopilot_authorization(request_id, "reject", request, db)
+
+
 @app.patch("/api/vehicle-requests/{request_id}")
 async def patch_vehicle_request(
     request_id: int,
@@ -11488,6 +11604,207 @@ async def quote_context_summary(
     }
 
 
+AUTOPILOT_AUTHORIZATION_KIND = "autopilot_outreach_authorization"
+AUTOPILOT_AUTHORIZATION_GATE_TYPE = GateType.OUTBOUND_MESSAGE
+
+
+def _safe_preview(value: Any, *, limit: int = 2000) -> str:
+    text = str(value or "").strip()
+    return text[:limit]
+
+
+def _activation_plan(activation: AutopilotActivationRequest) -> dict[str, Any]:
+    return activation.kickoff_plan_json if isinstance(activation.kickoff_plan_json, dict) else {}
+
+
+def _kickoff_draft_packet(activation: AutopilotActivationRequest) -> dict[str, Any] | None:
+    plan = _activation_plan(activation)
+    packet = plan.get("kickoff_draft_packet")
+    return packet if isinstance(packet, dict) else None
+
+
+def _autopilot_authorization_gate_matches(gate: ApprovalGate, activation: AutopilotActivationRequest) -> bool:
+    metadata = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
+    return (
+        metadata.get("kind") == AUTOPILOT_AUTHORIZATION_KIND
+        and int(metadata.get("activation_request_id") or 0) == activation.id
+        and gate.buyer_id == activation.buyer_id
+        and gate.vehicle_request_id == activation.vehicle_request_id
+    )
+
+
+async def autopilot_authorization_gates(
+    db: AsyncSession,
+    *,
+    activation: AutopilotActivationRequest,
+) -> list[ApprovalGate]:
+    result = await db.execute(
+        select(ApprovalGate)
+        .where(
+            ApprovalGate.buyer_id == activation.buyer_id,
+            ApprovalGate.vehicle_request_id == activation.vehicle_request_id,
+            ApprovalGate.gate_type == AUTOPILOT_AUTHORIZATION_GATE_TYPE,
+        )
+        .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
+    )
+    return [gate for gate in result.scalars().all() if _autopilot_authorization_gate_matches(gate, activation)]
+
+
+def choose_autopilot_authorization_gate(gates: list[ApprovalGate]) -> ApprovalGate | None:
+    for status in (GateStatus.PENDING, GateStatus.APPROVED):
+        for gate in gates:
+            if gate.status == status:
+                return gate
+    return gates[0] if gates else None
+
+
+async def autopilot_authorization_gate(
+    db: AsyncSession,
+    *,
+    activation: AutopilotActivationRequest,
+) -> ApprovalGate | None:
+    return choose_autopilot_authorization_gate(await autopilot_authorization_gates(db, activation=activation))
+
+
+def build_autopilot_authorization_scope(
+    *,
+    activation: AutopilotActivationRequest,
+    vehicle_request: VehicleRequest,
+    kickoff_draft_packet: dict[str, Any],
+) -> dict[str, Any]:
+    policy_decision = kickoff_draft_packet.get("policy_decision_json")
+    if not isinstance(policy_decision, dict):
+        policy_decision = {}
+    return {
+        "kind": AUTOPILOT_AUTHORIZATION_KIND,
+        "vehicle_request_id": vehicle_request.id,
+        "activation_request_id": activation.id,
+        "kickoff_draft_status": kickoff_draft_packet.get("draft_status"),
+        "draft_subject_preview": _safe_preview(kickoff_draft_packet.get("subject"), limit=240),
+        "target_otd": vehicle_request.target_otd,
+        "walkaway_otd": vehicle_request.walk_away_otd,
+        "finance_mode": enum_value(vehicle_request.finance_mode),
+        "allowed_channels_preview": ["email", "webform"],
+        "forbidden_side_effects": [
+            "no dealer contact by this authorization action",
+            "no email send",
+            "no webform submit",
+            "no SMS send",
+            "no voice call",
+            "no live chat",
+            "no contact discovery",
+            "no conversation bootstrap",
+            "no message creation",
+            "no deposit, payment, credit, title, trade, contract, or signature action",
+        ],
+        "policy_decision_summary": {
+            "allowed": bool(policy_decision.get("allowed")),
+            "severity": policy_decision.get("severity"),
+            "reason": policy_decision.get("reason"),
+            "requires_buyer_approval": bool(policy_decision.get("requires_buyer_approval")),
+        },
+        "disclosure_text": _safe_preview(kickoff_draft_packet.get("disclosure_text"), limit=1000),
+        "outreach_triggered": False,
+        "forbidden_side_effects_confirmed": True,
+    }
+
+
+def update_activation_authorization_snapshot(
+    activation: AutopilotActivationRequest,
+    *,
+    gate: ApprovalGate | None,
+    status: str,
+    scope: dict[str, Any] | None = None,
+) -> None:
+    plan = _activation_plan(activation)
+    current = plan.get("autopilot_authorization") if isinstance(plan.get("autopilot_authorization"), dict) else {}
+    snapshot = {
+        **current,
+        "status": status,
+        "approval_gate_id": gate.id if gate is not None else None,
+        "approval_gate_status": enum_value(gate.status) if gate is not None else None,
+        "gate_type": enum_value(gate.gate_type) if gate is not None else AUTOPILOT_AUTHORIZATION_GATE_TYPE.value,
+        "requested_at": (
+            gate.created_at.isoformat() if gate is not None and gate.created_at is not None else current.get("requested_at")
+        ),
+        "decided_at": (
+            gate.decided_at.isoformat() if gate is not None and gate.decided_at is not None else current.get("decided_at")
+        ),
+        "scope_summary": scope or current.get("scope_summary") or {},
+        "outreach_triggered": False,
+        "forbidden_side_effects_confirmed": True,
+    }
+    activation.kickoff_plan_json = {**plan, "autopilot_authorization": snapshot}
+    activation.updated_at = utc_now()
+
+
+def autopilot_authorization_status_for_gate(activation: AutopilotActivationRequest | None, gate: ApprovalGate | None) -> str:
+    if activation is None or _kickoff_draft_packet(activation) is None:
+        return "no_draft_yet"
+    if gate is None:
+        return "authorization_not_requested"
+    if gate.status == GateStatus.PENDING:
+        return "pending_buyer_authorization"
+    if gate.status == GateStatus.APPROVED:
+        return "approved_no_outreach_started"
+    if gate.status == GateStatus.REJECTED:
+        return "rejected_or_on_hold"
+    if gate.status == GateStatus.EXPIRED:
+        return "expired"
+    return enum_value(gate.status) or "authorization_not_requested"
+
+
+async def serialize_autopilot_authorization(
+    db: AsyncSession,
+    *,
+    vehicle_request: VehicleRequest,
+    activation: AutopilotActivationRequest | None = None,
+    gate: ApprovalGate | None = None,
+) -> AutopilotAuthorizationOut:
+    if activation is None:
+        activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+    if activation is not None and gate is None:
+        gate = await autopilot_authorization_gate(db, activation=activation)
+    packet = _kickoff_draft_packet(activation) if activation is not None else None
+    scope = gate.metadata_json if gate is not None and isinstance(gate.metadata_json, dict) else {}
+    status = autopilot_authorization_status_for_gate(activation, gate)
+    draft_summary = {
+        "draft_status": packet.get("draft_status") if packet else None,
+        "subject": packet.get("subject") if packet else None,
+        "body_preview": _safe_preview(packet.get("body_text"), limit=2400) if packet else None,
+        "webform_message_preview": _safe_preview(packet.get("webform_message_preview"), limit=1200) if packet else None,
+        "disclosure_text": packet.get("disclosure_text") if packet else None,
+    }
+    scope_summary = {
+        "vehicle_request_id": vehicle_request.id,
+        "activation_request_id": activation.id if activation is not None else None,
+        "target_otd": vehicle_request.target_otd,
+        "walkaway_otd": vehicle_request.walk_away_otd,
+        "finance_mode": enum_value(vehicle_request.finance_mode),
+        "allowed_channels_preview": scope.get("allowed_channels_preview") or [],
+        "forbidden_side_effects": scope.get("forbidden_side_effects") or [],
+        "policy_decision_summary": scope.get("policy_decision_summary") or {},
+        "outreach_triggered": False,
+        "forbidden_side_effects_confirmed": True,
+    }
+    return AutopilotAuthorizationOut(
+        vehicle_request_id=vehicle_request.id,
+        authorization_status=status,
+        approval_gate_id=gate.id if gate is not None else None,
+        approval_gate_status=enum_value(gate.status) if gate is not None else None,
+        activation_request_id=activation.id if activation is not None else None,
+        draft_summary=draft_summary,
+        scope_summary=scope_summary,
+        created_at=gate.created_at if gate is not None else None,
+        decided_at=gate.decided_at if gate is not None else None,
+        buyer_safe_explanation=(
+            "This lets OTDZEN later begin policy-checked dealer outreach for this request. "
+            "No dealer has been contacted yet. This approval does not authorize money, credit, title, trade, "
+            "deposit, contract, or signature actions. You stay in control."
+        ),
+    )
+
+
 @app.post("/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-draft", response_model=AutopilotActivationRequestOut)
 async def prepare_admin_autopilot_kickoff_draft(
     activation_id: int,
@@ -11593,6 +11910,112 @@ async def prepare_admin_autopilot_kickoff_draft(
             "blocking_reason_count": len(packet.get("blocking_reasons") or []),
             "available_dealer_count": dealer_set_summary.get("available_dealer_count"),
             "forbidden_side_effects_confirmed": True,
+            "outbound_records_created": False,
+        },
+    )
+    await db.commit()
+    await db.refresh(activation)
+    return await serialize_autopilot_activation(db, activation)
+
+
+@app.post(
+    "/api/admin/autopilot-activations/{activation_id}/request-buyer-authorization",
+    response_model=AutopilotActivationRequestOut,
+)
+async def request_admin_autopilot_buyer_authorization(
+    activation_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotActivationRequestOut:
+    operator_email, _, _ = require_operator(request)
+    activation = await db.get(AutopilotActivationRequest, activation_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    if activation.status == "cancelled":
+        raise HTTPException(status_code=400, detail="Autopilot activation is cancelled")
+    vehicle_request = await db.get(VehicleRequest, activation.vehicle_request_id)
+    if vehicle_request is None:
+        raise HTTPException(status_code=404, detail="Request not found")
+    packet = _kickoff_draft_packet(activation)
+    if packet is None:
+        raise HTTPException(status_code=400, detail="Prepared kickoff draft is required before buyer authorization")
+    if packet.get("draft_status") != "prepared":
+        raise HTTPException(status_code=400, detail="Only prepared kickoff drafts can request buyer authorization")
+
+    gates = await autopilot_authorization_gates(db, activation=activation)
+    existing_gate = choose_autopilot_authorization_gate(gates)
+    if existing_gate is not None and existing_gate.status in {GateStatus.PENDING, GateStatus.APPROVED}:
+        scope = existing_gate.metadata_json if isinstance(existing_gate.metadata_json, dict) else {}
+        update_activation_authorization_snapshot(
+            activation,
+            gate=existing_gate,
+            status=autopilot_authorization_status_for_gate(activation, existing_gate),
+            scope=scope,
+        )
+        await db.commit()
+        await db.refresh(activation)
+        return await serialize_autopilot_activation(db, activation)
+
+    scope = build_autopilot_authorization_scope(
+        activation=activation,
+        vehicle_request=vehicle_request,
+        kickoff_draft_packet=packet,
+    )
+    gate = ApprovalGate(
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=activation.vehicle_request_id,
+        conversation_id=None,
+        message_id=None,
+        gate_type=AUTOPILOT_AUTHORIZATION_GATE_TYPE,
+        summary="Review and approve Autopilot outreach authorization for this vehicle request.",
+        metadata_json=scope,
+        status=GateStatus.PENDING,
+    )
+    db.add(gate)
+    await db.flush()
+    update_activation_authorization_snapshot(
+        activation,
+        gate=gate,
+        status=autopilot_authorization_status_for_gate(activation, gate),
+        scope=scope,
+    )
+    activation.reviewed_at = activation.reviewed_at or utc_now()
+    activation.reviewed_by_operator_id = activation.reviewed_by_operator_id or await operator_user_id_for_email(db, operator_email)
+    await record_audit_event(
+        db,
+        actor_type="operator",
+        actor_id=operator_email,
+        event_type="autopilot.authorization_requested",
+        entity_type="approval_gate",
+        entity_id=str(gate.id),
+        payload={
+            "buyer_id": activation.buyer_id,
+            "vehicle_request_id": activation.vehicle_request_id,
+            "activation_request_id": activation.id,
+            "approval_gate_id": gate.id,
+            "gate_type": enum_value(gate.gate_type),
+            "scope": scope,
+            "outreach_triggered": False,
+            "outbound_records_created": False,
+        },
+    )
+    await record_product_event(
+        db,
+        event_name="autopilot_authorization_requested",
+        actor_type="operator",
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=activation.vehicle_request_id,
+        entity_type="approval_gate",
+        entity_id=gate.id,
+        source="operator_autopilot_queue",
+        route=request.url.path,
+        properties={
+            "status": "pending_buyer_authorization",
+            "gate_status": enum_value(gate.status),
+            "gate_type": enum_value(gate.gate_type),
+            "allowed_channel_count": len(scope.get("allowed_channels_preview") or []),
+            "forbidden_side_effect_count": len(scope.get("forbidden_side_effects") or []),
+            "outreach_triggered": False,
             "outbound_records_created": False,
         },
     )
@@ -12194,6 +12617,50 @@ async def resolve_gate(
             "message_id": gate.message_id,
         },
     )
+    gate_metadata = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
+    if gate_metadata.get("kind") == AUTOPILOT_AUTHORIZATION_KIND:
+        activation_id = int(gate_metadata.get("activation_request_id") or 0)
+        activation = await db.get(AutopilotActivationRequest, activation_id) if activation_id else None
+        if activation is not None:
+            status = autopilot_authorization_status_for_gate(activation, gate)
+            update_activation_authorization_snapshot(activation, gate=gate, status=status, scope=gate_metadata)
+            event_suffix = "approved" if gate.status == GateStatus.APPROVED else "rejected"
+            await record_audit_event(
+                db,
+                actor_type="buyer" if buyer is not None else "operator",
+                actor_id=str(buyer.id) if buyer is not None else None,
+                event_type=f"autopilot.authorization_{event_suffix}",
+                entity_type="approval_gate",
+                entity_id=str(gate.id),
+                payload={
+                    "buyer_id": gate.buyer_id,
+                    "vehicle_request_id": gate.vehicle_request_id,
+                    "activation_request_id": activation.id,
+                    "approval_gate_id": gate.id,
+                    "gate_type": enum_value(gate.gate_type),
+                    "new_status": enum_value(gate.status),
+                    "outreach_triggered": False,
+                    "outbound_records_created": False,
+                },
+            )
+            await record_product_event(
+                db,
+                event_name=f"autopilot_authorization_{event_suffix}",
+                actor_type="buyer" if buyer is not None else "operator",
+                buyer_id=gate.buyer_id,
+                vehicle_request_id=gate.vehicle_request_id,
+                entity_type="approval_gate",
+                entity_id=gate.id,
+                source="approval_center",
+                route=request.url.path,
+                properties={
+                    "status": status,
+                    "gate_status": enum_value(gate.status),
+                    "gate_type": enum_value(gate.gate_type),
+                    "outreach_triggered": False,
+                    "outbound_records_created": False,
+                },
+            )
     await db.commit()
     return {"status": "success", "gate_id": gate.id, "new_status": gate.status.value}
 

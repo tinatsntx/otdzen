@@ -625,3 +625,40 @@ Requested acceptance:
 - Added `test_autopilot_kickoff_draft.py` for success, protection,
   policy-blocked, missing-context, idempotency, privacy-safe product event, and
   no outbound/channel record creation coverage.
+
+## ChatGPT Pro instruction 15
+
+Goal: implement Autopilot Outreach Authorization v1.
+
+Requested acceptance:
+
+- Let an operator request buyer authorization for a prepared Autopilot kickoff
+  draft packet.
+- Reuse `ApprovalGate` if possible, adding a gate type only if required.
+- Add protected operator endpoint
+  `POST /api/admin/autopilot-activations/{id}/request-buyer-authorization`.
+- Add buyer-scoped authorization status and decision endpoints.
+- Buyer request detail shows authorization status, draft/scope summary, and
+  approve/reject controls.
+- Operator Autopilot queue shows authorization status and gate id/status.
+- Add `autopilot_authorization_requested`,
+  `autopilot_authorization_approved`, and
+  `autopilot_authorization_rejected` ProductEvents plus matching
+  `autopilot.authorization_*` AuditEvents.
+- Do not send email, submit webforms, send SMS, place voice calls, start live
+  chat, run contact discovery, bootstrap conversations, create outbound
+  messages/channel records, add billing, or rework OIDC.
+
+## Codex implementation notes 15
+
+- Created branch `codex/autopilot-outreach-authorization` from merged `main`.
+- Reused existing `ApprovalGate` with `GateType.OUTBOUND_MESSAGE` and
+  `autopilot_outreach_authorization` metadata instead of adding a migration.
+- Added operator request, buyer status, and buyer approve/reject endpoints.
+- Authorization scope stores safe structured metadata and omits draft bodies,
+  raw documents, transcripts, tokens, phone numbers, and emails.
+- Added buyer request-detail authorization panel and operator queue
+  authorization status/action.
+- Added `test_autopilot_authorization.py` for operator protection, prepared
+  draft requirements, idempotency, buyer scoping, approval, rejection, generic
+  approval resolution, product/audit events, and no outbound side effects.
