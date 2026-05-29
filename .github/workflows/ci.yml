@@ -57,6 +57,12 @@ jobs:
       - name: Run closing audit golden evaluation
         run: python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json
 
+      - name: Run Autopilot no-op golden evaluation
+        run: python -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
+
+      - name: Run Autopilot API-chain no-op evaluation
+        run: python -m services.evaluation.autopilot_api_noop_simulation
+
   web:
     name: Web lint and build
     runs-on: ubuntu-latest

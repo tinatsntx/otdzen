@@ -2210,3 +2210,57 @@ Verification performed:
 - Safety scans over added diff only matched provider names, review text, and
   forbidden-side-effect strings; no outbound constructors, live send/submit
   calls, external provider clients, checkout, or payment paths were added.
+
+## ChatGPT Pro instruction 36
+
+ChatGPT Pro requested CI Autopilot Evaluation Gates v1 as the next single
+highest-value implementation step.
+
+Scope:
+
+- Add named CI gates for the Autopilot no-op golden evaluator and API-chain
+  no-op evaluator.
+- Keep quote/closing evaluations, full backend tests, and web lint/build.
+- Add matching root package scripts.
+- Do not change runtime or product behavior.
+
+## Codex implementation notes 36
+
+- Created branch `codex/autonomous-chatgpt-loop-ci-autopilot-eval-gates` from
+  deployed `main`.
+- Updated `.github/workflows/ci.yml` with named backend job steps:
+  - `Run Autopilot no-op golden evaluation`
+  - `Run Autopilot API-chain no-op evaluation`
+- Added root package scripts:
+  - `pnpm run eval:autopilot-noop`
+  - `pnpm run eval:autopilot-api-noop`
+- Added `tools/run-python.cjs` so root Python package scripts prefer the active
+  virtualenv or repo-local `.venv` before falling back to system Python.
+- Updated README CI documentation and Autopilot dev notes.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `417 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> `1 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `pnpm run eval:autopilot-noop` -> passed, 8/8 fixtures
+- `pnpm run eval:autopilot-api-noop` -> passed, 5/5 scenarios
+- `pnpm run eval:quotes` -> passed, 10/10 fixtures
+- `pnpm run eval:closing` -> passed, 15/15 fixtures
+- `pnpm test` -> `417 passed`
+- `node --check tools/run-python.cjs` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+
+Safety confirmations:
+
+- No runtime/product behavior changed; this pass adds CI gates, developer
+  scripts, and documentation only.
+- No live email, SMS, voice, webform, payment, deposit, checkout, provider, or
+  dealer-contact path was enabled.

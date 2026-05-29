@@ -931,6 +931,8 @@ CI currently includes:
 - `python -m pytest -q`
 - `python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`
 - `python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`
+- `python -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json`
+- `python -m services.evaluation.autopilot_api_noop_simulation`
 - `pnpm --dir apps/web lint`
 - `pnpm --dir apps/web build`
 
@@ -940,9 +942,14 @@ Root package scripts mirror the main local checks:
 pnpm test
 pnpm run eval:quotes
 pnpm run eval:closing
+pnpm run eval:autopilot-noop
+pnpm run eval:autopilot-api-noop
 pnpm run web:lint
 pnpm run web:build
 ```
+
+The Python-backed package scripts use `tools/run-python.cjs` so local runs prefer
+the active virtualenv or repo-local `.venv` before falling back to system Python.
 
 ## Tests
 
