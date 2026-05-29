@@ -2319,3 +2319,61 @@ Safety confirmations:
 - No live email, SMS, voice, webform, payment, deposit, checkout, provider,
   dealer-contact, used-car, loan marketplace, dealer CRM, or human-negotiator
   path was enabled.
+
+## ChatGPT Pro instruction 38
+
+ChatGPT Pro requested Live Provider Approval Evidence Records v1 as the next
+single implementation step.
+
+Scope:
+
+- Add durable operator-read/write evidence records for blocked live-provider
+  approval checklist items.
+- Let accepted evidence affect checklist scoring.
+- Keep provider status blocked: `sendgrid`, `private_email`, `webform`,
+  `twilio_sms`, and `voice` must remain unregistered/non-executable.
+- Keep `noop` unchanged.
+- Do not create outbound records or call external providers.
+
+## Codex implementation notes 38
+
+- Created branch
+  `codex/autonomous-chatgpt-loop-provider-evidence-records` from deployed
+  `main`.
+- Added durable `AutopilotExecutionProviderApprovalEvidence` storage with an
+  Alembic migration.
+- Added operator-only evidence read/write endpoints:
+  - `GET /api/admin/autopilot-execution-providers/approval-evidence`
+  - `POST /api/admin/autopilot-execution-providers/approval-evidence`
+- Extended approval checklist validation so accepted evidence can satisfy a
+  checklist item while provider registration remains blocked.
+- Added strict Pydantic schemas, TypeScript types, Next.js proxy allowlist
+  entries, and an operator console evidence form.
+- Updated README and vertical-slice dev notes.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall services\orchestrator\execution_provider_manifest.py services\api\main.py packages\schemas\core.py test_autopilot_execution_provider.py` -> passed
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_provider.py` -> `27 passed`
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `423 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> `1 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+
+Safety confirmations:
+
+- Evidence writes record evidence and audit metadata only.
+- Accepted evidence affects checklist scoring, but does not approve provider
+  registration or enable live outbound behavior.
+- `sendgrid`, `private_email`, `webform`, `twilio_sms`, and `voice` remain
+  blocked; `noop` remains the only registered execution provider.
+- No live email, SMS, voice, webform, payment, deposit, checkout, provider,
+  dealer-contact, used-car, loan marketplace, dealer CRM, or human-negotiator
+  path was enabled.

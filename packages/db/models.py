@@ -407,6 +407,21 @@ class AutopilotNoopExecutionItem(Base):
     created_at = Column(DateTime, default=utc_now, index=True)
 
 
+class AutopilotExecutionProviderApprovalEvidence(Base):
+    __tablename__ = "autopilot_execution_provider_approval_evidence"
+
+    id = Column(Integer, primary_key=True, index=True)
+    provider_name = Column(String, nullable=False, index=True)
+    checklist_key = Column(String, nullable=False, index=True)
+    status = Column(String, nullable=False, default="submitted", index=True)
+    note = Column(Text, nullable=True)
+    source_ref = Column(String, nullable=True)
+    reviewer = Column(String, nullable=False, index=True)
+    reviewer_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
 class AutopilotLaunchEligibilityRule(Base):
     __tablename__ = "autopilot_launch_eligibility_rules"
 
