@@ -132,6 +132,7 @@ The API routes are:
 - `GET /api/admin/autopilot-activations`
 - `GET /api/admin/autopilot-activations/:id`
 - `GET /api/admin/autopilot-activations/:id/evidence-pack`
+- `GET /api/admin/autopilot-activations/:id/execution-readiness`
 - `POST /api/admin/autopilot-activations/:id/prepare-kickoff-plan`
 - `POST /api/admin/autopilot-activations/:id/prepare-kickoff-draft`
 - `POST /api/admin/autopilot-activations/:id/request-buyer-authorization`
@@ -141,6 +142,7 @@ The API routes are:
 - `GET /api/admin/autopilot-outreach-runs`
 - `GET /api/admin/autopilot-outreach-runs/:id`
 - `GET /api/admin/autopilot-outreach-runs/:id/evidence-pack`
+- `GET /api/admin/autopilot-outreach-runs/:id/execution-readiness`
 - `POST /api/admin/autopilot-outreach-runs/:id/cancel`
 - `POST /api/admin/autopilot-outreach-runs/:id/expire`
 - `POST /api/admin/autopilot-outreach-runs/:id/revalidate`
@@ -206,6 +208,22 @@ remain buyer-authorized, readiness-passing, policy-allowed, channel-health
 available, and free of newer blocking approval gates. These controls do not add
 live outreach, sends, webform submits, SMS, calls, live chat, contact discovery,
 billing, or dealer CRM behavior.
+
+Operators can also refresh an execution-readiness review for either an
+activation or a specific staged run. The evaluator is computed on demand from
+existing records and returns `ready_for_future_execution_review` only when the
+activation exists, the vehicle request exists, initial readiness passed, a
+kickoff plan and policy-checked draft are present, static template metadata and
+the draft fingerprint match, buyer authorization is approved, final preflight
+passed with zero side effects, the staged run exists and is still staged/not
+expired, staged side-effect proof is zero, launch eligibility is eligible, and
+an evidence pack can be generated. Missing prerequisites return `not_ready`;
+policy, authorization, launch-eligibility, side-effect, or staged-run blocks
+return `blocked`; stale staged runs return `expired`; cancelled staged runs
+return `cancelled`. The check is read-only and does not create outbound channel
+records, billing records, external analytics events, conversations, messages,
+webform attempts, SMS state, masked numbers, voice attempts, contact discovery,
+webchat transcripts, or email delivery events.
 
 ### Autopilot pre-outreach safety boundary
 
