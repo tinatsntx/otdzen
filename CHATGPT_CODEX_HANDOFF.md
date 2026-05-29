@@ -2320,6 +2320,25 @@ Safety confirmations:
   dealer-contact, used-car, loan marketplace, dealer CRM, or human-negotiator
   path was enabled.
 
+## Codex implementation notes 39
+
+- Render API deploy for merged commit `69231df` failed during `alembic upgrade
+  head` because PostgreSQL rejected the 70-character
+  `ix_autopilot_execution_provider_approval_evidence_reviewer_operator_id`
+  identifier.
+- Created branch
+  `codex/autonomous-chatgpt-loop-provider-evidence-index-fix`.
+- Shortened the reviewer-operator evidence index to
+  `ix_autopilot_provider_evidence_reviewer_id` in both SQLAlchemy metadata and
+  the Alembic migration.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall packages\db\models.py packages\db\alembic\versions\d5a9c3e1f0b2_add_autopilot_execution_provider_approval_evidence.py` -> passed
+- Metadata index-length scan -> passed, no index names above 63 characters
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_provider.py` -> `27 passed`
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+
 ## ChatGPT Pro instruction 38
 
 ChatGPT Pro requested Live Provider Approval Evidence Records v1 as the next
