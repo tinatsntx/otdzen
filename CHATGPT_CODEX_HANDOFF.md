@@ -771,3 +771,66 @@ Requested acceptance:
   - Safety diff search found the staging diff creates only
     `AutopilotOutreachRun`, not Conversation/Message/channel-side-effect rows.
   - Local browser smoke: unauthenticated `http://127.0.0.1:3310/app/admin/autopilot` redirected to `/access?next=/app/admin/autopilot`.
+
+## ChatGPT Pro instruction 18
+
+Goal: implement Autopilot Outreach Run Lifecycle Controls v1.
+
+Requested acceptance:
+
+- Add operator-protected lifecycle endpoints for staged outreach runs:
+  `cancel`, `expire`, and `revalidate`.
+- Reuse the existing `AutopilotOutreachRun` lifecycle fields if present and add
+  no migration unless fields are missing.
+- Keep v1 statuses restricted to `staged`, `blocked`, `expired`, and
+  `cancelled`; do not add live execution states.
+- Cancel requires a reason and only applies to `staged` or `blocked` runs.
+- Expire only applies to `staged` or `blocked` runs.
+- Revalidate only applies to `staged` runs and must recheck buyer
+  authorization, readiness, policy, channel health, newer blocking approval
+  gates, and side-effect count deltas.
+- Record `AuditEvent` and `ProductEvent` rows for cancel, expire,
+  revalidation pass, and revalidation block.
+- Update `/app/admin/autopilot` with lifecycle controls, revalidation results,
+  blocked reasons, timestamps, cancel reason, and zero-delta side-effect proof.
+- Do not create conversations, messages, webforms, SMS bridge state, masked
+  numbers, voice attempts, contact discovery, webchat transcripts, email
+  delivery events, real sends, channel runtime behavior, billing, OIDC changes,
+  or quote-audit rebuilds.
+
+## Codex implementation notes 18
+
+- Created branch `codex/autopilot-outreach-lifecycle` from merged `main`.
+- Reused existing `AutopilotOutreachRun` fields; no migration was needed.
+- Added protected endpoints:
+  - `POST /api/admin/autopilot-outreach-runs/{id}/cancel`
+  - `POST /api/admin/autopilot-outreach-runs/{id}/expire`
+  - `POST /api/admin/autopilot-outreach-runs/{id}/revalidate`
+- Added lifecycle response/request schemas and proxy allowlist entries.
+- Revalidation keeps passing runs staged, moves blocked revalidations to
+  `blocked`, stores privacy-safe lifecycle snapshots, and repeats zero-delta
+  side-effect proof.
+- Updated the operator Autopilot UI with cancel, expire, and revalidate controls
+  plus timestamps, cancel reason, revalidation checks, blocked reasons, and
+  lifecycle side-effect deltas.
+- Added `test_autopilot_outreach_lifecycle.py` for cancel, expire, revalidate
+  pass, policy-blocked revalidation, newer pending approval-gate blocking,
+  operator protection, status guards, audit/product events, and no outbound
+  side effects.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m compileall services/api/main.py packages/schemas/core.py test_autopilot_outreach_lifecycle.py`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe seed_db.py`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_outreach_lifecycle.py` -> `6 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_outreach_staging.py` -> `4 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_final_preflight.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_product_analytics.py` -> `8 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `331 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - `.\.venv\Scripts\python.exe -m alembic heads` -> single head `7f2b4c6d8e90`
+  - Safety diff searches found no newly added channel-side-effect row creation
+    and no checkout/Stripe/billing-provider code in the diff.

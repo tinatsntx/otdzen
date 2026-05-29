@@ -139,6 +139,9 @@ The API routes are:
 - `POST /api/admin/autopilot-activations/:id/stage-outreach-run`
 - `GET /api/admin/autopilot-outreach-runs`
 - `GET /api/admin/autopilot-outreach-runs/:id`
+- `POST /api/admin/autopilot-outreach-runs/:id/cancel`
+- `POST /api/admin/autopilot-outreach-runs/:id/expire`
+- `POST /api/admin/autopilot-outreach-runs/:id/revalidate`
 
 Readiness checks vehicle identity, target OTD, walk-away OTD, finance mode,
 search area, quote or public-audit context, dealer or sourcing context, buyer
@@ -183,6 +186,17 @@ summary, and before/after side-effect counts. The only v1 run statuses are
 `staged`, `blocked`, `expired`, and `cancelled`; there is no live execution,
 send, contact, or runtime status. Staging is idempotent by activation and
 preflight report and remains operator-only.
+
+Operators can cancel, expire, or revalidate staged outreach runs. Lifecycle
+actions are still record-only: they recheck or update the staged
+`AutopilotOutreachRun`, record `AuditEvent`/`ProductEvent` evidence, and repeat
+zero-delta side-effect counts across conversations, messages, webforms, SMS
+bridge state, masked numbers, voice attempts, contact discovery, webchat
+transcripts, and email delivery events. Revalidation requires the staged run to
+remain buyer-authorized, readiness-passing, policy-allowed, channel-health
+available, and free of newer blocking approval gates. These controls do not add
+live outreach, sends, webform submits, SMS, calls, live chat, contact discovery,
+billing, or dealer CRM behavior.
 
 ## Launch pricing
 

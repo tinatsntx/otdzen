@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ClipboardList, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import { ClipboardList, Clock, Loader2, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import { getApiUrl } from "@/lib/api";
 import type {
@@ -9,6 +9,7 @@ import type {
   AutopilotActivationRecord,
   AutopilotKickoffDraftPacketRecord,
   AutopilotKickoffPlanRecord,
+  AutopilotOutreachRunLifecycleRecord,
   AutopilotOutreachRunRecord,
   AutopilotOutreachRunStageRecord,
   AutopilotPreflightReportRecord,
@@ -18,6 +19,19 @@ import type {
 type OperatorAutopilotQueueProps = {
   initialActivations: AutopilotActivationListItemRecord[];
 };
+
+type BusyState =
+  | "refresh"
+  | "detail"
+  | "plan"
+  | "draft"
+  | "authorization"
+  | "preflight"
+  | "stage"
+  | "cancelRun"
+  | "expireRun"
+  | "revalidateRun"
+  | null;
 
 const statusOptions = [
   { value: "", label: "All statuses" },
@@ -33,8 +47,9 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
   const [selectedId, setSelectedId] = useState(initialActivations[0]?.id ?? null);
   const [selectedDetail, setSelectedDetail] = useState<AutopilotActivationRecord | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
-  const [busy, setBusy] = useState<"refresh" | "detail" | "plan" | "draft" | "authorization" | "preflight" | "stage" | null>(null);
+  const [busy, setBusy] = useState<BusyState>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState("Operator cancelled staged run before live outreach review.");
 
   const selectedListItem = useMemo(
     () => activations.find((activation) => activation.id === selectedId) ?? null,
@@ -53,6 +68,8 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
     canRunFinalPreflight &&
     latestPreflightReport?.status === "passed" &&
     latestPreflightReport.forbidden_side_effects_confirmed === true;
+  const canManageOutreachRun = latestOutreachRun?.status === "staged" || latestOutreachRun?.status === "blocked";
+  const canRevalidateOutreachRun = latestOutreachRun?.status === "staged";
 
   async function refreshQueue(nextStatus = statusFilter) {
     setBusy("refresh");
@@ -185,6 +202,54 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
       setMessage("Outreach run staged for operator review only. No dealer contact, message, webform, SMS, call, chat, or contact discovery was performed.");
     } catch {
       setMessage("Outreach run could not be staged. Confirm buyer authorization and a passed final preflight first.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function updateOutreachRunLifecycle(action: "cancel" | "expire" | "revalidate") {
+    if (!latestOutreachRun) {
+      return;
+    }
+    const trimmedReason = cancelReason.trim();
+    if (action === "cancel" && trimmedReason.length < 3) {
+      setMessage("Add a short cancellation reason before cancelling the staged run.");
+      return;
+    }
+    const busyState: BusyState = action === "cancel" ? "cancelRun" : action === "expire" ? "expireRun" : "revalidateRun";
+    setBusy(busyState);
+    setMessage(null);
+    try {
+      const result = await fetchJson<AutopilotOutreachRunLifecycleRecord>(
+        `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/${action}`,
+        {
+          method: "POST",
+          body: action === "cancel" ? JSON.stringify({ cancel_reason: trimmedReason }) : undefined,
+        },
+      );
+      if (result.activation) {
+        setSelectedDetail(result.activation);
+      }
+      if (action === "revalidate") {
+        const status = String(result.result.status ?? "review");
+        setMessage(
+          status === "passed"
+            ? "Staged outreach run revalidated. Side-effect deltas remain zero; no live outreach was started."
+            : "Revalidation blocked this staged run for operator review. No live outreach was started.",
+        );
+      } else if (action === "cancel") {
+        setMessage("Staged outreach run cancelled. No dealer contact or outbound records were created.");
+      } else {
+        setMessage("Staged outreach run marked expired. No dealer contact or outbound records were created.");
+      }
+    } catch {
+      setMessage(
+        action === "revalidate"
+          ? "Staged outreach run could not be revalidated."
+          : action === "cancel"
+            ? "Staged outreach run could not be cancelled."
+            : "Staged outreach run could not be marked expired.",
+      );
     } finally {
       setBusy(null);
     }
@@ -349,7 +414,18 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
             <DraftPacketPanel packet={draftPacket} />
             <AuthorizationPanel authorization={authorization} draftPacket={draftPacket} />
             <PreflightReportPanel report={latestPreflightReport} />
-            <OutreachRunPanel run={latestOutreachRun} canStage={canStageOutreachRun} />
+            <OutreachRunPanel
+              run={latestOutreachRun}
+              canStage={canStageOutreachRun}
+              canManage={canManageOutreachRun}
+              canRevalidate={canRevalidateOutreachRun}
+              busy={busy}
+              cancelReason={cancelReason}
+              onCancelReasonChange={setCancelReason}
+              onCancel={() => updateOutreachRunLifecycle("cancel")}
+              onExpire={() => updateOutreachRunLifecycle("expire")}
+              onRevalidate={() => updateOutreachRunLifecycle("revalidate")}
+            />
           </div>
         ) : (
           <div className="mt-5 rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-6 text-sm text-[var(--brand-slate)]">
@@ -364,9 +440,25 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
 function OutreachRunPanel({
   run,
   canStage,
+  canManage,
+  canRevalidate,
+  busy,
+  cancelReason,
+  onCancelReasonChange,
+  onCancel,
+  onExpire,
+  onRevalidate,
 }: {
   run: AutopilotOutreachRunRecord | null;
   canStage: boolean;
+  canManage: boolean;
+  canRevalidate: boolean;
+  busy: BusyState;
+  cancelReason: string;
+  onCancelReasonChange: (value: string) => void;
+  onCancel: () => void;
+  onExpire: () => void;
+  onRevalidate: () => void;
 }) {
   if (!run) {
     return (
@@ -381,7 +473,14 @@ function OutreachRunPanel({
   const sideEffects = asRecord(run.side_effect_counts_json);
   const sideEffectDelta = asRecord(sideEffects.delta);
   const dealerPlan = asRecord(run.dealer_channel_plan_json);
+  const lastLifecycleAction = asRecord(dealerPlan.last_lifecycle_action);
+  const lastRevalidation = asRecord(dealerPlan.last_revalidation);
+  const revalidationChecks = asRecord(lastRevalidation.checks);
+  const revalidationBlockedReasons = asStringArray(lastRevalidation.blocked_reasons);
+  const lifecycleSideEffects = asRecord(lastRevalidation.side_effect_counts ?? lastLifecycleAction.side_effect_counts);
+  const lifecycleDelta = asRecord(lifecycleSideEffects.delta);
   const deltaEntries = Object.entries(sideEffectDelta);
+  const lifecycleDeltaEntries = Object.entries(lifecycleDelta);
 
   return (
     <div className="rounded-xl border border-[var(--border-soft)] bg-white p-4">
@@ -395,6 +494,11 @@ function OutreachRunPanel({
           {run.staged_at ? (
             <p className="mt-2 text-xs text-[var(--brand-slate)]">
               Staged <LocalTimestamp value={run.staged_at} />
+            </p>
+          ) : null}
+          {run.cancelled_at ? (
+            <p className="mt-2 text-xs text-[var(--brand-slate)]">
+              Cancelled <LocalTimestamp value={run.cancelled_at} />
             </p>
           ) : null}
         </div>
@@ -414,6 +518,111 @@ function OutreachRunPanel({
         <p className="mt-2 text-sm text-[var(--brand-slate)]">
           Expires <LocalTimestamp value={run.expires_at} />
         </p>
+      ) : null}
+      {run.cancel_reason ? (
+        <div className="mt-3 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-3 text-sm text-[var(--brand-slate)]">
+          <span className="font-semibold text-[var(--brand-navy)]">Cancel reason:</span> {run.cancel_reason}
+        </div>
+      ) : null}
+
+      <div className="mt-4 rounded-lg border border-cyan-200 bg-cyan-50 p-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+          <label className="min-w-0 flex-1 text-sm font-semibold text-cyan-950">
+            Cancel reason
+            <textarea
+              value={cancelReason}
+              onChange={(event) => onCancelReasonChange(event.target.value)}
+              disabled={!canManage || busy !== null}
+              rows={2}
+              className="mt-2 w-full rounded-lg border border-cyan-200 bg-white px-3 py-2 text-sm font-normal text-[var(--brand-navy)] outline-none focus:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-60"
+            />
+          </label>
+          <div className="grid gap-2 sm:grid-cols-3 lg:min-w-[28rem]">
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={!canManage || busy !== null || cancelReason.trim().length < 3}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-300 bg-white px-3 py-2 text-sm font-semibold text-rose-800 transition hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busy === "cancelRun" ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
+              Cancel staged run
+            </button>
+            <button
+              type="button"
+              onClick={onExpire}
+              disabled={!canManage || busy !== null}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-900 transition hover:border-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busy === "expireRun" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Clock className="h-4 w-4" />}
+              Mark expired
+            </button>
+            <button
+              type="button"
+              onClick={onRevalidate}
+              disabled={!canRevalidate || busy !== null}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-white px-3 py-2 text-sm font-semibold text-emerald-900 transition hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busy === "revalidateRun" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+              Revalidate staged run
+            </button>
+          </div>
+        </div>
+        <p className="mt-2 text-xs text-cyan-900">
+          These lifecycle controls update the staged record only. No live outreach, dealer contact, or outbound/channel
+          records are created.
+        </p>
+      </div>
+
+      {Object.keys(lastLifecycleAction).length > 0 ? (
+        <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <p className="text-sm font-semibold text-[var(--brand-navy)]">Latest lifecycle check</p>
+              <p className="mt-1 text-sm text-[var(--brand-slate)]">
+                {formatStatus(String(lastLifecycleAction.action ?? "lifecycle"))}:{" "}
+                {formatStatus(String(lastLifecycleAction.result_status ?? run.status))}
+              </p>
+            </div>
+            <span className={statusBadgeClassName(String(lastLifecycleAction.result_status ?? run.status))}>
+              {formatStatus(String(lastLifecycleAction.result_status ?? run.status))}
+            </span>
+          </div>
+          {Object.keys(lastRevalidation).length > 0 ? (
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              <div className="rounded-lg border border-[var(--border-soft)] bg-white p-3">
+                <p className="text-sm font-semibold text-[var(--brand-navy)]">Revalidation checks</p>
+                <div className="mt-2 space-y-1 text-sm text-[var(--brand-slate)]">
+                  {Object.entries(revalidationChecks).map(([name, value]) => (
+                    <div key={name} className="flex items-center justify-between gap-3">
+                      <span>{formatStatus(name)}</span>
+                      <span className={value === true ? "font-semibold text-emerald-700" : "font-semibold text-amber-700"}>
+                        {value === true ? "pass" : "review"}
+                      </span>
+                    </div>
+                  ))}
+                  {Object.keys(revalidationChecks).length === 0 ? <p>No revalidation checklist was stored.</p> : null}
+                </div>
+              </div>
+              <ListBlock
+                title="Blocked reasons"
+                items={revalidationBlockedReasons.length > 0 ? revalidationBlockedReasons : ["No blocking reasons recorded."]}
+              />
+            </div>
+          ) : null}
+          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+            Lifecycle side-effect proof:{" "}
+            {lifecycleSideEffects.all_zero === true ? "all tracked outbound deltas are zero" : "operator review required"}.
+            {lifecycleDeltaEntries.length > 0 ? (
+              <div className="mt-2 grid gap-1 sm:grid-cols-2">
+                {lifecycleDeltaEntries.map(([name, value]) => (
+                  <span key={name}>
+                    {formatStatus(name)}: {String(value)}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </div>
       ) : null}
 
       <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">

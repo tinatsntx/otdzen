@@ -693,6 +693,16 @@ class AutopilotOutreachRunStageOut(BaseModel):
     run: AutopilotOutreachRunOut
 
 
+class AutopilotOutreachRunCancelRequest(BaseModel):
+    cancel_reason: str = Field(min_length=3, max_length=500)
+
+
+class AutopilotOutreachRunLifecycleOut(BaseModel):
+    activation: AutopilotActivationRequestOut | None = None
+    run: AutopilotOutreachRunOut
+    result: Dict[str, Any] = Field(default_factory=dict)
+
+
 class FeeLineOut(BaseModel):
     type: FeeLineType
     label: str
