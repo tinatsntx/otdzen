@@ -1081,6 +1081,50 @@ class AutopilotExecutionProviderValidateRequest(BaseModel):
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
+class AutopilotPreLiveRunbookItemOut(BaseModel):
+    key: str
+    label: str
+    status: str
+    blocking: bool = False
+    summary: str
+    source_entity_type: str | None = None
+    source_entity_id: int | str | None = None
+    details: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AutopilotPreLiveRunbookSectionOut(BaseModel):
+    key: str
+    label: str
+    status: str
+    passed: bool = False
+    blocking: bool = True
+    summary: str
+    items: list[AutopilotPreLiveRunbookItemOut] = Field(default_factory=list)
+
+
+class AutopilotPreLiveRunbookOut(BaseModel):
+    generated_at: datetime
+    status: str
+    ready_for_go_review: bool = False
+    read_only: bool = True
+    non_executing: bool = True
+    activation_request_id: int | None = None
+    staged_run_id: int | None = None
+    vehicle_request_id: int | None = None
+    sections: list[AutopilotPreLiveRunbookSectionOut] = Field(default_factory=list)
+    blockers: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    recommended_next_action: str
+    live_outbound_enabled: bool = False
+    external_provider_enabled: bool = False
+    creates_outbound_records: bool = False
+    external_provider_called: bool = False
+    outbound_record_created: bool = False
+    outreach_triggered: bool = False
+    forbidden_side_effects_confirmed: bool = True
+    summary: Dict[str, Any] = Field(default_factory=dict)
+
+
 class AutopilotNoopExecutionItemOut(BaseModel):
     id: int
     report_id: int

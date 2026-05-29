@@ -23,6 +23,7 @@ import type {
   AutopilotOutreachRunLifecycleRecord,
   AutopilotOutreachRunRecord,
   AutopilotOutreachRunStageRecord,
+  AutopilotPreLiveRunbookRecord,
   AutopilotPreflightReportRecord,
   AutopilotPreflightRunRecord,
   AutopilotTargetEnvelopeSetRecord,
@@ -54,6 +55,7 @@ type BusyState =
   | "providerRegistry"
   | "providerValidation"
   | "finalReadiness"
+  | "preLiveRunbook"
   | "noopExecution"
   | "targetSet"
   | "targetReview"
@@ -103,6 +105,7 @@ export default function OperatorAutopilotQueue({
     sourceRef: "",
   });
   const [finalOutreachReadiness, setFinalOutreachReadiness] = useState<AutopilotFinalOutreachReadinessRecord | null>(null);
+  const [preLiveRunbook, setPreLiveRunbook] = useState<AutopilotPreLiveRunbookRecord | null>(null);
   const [noopExecutionReport, setNoopExecutionReport] = useState<AutopilotNoopExecutionReportRecord | null>(null);
   const [dealerTargetSet, setDealerTargetSet] = useState<AutopilotDealerTargetSetRecord | null>(null);
   const [targetEnvelopeSet, setTargetEnvelopeSet] = useState<AutopilotTargetEnvelopeSetRecord | null>(null);
@@ -153,6 +156,7 @@ export default function OperatorAutopilotQueue({
       setEvidencePack(null);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setPreLiveRunbook(null);
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -170,6 +174,7 @@ export default function OperatorAutopilotQueue({
     setEvidencePack(null);
     setExecutionReadiness(null);
     setFinalOutreachReadiness(null);
+    setPreLiveRunbook(null);
     setNoopExecutionReport(null);
     setDealerTargetSet(null);
     setTargetEnvelopeSet(null);
@@ -196,6 +201,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setPreLiveRunbook(null);
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -228,6 +234,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setPreLiveRunbook(null);
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -253,6 +260,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setPreLiveRunbook(null);
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -278,6 +286,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setPreLiveRunbook(null);
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -303,6 +312,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setPreLiveRunbook(null);
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -433,6 +443,7 @@ export default function OperatorAutopilotQueue({
         )}/validation`,
       );
       setProviderApprovalValidation(refreshed);
+      setPreLiveRunbook(null);
       setProviderEvidenceForm((current) => ({ ...current, note: "", sourceRef: "" }));
       setMessage("Provider evidence recorded. The provider remains blocked and no outbound action was performed.");
     } catch {
@@ -498,10 +509,34 @@ export default function OperatorAutopilotQueue({
         `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/final-outreach-readiness`,
       );
       setFinalOutreachReadiness(readiness);
+      setPreLiveRunbook(null);
       setNoopExecutionReport(null);
       setMessage("Final outreach readiness refreshed. No dealer contact or outbound records were created.");
     } catch {
       setMessage("Final outreach readiness could not be loaded.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function loadPreLiveRunbook() {
+    if (!selectedId && !latestOutreachRun) {
+      setMessage("Select an activation or staged run before loading the pre-live runbook.");
+      return;
+    }
+    setBusy("preLiveRunbook");
+    setMessage(null);
+    try {
+      const query = latestOutreachRun
+        ? `?outreach_run_id=${encodeURIComponent(String(latestOutreachRun.id))}`
+        : selectedId
+          ? `?activation_id=${encodeURIComponent(String(selectedId))}`
+          : "";
+      const runbook = await fetchJson<AutopilotPreLiveRunbookRecord>(`/api/admin/autopilot-pre-live-runbook${query}`);
+      setPreLiveRunbook(runbook);
+      setMessage("Pre-live runbook loaded for go/no-go review. This is read-only and did not create outbound records.");
+    } catch {
+      setMessage("Pre-live go/no-go runbook could not be loaded.");
     } finally {
       setBusy(null);
     }
@@ -519,6 +554,7 @@ export default function OperatorAutopilotQueue({
         `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/noop-execution`,
       );
       setNoopExecutionReport(report);
+      setPreLiveRunbook(null);
       setMessage("No-op rehearsal report loaded. It did not contact dealers or create outbound records.");
     } catch {
       setMessage("No no-op rehearsal report is available for this staged run yet.");
@@ -539,6 +575,7 @@ export default function OperatorAutopilotQueue({
         { method: "POST" },
       );
       setNoopExecutionReport(report);
+      setPreLiveRunbook(null);
       setMessage(
         report.status === "completed"
           ? "No-op execution rehearsal complete. No dealer contacted and no outbound records were created."
@@ -565,6 +602,7 @@ export default function OperatorAutopilotQueue({
       setDealerTargetSet(targetSet);
       setTargetEnvelopeSet(null);
       setFinalOutreachReadiness(null);
+      setPreLiveRunbook(null);
       setNoopExecutionReport(null);
       setMessage(
         targetSet.status === "ready"
@@ -592,6 +630,7 @@ export default function OperatorAutopilotQueue({
       setDealerTargetSet(targetSet);
       setTargetEnvelopeSet(null);
       setFinalOutreachReadiness(null);
+      setPreLiveRunbook(null);
       setNoopExecutionReport(null);
       setMessage("Buyer dealer target review requested. No dealer contact or outbound records were created.");
     } catch {
@@ -614,6 +653,7 @@ export default function OperatorAutopilotQueue({
       );
       setTargetEnvelopeSet(envelopeSet);
       setFinalOutreachReadiness(null);
+      setPreLiveRunbook(null);
       setNoopExecutionReport(null);
       setMessage(
         envelopeSet.status === "prepared"
@@ -640,6 +680,7 @@ export default function OperatorAutopilotQueue({
       );
       setTargetEnvelopeSet(envelopeSet);
       setFinalOutreachReadiness(null);
+      setPreLiveRunbook(null);
       setNoopExecutionReport(null);
       setMessage("Buyer message-preview review requested. No dealer contact or outbound records were created.");
     } catch {
@@ -674,6 +715,7 @@ export default function OperatorAutopilotQueue({
       }
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setPreLiveRunbook(null);
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -874,6 +916,15 @@ export default function OperatorAutopilotQueue({
           </button>
           <button
             type="button"
+            onClick={loadPreLiveRunbook}
+            disabled={(!selectedId && !latestOutreachRun) || busy === "preLiveRunbook"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-950 transition hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "preLiveRunbook" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardList className="h-4 w-4" />}
+            Pre-live runbook
+          </button>
+          <button
+            type="button"
             onClick={runNoopExecution}
             disabled={!canRunNoopExecution || busy === "noopExecution"}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-lime-300 bg-lime-50 px-4 py-3 text-sm font-semibold text-lime-950 transition hover:border-lime-500 disabled:cursor-not-allowed disabled:opacity-50"
@@ -956,6 +1007,7 @@ export default function OperatorAutopilotQueue({
               onSaveEvidence={saveProviderApprovalEvidence}
               onValidate={validateExecutionProvider}
             />
+            <PreLiveRunbookPanel runbook={preLiveRunbook} />
             <ExecutionReadinessPanel readiness={executionReadiness} />
             <FinalOutreachReadinessPanel readiness={finalOutreachReadiness} />
             <NoopExecutionReportPanel report={noopExecutionReport} finalReadiness={finalOutreachReadiness} />
@@ -1370,6 +1422,97 @@ function ExecutionProviderRegistryPanel({
           ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function PreLiveRunbookPanel({ runbook }: { runbook: AutopilotPreLiveRunbookRecord | null }) {
+  if (!runbook) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+        No pre-live go/no-go runbook is loaded yet. Load it after final readiness and the no-op rehearsal are available
+        to review provider, evidence, launch, approval, and no-outbound gates in one place.
+      </div>
+    );
+  }
+
+  const statusClassName =
+    runbook.ready_for_go_review && runbook.status === "go_review_ready"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+      : "border-amber-200 bg-amber-50 text-amber-700";
+  const blockingSections = runbook.sections.filter((section) => section.blocking).length;
+
+  return (
+    <div className="rounded-xl border border-rose-200 bg-rose-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-rose-950">Pre-live go/no-go runbook</p>
+          <div className="mt-1 space-y-1 text-sm leading-6 text-rose-900">
+            <p>Operator checklist only. Nothing is sent, submitted, called, signed, paid, or approved by this view.</p>
+            <p>It reads durable readiness, provider, evidence, launch, buyer approval, and no-outbound records.</p>
+          </div>
+          <p className="mt-2 text-xs text-rose-900">
+            Generated <LocalTimestamp value={runbook.generated_at} />
+          </p>
+        </div>
+        <span className={`inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize ${statusClassName}`}>
+          {runbook.ready_for_go_review ? "Go-review ready" : formatStatus(runbook.status)}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-4">
+        <Metric label="Read-only" value={runbook.read_only && runbook.non_executing ? "Yes" : "Review"} />
+        <Metric label="Blocking sections" value={String(blockingSections)} />
+        <Metric label="Live outbound" value={runbook.live_outbound_enabled ? "Review" : "Disabled"} />
+        <Metric label="Outbound records" value={runbook.outbound_record_created ? "Review" : "None"} />
+        <Metric label="Activation" value={runbook.activation_request_id ? `#${runbook.activation_request_id}` : "Not selected"} />
+        <Metric label="Staged run" value={runbook.staged_run_id ? `#${runbook.staged_run_id}` : "Not staged"} />
+        <Metric label="Provider call" value={runbook.external_provider_called ? "Review" : "None"} />
+        <Metric
+          label="Side effects"
+          value={runbook.forbidden_side_effects_confirmed && !runbook.outreach_triggered ? "Zero changes" : "Review required"}
+        />
+      </div>
+
+      <div className="mt-4 rounded-lg border border-white/70 bg-white p-3 text-sm leading-6 text-[var(--brand-slate)]">
+        <p className="font-semibold text-[var(--brand-navy)]">Recommended next action</p>
+        <p className="mt-1">{runbook.recommended_next_action}</p>
+      </div>
+
+      {runbook.blockers.length > 0 || runbook.warnings.length > 0 ? (
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <ListBlock title="Go/no-go blockers" items={runbook.blockers.length > 0 ? runbook.blockers : ["No blocking reasons recorded."]} />
+          <ListBlock title="Warnings" items={runbook.warnings.length > 0 ? runbook.warnings : ["No warnings recorded."]} />
+        </div>
+      ) : null}
+
+      <div className="mt-4 grid gap-3 xl:grid-cols-2">
+        {runbook.sections.map((section) => (
+          <div key={section.key} className="rounded-lg border border-white/70 bg-white p-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-[var(--brand-navy)]">{section.label}</p>
+                <p className="mt-1 text-xs leading-5 text-[var(--brand-slate)]">{section.summary}</p>
+              </div>
+              <span className={statusBadgeClassName(section.status)}>
+                {section.passed && section.status === "pass" ? "Pass" : formatStatus(section.status)}
+              </span>
+            </div>
+            <div className="mt-3 space-y-2">
+              {section.items.map((item) => (
+                <div key={`${section.key}-${item.key}`} className="rounded-md border border-slate-200 bg-[#f8fafc] p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="text-xs font-semibold text-[var(--brand-navy)]">{item.label}</p>
+                    <span className={statusBadgeClassName(item.status)}>{formatStatus(item.status)}</span>
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-[var(--brand-slate)]">{item.summary}</p>
+                  {item.blocking ? <p className="mt-2 text-xs font-semibold text-amber-700">Blocks go/no-go review.</p> : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -2823,9 +2966,16 @@ function statusBadgeClassName(status: string) {
     status === "approved" ||
     status === "staged" ||
     status === "prepared" ||
-    status === "ready_for_future_execution_review"
+    status === "ready_for_future_execution_review" ||
+    status === "pass" ||
+    status === "go_review_ready" ||
+    status === "noop_only" ||
+    status === "blocked_by_default"
   ) {
     return `${base} border-emerald-200 bg-emerald-50 text-emerald-700`;
+  }
+  if (status === "warning") {
+    return `${base} border-amber-200 bg-amber-50 text-amber-700`;
   }
   if (status === "ready_for_operator_review" || status === "requested") {
     return `${base} border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
