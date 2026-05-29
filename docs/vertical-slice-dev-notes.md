@@ -617,9 +617,18 @@ reference, and explicit `external_provider_called=false` and
 
 Operator endpoints:
 
+- `GET /api/admin/autopilot-execution-providers`
+- `POST /api/admin/autopilot-execution-providers/validate`
 - `POST /api/admin/autopilot-outreach-runs/{id}/noop-execution/run`
 - `GET /api/admin/autopilot-outreach-runs/{id}/noop-execution`
 - `GET /api/admin/autopilot-noop-execution-reports/{id}`
+
+The execution-provider registry endpoints are operator-only and validation-only.
+The console shows registered providers, required inputs, supported channels,
+forbidden side effects, and blocked validation results for live provider names.
+Only `noop` is registered. Probes for `sendgrid`, `webform`, `twilio_sms`,
+`voice`, or unknown providers return blocked results and explicitly record
+`external_provider_called=false` and `outbound_record_created=false`.
 
 Reports record `autopilot_noop_execution_completed` or
 `autopilot_noop_execution_blocked` product events and matching

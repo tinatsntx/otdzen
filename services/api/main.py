@@ -97,6 +97,9 @@ from packages.schemas.core import (
     AutopilotDealerTargetSetReviewOut,
     AutopilotDealerTargetSetOut,
     AutopilotExecutionReadinessOut,
+    AutopilotExecutionProviderRegistryOut,
+    AutopilotExecutionProviderResultOut,
+    AutopilotExecutionProviderValidateRequest,
     AutopilotEvidencePackOut,
     AutopilotFinalOutreachReadinessOut,
     AutopilotLaunchEligibilityDecisionOut,
@@ -352,6 +355,12 @@ from services.orchestrator.autopilot_noop_execution import (
     load_autopilot_noop_execution_items,
     noop_execution_event_payload,
     run_autopilot_noop_execution,
+)
+from services.orchestrator.execution_provider import (
+    EXECUTION_PROVIDER_CONTRACT_VERSION,
+    ExecutionProviderRequest,
+    execute_execution_provider,
+    list_execution_provider_capabilities,
 )
 from services.orchestrator.autopilot_envelopes import (
     AutopilotEnvelopeError,
@@ -14185,6 +14194,55 @@ async def get_admin_autopilot_outreach_run_final_outreach_readiness(
     if payload is None:
         raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
     return AutopilotFinalOutreachReadinessOut.model_validate(payload)
+
+
+@app.get(
+    "/api/admin/autopilot-execution-providers",
+    response_model=AutopilotExecutionProviderRegistryOut,
+)
+async def get_admin_autopilot_execution_providers(
+    request: Request,
+) -> AutopilotExecutionProviderRegistryOut:
+    require_operator(request)
+    providers = list_execution_provider_capabilities()
+    return AutopilotExecutionProviderRegistryOut.model_validate(
+        {
+            "contract_version": EXECUTION_PROVIDER_CONTRACT_VERSION,
+            "providers": providers,
+            "registered_provider_names": [str(provider.get("name")) for provider in providers],
+            "live_outbound_enabled": any(bool(provider.get("live_outbound_enabled")) for provider in providers),
+            "external_provider_enabled": any(bool(provider.get("external_provider_enabled")) for provider in providers),
+            "creates_outbound_records": any(bool(provider.get("creates_outbound_records")) for provider in providers),
+            "validation_only": True,
+        }
+    )
+
+
+@app.post(
+    "/api/admin/autopilot-execution-providers/validate",
+    response_model=AutopilotExecutionProviderResultOut,
+)
+async def validate_admin_autopilot_execution_provider(
+    payload: AutopilotExecutionProviderValidateRequest,
+    request: Request,
+) -> AutopilotExecutionProviderResultOut:
+    require_operator(request)
+    result = execute_execution_provider(
+        ExecutionProviderRequest(
+            provider_name=payload.provider_name,
+            target_envelope_id=payload.target_envelope_id,
+            channel=payload.channel,
+            template_id=payload.template_id,
+            template_version=payload.template_version,
+            draft_fingerprint=payload.draft_fingerprint,
+            policy_decision=payload.policy_decision,
+            launch_eligibility_status=payload.launch_eligibility_status,
+            dealer_id=payload.dealer_id,
+            dealer_name=payload.dealer_name,
+            metadata=payload.metadata,
+        )
+    )
+    return AutopilotExecutionProviderResultOut.model_validate(result.to_payload())
 
 
 @app.post(

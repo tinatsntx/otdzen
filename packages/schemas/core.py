@@ -925,6 +925,30 @@ class AutopilotExecutionProviderResultOut(BaseModel):
     audit_payload: Dict[str, Any] = Field(default_factory=dict)
 
 
+class AutopilotExecutionProviderRegistryOut(BaseModel):
+    contract_version: str
+    providers: list[AutopilotExecutionProviderCapabilitiesOut] = Field(default_factory=list)
+    registered_provider_names: list[str] = Field(default_factory=list)
+    live_outbound_enabled: bool = False
+    external_provider_enabled: bool = False
+    creates_outbound_records: bool = False
+    validation_only: bool = True
+
+
+class AutopilotExecutionProviderValidateRequest(BaseModel):
+    provider_name: str = Field(default="noop", min_length=1, max_length=64)
+    target_envelope_id: int | None = None
+    channel: str | None = Field(default=None, max_length=64)
+    template_id: str | None = Field(default=None, max_length=128)
+    template_version: str | None = Field(default=None, max_length=64)
+    draft_fingerprint: str | None = Field(default=None, max_length=128)
+    policy_decision: Dict[str, Any] = Field(default_factory=dict)
+    launch_eligibility_status: str | None = Field(default=None, max_length=64)
+    dealer_id: int | None = None
+    dealer_name: str | None = Field(default=None, max_length=255)
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
 class AutopilotNoopExecutionItemOut(BaseModel):
     id: int
     report_id: int

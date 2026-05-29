@@ -4,7 +4,11 @@ import { ShieldCheck } from "lucide-react";
 import OperatorAutopilotQueue from "@/components/OperatorAutopilotQueue";
 import { OPERATOR_ACCESS_PATH, OPERATOR_SESSION_COOKIE, getOperatorSession } from "@/lib/operator-auth";
 import { fetchApiJson } from "@/lib/server-api";
-import type { AutopilotActivationListItemRecord, AutopilotLaunchEligibilityRuleRecord } from "@/lib/types";
+import type {
+  AutopilotActivationListItemRecord,
+  AutopilotExecutionProviderRegistryRecord,
+  AutopilotLaunchEligibilityRuleRecord,
+} from "@/lib/types";
 import { SectionHeader, Surface } from "@otdzen/ui";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +31,24 @@ async function getLaunchEligibilityRules() {
   }
 }
 
+async function getExecutionProviders() {
+  const fallback: AutopilotExecutionProviderRegistryRecord = {
+    contract_version: "unknown",
+    providers: [],
+    registered_provider_names: [],
+    live_outbound_enabled: false,
+    external_provider_enabled: false,
+    creates_outbound_records: false,
+    validation_only: true,
+  };
+  try {
+    return (await fetchApiJson<AutopilotExecutionProviderRegistryRecord>("/api/admin/autopilot-execution-providers")) ?? fallback;
+  } catch (error) {
+    console.error("Failed to fetch Autopilot execution providers:", error);
+    return fallback;
+  }
+}
+
 export default async function OperatorAutopilotPage() {
   const cookieStore = await cookies();
   const operatorSession = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
@@ -35,9 +57,10 @@ export default async function OperatorAutopilotPage() {
     redirect(`${OPERATOR_ACCESS_PATH}?next=/app/admin/autopilot`);
   }
 
-  const [initialActivations, launchEligibilityRules] = await Promise.all([
+  const [initialActivations, launchEligibilityRules, executionProviders] = await Promise.all([
     getInitialActivations(),
     getLaunchEligibilityRules(),
+    getExecutionProviders(),
   ]);
 
   return (
@@ -55,7 +78,11 @@ export default async function OperatorAutopilotPage() {
         />
       </Surface>
 
-      <OperatorAutopilotQueue initialActivations={initialActivations} initialLaunchEligibilityRules={launchEligibilityRules} />
+      <OperatorAutopilotQueue
+        initialActivations={initialActivations}
+        initialLaunchEligibilityRules={launchEligibilityRules}
+        initialExecutionProviders={executionProviders}
+      />
     </div>
   );
 }
