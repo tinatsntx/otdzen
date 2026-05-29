@@ -316,6 +316,15 @@ send SMS, place calls, start live chat, start contact discovery, bootstrap
 conversations, create messages, create outbound channel records, bill, or call
 external analytics providers.
 
+Operators can also inspect the provider registry through
+`GET /api/admin/autopilot-execution-providers` and run validation-only probes
+with `POST /api/admin/autopilot-execution-providers/validate`. The operator
+console lists only the registered `noop` provider, its required inputs,
+supported channel, forbidden side effects, and no-live-provider capability
+flags. Validation probes for `sendgrid`, `webform`, `twilio_sms`, `voice`, or
+unknown providers return blocked results without external calls or outbound
+records.
+
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent, prepare a plan, prepare a policy-checked

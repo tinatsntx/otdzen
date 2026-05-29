@@ -126,6 +126,86 @@ def test_unknown_or_live_execution_provider_is_blocked(provider_name):
     assert payload["audit_payload"]["blocked_unknown_or_live_provider"] is True
 
 
+def test_execution_provider_registry_endpoint_is_operator_only(monkeypatch):
+    monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+    client = _client()
+
+    unauthenticated = client.get("/api/admin/autopilot-execution-providers")
+    buyer = client.get("/api/admin/autopilot-execution-providers", headers={"x-otdzen-internal-key": "topsecret"})
+    operator = client.get("/api/admin/autopilot-execution-providers", headers=_admin_headers())
+
+    assert unauthenticated.status_code == 403
+    assert buyer.status_code == 403
+    assert operator.status_code == 200, operator.text
+    payload = operator.json()
+    assert payload["contract_version"] == EXECUTION_PROVIDER_CONTRACT_VERSION
+    assert payload["registered_provider_names"] == [EXECUTION_PROVIDER_NOOP]
+    assert payload["validation_only"] is True
+    assert payload["live_outbound_enabled"] is False
+    assert payload["external_provider_enabled"] is False
+    assert payload["creates_outbound_records"] is False
+    assert payload["providers"][0]["name"] == EXECUTION_PROVIDER_NOOP
+
+
+def test_execution_provider_validate_endpoint_blocks_live_names_and_keeps_noop_simulated(monkeypatch):
+    monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+    client = _client()
+
+    noop = client.post(
+        "/api/admin/autopilot-execution-providers/validate",
+        headers=_admin_headers(),
+        json={
+            "provider_name": "noop",
+            "target_envelope_id": 101,
+            "channel": "email_draft_review",
+            "template_id": "otdzen.autopilot.itemized_quote_request",
+            "template_version": "v1",
+            "draft_fingerprint": "abc123def4567890",
+            "policy_decision": {"allowed": True},
+            "launch_eligibility_status": "eligible",
+        },
+    )
+
+    assert noop.status_code == 200, noop.text
+    noop_payload = noop.json()
+    assert noop_payload["provider_name"] == EXECUTION_PROVIDER_NOOP
+    assert noop_payload["status"] == EXECUTION_PROVIDER_STATUS_READY
+    assert noop_payload["allowed"] is True
+    assert noop_payload["external_provider_called"] is False
+    assert noop_payload["outbound_record_created"] is False
+
+    for provider_name in ["sendgrid", "webform", "twilio_sms", "voice", "unknown_provider"]:
+        blocked = client.post(
+            "/api/admin/autopilot-execution-providers/validate",
+            headers=_admin_headers(),
+            json={"provider_name": provider_name},
+        )
+        assert blocked.status_code == 200, blocked.text
+        payload = blocked.json()
+        assert payload["provider_name"] == provider_name
+        assert payload["adapter"] == EXECUTION_PROVIDER_BLOCKED
+        assert payload["status"] == EXECUTION_PROVIDER_STATUS_BLOCKED
+        assert payload["allowed"] is False
+        assert payload["provider_registered"] is False
+        assert payload["external_provider_called"] is False
+        assert payload["outbound_record_created"] is False
+
+
+def test_execution_provider_validate_endpoint_requires_operator(monkeypatch):
+    monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+    client = _client()
+
+    unauthenticated = client.post("/api/admin/autopilot-execution-providers/validate", json={"provider_name": "noop"})
+    buyer = client.post(
+        "/api/admin/autopilot-execution-providers/validate",
+        headers={"x-otdzen-internal-key": "topsecret"},
+        json={"provider_name": "noop"},
+    )
+
+    assert unauthenticated.status_code == 403
+    assert buyer.status_code == 403
+
+
 def test_noop_execution_report_embeds_provider_contract_metadata(monkeypatch):
     async def scenario(_session_factory):
         client = _client()

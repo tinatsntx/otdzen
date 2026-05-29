@@ -1914,3 +1914,61 @@ Known limitations:
   selection UI was added.
 - Future live outreach still requires separate policy-gated implementation,
   deployment review, and tests.
+
+## ChatGPT Pro instruction 31
+
+ChatGPT Pro requested Operator Execution Provider Registry Console v1 as the
+next single highest-value implementation step.
+
+Scope:
+
+- Add operator-only visibility into the execution-provider registry.
+- Add validation-only provider probes.
+- Keep `noop` as the only registered provider.
+- Show capabilities, required inputs, supported channels, forbidden side
+  effects, blocked reasons, and no-outbound proof in the operator Autopilot
+  queue.
+- Keep live providers blocked with no external calls or outbound records.
+
+## Codex implementation notes 31
+
+- Created branch `codex/autonomous-chatgpt-loop-provider-console` from merged
+  `main`.
+- Added protected API endpoints:
+  - `GET /api/admin/autopilot-execution-providers`
+  - `POST /api/admin/autopilot-execution-providers/validate`
+- Added strict Pydantic request/response DTOs for provider registry and
+  validation.
+- Added Next proxy allowlist entries for the new admin endpoints.
+- Added TypeScript provider registry/result types.
+- Added an operator registry panel to `OperatorAutopilotQueue` showing the
+  noop-only registry, capability flags, required inputs, forbidden side
+  effects, and validation probes for blocked provider names.
+- Added endpoint tests proving operator-only access, noop simulation, and
+  blocked `sendgrid`, `webform`, `twilio_sms`, `voice`, and unknown providers.
+- Updated README and `docs/vertical-slice-dev-notes.md`.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall services\orchestrator\execution_provider.py services\api\main.py packages\schemas\core.py test_autopilot_execution_provider.py`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_provider.py` -> `13 passed`
+- `pnpm --dir apps/web exec tsc --noEmit --pretty false` -> passed
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `399 passed`
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+- Required `rg` safety scans confirmed new provider-console code registers only
+  `noop`, exposes validation-only endpoints, blocks live provider names, creates
+  no forbidden channel constructors, and documents no external calls/outbound
+  records.
+
+Known limitations:
+
+- The console is visibility and validation only.
+- No live provider can be selected or enabled.
+- Future live outreach still requires a separate policy-gated implementation,
+  deployment review, and tests.

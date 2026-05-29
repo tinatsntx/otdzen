@@ -10,6 +10,8 @@ import type {
   AutopilotDealerTargetSetRecord,
   AutopilotEvidencePackRecord,
   AutopilotExecutionReadinessRecord,
+  AutopilotExecutionProviderRegistryRecord,
+  AutopilotExecutionProviderResultRecord,
   AutopilotFinalOutreachReadinessRecord,
   AutopilotKickoffDraftPacketRecord,
   AutopilotLaunchEligibilityRuleRecord,
@@ -26,6 +28,7 @@ import type {
 type OperatorAutopilotQueueProps = {
   initialActivations: AutopilotActivationListItemRecord[];
   initialLaunchEligibilityRules: AutopilotLaunchEligibilityRuleRecord[];
+  initialExecutionProviders: AutopilotExecutionProviderRegistryRecord;
 };
 
 type BusyState =
@@ -41,6 +44,8 @@ type BusyState =
   | "expireRun"
   | "revalidateRun"
   | "executionReadiness"
+  | "providerRegistry"
+  | "providerValidation"
   | "finalReadiness"
   | "noopExecution"
   | "targetSet"
@@ -58,7 +63,11 @@ const statusOptions = [
   { value: "cancelled", label: "Cancelled" },
 ];
 
-export default function OperatorAutopilotQueue({ initialActivations, initialLaunchEligibilityRules }: OperatorAutopilotQueueProps) {
+export default function OperatorAutopilotQueue({
+  initialActivations,
+  initialLaunchEligibilityRules,
+  initialExecutionProviders,
+}: OperatorAutopilotQueueProps) {
   const [activations, setActivations] = useState(initialActivations);
   const [selectedId, setSelectedId] = useState(initialActivations[0]?.id ?? null);
   const [selectedDetail, setSelectedDetail] = useState<AutopilotActivationRecord | null>(null);
@@ -67,6 +76,8 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
   const [message, setMessage] = useState<string | null>(null);
   const [evidencePack, setEvidencePack] = useState<AutopilotEvidencePackRecord | null>(null);
   const [executionReadiness, setExecutionReadiness] = useState<AutopilotExecutionReadinessRecord | null>(null);
+  const [executionProviders, setExecutionProviders] = useState(initialExecutionProviders);
+  const [providerValidationResult, setProviderValidationResult] = useState<AutopilotExecutionProviderResultRecord | null>(null);
   const [finalOutreachReadiness, setFinalOutreachReadiness] = useState<AutopilotFinalOutreachReadinessRecord | null>(null);
   const [noopExecutionReport, setNoopExecutionReport] = useState<AutopilotNoopExecutionReportRecord | null>(null);
   const [dealerTargetSet, setDealerTargetSet] = useState<AutopilotDealerTargetSetRecord | null>(null);
@@ -311,6 +322,64 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setMessage("Execution readiness refreshed for review only. No outbound action was performed.");
     } catch {
       setMessage("Execution readiness could not be loaded.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function loadExecutionProviders() {
+    setBusy("providerRegistry");
+    setMessage(null);
+    try {
+      const registry = await fetchJson<AutopilotExecutionProviderRegistryRecord>("/api/admin/autopilot-execution-providers");
+      setExecutionProviders(registry);
+      setMessage("Execution provider registry refreshed. This is visibility only; no outbound action was performed.");
+    } catch {
+      setMessage("Execution provider registry could not be loaded.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function validateExecutionProvider(providerName: string) {
+    setBusy("providerValidation");
+    setMessage(null);
+    const isNoop = providerName === "noop";
+    try {
+      const result = await fetchJson<AutopilotExecutionProviderResultRecord>(
+        "/api/admin/autopilot-execution-providers/validate",
+        {
+          method: "POST",
+          body: JSON.stringify(
+            isNoop
+              ? {
+                  provider_name: "noop",
+                  target_envelope_id: 0,
+                  channel: "email_draft_review",
+                  template_id: "operator.provider_console.validation",
+                  template_version: "v1",
+                  draft_fingerprint: "provider-console-sample",
+                  policy_decision: { allowed: true, reason: "operator console validation sample" },
+                  launch_eligibility_status: "eligible",
+                  dealer_name: "Provider console sample",
+                }
+              : {
+                  provider_name: providerName,
+                  channel: "email_draft_review",
+                  policy_decision: { allowed: true, reason: "operator console validation sample" },
+                  launch_eligibility_status: "eligible",
+                },
+          ),
+        },
+      );
+      setProviderValidationResult(result);
+      setMessage(
+        result.allowed
+          ? "Provider validation returned simulated readiness only. No external provider was called."
+          : "Provider validation blocked this provider. No external provider was called.",
+      );
+    } catch {
+      setMessage("Execution provider validation could not be completed.");
     } finally {
       setBusy(null);
     }
@@ -772,6 +841,13 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         {selectedId ? (
           <div className="mt-5 space-y-4">
             <SummaryGrid detail={detail} fallback={selectedListItem} />
+            <ExecutionProviderRegistryPanel
+              registry={executionProviders}
+              validationResult={providerValidationResult}
+              busy={busy}
+              onRefresh={loadExecutionProviders}
+              onValidate={validateExecutionProvider}
+            />
             <ExecutionReadinessPanel readiness={executionReadiness} />
             <FinalOutreachReadinessPanel readiness={finalOutreachReadiness} />
             <NoopExecutionReportPanel report={noopExecutionReport} finalReadiness={finalOutreachReadiness} />
@@ -804,6 +880,162 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         )}
       </div>
     </section>
+  );
+}
+
+function ExecutionProviderRegistryPanel({
+  registry,
+  validationResult,
+  busy,
+  onRefresh,
+  onValidate,
+}: {
+  registry: AutopilotExecutionProviderRegistryRecord;
+  validationResult: AutopilotExecutionProviderResultRecord | null;
+  busy: BusyState;
+  onRefresh: () => void;
+  onValidate: (providerName: string) => void;
+}) {
+  const blockedProbeProviders = ["sendgrid", "webform", "twilio_sms", "voice", "unknown_provider"];
+  const registryStatus =
+    registry.live_outbound_enabled || registry.external_provider_enabled || registry.creates_outbound_records
+      ? "review_required"
+      : "noop_only";
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <p className="font-semibold text-[var(--brand-navy)]">Execution provider registry</p>
+          <div className="mt-1 space-y-1 text-sm leading-6 text-[var(--brand-slate)]">
+            <p>Operator visibility only. This registry does not launch outreach.</p>
+            <p>No provider validation sends email, submits webforms, texts, calls, starts chat, or creates outbound records.</p>
+          </div>
+          <p className="mt-2 text-xs text-[var(--brand-slate)]">Contract {registry.contract_version}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={busy === "providerRegistry"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "providerRegistry" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            Refresh registry
+          </button>
+          <button
+            type="button"
+            onClick={() => onValidate("noop")}
+            disabled={busy === "providerValidation"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "providerValidation" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Validate noop
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-4">
+        <Metric label="Registry status" value={formatStatus(registryStatus)} />
+        <Metric label="Registered" value={registry.registered_provider_names.join(", ") || "None"} />
+        <Metric label="Live providers" value={registry.live_outbound_enabled ? "Review required" : "None"} />
+        <Metric label="Outbound records" value={registry.creates_outbound_records ? "Review required" : "None"} />
+      </div>
+
+      <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <table className="min-w-full divide-y divide-[var(--border-soft)] text-sm">
+          <thead className="bg-[#f8fafc] text-left text-xs uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            <tr>
+              <th className="px-3 py-2">Provider</th>
+              <th className="px-3 py-2">Capabilities</th>
+              <th className="px-3 py-2">Required inputs</th>
+              <th className="px-3 py-2">Forbidden side effects</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-soft)]">
+            {registry.providers.map((provider) => (
+              <tr key={provider.name}>
+                <td className="px-3 py-3">
+                  <p className="font-semibold text-[var(--brand-navy)]">{provider.name}</p>
+                  <p className="text-xs text-[var(--brand-slate)]">{formatStatus(provider.adapter_kind)}</p>
+                  <p className="mt-1 text-xs text-[var(--brand-slate)]">
+                    {provider.registered && provider.enabled ? "Registered" : "Not enabled"}
+                  </p>
+                </td>
+                <td className="px-3 py-3 text-xs leading-5 text-[var(--brand-slate)]">
+                  <p>Channels: {provider.supported_channels.map(formatStatus).join(", ") || "None"}</p>
+                  <p>Live outbound: {provider.live_outbound_enabled ? "review required" : "no"}</p>
+                  <p>External provider: {provider.external_provider_enabled ? "review required" : "no"}</p>
+                  <p>Creates records: {provider.creates_outbound_records ? "review required" : "no"}</p>
+                </td>
+                <td className="px-3 py-3 text-xs leading-5 text-[var(--brand-slate)]">
+                  {provider.required_inputs.map((input) => (
+                    <p key={input}>{formatStatus(input)}</p>
+                  ))}
+                </td>
+                <td className="px-3 py-3 text-xs leading-5 text-[var(--brand-slate)]">
+                  <p>{provider.forbidden_side_effects.slice(0, 7).map(formatStatus).join(", ")}</p>
+                  {provider.forbidden_side_effects.length > 7 ? (
+                    <p className="mt-1">+{provider.forbidden_side_effects.length - 7} more blocked surfaces</p>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+            {registry.providers.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="px-3 py-5 text-center text-[var(--brand-slate)]">
+                  No execution providers were returned. Treat the registry as blocked until configuration is reviewed.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-4 rounded-lg border border-slate-200 bg-white p-3">
+        <p className="text-sm font-semibold text-[var(--brand-navy)]">Blocked-provider probes</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {blockedProbeProviders.map((providerName) => (
+            <button
+              key={providerName}
+              type="button"
+              onClick={() => onValidate(providerName)}
+              disabled={busy === "providerValidation"}
+              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-[#f8fafc] px-3 py-2 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {formatStatus(providerName)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {validationResult ? (
+        <div className="mt-4 rounded-lg border border-slate-200 bg-white p-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <p className="text-sm font-semibold text-[var(--brand-navy)]">
+                Validation result: {formatStatus(validationResult.provider_name)}
+              </p>
+              <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">{validationResult.reason}</p>
+            </div>
+            <span className={statusBadgeClassName(validationResult.status)}>
+              {validationResult.allowed ? "Simulated ready" : formatStatus(validationResult.status)}
+            </span>
+          </div>
+          <div className="mt-3 grid gap-3 md:grid-cols-4">
+            <Metric label="Registered" value={validationResult.provider_registered ? "Yes" : "No"} />
+            <Metric label="External called" value={validationResult.external_provider_called ? "Review" : "No"} />
+            <Metric label="Outbound record" value={validationResult.outbound_record_created ? "Review" : "No"} />
+            <Metric label="Live enabled" value={validationResult.live_outbound_enabled ? "Review" : "No"} />
+          </div>
+          {validationResult.required_inputs_missing.length > 0 ? (
+            <div className="mt-3">
+              <ListBlock title="Missing context" items={validationResult.required_inputs_missing.map(formatStatus)} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

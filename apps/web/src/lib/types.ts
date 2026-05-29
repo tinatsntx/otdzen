@@ -822,6 +822,57 @@ export interface AutopilotFinalOutreachReadinessRecord {
   summary: Record<string, unknown>;
 }
 
+export interface AutopilotExecutionProviderCapabilitiesRecord {
+  name: string;
+  contract_version: string;
+  adapter_kind: string;
+  registered: boolean;
+  enabled: boolean;
+  supported_channels: string[];
+  required_inputs: string[];
+  forbidden_side_effects: string[];
+  live_outbound_enabled: boolean;
+  external_provider_enabled: boolean;
+  creates_outbound_records: boolean;
+  disclosure: string | null;
+}
+
+export interface AutopilotExecutionProviderRegistryRecord {
+  contract_version: string;
+  providers: AutopilotExecutionProviderCapabilitiesRecord[];
+  registered_provider_names: string[];
+  live_outbound_enabled: boolean;
+  external_provider_enabled: boolean;
+  creates_outbound_records: boolean;
+  validation_only: boolean;
+}
+
+export interface AutopilotExecutionProviderResultRecord {
+  provider_name: string;
+  provider_contract_version: string;
+  adapter: string;
+  status: string;
+  allowed: boolean;
+  reason: string;
+  capabilities: AutopilotExecutionProviderCapabilitiesRecord;
+  provider_registered: boolean;
+  provider_enabled: boolean;
+  live_outbound_enabled: boolean;
+  external_provider_enabled: boolean;
+  creates_outbound_records: boolean;
+  supported_channels: string[];
+  required_inputs: string[];
+  required_inputs_missing: string[];
+  forbidden_side_effects: string[];
+  would_prepare_channel: string | null;
+  would_reference_template_id: string | null;
+  would_reference_fingerprint: string | null;
+  external_provider_called: boolean;
+  outbound_record_created: boolean;
+  forbidden_side_effects_confirmed: boolean;
+  audit_payload: Record<string, unknown>;
+}
+
 export interface AutopilotNoopExecutionItemRecord {
   id: number;
   report_id: number;
