@@ -1510,3 +1510,23 @@ approval, but Codex should not proceed without your direction.
 
 Please review and give Codex the next single implementation step.
 ```
+
+## ChatGPT Pro coordination blocked audit
+
+- 2026-05-29 follow-up attempt:
+  - Re-verified `main` at `80760bec87d23dd6c34e829c71d2433bde69f2cc`.
+  - Re-verified latest GitHub CI run `26626093740` succeeded.
+  - Re-verified working tree had no tracked changes and only unrelated
+    untracked `.codex-local/`, `AGENTS.md`, and `output/`.
+  - Re-ran Chrome extension discovery for the specified ChatGPT conversation.
+  - The target tab was still visible in Chrome.
+  - Opening the same conversation URL in a fresh controlled Chrome tab timed
+    out at the browser-control call level.
+  - This repeats the same page-control blocker seen in the prior two
+    coordination attempts: the tab can be discovered, but ChatGPT page
+    read/click/screenshot/keyboard/navigation actions do not complete.
+- Stop-condition assessment:
+  - There is no locally available next ChatGPT Pro instruction after the
+    shipped target-envelope step.
+  - Codex should not invent the next product direction without ChatGPT Pro.
+  - The paste-ready implementation report remains above for manual delivery.
