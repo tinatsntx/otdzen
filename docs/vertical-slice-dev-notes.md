@@ -630,6 +630,16 @@ Only `noop` is registered. Probes for `sendgrid`, `webform`, `twilio_sms`,
 `voice`, or unknown providers return blocked results and explicitly record
 `external_provider_called=false` and `outbound_record_created=false`.
 
+`services/orchestrator/execution_provider_manifest.py` is the registration
+guardrail for execution providers. It declares `noop` as the only approved
+provider and explicitly marks `sendgrid`, `private_email`, `webform`,
+`twilio_sms`, and `voice` as blocked pending review. `get_execution_provider`
+and `list_execution_provider_capabilities` consult this manifest, so adding a
+live provider object to the registry is not enough to make it executable or
+visible as registered. Tests validate the manifest, prove the current registry
+passes with only `noop`, and prove an accidentally registered live provider
+stays blocked without external calls or outbound records.
+
 Reports record `autopilot_noop_execution_completed` or
 `autopilot_noop_execution_blocked` product events and matching
 `autopilot.noop_execution_completed` or `autopilot.noop_execution_blocked`

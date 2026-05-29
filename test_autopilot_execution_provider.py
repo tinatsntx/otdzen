@@ -11,9 +11,21 @@ from services.orchestrator.execution_provider import (
     EXECUTION_PROVIDER_STATUS_BLOCKED,
     EXECUTION_PROVIDER_STATUS_MISSING_CONTEXT,
     EXECUTION_PROVIDER_STATUS_READY,
+    ExecutionProviderCapabilities,
     ExecutionProviderRequest,
+    NoopExecutionProvider,
     execute_execution_provider,
     list_execution_provider_capabilities,
+    validate_execution_provider_registry,
+)
+from services.orchestrator import execution_provider as execution_provider_module
+from services.orchestrator.execution_provider_manifest import (
+    EXECUTION_PROVIDER_APPROVAL_APPROVED,
+    EXECUTION_PROVIDER_APPROVAL_BLOCKED,
+    EXECUTION_PROVIDER_MANIFEST_VERSION,
+    get_execution_provider_manifest_entry,
+    list_execution_provider_manifest_entries,
+    validate_registered_execution_providers,
 )
 from test_autopilot_activation_queue import _admin_headers, _client, _run_with_db, _seed_ready_context
 from test_autopilot_final_outreach_readiness import _prepare_final_ready_context
@@ -60,6 +72,32 @@ def test_execution_provider_registry_exposes_only_noop_capabilities():
     assert "Message" in noop["forbidden_side_effects"]
     assert "EmailDeliveryEvent" in noop["forbidden_side_effects"]
     assert "payment_authorization" in noop["forbidden_side_effects"]
+
+
+def test_execution_provider_manifest_approves_only_noop_for_registration():
+    entries = {entry["name"]: entry for entry in list_execution_provider_manifest_entries()}
+
+    assert entries[EXECUTION_PROVIDER_NOOP]["approval_status"] == EXECUTION_PROVIDER_APPROVAL_APPROVED
+    assert entries[EXECUTION_PROVIDER_NOOP]["registration_approved"] is True
+    assert entries[EXECUTION_PROVIDER_NOOP]["approved_channels"] == ["email_draft_review"]
+    for provider_name in ["sendgrid", "private_email", "webform", "twilio_sms", "voice"]:
+        assert entries[provider_name]["approval_status"] == EXECUTION_PROVIDER_APPROVAL_BLOCKED
+        assert entries[provider_name]["registration_approved"] is False
+        assert entries[provider_name]["approved_channels"] == []
+
+    assert get_execution_provider_manifest_entry("noop").registration_approved is True
+    assert get_execution_provider_manifest_entry("unknown_provider") is None
+
+
+def test_registered_execution_provider_manifest_validation_passes_for_noop_only():
+    validation = validate_execution_provider_registry()
+
+    assert validation["passed"] is True
+    assert validation["manifest_version"] == EXECUTION_PROVIDER_MANIFEST_VERSION
+    assert validation["registered_provider_names"] == [EXECUTION_PROVIDER_NOOP]
+    assert validation["approved_registered_provider_names"] == [EXECUTION_PROVIDER_NOOP]
+    assert validation["blocked_registered_provider_names"] == []
+    assert validation["failures"] == []
 
 
 def test_noop_provider_returns_strict_simulated_result_without_side_effects():
@@ -124,6 +162,64 @@ def test_unknown_or_live_execution_provider_is_blocked(provider_name):
     assert payload["outbound_record_created"] is False
     assert payload["forbidden_side_effects_confirmed"] is True
     assert payload["audit_payload"]["blocked_unknown_or_live_provider"] is True
+
+
+def test_manifest_blocks_accidentally_registered_live_provider(monkeypatch):
+    class AccidentalSendgridProvider:
+        capabilities = ExecutionProviderCapabilities(
+            name="sendgrid",
+            adapter_kind="live_email_provider",
+            registered=True,
+            enabled=True,
+            supported_channels=("email",),
+            live_outbound_enabled=True,
+            external_provider_enabled=True,
+            creates_outbound_records=True,
+        )
+
+        def execute(self, _request):  # pragma: no cover - the guardrail must keep this unreachable.
+            raise AssertionError("Unapproved live provider should never execute")
+
+    monkeypatch.setitem(
+        execution_provider_module.REGISTERED_EXECUTION_PROVIDERS,
+        "sendgrid",
+        AccidentalSendgridProvider(),
+    )
+
+    validation = validate_registered_execution_providers(execution_provider_module.REGISTERED_EXECUTION_PROVIDERS)
+    assert validation.passed is False
+    assert "sendgrid" in validation.blocked_registered_provider_names
+    assert any("blocked_pending_review" in failure for failure in validation.failures)
+
+    capabilities = list_execution_provider_capabilities()
+    assert [provider["name"] for provider in capabilities] == [EXECUTION_PROVIDER_NOOP]
+
+    payload = execute_execution_provider(_valid_request(provider_name="sendgrid")).to_payload()
+    assert payload["adapter"] == EXECUTION_PROVIDER_BLOCKED
+    assert payload["status"] == EXECUTION_PROVIDER_STATUS_BLOCKED
+    assert payload["external_provider_called"] is False
+    assert payload["outbound_record_created"] is False
+
+
+def test_manifest_blocks_noop_if_capabilities_drift():
+    class DriftedNoopProvider(NoopExecutionProvider):
+        capabilities = ExecutionProviderCapabilities(
+            name=EXECUTION_PROVIDER_NOOP,
+            adapter_kind="noop_rehearsal",
+            registered=True,
+            enabled=True,
+            supported_channels=("email_draft_review", "email"),
+            live_outbound_enabled=False,
+            external_provider_enabled=False,
+            creates_outbound_records=False,
+        )
+
+    registry = {EXECUTION_PROVIDER_NOOP: DriftedNoopProvider()}
+    validation = validate_registered_execution_providers(registry)
+
+    assert validation.passed is False
+    assert validation.blocked_registered_provider_names == (EXECUTION_PROVIDER_NOOP,)
+    assert any("unapproved channels" in failure for failure in validation.failures)
 
 
 def test_execution_provider_registry_endpoint_is_operator_only(monkeypatch):

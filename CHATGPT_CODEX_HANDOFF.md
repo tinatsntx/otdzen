@@ -2107,3 +2107,53 @@ Verification performed:
   instantiate forbidden outbound/channel models, call external providers, send
   email, submit webforms, send SMS, place voice calls, create checkout/payment
   paths, or create outbound records.
+
+## ChatGPT Pro instruction 34
+
+ChatGPT Pro requested Autopilot Live Provider Registration Guardrail v1 as the
+next single highest-value implementation step.
+
+Scope:
+
+- Add an explicit execution-provider approval manifest.
+- Keep only `noop` approved for registration.
+- Make live provider names such as `sendgrid`, `webform`, `twilio_sms`, and
+  `voice` blocked unless separately reviewed and approved.
+- Add CI-enforced tests and docs.
+- Do not add live execution, real provider adapters, outbound records, external
+  provider calls, production dealer email delivery, webform submission, SMS,
+  voice, live chat, contact discovery execution, billing, checkout, or payments.
+
+## Codex implementation notes 34
+
+- Created branch `codex/autonomous-chatgpt-loop-provider-manifest-guardrail`
+  from merged `main`.
+- Added `services/orchestrator/execution_provider_manifest.py` with a manifest
+  version, approval entries, registration validation, and payload helpers.
+- Marked only `noop` as approved; explicitly blocked `sendgrid`,
+  `private_email`, `webform`, `twilio_sms`, and `voice`.
+- Updated runtime provider lookup/listing to consult the manifest so accidental
+  non-approved registrations remain blocked and hidden from the registered
+  provider list.
+- Extended provider tests to validate the manifest, current registry, accidental
+  live-provider registration blocking, and noop capability drift blocking.
+- Updated README and `docs/vertical-slice-dev-notes.md`.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall services\orchestrator\execution_provider_manifest.py services\orchestrator\execution_provider.py test_autopilot_execution_provider.py`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_provider.py test_autopilot_api_noop_simulation.py test_autopilot_noop_simulation_evaluation.py test_autopilot_noop_execution.py` -> `31 passed`
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `413 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+- Safety scans confirmed no forbidden outbound/channel constructors in the new
+  manifest/provider/test code. External/payment scan only matched the existing
+  forbidden-side-effect strings `checkout_session` and `payment_authorization`;
+  no sending/payment client calls were added.
