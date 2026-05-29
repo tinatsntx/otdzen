@@ -557,3 +557,36 @@ Requested acceptance:
   message/webform/voice side effects.
 - Updated README and vertical-slice notes with endpoint, event, and non-goal
   documentation.
+
+## ChatGPT Pro instruction 13
+
+Goal: implement Autopilot Activation Queue v1.
+
+Requested acceptance:
+
+- Add durable `AutopilotActivationRequest` persistence and migration.
+- Update `POST /api/vehicle-requests/{id}/request-autopilot` so ready requests
+  create/update one idempotent queue record and not-ready requests remain
+  blocked without starting outreach.
+- Add buyer-scoped activation status, protected operator queue/detail endpoints,
+  and plan-only kickoff plan endpoint.
+- Add `/app/admin/autopilot` with queue, detail panel, readiness snapshot, and
+  plan preparation.
+- Record privacy-safe ProductEvents and AuditEvents for queued, blocked, and
+  kickoff-plan-prepared outcomes.
+- Do not send email, submit webforms, send SMS, place voice calls, start live
+  chat/contact discovery, bootstrap conversations, create outbound messages,
+  add billing, rework OIDC, or rebuild quote audit.
+
+## Codex implementation notes 13
+
+- Created branch `codex/autopilot-activation-queue` from merged `main`.
+- Added `AutopilotActivationRequest` model/migration and plan-only kickoff
+  planner.
+- Wired durable activation queue creation into the existing readiness endpoint
+  without changing OIDC or channel runtimes.
+- Added buyer activation status and admin queue/detail/prepare-plan endpoints.
+- Added `/app/admin/autopilot`, operator navigation/top-bar copy, and request
+  detail queue-status copy.
+- Added backend regression tests for idempotency, buyer scoping, admin
+  protection, plan-only behavior, event emission, and no outbound side effects.

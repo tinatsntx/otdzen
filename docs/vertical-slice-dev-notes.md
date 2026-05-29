@@ -260,6 +260,32 @@ transcript, or webhook-payload terms. Product events must not store raw uploaded
 documents, full message bodies, tokens, secrets, SSNs, phone numbers, or email
 addresses.
 
+## Autopilot activation queue
+
+Autopilot readiness remains buyer-scoped and non-binding. A ready
+`POST /api/vehicle-requests/{id}/request-autopilot` creates or updates one
+durable `AutopilotActivationRequest` row for that vehicle request. Duplicate
+requests return the same activation record. Not-ready requests emit blocked
+audit/product events without creating a queue row.
+
+Buyer endpoint:
+
+- `GET /api/vehicle-requests/{id}/autopilot-activation`
+
+Operator endpoints:
+
+- `GET /api/admin/autopilot-activations`
+- `GET /api/admin/autopilot-activations/{id}`
+- `POST /api/admin/autopilot-activations/{id}/prepare-kickoff-plan`
+
+The operator UI is `/app/admin/autopilot`. It shows activation queue status,
+readiness snapshots, and a plan-only kickoff checklist. Preparing a kickoff plan
+creates audit/product events and stores the plan on the activation request, but
+does not bootstrap conversations, create outbound messages, send email, submit
+webforms, send SMS, place voice calls, start live chat, start contact discovery,
+or contact dealers. Any future outbound draft must still pass policy middleware
+and buyer approval gates where required.
+
 ## Seed data
 
 Development seed data is safe to rerun and includes multiple buyers, OIDC identities, vehicle requests, dealers, quotes, suspicious/low-confidence fee lines, conversations/messages, pending/approved/rejected approval gates, artifacts, closing audits with drift items, delivery events, and audit events.

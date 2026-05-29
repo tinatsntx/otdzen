@@ -557,6 +557,16 @@ class AutopilotReadinessChecklistItemOut(BaseModel):
     message: str
 
 
+class AutopilotActivationSummaryOut(BaseModel):
+    id: int
+    vehicle_request_id: int
+    buyer_id: int
+    status: str
+    requested_at: datetime | None = None
+    blocked_reason: str | None = None
+    kickoff_plan_prepared: bool = False
+
+
 class AutopilotReadinessOut(BaseModel):
     vehicle_request_id: int
     ready: bool
@@ -566,6 +576,51 @@ class AutopilotReadinessOut(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     recommended_next_action: str
     activation_requested: bool = False
+    activation: AutopilotActivationSummaryOut | None = None
+
+
+class AutopilotActivationRequestOut(BaseModel):
+    id: int
+    buyer_id: int
+    vehicle_request_id: int
+    status: str
+    readiness_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    requested_at: datetime | None = None
+    requested_by_buyer_id: int | None = None
+    reviewed_at: datetime | None = None
+    reviewed_by_operator_id: int | None = None
+    kickoff_plan_json: Dict[str, Any] = Field(default_factory=dict)
+    blocked_reason: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    buyer_summary: Dict[str, Any] = Field(default_factory=dict)
+    vehicle_request_summary: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AutopilotActivationStatusOut(BaseModel):
+    vehicle_request_id: int
+    activation: AutopilotActivationRequestOut | None = None
+
+
+class AutopilotActivationListItemOut(BaseModel):
+    id: int
+    buyer_id: int
+    vehicle_request_id: int
+    status: str
+    requested_at: datetime | None = None
+    reviewed_at: datetime | None = None
+    blocked_reason: str | None = None
+    ready: bool = False
+    blocking_reason_count: int = 0
+    warning_count: int = 0
+    kickoff_plan_prepared: bool = False
+    buyer_summary: Dict[str, Any] = Field(default_factory=dict)
+    vehicle_request_summary: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AutopilotKickoffPlanOut(BaseModel):
+    activation: AutopilotActivationRequestOut
+    plan: Dict[str, Any] = Field(default_factory=dict)
 
 
 class FeeLineOut(BaseModel):

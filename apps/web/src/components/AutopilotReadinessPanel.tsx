@@ -19,7 +19,8 @@ export default function AutopilotReadinessPanel({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const isReady = readiness?.ready === true;
-  const isRequested = readiness?.activation_requested === true || readiness?.status === "requested";
+  const activation = readiness?.activation ?? null;
+  const isRequested = readiness?.activation_requested === true || Boolean(activation) || readiness?.status === "requested";
   const missingItems = readiness?.checklist.filter((item) => item.required && item.status !== "complete") ?? [];
   const warnings = readiness?.warnings ?? [];
 
@@ -73,6 +74,7 @@ export default function AutopilotReadinessPanel({
             <div className="mt-3 space-y-1 text-sm leading-6 text-[var(--brand-slate)]">
               <p>Autopilot has not contacted dealers yet.</p>
               <p>You stay in control.</p>
+              <p>No subscription is required to record intent, and OTDZEN does not take dealer kickbacks.</p>
               <p>Nothing involving money, credit, title, trade, deposit, contract, or signature happens without your approval.</p>
             </div>
           </div>
@@ -119,6 +121,16 @@ export default function AutopilotReadinessPanel({
                   <li key={warning}>{warning}</li>
                 ))}
               </ul>
+            </div>
+          ) : null}
+
+          {activation ? (
+            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+              <p className="font-semibold">Activation queue status: {formatStatusLabel(activation.status)}</p>
+              <p className="mt-1 leading-6">
+                Your request is queued for internal operator review only. No dealer email, webform, SMS, call, live chat, or
+                contact discovery has started from this action.
+              </p>
             </div>
           ) : null}
 
