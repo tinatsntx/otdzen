@@ -680,6 +680,10 @@ Run it with:
 .\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
 ```
 
+CI runs this evaluator as a named Autopilot no-op golden evaluation gate, so
+fixture, provider-contract, or side-effect regressions fail pull requests and
+pushes to `main`.
+
 The API-chain evaluator in
 `services/evaluation/autopilot_api_noop_simulation.py` complements the golden
 fixture harness by exercising the real protected FastAPI endpoints through a
@@ -709,6 +713,15 @@ Run it with:
 ```bash
 .\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation
 ```
+
+CI also runs this evaluator as a named Autopilot API-chain no-op gate. This
+makes protected-endpoint regressions visible separately from the full pytest
+suite and from the fixture-only no-op evaluator.
+
+The root `pnpm run eval:autopilot-noop` and
+`pnpm run eval:autopilot-api-noop` helpers use `tools/run-python.cjs`, which
+prefers the active virtualenv or repo-local `.venv` before falling back to
+system Python for local developer runs.
 
 The operator UI labels this as "No-op rehearsal only - no dealer contacted" and
 shows per-target simulated results plus zero-delta proof. It does not expose a

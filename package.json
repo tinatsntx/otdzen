@@ -7,10 +7,12 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "python -m pytest -q",
-    "test:python": "python -m pytest -q",
-    "eval:quotes": "python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json",
-    "eval:closing": "python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json",
+    "test": "node tools/run-python.cjs -m pytest -q",
+    "test:python": "node tools/run-python.cjs -m pytest -q",
+    "eval:quotes": "node tools/run-python.cjs -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json",
+    "eval:closing": "node tools/run-python.cjs -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json",
+    "eval:autopilot-noop": "node tools/run-python.cjs -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json",
+    "eval:autopilot-api-noop": "node tools/run-python.cjs -m services.evaluation.autopilot_api_noop_simulation",
     "web:lint": "pnpm --dir apps/web lint",
     "web:build": "pnpm --dir apps/web build"
   },
