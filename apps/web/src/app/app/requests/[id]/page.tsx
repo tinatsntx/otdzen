@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { ArrowLeft, BadgeDollarSign, CarFront, ChevronDown, FileStack, Fingerprint, MessagesSquare, PhoneCall, Scale, ShieldCheck } from "lucide-react";
 import ArchiveRequestAction from "@/components/ArchiveRequestAction";
+import AutopilotReadinessPanel from "@/components/AutopilotReadinessPanel";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
 import ClosingAuditPanel from "@/components/ClosingAuditPanel";
 import ContactDiscoveryAction from "@/components/ContactDiscoveryAction";
@@ -17,6 +18,7 @@ import { fetchApiJson } from "@/lib/server-api";
 import type {
   AuditEventRecord,
   ArtifactRecord,
+  AutopilotReadinessRecord,
   AutomationHealthRecord,
   ClosingAuditRecord,
   CompareBoardRow,
@@ -132,13 +134,22 @@ async function getRequestAutomationHealth(id: string) {
   }
 }
 
+async function getAutopilotReadiness(id: string) {
+  try {
+    return await fetchApiJson<AutopilotReadinessRecord>(`/api/vehicle-requests/${id}/autopilot-readiness`);
+  } catch (error) {
+    console.error("Failed to fetch Autopilot readiness:", error);
+    return null;
+  }
+}
+
 export default async function RequestDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [request, conversations, artifacts, compareTable, strategy, pricePlan, coverage, inventoryCandidates, activity, automationHealth, closingAudits] = await Promise.all([
+  const [request, conversations, artifacts, compareTable, strategy, pricePlan, coverage, inventoryCandidates, activity, automationHealth, closingAudits, autopilotReadiness] = await Promise.all([
     getRequestDetail(id),
     getRequestConversations(id),
     getRequestArtifacts(id),
@@ -150,6 +161,7 @@ export default async function RequestDetailPage({
     getRequestActivity(id),
     getRequestAutomationHealth(id),
     getClosingAudits(id),
+    getAutopilotReadiness(id),
   ]);
 
   if (!request) {
@@ -396,6 +408,8 @@ export default async function RequestDetailPage({
           radiusMiles={request.radius_miles}
         />
       ) : null}
+
+      <AutopilotReadinessPanel requestId={request.id} initialReadiness={autopilotReadiness} />
 
       {strategy ? (
         <section id="strategy" className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">

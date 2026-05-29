@@ -78,6 +78,7 @@ from packages.db.models import (
 )
 from packages.schemas.core import (
     ApprovalDecisionRequest,
+    AutopilotReadinessOut,
     AutomationHealthOut,
     AutomationRecoveryActionOut,
     AutomationRecoveryExecuteRequest,
@@ -302,6 +303,7 @@ from services.messaging.webchat_discovery.models import (
 )
 from services.messaging.webforms import build_webform_submission_payload, execute_webform_recipe
 from services.closing.audit import audit_closing_terms, closing_audit_from_payload
+from services.orchestrator.autopilot_readiness import AutopilotReadinessSignals, evaluate_autopilot_readiness
 from services.orchestrator.counter import evaluate_quote_and_draft_counter
 from services.orchestrator.sourcing import (
     bootstrap_pending_requests_for_dealer,
@@ -1537,6 +1539,18 @@ async def ensure_request_access(
         raise HTTPException(status_code=401, detail="Buyer authentication required")
 
     return vehicle_request
+
+
+async def ensure_buyer_request_access(
+    db: AsyncSession,
+    request: Request,
+    request_id: int,
+) -> tuple[Buyer, VehicleRequest]:
+    buyer = await require_buyer(request, db)
+    vehicle_request = await db.get(VehicleRequest, request_id)
+    if vehicle_request is None or vehicle_request.buyer_id != buyer.id:
+        raise HTTPException(status_code=404, detail="Request not found")
+    return buyer, vehicle_request
 
 
 async def serialize_buyer_profile(db: AsyncSession, buyer: Buyer) -> dict[str, Any]:
@@ -5745,6 +5759,227 @@ async def get_request_automation_health(
         vehicle_request=vehicle_request,
         config=automation_runtime_config(),
     )
+
+
+async def _autopilot_activation_requested(
+    db: AsyncSession,
+    *,
+    request_id: int,
+) -> bool:
+    result = await db.execute(
+        select(AuditEvent.id)
+        .where(
+            AuditEvent.entity_type == "vehicle_request",
+            AuditEvent.entity_id == str(request_id),
+            AuditEvent.event_type == "autopilot.activation_requested",
+        )
+        .limit(1)
+    )
+    return result.scalar_one_or_none() is not None
+
+
+async def build_autopilot_readiness_response(
+    db: AsyncSession,
+    *,
+    buyer: Buyer,
+    vehicle_request: VehicleRequest,
+    activation_requested: bool | None = None,
+) -> AutopilotReadinessOut:
+    request_id = vehicle_request.id
+    quote_count = int(
+        (
+            await db.execute(
+                select(func.count(Quote.id)).where(
+                    Quote.vehicle_request_id == request_id,
+                    Quote.status != QuoteStatus.SUPERSEDED,
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    artifact_count = int(
+        (
+            await db.execute(
+                select(func.count(Artifact.id)).where(Artifact.vehicle_request_id == request_id)
+            )
+        ).scalar_one()
+        or 0
+    )
+    conversation_count = len(await load_request_conversation_pairs(db, request_id, exclude_internal_dealers=True))
+    dealer_result = await db.execute(select(Dealer).where(Dealer.active.is_(True)))
+    matching_dealer_count = sum(
+        1
+        for dealer in dealer_result.scalars().all()
+        if not is_internal_dealer_record(dealer) and brand_matches_make(dealer.franchise_brand, vehicle_request.make)
+    )
+    pending_approval_count = int(
+        (
+            await db.execute(
+                select(func.count(ApprovalGate.id)).where(
+                    ApprovalGate.buyer_id == buyer.id,
+                    ApprovalGate.status == GateStatus.PENDING,
+                    or_(
+                        ApprovalGate.vehicle_request_id == request_id,
+                        ApprovalGate.conversation_id.in_(
+                            select(Conversation.id).where(Conversation.vehicle_request_id == request_id)
+                        ),
+                    ),
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    public_audit_imported = "Imported public quote audit session" in (vehicle_request.notes or "")
+    signals = AutopilotReadinessSignals(
+        quote_count=quote_count,
+        artifact_count=artifact_count,
+        public_audit_imported=public_audit_imported,
+        conversation_count=conversation_count,
+        matching_dealer_count=matching_dealer_count,
+        pending_approval_count=pending_approval_count,
+        policy_ready=True,
+        activation_requested=(
+            await _autopilot_activation_requested(db, request_id=request_id)
+            if activation_requested is None
+            else activation_requested
+        ),
+    )
+    return AutopilotReadinessOut.model_validate(
+        evaluate_autopilot_readiness(
+            vehicle_request=vehicle_request,
+            buyer=buyer,
+            signals=signals,
+        )
+    )
+
+
+def autopilot_readiness_event_payload(readiness: AutopilotReadinessOut) -> dict[str, Any]:
+    return {
+        "ready": readiness.ready,
+        "status": readiness.status,
+        "blocking_reasons": readiness.blocking_reasons,
+        "warnings": readiness.warnings,
+        "checklist": [
+            {
+                "key": item.key,
+                "status": item.status,
+                "required": item.required,
+            }
+            for item in readiness.checklist
+        ],
+    }
+
+
+@app.get("/api/vehicle-requests/{request_id}/autopilot-readiness", response_model=AutopilotReadinessOut)
+async def get_autopilot_readiness(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotReadinessOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
+    readiness = await build_autopilot_readiness_response(db, buyer=buyer, vehicle_request=vehicle_request)
+    payload = autopilot_readiness_event_payload(readiness)
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type="autopilot.readiness_checked",
+        entity_type="vehicle_request",
+        entity_id=str(vehicle_request.id),
+        payload={"buyer_id": buyer.id, **payload},
+    )
+    await record_product_event(
+        db,
+        event_name="autopilot_readiness_viewed",
+        actor_type="buyer",
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+        entity_type="vehicle_request",
+        entity_id=vehicle_request.id,
+        source="buyer_workspace",
+        route=request.url.path,
+        properties=payload,
+    )
+    await db.commit()
+    return readiness
+
+
+@app.post("/api/vehicle-requests/{request_id}/request-autopilot", response_model=AutopilotReadinessOut)
+async def request_autopilot(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotReadinessOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
+    readiness = await build_autopilot_readiness_response(db, buyer=buyer, vehicle_request=vehicle_request)
+    payload = autopilot_readiness_event_payload(readiness)
+    if not readiness.ready:
+        await record_audit_event(
+            db,
+            actor_type="buyer",
+            actor_id=str(buyer.id),
+            event_type="autopilot.activation_blocked",
+            entity_type="vehicle_request",
+            entity_id=str(vehicle_request.id),
+            payload={"buyer_id": buyer.id, **payload},
+        )
+        await record_product_event(
+            db,
+            event_name="autopilot_activation_blocked",
+            actor_type="buyer",
+            buyer_id=buyer.id,
+            vehicle_request_id=vehicle_request.id,
+            entity_type="vehicle_request",
+            entity_id=vehicle_request.id,
+            source="buyer_workspace",
+            route=request.url.path,
+            properties=payload,
+        )
+        await db.commit()
+        return readiness
+
+    if readiness.activation_requested:
+        return readiness
+
+    requested_readiness = await build_autopilot_readiness_response(
+        db,
+        buyer=buyer,
+        vehicle_request=vehicle_request,
+        activation_requested=True,
+    )
+    requested_payload = autopilot_readiness_event_payload(requested_readiness)
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type="autopilot.activation_requested",
+        entity_type="vehicle_request",
+        entity_id=str(vehicle_request.id),
+        payload={
+            "buyer_id": buyer.id,
+            **requested_payload,
+            "non_binding": True,
+            "outreach_triggered": False,
+        },
+    )
+    await record_product_event(
+        db,
+        event_name="autopilot_activation_requested",
+        actor_type="buyer",
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+        entity_type="vehicle_request",
+        entity_id=vehicle_request.id,
+        source="buyer_workspace",
+        route=request.url.path,
+        properties={
+            **requested_payload,
+            "non_binding": True,
+            "outreach_triggered": False,
+        },
+    )
+    await db.commit()
+    return requested_readiness
 
 
 @app.patch("/api/vehicle-requests/{request_id}")

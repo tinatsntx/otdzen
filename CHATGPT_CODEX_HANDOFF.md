@@ -516,3 +516,44 @@ Requested acceptance:
 - Added conversion product events and imported public-audit quote context.
 - Updated public audit CTAs and authenticated request import copy.
 - Added targeted public audit conversion and analytics tests.
+
+## ChatGPT Pro instruction 12
+
+Goal: implement Autopilot Readiness + Activation Request v1.
+
+Requested acceptance:
+
+- Add buyer-scoped `GET /api/vehicle-requests/{id}/autopilot-readiness`.
+- Add buyer-scoped `POST /api/vehicle-requests/{id}/request-autopilot`.
+- Return readiness, status, checklist, blocking reasons, warnings, and next action.
+- Cover vehicle identity, target OTD, walk-away OTD, finance mode, search area,
+  quote/public-audit context, dealer/sourcing context, buyer contact
+  authorization, approval-gate understanding, and policy-channel readiness.
+- Record privacy-safe `ProductEvent` rows for readiness viewed, activation
+  requested, and activation blocked.
+- Record `AuditEvent` rows for readiness checked, activation requested, and
+  activation blocked.
+- Add a request-detail Autopilot readiness panel with explicit buyer-control and
+  no-outreach copy.
+- Do not add billing, checkout, external analytics, production dealer outreach,
+  email sends, webform submission, SMS sends, voice calls, live chat execution,
+  OIDC rework, or quote-audit rebuilds.
+- Leave unrelated untracked `AGENTS.md` and `output/` untouched.
+
+## Codex implementation notes 12
+
+- Created branch `codex/autopilot-readiness-activation` from merged `main`.
+- Claimed and reviewed the existing OTDZEN ChatGPT Pro project tab at the
+  requested conversation URL; latest instruction is Autopilot Readiness +
+  Activation Request v1.
+- Added `services/orchestrator/autopilot_readiness.py` with a deterministic
+  readiness evaluator and strict response schema.
+- Added buyer-scoped API endpoints for readiness and activation intent.
+- Kept activation intent as audit-backed, idempotent, non-binding state; no
+  request status or channel runtime behavior is changed.
+- Added request-detail UI and Next API proxy routes for the Autopilot panel.
+- Added focused backend regression coverage for auth, buyer scoping, blocked
+  activation, ready activation, idempotency, event emission, and no outbound
+  message/webform/voice side effects.
+- Updated README and vertical-slice notes with endpoint, event, and non-goal
+  documentation.

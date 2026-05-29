@@ -465,6 +465,25 @@ export interface AutomationHealthRecord {
   channels: AutomationChannelHealthRecord[];
 }
 
+export interface AutopilotReadinessChecklistItem {
+  key: string;
+  label: string;
+  status: "complete" | "missing" | "warning" | string;
+  required: boolean;
+  message: string;
+}
+
+export interface AutopilotReadinessRecord {
+  vehicle_request_id: number;
+  ready: boolean;
+  status: "needs_input" | "ready" | "requested" | string;
+  checklist: AutopilotReadinessChecklistItem[];
+  blocking_reasons: string[];
+  warnings: string[];
+  recommended_next_action: string;
+  activation_requested: boolean;
+}
+
 export interface AutomationRecoveryActionRecord {
   id: number;
   idempotency_key: string;
