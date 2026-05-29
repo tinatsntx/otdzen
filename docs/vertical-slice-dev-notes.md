@@ -394,6 +394,39 @@ Lifecycle product/audit events:
 - `autopilot_outreach_run_revalidated` / `autopilot.outreach_run_revalidated`
 - `autopilot_outreach_run_revalidation_blocked` / `autopilot.outreach_run_revalidation_blocked`
 
+## Autopilot pre-outreach safety boundary
+
+Autopilot can currently record buyer intent, prepare an operator-reviewed plan,
+prepare a policy-checked kickoff draft packet, request and record buyer
+authorization, run a final preflight, stage an outreach run for review, and
+cancel, expire, or revalidate that staged run. These actions are all
+pre-outreach. They are not dealer contact.
+
+The no-outbound endpoints are:
+
+- `POST /api/vehicle-requests/{id}/request-autopilot`
+- `POST /api/admin/autopilot-activations/{id}/prepare-kickoff-plan`
+- `POST /api/admin/autopilot-activations/{id}/prepare-kickoff-draft`
+- `POST /api/admin/autopilot-activations/{id}/request-buyer-authorization`
+- `POST /api/vehicle-requests/{id}/autopilot-authorization/approve`
+- `POST /api/vehicle-requests/{id}/autopilot-authorization/reject`
+- `POST /api/admin/autopilot-activations/{id}/run-final-preflight`
+- `POST /api/admin/autopilot-activations/{id}/stage-outreach-run`
+- `POST /api/admin/autopilot-outreach-runs/{id}/cancel`
+- `POST /api/admin/autopilot-outreach-runs/{id}/expire`
+- `POST /api/admin/autopilot-outreach-runs/{id}/revalidate`
+
+Pre-outreach actions must not create `Conversation`, `Message`,
+`WebformAttempt`, `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
+`ContactDiscoveryAttempt`, `WebchatTranscript`, or `EmailDeliveryEvent` rows.
+Regression coverage in `test_autopilot_no_outbound_guardrails.py` checks these
+tables before and after the full pre-outreach chain.
+
+Future live outreach would require a separate implementation with explicit
+buyer authorization, policy middleware, audit/product events, channel health,
+provider safety controls, idempotency, and new tests. It must not be exposed by
+adding proxy allowlist paths or operator labels alone.
+
 ## Seed data
 
 Development seed data is safe to rerun and includes multiple buyers, OIDC identities, vehicle requests, dealers, quotes, suspicious/low-confidence fee lines, conversations/messages, pending/approved/rejected approval gates, artifacts, closing audits with drift items, delivery events, and audit events.

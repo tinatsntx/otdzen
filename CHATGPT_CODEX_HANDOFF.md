@@ -834,3 +834,65 @@ Requested acceptance:
   - `.\.venv\Scripts\python.exe -m alembic heads` -> single head `7f2b4c6d8e90`
   - Safety diff searches found no newly added channel-side-effect row creation
     and no checkout/Stripe/billing-provider code in the diff.
+
+## ChatGPT Pro instruction 19
+
+Goal: implement Autopilot Staged-Run Readiness Review + No-Outbound Guardrail
+Audit v1.
+
+Requested acceptance:
+
+- Add `test_autopilot_no_outbound_guardrails.py`.
+- Cover the full pre-outreach Autopilot chain with zero-delta assertions for
+  forbidden outbound/channel tables:
+  `Conversation`, `Message`, `WebformAttempt`, `SmsBridgeState`,
+  `MaskedNumberBinding`, `VoiceCallAttempt`, `ContactDiscoveryAttempt`,
+  `WebchatTranscript`, and `EmailDeliveryEvent`.
+- Cover request Autopilot, prepare kickoff plan, prepare kickoff draft, request
+  buyer authorization, buyer approve authorization, run final preflight, stage
+  outreach run, revalidate staged run, cancel staged run, and expire staged run.
+- Confirm unimplemented live-execution-like Autopilot routes are not exposed.
+- Keep the operator UI labels clearly pre-outreach and avoid live execution
+  verbs for controls.
+- Document the "Autopilot pre-outreach safety boundary".
+- Do not start dealer outreach, create outbound Message/Conversation/channel
+  records, add billing, add live outreach endpoints, or change runtime
+  automation behavior.
+
+## Codex implementation notes 19
+
+- Created branch `codex/autopilot-no-outbound-guardrails` from merged `main`.
+- Added `test_autopilot_no_outbound_guardrails.py` with a reusable
+  `_assert_no_forbidden_outbound_delta` helper.
+- The new guardrail test walks the full Autopilot pre-outreach chain and asserts
+  no forbidden outbound/channel table count changes after every operation.
+- Added expire coverage as its own staged-run path and asserted its
+  side-effect proof remains all zero.
+- Added negative route coverage for live-execution-like paths such as `send`,
+  `launch`, `start-outreach`, `execute`, and `deliver`.
+- Tightened operator Autopilot copy from live execution language to explicit
+  live-outreach-disabled language.
+- Added a proxy allowlist comment making Autopilot admin proxy entries
+  pre-outreach only.
+- Added README and developer-note documentation for the Autopilot pre-outreach
+  safety boundary and the forbidden table list.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m compileall test_autopilot_no_outbound_guardrails.py`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_no_outbound_guardrails.py` -> `3 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_outreach_lifecycle.py` -> `6 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_outreach_staging.py` -> `4 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_final_preflight.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_authorization.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_kickoff_draft.py` -> `4 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_activation_queue.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_readiness.py` -> `3 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `334 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - Safety searches confirmed the operator component does not expose forbidden
+    live-execution labels, no new forbidden outbound model constructors appear
+    in the diff, and no checkout/Stripe/billing-provider code appears in the
+    diff.

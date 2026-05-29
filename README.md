@@ -198,6 +198,20 @@ available, and free of newer blocking approval gates. These controls do not add
 live outreach, sends, webform submits, SMS, calls, live chat, contact discovery,
 billing, or dealer CRM behavior.
 
+### Autopilot pre-outreach safety boundary
+
+Autopilot can record buyer intent, prepare a plan, prepare a policy-checked
+draft packet, request buyer authorization, run final preflight, stage a run, and
+cancel, expire, or revalidate that staged run. These are all pre-outreach
+actions. They must not create `Conversation`, `Message`, `WebformAttempt`,
+`SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
+`ContactDiscoveryAttempt`, `WebchatTranscript`, or `EmailDeliveryEvent` rows.
+
+The guardrail suite in `test_autopilot_no_outbound_guardrails.py` walks the
+pre-outreach chain and asserts zero forbidden table deltas after each operation.
+Future live outreach needs a separate policy-gated implementation; proxy
+allowlists or operator labels alone are not enough to make a live channel safe.
+
 ## Launch pricing
 
 Pricing v0 uses founding one-time packages instead of subscription-first copy. The
