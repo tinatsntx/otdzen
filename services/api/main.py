@@ -43,6 +43,8 @@ from packages.db.models import (
     ApprovalGate,
     Artifact,
     AutopilotActivationRequest,
+    AutopilotDealerTarget,
+    AutopilotDealerTargetSet,
     AutopilotLaunchEligibilityRule,
     AutopilotOutreachRun,
     AutopilotPreflightReport,
@@ -87,6 +89,8 @@ from packages.schemas.core import (
     AutopilotActivationSummaryOut,
     AutopilotActivationStatusOut,
     AutopilotAuthorizationOut,
+    AutopilotDealerTargetOut,
+    AutopilotDealerTargetSetOut,
     AutopilotExecutionReadinessOut,
     AutopilotEvidencePackOut,
     AutopilotLaunchEligibilityDecisionOut,
@@ -328,6 +332,12 @@ from services.closing.audit import audit_closing_terms, closing_audit_from_paylo
 from services.orchestrator.autopilot_evidence import build_autopilot_evidence_pack
 from services.orchestrator.autopilot_execution_readiness import build_autopilot_execution_readiness
 from services.orchestrator.autopilot_readiness import AutopilotReadinessSignals, evaluate_autopilot_readiness
+from services.orchestrator.autopilot_targeting import (
+    AutopilotTargetingError,
+    build_autopilot_dealer_target_set,
+    latest_autopilot_dealer_target_set_for_run,
+    load_autopilot_dealer_targets,
+)
 from services.orchestrator.counter import evaluate_quote_and_draft_counter
 from services.orchestrator.sourcing import (
     bootstrap_pending_requests_for_dealer,
@@ -12271,6 +12281,110 @@ def serialize_autopilot_outreach_run(run: AutopilotOutreachRun) -> AutopilotOutr
     )
 
 
+def serialize_autopilot_dealer_target(target: AutopilotDealerTarget) -> AutopilotDealerTargetOut:
+    return AutopilotDealerTargetOut(
+        id=target.id,
+        target_set_id=target.target_set_id,
+        dealer_id=target.dealer_id,
+        dealer_name=target.dealer_name,
+        channel=target.channel,
+        recommended_order=target.recommended_order,
+        status=target.status,
+        route_priority=target.route_priority,
+        trust_score=target.trust_score,
+        launch_eligibility_status=target.launch_eligibility_status,
+        contact_point_id=target.contact_point_id,
+        contact_evidence_summary_json=target.contact_evidence_summary_json or {},
+        blocking_reasons_json=list(target.blocking_reasons_json or []),
+        warnings_json=list(target.warnings_json or []),
+        metadata_json=target.metadata_json or {},
+        created_at=target.created_at,
+    )
+
+
+async def serialize_autopilot_dealer_target_set(
+    db: AsyncSession,
+    target_set: AutopilotDealerTargetSet,
+) -> AutopilotDealerTargetSetOut:
+    targets = await load_autopilot_dealer_targets(db, target_set_id=target_set.id)
+    return AutopilotDealerTargetSetOut(
+        id=target_set.id,
+        buyer_id=target_set.buyer_id,
+        vehicle_request_id=target_set.vehicle_request_id,
+        activation_request_id=target_set.activation_request_id,
+        outreach_run_id=target_set.outreach_run_id,
+        status=target_set.status,
+        idempotency_key=target_set.idempotency_key,
+        source=target_set.source,
+        strategy_version=target_set.strategy_version,
+        target_count=int(target_set.target_count or 0),
+        included_target_count=int(target_set.included_target_count or 0),
+        blocked_target_count=int(target_set.blocked_target_count or 0),
+        review_required_target_count=int(target_set.review_required_target_count or 0),
+        missing_context_target_count=int(target_set.missing_context_target_count or 0),
+        side_effect_counts_json=target_set.side_effect_counts_json or {},
+        forbidden_side_effects_confirmed=bool(target_set.forbidden_side_effects_confirmed),
+        created_by_operator_id=target_set.created_by_operator_id,
+        created_at=target_set.created_at,
+        updated_at=target_set.updated_at,
+        targets=[serialize_autopilot_dealer_target(target) for target in targets],
+    )
+
+
+async def record_autopilot_dealer_target_set_events(
+    db: AsyncSession,
+    request: Request,
+    *,
+    operator_email: str,
+    target_set: AutopilotDealerTargetSet,
+    created: bool,
+) -> None:
+    if not created:
+        return
+    event_suffix = "built" if target_set.status == "ready" else "blocked"
+    side_effect_counts = target_set.side_effect_counts_json or {}
+    payload = {
+        "buyer_id": target_set.buyer_id,
+        "vehicle_request_id": target_set.vehicle_request_id,
+        "activation_request_id": target_set.activation_request_id,
+        "outreach_run_id": target_set.outreach_run_id,
+        "target_set_id": target_set.id,
+        "status": target_set.status,
+        "strategy_version": target_set.strategy_version,
+        "target_count": int(target_set.target_count or 0),
+        "included_target_count": int(target_set.included_target_count or 0),
+        "blocked_target_count": int(target_set.blocked_target_count or 0),
+        "review_required_target_count": int(target_set.review_required_target_count or 0),
+        "missing_context_target_count": int(target_set.missing_context_target_count or 0),
+        "side_effect_delta": side_effect_counts.get("delta", {}),
+        "forbidden_side_effects_confirmed": bool(target_set.forbidden_side_effects_confirmed),
+        "outbound_records_created": not bool(target_set.forbidden_side_effects_confirmed),
+        "outreach_triggered": False,
+        "raw_contact_values_included": False,
+    }
+    await record_audit_event(
+        db,
+        actor_type="operator",
+        actor_id=operator_email,
+        event_type=f"autopilot.dealer_target_set_{event_suffix}",
+        entity_type="autopilot_dealer_target_set",
+        entity_id=str(target_set.id),
+        payload=payload,
+    )
+    await record_product_event(
+        db,
+        event_name=f"autopilot_dealer_target_set_{event_suffix}",
+        actor_type="operator",
+        buyer_id=target_set.buyer_id,
+        vehicle_request_id=target_set.vehicle_request_id,
+        entity_type="autopilot_dealer_target_set",
+        entity_id=target_set.id,
+        source="operator_autopilot_queue",
+        route=request.url.path,
+        properties=payload,
+    )
+
+
 async def get_autopilot_outreach_run_by_key(
     db: AsyncSession,
     *,
@@ -13200,6 +13314,85 @@ async def get_admin_autopilot_outreach_run_execution_readiness(
         raise HTTPException(status_code=404, detail="Autopilot activation not found")
     payload = await build_autopilot_execution_readiness(db, activation=activation, staged_run=run)
     return AutopilotExecutionReadinessOut.model_validate(payload)
+
+
+@app.post(
+    "/api/admin/autopilot-outreach-runs/{run_id}/dealer-target-set/build",
+    response_model=AutopilotDealerTargetSetOut,
+)
+async def build_admin_autopilot_dealer_target_set(
+    run_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotDealerTargetSetOut:
+    operator_email, _, _ = require_operator(request)
+    operator_user_id = await operator_user_id_for_email(db, operator_email)
+    run = await db.get(AutopilotOutreachRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    activation = await db.get(AutopilotActivationRequest, run.activation_request_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    vehicle_request = await db.get(VehicleRequest, run.vehicle_request_id)
+    if vehicle_request is None:
+        raise HTTPException(status_code=404, detail="Request not found")
+    buyer = await db.get(Buyer, run.buyer_id)
+    try:
+        target_set, created = await build_autopilot_dealer_target_set(
+            db,
+            run=run,
+            activation=activation,
+            vehicle_request=vehicle_request,
+            buyer=buyer,
+            created_by_operator_id=operator_user_id,
+        )
+    except AutopilotTargetingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await record_autopilot_dealer_target_set_events(
+        db,
+        request,
+        operator_email=operator_email,
+        target_set=target_set,
+        created=created,
+    )
+    await db.commit()
+    await db.refresh(target_set)
+    return await serialize_autopilot_dealer_target_set(db, target_set)
+
+
+@app.get(
+    "/api/admin/autopilot-outreach-runs/{run_id}/dealer-target-set",
+    response_model=AutopilotDealerTargetSetOut,
+)
+async def get_admin_autopilot_outreach_run_dealer_target_set(
+    run_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotDealerTargetSetOut:
+    require_operator(request)
+    run = await db.get(AutopilotOutreachRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    target_set = await latest_autopilot_dealer_target_set_for_run(db, outreach_run_id=run.id)
+    if target_set is None:
+        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
+    return await serialize_autopilot_dealer_target_set(db, target_set)
+
+
+@app.get(
+    "/api/admin/autopilot-dealer-target-sets/{target_set_id}",
+    response_model=AutopilotDealerTargetSetOut,
+)
+async def get_admin_autopilot_dealer_target_set(
+    target_set_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotDealerTargetSetOut:
+    require_operator(request)
+    target_set = await db.get(AutopilotDealerTargetSet, target_set_id)
+    if target_set is None:
+        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
+    return await serialize_autopilot_dealer_target_set(db, target_set)
 
 
 @app.post(

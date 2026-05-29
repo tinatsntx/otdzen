@@ -7,6 +7,7 @@ import { getApiUrl } from "@/lib/api";
 import type {
   AutopilotActivationListItemRecord,
   AutopilotActivationRecord,
+  AutopilotDealerTargetSetRecord,
   AutopilotEvidencePackRecord,
   AutopilotExecutionReadinessRecord,
   AutopilotKickoffDraftPacketRecord,
@@ -37,6 +38,7 @@ type BusyState =
   | "expireRun"
   | "revalidateRun"
   | "executionReadiness"
+  | "targetSet"
   | null;
 
 const statusOptions = [
@@ -57,6 +59,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
   const [message, setMessage] = useState<string | null>(null);
   const [evidencePack, setEvidencePack] = useState<AutopilotEvidencePackRecord | null>(null);
   const [executionReadiness, setExecutionReadiness] = useState<AutopilotExecutionReadinessRecord | null>(null);
+  const [dealerTargetSet, setDealerTargetSet] = useState<AutopilotDealerTargetSetRecord | null>(null);
   const [cancelReason, setCancelReason] = useState("Operator cancelled staged run before live outreach review.");
 
   const selectedListItem = useMemo(
@@ -78,6 +81,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
     latestPreflightReport.forbidden_side_effects_confirmed === true;
   const canManageOutreachRun = latestOutreachRun?.status === "staged" || latestOutreachRun?.status === "blocked";
   const canRevalidateOutreachRun = latestOutreachRun?.status === "staged";
+  const canBuildDealerTargetSet = latestOutreachRun?.status === "staged";
 
   async function refreshQueue(nextStatus = statusFilter) {
     setBusy("refresh");
@@ -90,6 +94,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       setSelectedDetail(null);
       setEvidencePack(null);
       setExecutionReadiness(null);
+      setDealerTargetSet(null);
     } catch {
       setMessage("Autopilot queue could not be refreshed.");
     } finally {
@@ -103,6 +108,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
     setMessage(null);
     setEvidencePack(null);
     setExecutionReadiness(null);
+    setDealerTargetSet(null);
     try {
       setSelectedDetail(await fetchJson<AutopilotActivationRecord>(`/api/admin/autopilot-activations/${activationId}`));
     } catch {
@@ -125,6 +131,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
+      setDealerTargetSet(null);
       setActivations((items) =>
         items.map((item) =>
           item.id === result.activation.id
@@ -153,6 +160,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setSelectedDetail(activation);
       setExecutionReadiness(null);
+      setDealerTargetSet(null);
       setMessage("Draft packet prepared for operator review only. No outbound action was performed.");
     } catch {
       setMessage("Kickoff draft packet could not be prepared.");
@@ -174,6 +182,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setSelectedDetail(activation);
       setExecutionReadiness(null);
+      setDealerTargetSet(null);
       setMessage("Buyer authorization requested. No outbound action was performed.");
     } catch {
       setMessage("Buyer authorization could not be requested.");
@@ -195,6 +204,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
+      setDealerTargetSet(null);
       setMessage("Final preflight dry run complete. No outreach, messages, webforms, SMS, calls, chat, or contact discovery were started.");
     } catch {
       setMessage("Final preflight dry run could not be completed.");
@@ -216,6 +226,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
       );
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
+      setDealerTargetSet(null);
       setMessage("Outreach run staged for operator review only. No dealer contact, message, webform, SMS, call, chat, or contact discovery was performed.");
     } catch {
       setMessage("Outreach run could not be staged. Confirm buyer authorization and a passed final preflight first.");
@@ -261,6 +272,30 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
     }
   }
 
+  async function buildDealerTargetSet() {
+    if (!latestOutreachRun) {
+      return;
+    }
+    setBusy("targetSet");
+    setMessage(null);
+    try {
+      const targetSet = await fetchJson<AutopilotDealerTargetSetRecord>(
+        `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/dealer-target-set/build`,
+        { method: "POST" },
+      );
+      setDealerTargetSet(targetSet);
+      setMessage(
+        targetSet.status === "ready"
+          ? "Dealer target set built from existing evidence only. No dealer contact or outbound records were created."
+          : "Dealer target set needs review. Missing or blocked targets were recorded without starting outreach or discovery.",
+      );
+    } catch {
+      setMessage("Dealer target set could not be built. Confirm execution readiness is passing for the staged run.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function updateOutreachRunLifecycle(action: "cancel" | "expire" | "revalidate") {
     if (!latestOutreachRun) {
       return;
@@ -285,6 +320,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
         setSelectedDetail(result.activation);
       }
       setExecutionReadiness(null);
+      setDealerTargetSet(null);
       if (action === "revalidate") {
         const status = String(result.result.status ?? "review");
         setMessage(
@@ -471,6 +507,15 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
             {busy === "executionReadiness" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
             Refresh readiness
           </button>
+          <button
+            type="button"
+            onClick={buildDealerTargetSet}
+            disabled={!canBuildDealerTargetSet || busy === "targetSet"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-950 transition hover:border-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "targetSet" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardList className="h-4 w-4" />}
+            Build dealer target set
+          </button>
         </div>
 
         {message ? (
@@ -483,6 +528,7 @@ export default function OperatorAutopilotQueue({ initialActivations, initialLaun
           <div className="mt-5 space-y-4">
             <SummaryGrid detail={detail} fallback={selectedListItem} />
             <ExecutionReadinessPanel readiness={executionReadiness} />
+            <DealerTargetSetPanel targetSet={dealerTargetSet} />
             <EvidencePackPanel pack={evidencePack} />
             <ReadinessSnapshot snapshot={readinessSnapshot} />
             <LaunchEligibilityRulesPanel rules={initialLaunchEligibilityRules} />
@@ -584,6 +630,138 @@ function ExecutionReadinessPanel({ readiness }: { readiness: AutopilotExecutionR
             </div>
           ))}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function DealerTargetSetPanel({ targetSet }: { targetSet: AutopilotDealerTargetSetRecord | null }) {
+  if (!targetSet) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+        No dealer target set is built yet. Build it after execution readiness passes. The snapshot uses existing dealer,
+        contact, route, quote, and launch-policy evidence only; it does not start outreach or contact discovery.
+      </div>
+    );
+  }
+
+  const sideEffects = asRecord(targetSet.side_effect_counts_json);
+  const sideEffectDelta = asRecord(sideEffects.delta);
+  const deltaEntries = Object.entries(sideEffectDelta);
+  const statusClassName =
+    targetSet.status === "ready"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+      : targetSet.status === "missing_context"
+        ? "border-amber-200 bg-amber-50 text-amber-700"
+        : "border-rose-200 bg-rose-50 text-rose-700";
+
+  return (
+    <div className="rounded-xl border border-sky-200 bg-sky-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-sky-950">Dealer target set snapshot</p>
+          <p className="mt-1 text-sm leading-6 text-sky-900">
+            Review-only target list. It stores which dealers are included, blocked, or missing context without creating
+            conversations, messages, webforms, SMS, calls, live chat, delivery events, or contact-discovery attempts.
+          </p>
+          {targetSet.created_at ? (
+            <p className="mt-2 text-xs text-sky-900">
+              Built <LocalTimestamp value={targetSet.created_at} /> · {targetSet.strategy_version}
+            </p>
+          ) : null}
+        </div>
+        <span className={`inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize ${statusClassName}`}>
+          {formatStatus(targetSet.status)}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-5">
+        <Metric label="Targets" value={String(targetSet.target_count)} />
+        <Metric label="Included" value={String(targetSet.included_target_count)} />
+        <Metric label="Blocked" value={String(targetSet.blocked_target_count)} />
+        <Metric label="Needs context" value={String(targetSet.missing_context_target_count)} />
+        <Metric label="Side effects" value={targetSet.forbidden_side_effects_confirmed ? "Zero changes" : "Review"} />
+      </div>
+
+      <div className="mt-4 overflow-x-auto rounded-lg border border-sky-200 bg-white">
+        <table className="min-w-full divide-y divide-[var(--border-soft)] text-sm">
+          <thead className="bg-[#f8fafc] text-left text-xs uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            <tr>
+              <th className="px-3 py-2">Order</th>
+              <th className="px-3 py-2">Dealer</th>
+              <th className="px-3 py-2">Channel</th>
+              <th className="px-3 py-2">Target status</th>
+              <th className="px-3 py-2">Launch</th>
+              <th className="px-3 py-2">Evidence</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-soft)]">
+            {targetSet.targets.map((target) => {
+              const contactEvidence = asRecord(target.contact_evidence_summary_json);
+              return (
+                <tr key={target.id}>
+                  <td className="px-3 py-3 font-semibold text-[var(--brand-navy)]">#{target.recommended_order}</td>
+                  <td className="px-3 py-3">
+                    <p className="font-semibold text-[var(--brand-navy)]">{target.dealer_name}</p>
+                    <p className="text-xs text-[var(--brand-slate)]">Dealer #{target.dealer_id ?? "n/a"}</p>
+                  </td>
+                  <td className="px-3 py-3 text-[var(--brand-slate)]">{formatStatus(target.channel)}</td>
+                  <td className="px-3 py-3">
+                    <span className={statusBadgeClassName(target.status)}>{formatStatus(target.status)}</span>
+                  </td>
+                  <td className="px-3 py-3 text-[var(--brand-slate)]">{formatStatus(target.launch_eligibility_status ?? "unknown")}</td>
+                  <td className="px-3 py-3 text-xs leading-5 text-[var(--brand-slate)]">
+                    <p>Email present: {contactEvidence.dealer_record_email_present === true || contactEvidence.active_email_contact_point_present === true ? "yes" : "no"}</p>
+                    <p>Route evidence: {contactEvidence.route_strategy_present === true ? "yes" : "no"}</p>
+                    <p>Raw contact values: {contactEvidence.raw_contact_value_included === true ? "review" : "not shown"}</p>
+                  </td>
+                </tr>
+              );
+            })}
+            {targetSet.targets.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-3 py-5 text-center text-[var(--brand-slate)]">
+                  No eligible dealer targets were found in existing context. Contact discovery was not started.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+
+      {targetSet.targets.some((target) => target.blocking_reasons_json.length > 0 || target.warnings_json.length > 0) ? (
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <ListBlock
+            title="Blocked reasons"
+            items={
+              targetSet.targets.flatMap((target) => target.blocking_reasons_json.map((reason) => `${target.dealer_name}: ${reason}`)).length > 0
+                ? targetSet.targets.flatMap((target) => target.blocking_reasons_json.map((reason) => `${target.dealer_name}: ${reason}`))
+                : ["No blocking reasons recorded."]
+            }
+          />
+          <ListBlock
+            title="Warnings"
+            items={
+              targetSet.targets.flatMap((target) => target.warnings_json.map((warning) => `${target.dealer_name}: ${warning}`)).length > 0
+                ? targetSet.targets.flatMap((target) => target.warnings_json.map((warning) => `${target.dealer_name}: ${warning}`))
+                : ["No warnings recorded."]
+            }
+          />
+        </div>
+      ) : null}
+
+      <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        No-outbound proof:{" "}
+        {sideEffects.all_zero === true ? "all tracked outbound deltas are zero" : "operator review required"}.
+        {deltaEntries.length > 0 ? (
+          <div className="mt-2 grid gap-1 sm:grid-cols-2">
+            {deltaEntries.map(([name, value]) => (
+              <span key={name}>
+                {formatStatus(name)}: {String(value)}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   );

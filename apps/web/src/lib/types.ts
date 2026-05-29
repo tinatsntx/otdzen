@@ -641,6 +641,48 @@ export interface AutopilotOutreachRunLifecycleRecord {
   result: Record<string, unknown>;
 }
 
+export interface AutopilotDealerTargetRecord {
+  id: number;
+  target_set_id: number;
+  dealer_id: number | null;
+  dealer_name: string;
+  channel: string;
+  recommended_order: number;
+  status: string;
+  route_priority: number | null;
+  trust_score: number | null;
+  launch_eligibility_status: string | null;
+  contact_point_id: number | null;
+  contact_evidence_summary_json: Record<string, unknown>;
+  blocking_reasons_json: string[];
+  warnings_json: string[];
+  metadata_json: Record<string, unknown>;
+  created_at: string | null;
+}
+
+export interface AutopilotDealerTargetSetRecord {
+  id: number;
+  buyer_id: number;
+  vehicle_request_id: number;
+  activation_request_id: number;
+  outreach_run_id: number;
+  status: string;
+  idempotency_key: string;
+  source: string;
+  strategy_version: string;
+  target_count: number;
+  included_target_count: number;
+  blocked_target_count: number;
+  review_required_target_count: number;
+  missing_context_target_count: number;
+  side_effect_counts_json: Record<string, unknown>;
+  forbidden_side_effects_confirmed: boolean;
+  created_by_operator_id: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+  targets: AutopilotDealerTargetRecord[];
+}
+
 export interface AutopilotExecutionReadinessChecklistItemRecord {
   key: string;
   label: string;

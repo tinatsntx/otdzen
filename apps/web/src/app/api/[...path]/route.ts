@@ -33,6 +33,7 @@ const ALLOWED_POST_PROXY_PATHS = [
   // Autopilot admin proxy entries are pre-outreach only. Do not add launch,
   // send, execute, deliver, webform, SMS, voice, live-chat, or contact-discovery
   // paths here without a separate policy-gated live-outreach implementation.
+  /^admin\/autopilot-outreach-runs\/\d+\/dealer-target-set\/build$/,
   /^admin\/autopilot-outreach-runs\/\d+\/cancel$/,
   /^admin\/autopilot-outreach-runs\/\d+\/expire$/,
   /^admin\/autopilot-outreach-runs\/\d+\/revalidate$/,
@@ -84,6 +85,8 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^admin\/autopilot-outreach-runs\/\d+$/,
   /^admin\/autopilot-outreach-runs\/\d+\/evidence-pack$/,
   /^admin\/autopilot-outreach-runs\/\d+\/execution-readiness$/,
+  /^admin\/autopilot-outreach-runs\/\d+\/dealer-target-set$/,
+  /^admin\/autopilot-dealer-target-sets\/\d+$/,
   /^admin\/product-events\/summary$/,
   /^admin\/voice\/calls$/,
   /^admin\/voice\/calls\/\d+$/,

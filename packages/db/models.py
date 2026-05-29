@@ -261,6 +261,54 @@ class AutopilotOutreachRun(Base):
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
+class AutopilotDealerTargetSet(Base):
+    __tablename__ = "autopilot_dealer_target_sets"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_autopilot_dealer_target_sets_idempotency_key"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=False, index=True)
+    outreach_run_id = Column(Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=False, index=True)
+    status = Column(String, nullable=False, index=True)
+    idempotency_key = Column(String, nullable=False, index=True)
+    source = Column(String, nullable=False, default="staged_run_snapshot")
+    strategy_version = Column(String, nullable=False)
+    target_count = Column(Integer, default=0)
+    included_target_count = Column(Integer, default=0)
+    blocked_target_count = Column(Integer, default=0)
+    review_required_target_count = Column(Integer, default=0)
+    missing_context_target_count = Column(Integer, default=0)
+    side_effect_counts_json = Column(JSON, default=dict)
+    forbidden_side_effects_confirmed = Column(Boolean, default=False)
+    created_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class AutopilotDealerTarget(Base):
+    __tablename__ = "autopilot_dealer_targets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    target_set_id = Column(Integer, ForeignKey("autopilot_dealer_target_sets.id"), nullable=False, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
+    dealer_name = Column(String, nullable=False)
+    channel = Column(String, nullable=False, index=True)
+    recommended_order = Column(Integer, nullable=False)
+    status = Column(String, nullable=False, index=True)
+    route_priority = Column(Integer, nullable=True)
+    trust_score = Column(Float, nullable=True)
+    launch_eligibility_status = Column(String, nullable=True)
+    contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True, index=True)
+    contact_evidence_summary_json = Column(JSON, default=dict)
+    blocking_reasons_json = Column(JSON, default=list)
+    warnings_json = Column(JSON, default=list)
+    metadata_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=utc_now, index=True)
+
+
 class AutopilotLaunchEligibilityRule(Base):
     __tablename__ = "autopilot_launch_eligibility_rules"
 

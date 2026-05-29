@@ -444,12 +444,49 @@ warnings, checklist, recommended next action, and explicit no-outbound copy.
 This GET remains read-only; unlike evidence-pack viewing, it does not currently
 record product or audit events.
 
+## Autopilot dealer target set snapshot
+
+`services/orchestrator/autopilot_targeting.py` builds the v1 dealer target set
+after a staged run passes execution readiness. It persists
+`AutopilotDealerTargetSet` and `AutopilotDealerTarget` rows using existing
+request, quote, dealer, contact, route, and launch-eligibility evidence only.
+It does not create outbound channel records or fill missing contact data by
+starting discovery.
+
+Operator endpoints:
+
+- `POST /api/admin/autopilot-outreach-runs/{id}/dealer-target-set/build`
+- `GET /api/admin/autopilot-outreach-runs/{id}/dealer-target-set`
+- `GET /api/admin/autopilot-dealer-target-sets/{id}`
+
+The builder requires the run to be `staged`, not expired, and
+`ready_for_future_execution_review`. It excludes internal/test dealers,
+evaluates `email_draft_review` with disclosure `email-v1` per target, redacts
+raw contact values from summaries, and marks targets as `included`, `blocked`,
+`review_required`, or `missing_context`. Missing contact data stays
+`missing_context`; no contact discovery is started.
+
+Target-set statuses are `ready`, `blocked`, and `missing_context`. The response
+includes target counts, per-target launch status, blocker/warning summaries,
+contact-evidence summaries without raw emails or phone numbers, and
+before/after side-effect proof for `Conversation`, `Message`, `WebformAttempt`,
+`SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
+`ContactDiscoveryAttempt`, `WebchatTranscript`, and `EmailDeliveryEvent`.
+
+Creation records one privacy-safe product/audit pair:
+
+- `autopilot_dealer_target_set_built` / `autopilot.dealer_target_set_built`
+- `autopilot_dealer_target_set_blocked` / `autopilot.dealer_target_set_blocked`
+
+Idempotent rebuilds return the existing target set for the same staged-run
+snapshot and do not duplicate target rows or events.
+
 ## Autopilot pre-outreach safety boundary
 
 Autopilot can currently record buyer intent, prepare an operator-reviewed plan,
 prepare a policy-checked kickoff draft packet, request and record buyer
 authorization, run a final preflight, stage an outreach run for review, and
-cancel, expire, or revalidate that staged run. These actions are all
+cancel, expire, revalidate, or build a dealer target set for that staged run. These actions are all
 pre-outreach. They are not dealer contact.
 
 The no-outbound endpoints are:
@@ -466,6 +503,9 @@ The no-outbound endpoints are:
 - `GET /api/admin/autopilot-activations/{id}/execution-readiness`
 - `GET /api/admin/autopilot-outreach-runs/{id}/evidence-pack`
 - `GET /api/admin/autopilot-outreach-runs/{id}/execution-readiness`
+- `POST /api/admin/autopilot-outreach-runs/{id}/dealer-target-set/build`
+- `GET /api/admin/autopilot-outreach-runs/{id}/dealer-target-set`
+- `GET /api/admin/autopilot-dealer-target-sets/{id}`
 - `POST /api/admin/autopilot-outreach-runs/{id}/cancel`
 - `POST /api/admin/autopilot-outreach-runs/{id}/expire`
 - `POST /api/admin/autopilot-outreach-runs/{id}/revalidate`
