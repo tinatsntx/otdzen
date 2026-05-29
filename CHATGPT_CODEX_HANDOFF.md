@@ -974,3 +974,101 @@ Requested acceptance:
     webform/live-execution behavior.
   - Diff-specific billing search found only non-goal documentation text and no
     checkout/Stripe/billing-provider implementation.
+
+## Codex ship notes 20
+
+- Committed branch `codex/autopilot-launch-eligibility` as
+  `0312bcaa50e052201ff1fe4230410ac58bbb23a7`.
+- Opened PR #21: `https://github.com/tinatsntx/otdzen/pull/21`.
+- PR checks passed:
+  - Backend tests and evaluation harnesses -> pass
+  - Web lint and build -> pass
+- Merged PR #21 into `main` as
+  `689b2201090beebbcf8c9f1c4af0f5a77c122943`.
+- Main CI run `26618717006` passed:
+  - Web lint and build in 52s
+  - Backend tests and evaluation harnesses in 2m18s
+- Render deploys are live on `689b2201090beebbcf8c9f1c4af0f5a77c122943`:
+  - API `dep-d8chmjlckfvc73agjqf0`
+  - Web `dep-d8chmjlckfvc73agjsfg`
+  - Worker `dep-d8chmjlckfvc73agjrk0`
+- Production smoke passed:
+  - `https://api.otdzen.app/health` -> 200 `{"status":"ok"}`
+  - `https://otdzen.app/audit` -> 200
+  - `https://otdzen.app/app/admin/autopilot` -> 307 to
+    `/access?next=%2Fapp%2Fadmin%2Fautopilot`
+
+## ChatGPT Pro instruction 21
+
+Goal: implement Autopilot Compliance Evidence Pack v1.
+
+Requested acceptance:
+
+- Add a read-only evidence pack builder for Autopilot activation and staged-run
+  review.
+- Add protected operator endpoint:
+  `GET /api/admin/autopilot-activations/{id}/evidence-pack`.
+- Add optional staged-run endpoint if straightforward:
+  `GET /api/admin/autopilot-outreach-runs/{id}/evidence-pack`.
+- Evidence pack should summarize vehicle request, safe buyer context,
+  activation, readiness, kickoff plan, kickoff draft, buyer authorization,
+  final preflight, staged run, launch eligibility, no-outbound proof,
+  AuditEvents, ProductEvents, and privacy redaction behavior.
+- Missing sections must degrade with `status: missing` and
+  `reason: not_available_yet`.
+- Redact raw quote/document/email/SMS/voice/webchat/webhook/token/secret/
+  password/SSN/phone/email/blob content.
+- Operator UI should expose a read-only "View evidence pack" action and show
+  redaction notice, no-outbound proof, and event timeline summary.
+- Optional privacy-safe view events are allowed.
+- Do not add PDF export, email export, buyer-facing pack, billing, external
+  analytics, OIDC work, quote-audit rebuild, live outreach endpoints, or any
+  channel runtime behavior changes.
+- Do not create Conversation, Message, WebformAttempt, SmsBridgeState,
+  MaskedNumberBinding, VoiceCallAttempt, ContactDiscoveryAttempt,
+  WebchatTranscript, or EmailDeliveryEvent records.
+
+## Codex implementation notes 21
+
+- Created branch `codex/autopilot-evidence-pack` from merged `main`.
+- Added `services/orchestrator/autopilot_evidence.py` as a read-only evidence
+  pack builder. It aggregates existing activation, readiness, kickoff,
+  authorization, preflight, staged-run, launch-eligibility, audit, product-event,
+  and no-outbound side-effect records.
+- Added `AutopilotEvidencePackOut` schema.
+- Added protected operator endpoints:
+  - `GET /api/admin/autopilot-activations/{id}/evidence-pack`
+  - `GET /api/admin/autopilot-outreach-runs/{id}/evidence-pack`
+- Evidence-pack endpoint views record privacy-safe
+  `autopilot.evidence_pack_viewed` and `autopilot_evidence_pack_viewed`
+  events only.
+- Added Next proxy allowlist entries for the evidence-pack GET endpoints.
+- Added `/app/admin/autopilot` "View evidence pack" action and read-only panel
+  with redaction notice, section availability, no-outbound proof, and compact
+  event timelines.
+- Added `test_autopilot_evidence_pack.py` covering complete packs, missing
+  sections, redaction, operator protection, staged-run endpoint selection, view
+  events, and zero forbidden outbound/channel side effects.
+- Updated README and vertical slice notes with endpoints, privacy behavior, and
+  non-goals.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m compileall services/orchestrator/autopilot_evidence.py services/api/main.py packages/schemas/core.py test_autopilot_evidence_pack.py`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_evidence_pack.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_no_outbound_guardrails.py` -> `3 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_launch_eligibility.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `344 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe seed_db.py`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - Targeted evidence-pack search found the new service, schema, endpoints, UI,
+    docs, and tests.
+  - Sensitive-key search found expected redaction tests and pre-existing auth/
+    messaging references; evidence-pack tests assert unsafe values are absent.
+  - Diff-specific forbidden-constructor search found no new
+    Conversation/Message/channel-side-effect row creation.
+  - Diff-specific live-channel keyword search found only negated safety copy.
+  - Diff-specific billing search found only non-goal documentation text.
