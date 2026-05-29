@@ -805,6 +805,23 @@ export interface AutopilotExecutionReadinessRecord {
   forbidden_side_effects_confirmed: boolean;
 }
 
+export interface AutopilotFinalOutreachReadinessRecord {
+  activation_request_id: number;
+  vehicle_request_id: number;
+  staged_run_id: number;
+  status: string;
+  ready: boolean;
+  blocking_reasons: string[];
+  warnings: string[];
+  checklist: AutopilotExecutionReadinessChecklistItemRecord[];
+  recommended_next_action: string;
+  generated_at: string;
+  outreach_triggered: boolean;
+  forbidden_side_effects_confirmed: boolean;
+  side_effect_counts: Record<string, unknown>;
+  summary: Record<string, unknown>;
+}
+
 export interface AutopilotLaunchEligibilityRuleRecord {
   id: number;
   state_code: string;

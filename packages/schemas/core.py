@@ -661,6 +661,23 @@ class AutopilotExecutionReadinessOut(BaseModel):
     forbidden_side_effects_confirmed: bool = False
 
 
+class AutopilotFinalOutreachReadinessOut(BaseModel):
+    activation_request_id: int
+    vehicle_request_id: int
+    staged_run_id: int
+    status: str
+    ready: bool
+    blocking_reasons: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    checklist: list[AutopilotExecutionReadinessChecklistItemOut] = Field(default_factory=list)
+    recommended_next_action: str
+    generated_at: str
+    outreach_triggered: bool = False
+    forbidden_side_effects_confirmed: bool = False
+    side_effect_counts: Dict[str, Any] = Field(default_factory=dict)
+    summary: Dict[str, Any] = Field(default_factory=dict)
+
+
 class AutopilotActivationListItemOut(BaseModel):
     id: int
     buyer_id: int

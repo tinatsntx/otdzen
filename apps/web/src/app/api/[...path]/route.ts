@@ -94,6 +94,7 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^admin\/autopilot-outreach-runs\/\d+$/,
   /^admin\/autopilot-outreach-runs\/\d+\/evidence-pack$/,
   /^admin\/autopilot-outreach-runs\/\d+\/execution-readiness$/,
+  /^admin\/autopilot-outreach-runs\/\d+\/final-outreach-readiness$/,
   /^admin\/autopilot-outreach-runs\/\d+\/dealer-target-set$/,
   /^admin\/autopilot-dealer-target-sets\/\d+$/,
   /^admin\/autopilot-dealer-target-sets\/\d+\/target-envelopes$/,

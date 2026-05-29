@@ -421,6 +421,7 @@ Operator endpoints:
 
 - `GET /api/admin/autopilot-activations/{id}/execution-readiness`
 - `GET /api/admin/autopilot-outreach-runs/{id}/execution-readiness`
+- `GET /api/admin/autopilot-outreach-runs/{id}/final-outreach-readiness`
 
 The response includes `status`, `ready`, `blocking_reasons`, `warnings`,
 `checklist`, `recommended_next_action`, `generated_at`, `outreach_triggered:
@@ -443,6 +444,37 @@ operator UI exposes a "Refresh readiness" action with status, blockers,
 warnings, checklist, recommended next action, and explicit no-outbound copy.
 This GET remains read-only; unlike evidence-pack viewing, it does not currently
 record product or audit events.
+
+## Autopilot final outreach-readiness gate
+
+The final readiness gate is a read-only operator check for a staged run after
+buyer target-set and target-envelope review. It extends the execution-readiness
+proof without changing any live channel behavior.
+
+Operator endpoint:
+
+- `GET /api/admin/autopilot-outreach-runs/{id}/final-outreach-readiness`
+
+The evaluator returns `ready_for_future_execution_review` only when the staged
+run exists and is still `staged`, the activation and vehicle request exist, the
+kickoff draft is prepared with template metadata and a matching policy-checked
+fingerprint, buyer outreach authorization is approved, final preflight passed
+with zero side effects, launch eligibility is eligible, the dealer target set is
+ready with zero side-effect proof, buyer target-set review is approved, the
+target envelope set is prepared with policy-check metadata and zero side-effect
+proof, buyer message-preview review is approved, evidence can be generated, and
+the final evaluation itself creates no outbound/channel records.
+
+Statuses are intentionally non-executory: `ready_for_future_execution_review`,
+`not_ready`, `blocked`, `expired`, and `cancelled`. The operator UI shows a
+Final Outreach Readiness section with checklist items, blockers, warnings,
+recommended next action, buyer review statuses, and no-outbound proof. Required
+copy states that the check does not contact dealers, send email, submit
+webforms, send SMS, place calls, start live chat, start contact discovery,
+bootstrap conversations, or create messages.
+
+This endpoint does not currently record product or audit events because it is a
+read-only view/evaluator and product events were optional for this pass.
 
 ## Autopilot dealer target set snapshot
 
@@ -565,8 +597,9 @@ prepare a policy-checked kickoff draft packet, request and record buyer
 authorization, run a final preflight, stage an outreach run for review, and
 cancel, expire, revalidate, build a dealer target set for that staged run, or
 record buyer review of that target set, and prepare per-target envelope
-previews, and record buyer review of those message previews. These actions are all
-pre-outreach. They are not dealer contact.
+previews, record buyer review of those message previews, and refresh final
+outreach readiness. These actions are all pre-outreach. They are not dealer
+contact.
 
 The no-outbound endpoints are:
 
@@ -582,6 +615,7 @@ The no-outbound endpoints are:
 - `GET /api/admin/autopilot-activations/{id}/execution-readiness`
 - `GET /api/admin/autopilot-outreach-runs/{id}/evidence-pack`
 - `GET /api/admin/autopilot-outreach-runs/{id}/execution-readiness`
+- `GET /api/admin/autopilot-outreach-runs/{id}/final-outreach-readiness`
 - `POST /api/admin/autopilot-outreach-runs/{id}/dealer-target-set/build`
 - `GET /api/admin/autopilot-outreach-runs/{id}/dealer-target-set`
 - `GET /api/admin/autopilot-dealer-target-sets/{id}`

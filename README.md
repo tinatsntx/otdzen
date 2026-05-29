@@ -143,6 +143,7 @@ The API routes are:
 - `GET /api/admin/autopilot-outreach-runs/:id`
 - `GET /api/admin/autopilot-outreach-runs/:id/evidence-pack`
 - `GET /api/admin/autopilot-outreach-runs/:id/execution-readiness`
+- `GET /api/admin/autopilot-outreach-runs/:id/final-outreach-readiness`
 - `POST /api/admin/autopilot-outreach-runs/:id/dealer-target-set/build`
 - `GET /api/admin/autopilot-outreach-runs/:id/dealer-target-set`
 - `GET /api/admin/autopilot-dealer-target-sets/:id`
@@ -280,13 +281,28 @@ bootstrap conversations, create `Message` rows, create outbound channel
 records, or authorize money, credit, title, trade, deposit, contract, or
 signature actions.
 
+After buyer target-set and target-envelope review are approved, operators can
+refresh a final outreach-readiness gate for a staged run. The read-only
+`GET /api/admin/autopilot-outreach-runs/:id/final-outreach-readiness` endpoint
+returns a single operator checklist and `ready_for_future_execution_review`
+only when the staged run is still staged, buyer outreach authorization is
+approved, final preflight passed, launch eligibility is eligible, the dealer
+target set is ready and approved by the buyer, the target envelope set is
+prepared and approved by the buyer, evidence can be generated, and final
+evaluation side-effect deltas are zero. The operator UI shows a Final Outreach
+Readiness section with status, blockers, warnings, recommended next action,
+buyer review statuses, and no-outbound proof. This gate does not contact
+dealers, send email, submit webforms, send SMS, place calls, start live chat,
+start contact discovery, bootstrap conversations, or create messages.
+
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent, prepare a plan, prepare a policy-checked
 draft packet, request buyer authorization, run final preflight, stage a run, and
 cancel, expire, revalidate, build a dealer target set for that staged run, or
 record buyer review of that target set, prepare policy-checked per-target
-envelope previews, and record buyer review of those message previews.
+envelope previews, record buyer review of those message previews, and refresh
+the final outreach-readiness gate.
 These are all pre-outreach
 actions. They must not create `Conversation`, `Message`, `WebformAttempt`,
 `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,

@@ -174,6 +174,17 @@ def test_autopilot_pre_outreach_chain_has_zero_forbidden_side_effects(monkeypatc
         )
         assert envelope_approve_response.json()["review_status"] == "approved"
 
+        final_readiness_response = await _assert_no_forbidden_outbound_delta(
+            session_factory,
+            label="final outreach readiness",
+            operation=lambda: client.get(
+                f"/api/admin/autopilot-outreach-runs/{run_id}/final-outreach-readiness",
+                headers=_admin_headers(),
+            ),
+        )
+        assert final_readiness_response.json()["status"] == "ready_for_future_execution_review"
+        assert final_readiness_response.json()["side_effect_counts"]["all_zero"] is True
+
         revalidate_response = await _assert_no_forbidden_outbound_delta(
             session_factory,
             label="revalidate staged run",
