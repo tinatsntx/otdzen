@@ -566,6 +566,32 @@ export interface AutopilotKickoffDraftPacketRecord {
   forbidden_side_effects_confirmed: boolean;
 }
 
+export interface AutopilotPreflightReportRecord {
+  id: number;
+  buyer_id: number;
+  vehicle_request_id: number;
+  activation_request_id: number;
+  approval_gate_id: number | null;
+  status: string;
+  readiness_snapshot_json: Record<string, unknown>;
+  kickoff_draft_snapshot_json: Record<string, unknown>;
+  authorization_snapshot_json: Record<string, unknown>;
+  channel_health_snapshot_json: Record<string, unknown>;
+  policy_decision_json: Record<string, unknown>;
+  recommended_first_channel: string | null;
+  blocked_reasons_json: string[];
+  warnings_json: string[];
+  forbidden_side_effects_confirmed: boolean;
+  side_effect_counts_json: Record<string, unknown>;
+  created_by_operator_id: number | null;
+  created_at: string | null;
+}
+
+export interface AutopilotPreflightRunRecord {
+  activation: AutopilotActivationRecord;
+  report: AutopilotPreflightReportRecord;
+}
+
 export interface AutomationRecoveryActionRecord {
   id: number;
   idempotency_key: string;

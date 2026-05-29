@@ -43,6 +43,7 @@ from packages.db.models import (
     ApprovalGate,
     Artifact,
     AutopilotActivationRequest,
+    AutopilotPreflightReport,
     AutomationRecoveryAction,
     AuditEvent,
     BenchmarkSnapshot,
@@ -85,6 +86,8 @@ from packages.schemas.core import (
     AutopilotActivationStatusOut,
     AutopilotAuthorizationOut,
     AutopilotKickoffPlanOut,
+    AutopilotPreflightReportOut,
+    AutopilotPreflightRunOut,
     AutopilotReadinessOut,
     AutomationHealthOut,
     AutomationRecoveryActionOut,
@@ -11805,6 +11808,104 @@ async def serialize_autopilot_authorization(
     )
 
 
+AUTOPILOT_SIDE_EFFECT_MODELS: dict[str, Any] = {
+    "conversations": Conversation,
+    "messages": Message,
+    "webforms": WebformAttempt,
+    "sms_bridge_states": SmsBridgeState,
+    "masked_number_bindings": MaskedNumberBinding,
+    "voice_calls": VoiceCallAttempt,
+    "contact_discovery": ContactDiscoveryAttempt,
+    "webchat_transcripts": WebchatTranscript,
+    "email_delivery_events": EmailDeliveryEvent,
+}
+
+
+async def autopilot_side_effect_counts(db: AsyncSession) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for name, model in AUTOPILOT_SIDE_EFFECT_MODELS.items():
+        counts[name] = int((await db.execute(select(func.count(model.id)))).scalar_one() or 0)
+    return counts
+
+
+def autopilot_side_effect_delta(before: dict[str, int], after: dict[str, int]) -> dict[str, Any]:
+    delta = {name: int(after.get(name, 0)) - int(before.get(name, 0)) for name in sorted(set(before) | set(after))}
+    return {
+        "before": before,
+        "after": after,
+        "delta": delta,
+        "all_zero": all(value == 0 for value in delta.values()),
+    }
+
+
+def serialize_autopilot_preflight_report(report: AutopilotPreflightReport) -> AutopilotPreflightReportOut:
+    return AutopilotPreflightReportOut(
+        id=report.id,
+        buyer_id=report.buyer_id,
+        vehicle_request_id=report.vehicle_request_id,
+        activation_request_id=report.activation_request_id,
+        approval_gate_id=report.approval_gate_id,
+        status=report.status,
+        readiness_snapshot_json=report.readiness_snapshot_json or {},
+        kickoff_draft_snapshot_json=report.kickoff_draft_snapshot_json or {},
+        authorization_snapshot_json=report.authorization_snapshot_json or {},
+        channel_health_snapshot_json=report.channel_health_snapshot_json or {},
+        policy_decision_json=report.policy_decision_json or {},
+        recommended_first_channel=report.recommended_first_channel,
+        blocked_reasons_json=list(report.blocked_reasons_json or []),
+        warnings_json=list(report.warnings_json or []),
+        forbidden_side_effects_confirmed=bool(report.forbidden_side_effects_confirmed),
+        side_effect_counts_json=report.side_effect_counts_json or {},
+        created_by_operator_id=report.created_by_operator_id,
+        created_at=report.created_at,
+    )
+
+
+async def latest_autopilot_preflight_report(
+    db: AsyncSession,
+    *,
+    activation_id: int,
+) -> AutopilotPreflightReport | None:
+    result = await db.execute(
+        select(AutopilotPreflightReport)
+        .where(AutopilotPreflightReport.activation_request_id == activation_id)
+        .order_by(AutopilotPreflightReport.created_at.desc(), AutopilotPreflightReport.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+def preflight_report_plan_snapshot(report: AutopilotPreflightReport) -> dict[str, Any]:
+    readiness_snapshot = report.readiness_snapshot_json or {}
+    authorization_snapshot = report.authorization_snapshot_json or {}
+    channel_health_snapshot = report.channel_health_snapshot_json or {}
+    policy_decision = report.policy_decision_json or {}
+    return {
+        "id": report.id,
+        "status": report.status,
+        "approval_gate_id": report.approval_gate_id,
+        "recommended_first_channel": report.recommended_first_channel,
+        "checks": readiness_snapshot.get("checks") if isinstance(readiness_snapshot.get("checks"), dict) else {},
+        "authorization_status": authorization_snapshot.get("authorization_status"),
+        "approval_gate_status": authorization_snapshot.get("approval_gate_status"),
+        "channel_health_status": {
+            "channel_count": channel_health_snapshot.get("channel_count"),
+            "total_stuck_count": channel_health_snapshot.get("total_stuck_count"),
+            "total_policy_blocked_count": channel_health_snapshot.get("total_policy_blocked_count"),
+        },
+        "policy_decision": {
+            "allowed": bool(policy_decision.get("allowed")),
+            "severity": policy_decision.get("severity"),
+            "reason": policy_decision.get("reason"),
+        },
+        "blocked_reasons": list(report.blocked_reasons_json or []),
+        "warnings": list(report.warnings_json or []),
+        "forbidden_side_effects_confirmed": bool(report.forbidden_side_effects_confirmed),
+        "side_effect_counts": report.side_effect_counts_json or {},
+        "created_at": report.created_at.isoformat() if report.created_at is not None else None,
+    }
+
+
 @app.post("/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-draft", response_model=AutopilotActivationRequestOut)
 async def prepare_admin_autopilot_kickoff_draft(
     activation_id: int,
@@ -12022,6 +12123,251 @@ async def request_admin_autopilot_buyer_authorization(
     await db.commit()
     await db.refresh(activation)
     return await serialize_autopilot_activation(db, activation)
+
+
+@app.post(
+    "/api/admin/autopilot-activations/{activation_id}/run-final-preflight",
+    response_model=AutopilotPreflightRunOut,
+)
+async def run_admin_autopilot_final_preflight(
+    activation_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotPreflightRunOut:
+    operator_email, _, _ = require_operator(request)
+    operator_user_id = await operator_user_id_for_email(db, operator_email)
+    before_counts = await autopilot_side_effect_counts(db)
+    activation = await db.get(AutopilotActivationRequest, activation_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    vehicle_request = await db.get(VehicleRequest, activation.vehicle_request_id)
+    if vehicle_request is None:
+        raise HTTPException(status_code=404, detail="Request not found")
+    buyer = await db.get(Buyer, activation.buyer_id)
+    if buyer is None:
+        raise HTTPException(status_code=404, detail="Buyer not found")
+
+    plan = _activation_plan(activation)
+    packet = _kickoff_draft_packet(activation)
+    gate = await autopilot_authorization_gate(db, activation=activation)
+    authorization_status = autopilot_authorization_status_for_gate(activation, gate)
+    authorization_snapshot = plan.get("autopilot_authorization") if isinstance(plan.get("autopilot_authorization"), dict) else {}
+    dealer_set_summary = await build_autopilot_dealer_set_summary(db, vehicle_request=vehicle_request)
+    readiness = await build_autopilot_readiness_response(db, buyer=buyer, vehicle_request=vehicle_request)
+    readiness_snapshot = readiness.model_dump(mode="json")
+    health = await build_automation_health(db, vehicle_request=vehicle_request, config=automation_runtime_config())
+    channel_health_snapshot = health.model_dump(mode="json")
+    quote_context = await quote_context_summary(db, vehicle_request_id=vehicle_request.id)
+
+    policy_payload: dict[str, Any] = {
+        "allowed": False,
+        "reason": "Kickoff draft is missing.",
+        "severity": "block",
+        "reasons": ["kickoff_draft_missing"],
+    }
+    if packet is not None:
+        try:
+            policy_decision = await policy_service.evaluate_outbound_message(
+                subject=str(packet.get("subject") or ""),
+                body=str(packet.get("body_text") or ""),
+                channel="email",
+                quote_data_available=bool(quote_context["quote_data_available"]),
+                verified_quote_available=bool(quote_context["verified_quote_available"]),
+            )
+            policy_payload = policy_decision_payload(policy_decision)
+        except Exception as exc:
+            policy_payload = {
+                "allowed": False,
+                "reason": "Policy service error while running final preflight",
+                "severity": "block",
+                "reasons": ["policy_service_error"],
+                "audit_payload": {"error_type": exc.__class__.__name__},
+            }
+
+    pending_gate_result = await db.execute(
+        select(ApprovalGate)
+        .where(
+            ApprovalGate.buyer_id == activation.buyer_id,
+            ApprovalGate.vehicle_request_id == activation.vehicle_request_id,
+            ApprovalGate.status == GateStatus.PENDING,
+        )
+        .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
+    )
+    pending_blocking_gates = [
+        pending_gate
+        for pending_gate in pending_gate_result.scalars().all()
+        if gate is None or pending_gate.id != gate.id
+    ]
+
+    recommended_first_channel = (
+        str(packet.get("recommended_first_channel") or "").strip()
+        if packet is not None
+        else str(plan.get("recommended_first_channel") or "").strip()
+    ) or None
+    checks = {
+        "activation_exists": True,
+        "request_exists": True,
+        "kickoff_plan_exists": bool(plan),
+        "kickoff_draft_exists": packet is not None,
+        "kickoff_draft_status_prepared": bool(packet and packet.get("draft_status") == "prepared"),
+        "buyer_authorization_approved": authorization_status == "approved_no_outreach_started",
+        "autopilot_readiness_ready": bool(readiness.ready),
+        "policy_allows_draft": bool(policy_payload.get("allowed")),
+        "dealer_or_sourcing_context_available": bool(dealer_set_summary.get("dealer_context_present")),
+        "recommended_first_channel_present": bool(recommended_first_channel),
+        "channel_health_available": bool(channel_health_snapshot.get("channel_count", 0)),
+        "no_pending_blocking_approval_gates_except_authorization": len(pending_blocking_gates) == 0,
+    }
+    blocked_reasons: list[str] = []
+    warnings: list[str] = []
+    if not checks["kickoff_plan_exists"]:
+        blocked_reasons.append("Kickoff plan is missing.")
+    if not checks["kickoff_draft_exists"]:
+        blocked_reasons.append("Kickoff draft packet is missing.")
+    elif not checks["kickoff_draft_status_prepared"]:
+        blocked_reasons.append("Kickoff draft is not prepared.")
+    if not checks["buyer_authorization_approved"]:
+        blocked_reasons.append("Buyer authorization is not approved.")
+    if not checks["autopilot_readiness_ready"]:
+        blocked_reasons.extend(readiness.blocking_reasons or ["Autopilot readiness no longer passes."])
+        warnings.extend(readiness.warnings or [])
+    if not checks["policy_allows_draft"]:
+        blocked_reasons.append(str(policy_payload.get("reason") or "Policy blocked the kickoff draft."))
+    if not checks["dealer_or_sourcing_context_available"]:
+        blocked_reasons.append("No non-internal dealer or sourcing context is available.")
+    if not checks["recommended_first_channel_present"]:
+        blocked_reasons.append("Recommended first channel is missing.")
+    if not checks["channel_health_available"]:
+        blocked_reasons.append("Channel health snapshot is unavailable.")
+    if pending_blocking_gates:
+        blocked_reasons.append("Pending approval gates remain before outreach can be considered.")
+
+    after_counts = await autopilot_side_effect_counts(db)
+    side_effect_counts = autopilot_side_effect_delta(before_counts, after_counts)
+    forbidden_side_effects_confirmed = bool(side_effect_counts.get("all_zero"))
+    if not forbidden_side_effects_confirmed:
+        blocked_reasons.append("Dry run changed outbound/channel side-effect counts.")
+
+    if not checks["kickoff_draft_exists"] or not checks["recommended_first_channel_present"] or not checks["dealer_or_sourcing_context_available"]:
+        status = "missing_context"
+    elif not checks["buyer_authorization_approved"]:
+        status = "authorization_required"
+    elif not checks["policy_allows_draft"]:
+        status = "policy_blocked"
+    elif blocked_reasons or not forbidden_side_effects_confirmed:
+        status = "blocked"
+    else:
+        status = "passed"
+
+    kickoff_draft_snapshot = {
+        "draft_status": packet.get("draft_status") if packet else None,
+        "prepared_at": packet.get("prepared_at") if packet else None,
+        "subject_preview": _safe_preview(packet.get("subject"), limit=240) if packet else None,
+        "recommended_first_channel": recommended_first_channel,
+        "dealer_set_summary": packet.get("dealer_set_summary") if packet else dealer_set_summary,
+    }
+    report = AutopilotPreflightReport(
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=activation.vehicle_request_id,
+        activation_request_id=activation.id,
+        approval_gate_id=gate.id if gate is not None else None,
+        status=status,
+        readiness_snapshot_json={**readiness_snapshot, "checks": checks},
+        kickoff_draft_snapshot_json=kickoff_draft_snapshot,
+        authorization_snapshot_json={
+            **authorization_snapshot,
+            "authorization_status": authorization_status,
+            "approval_gate_status": enum_value(gate.status) if gate is not None else None,
+        },
+        channel_health_snapshot_json=channel_health_snapshot,
+        policy_decision_json=policy_payload,
+        recommended_first_channel=recommended_first_channel,
+        blocked_reasons_json=blocked_reasons,
+        warnings_json=warnings,
+        forbidden_side_effects_confirmed=forbidden_side_effects_confirmed,
+        side_effect_counts_json=side_effect_counts,
+        created_by_operator_id=operator_user_id,
+    )
+    db.add(report)
+    await db.flush()
+    activation.kickoff_plan_json = {
+        **plan,
+        "final_preflight_report": preflight_report_plan_snapshot(report),
+        "outreach_triggered": False,
+    }
+    activation.updated_at = utc_now()
+
+    event_suffix = "passed" if status == "passed" else "missing_context" if status == "missing_context" else "blocked"
+    await record_audit_event(
+        db,
+        actor_type="operator",
+        actor_id=operator_email,
+        event_type=f"autopilot.final_preflight_{event_suffix}",
+        entity_type="autopilot_preflight_report",
+        entity_id=str(report.id),
+        payload={
+            "buyer_id": activation.buyer_id,
+            "vehicle_request_id": activation.vehicle_request_id,
+            "activation_request_id": activation.id,
+            "approval_gate_id": report.approval_gate_id,
+            "status": status,
+            "checks": checks,
+            "blocked_reasons": blocked_reasons,
+            "warnings": warnings,
+            "side_effect_delta": side_effect_counts.get("delta", {}),
+            "forbidden_side_effects_confirmed": forbidden_side_effects_confirmed,
+            "outreach_triggered": False,
+        },
+    )
+    await record_product_event(
+        db,
+        event_name=f"autopilot_final_preflight_{event_suffix}",
+        actor_type="operator",
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=activation.vehicle_request_id,
+        entity_type="autopilot_preflight_report",
+        entity_id=report.id,
+        source="operator_autopilot_queue",
+        route=request.url.path,
+        properties={
+            "status": status,
+            "blocked_reason_count": len(blocked_reasons),
+            "warning_count": len(warnings),
+            "forbidden_side_effects_confirmed": forbidden_side_effects_confirmed,
+            "outbound_records_created": not forbidden_side_effects_confirmed,
+            "recommended_first_channel_present": bool(recommended_first_channel),
+        },
+    )
+    await db.commit()
+    await db.refresh(report)
+    await db.refresh(activation)
+    return AutopilotPreflightRunOut(
+        activation=await serialize_autopilot_activation(db, activation),
+        report=serialize_autopilot_preflight_report(report),
+    )
+
+
+@app.get(
+    "/api/admin/autopilot-activations/{activation_id}/preflight-reports",
+    response_model=list[AutopilotPreflightReportOut],
+)
+async def list_admin_autopilot_preflight_reports(
+    activation_id: int,
+    request: Request,
+    limit: int = Query(default=10, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+) -> list[AutopilotPreflightReportOut]:
+    require_operator(request)
+    activation = await db.get(AutopilotActivationRequest, activation_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    result = await db.execute(
+        select(AutopilotPreflightReport)
+        .where(AutopilotPreflightReport.activation_request_id == activation.id)
+        .order_by(AutopilotPreflightReport.created_at.desc(), AutopilotPreflightReport.id.desc())
+        .limit(limit)
+    )
+    return [serialize_autopilot_preflight_report(report) for report in result.scalars().all()]
 
 
 async def record_recovery_action_audit(

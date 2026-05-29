@@ -282,6 +282,8 @@ Operator endpoints:
 - `POST /api/admin/autopilot-activations/{id}/prepare-kickoff-plan`
 - `POST /api/admin/autopilot-activations/{id}/prepare-kickoff-draft`
 - `POST /api/admin/autopilot-activations/{id}/request-buyer-authorization`
+- `POST /api/admin/autopilot-activations/{id}/run-final-preflight`
+- `GET /api/admin/autopilot-activations/{id}/preflight-reports`
 
 The operator UI is `/app/admin/autopilot`. It shows activation queue status,
 readiness snapshots, a plan-only kickoff checklist, and a policy-checked kickoff
@@ -305,6 +307,25 @@ begin policy-checked dealer outreach for that request; it does not send,
 submit, text, call, chat, start contact discovery, bootstrap conversations, or
 create outbound `Message`/channel attempt records. It also does not authorize
 money, credit, title, trade, deposit, contract, or signature actions.
+
+Final preflight is an operator-only dry run after kickoff draft preparation and
+buyer authorization. `run-final-preflight` persists an `AutopilotPreflightReport`
+with readiness, kickoff draft, authorization, channel health, policy decision,
+blocked reasons, warnings, and side-effect counts. The dry run re-runs policy
+against the draft text, confirms buyer authorization is approved, checks dealer
+or sourcing context, verifies channel health is available, and confirms no
+pending approval gates remain except the Autopilot authorization gate. It records
+before/after/delta counts for `Conversation`, `Message`, `WebformAttempt`,
+`SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
+`ContactDiscoveryAttempt`, `WebchatTranscript`, and `EmailDeliveryEvent`.
+Passing requires every delta to be zero. The operator UI shows the latest report
+and checklist, but still has no live execution control.
+
+Final preflight product/audit events:
+
+- `autopilot_final_preflight_passed` / `autopilot.final_preflight_passed`
+- `autopilot_final_preflight_blocked` / `autopilot.final_preflight_blocked`
+- `autopilot_final_preflight_missing_context` / `autopilot.final_preflight_missing_context`
 
 ## Seed data
 

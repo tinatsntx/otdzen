@@ -662,3 +662,54 @@ Requested acceptance:
 - Added `test_autopilot_authorization.py` for operator protection, prepared
   draft requirements, idempotency, buyer scoping, approval, rejection, generic
   approval resolution, product/audit events, and no outbound side effects.
+
+## ChatGPT Pro instruction 16
+
+Goal: implement Autopilot Outreach Final Preflight + Dry-Run Report v1.
+
+Requested acceptance:
+
+- Add durable `AutopilotPreflightReport` persistence and migration.
+- Add protected operator endpoint
+  `POST /api/admin/autopilot-activations/{id}/run-final-preflight`.
+- Add list endpoint
+  `GET /api/admin/autopilot-activations/{id}/preflight-reports`.
+- Require operator access; load activation/request; require/check kickoff draft,
+  approved buyer authorization, readiness, channel health, dealer/sourcing
+  context, policy, pending approval gates, and recommended first channel.
+- Record before/after/delta side-effect counts for conversations, messages,
+  webforms, SMS bridge state, masked numbers, voice attempts, contact discovery,
+  webchat transcripts, and email delivery events.
+- Persist pass/blocked/missing-context reports, audit events, and privacy-safe
+  product events.
+- Update `/app/admin/autopilot` with a "Run final preflight" dry-run action and
+  latest report panel.
+- Do not start live outreach, create conversations/messages/channel records,
+  submit webforms, send SMS/email, place calls, run contact discovery, add
+  billing, or add live execution controls.
+
+## Codex implementation notes 16
+
+- Created branch `codex/autopilot-final-preflight` from merged `main`.
+- Added `AutopilotPreflightReport` model and Alembic migration.
+- Added protected run/list preflight endpoints that recheck policy and preserve
+  zero-delta side-effect proof before marking a preflight passed.
+- Added final-preflight report snapshots to the activation queue item and the
+  operator Autopilot UI.
+- Added `test_autopilot_final_preflight.py` for pass, operator protection,
+  missing draft, missing buyer authorization, policy block, events, persisted
+  reports, and no outbound/channel side effects.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m compileall services/api/main.py packages/schemas/core.py packages/db/models.py`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe seed_db.py`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_final_preflight.py` -> `5 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_activation_queue.py test_autopilot_kickoff_draft.py test_autopilot_authorization.py test_autopilot_final_preflight.py` -> `19 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `321 passed`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm --dir apps/web lint`
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - `.\.venv\Scripts\python.exe -m alembic heads` -> single head `6e9a1c2b3d4f`
+  - Local browser smoke: unauthenticated `http://127.0.0.1:3302/app/admin/autopilot` redirected to `/access?next=/app/admin/autopilot`.

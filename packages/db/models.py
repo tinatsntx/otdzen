@@ -210,6 +210,29 @@ class AutopilotActivationRequest(Base):
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
+class AutopilotPreflightReport(Base):
+    __tablename__ = "autopilot_preflight_reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=False, index=True)
+    approval_gate_id = Column(Integer, ForeignKey("approval_gates.id"), nullable=True, index=True)
+    status = Column(String, nullable=False, index=True)
+    readiness_snapshot_json = Column(JSON, default=dict)
+    kickoff_draft_snapshot_json = Column(JSON, default=dict)
+    authorization_snapshot_json = Column(JSON, default=dict)
+    channel_health_snapshot_json = Column(JSON, default=dict)
+    policy_decision_json = Column(JSON, default=dict)
+    recommended_first_channel = Column(String, nullable=True)
+    blocked_reasons_json = Column(JSON, default=list)
+    warnings_json = Column(JSON, default=list)
+    forbidden_side_effects_confirmed = Column(Boolean, default=False)
+    side_effect_counts_json = Column(JSON, default=dict)
+    created_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
+
+
 class WebformRecipe(Base):
     __tablename__ = "webform_recipes"
     id = Column(Integer, primary_key=True, index=True)
