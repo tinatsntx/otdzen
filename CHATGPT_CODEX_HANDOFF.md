@@ -1851,3 +1851,66 @@ Known limitations:
   chat, or contact-discovery records.
 - Live outreach remains out of scope and would need a separate policy-gated
   implementation.
+
+## ChatGPT Pro instruction 30
+
+ChatGPT Pro requested Autopilot Execution Provider Contract v1 as the next
+single highest-value implementation step.
+
+Scope:
+
+- Define a typed provider contract and registry for future outreach execution.
+- Register only the existing `noop` provider.
+- Make unknown or live provider names return blocked machine-readable results.
+- Preserve policy, readiness, buyer approval, audit, and zero-side-effect
+  boundaries before any future outbound execution path.
+- Add focused contract tests plus integration proof that no-op execution embeds
+  the provider contract metadata.
+
+## Codex implementation notes 30
+
+- Created branch `codex/autonomous-chatgpt-loop-provider-contract` from merged
+  `main` to avoid unrelated local branch history.
+- Added `services/orchestrator/execution_provider.py` with:
+  - `ExecutionProviderRequest`
+  - `ExecutionProviderCapabilities`
+  - `ExecutionProviderResult`
+  - noop-only registry
+  - blocked fallback provider for unknown/live names
+  - forbidden side-effect metadata for conversations, messages, webforms, SMS,
+    voice, contact discovery, delivery events, billing, checkout, and payment
+    authorization.
+- Updated no-op execution rehearsal to call the provider contract and store
+  contract metadata in item/report JSON.
+- Added strict Pydantic provider result/capability DTOs in
+  `packages/schemas/core.py`.
+- Added `test_autopilot_execution_provider.py` covering noop registry,
+  provider result schema, missing context, unknown/live provider blocking, and
+  no-op report metadata.
+- Updated README and `docs/vertical-slice-dev-notes.md`.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall services\orchestrator\execution_provider.py services\orchestrator\autopilot_noop_execution.py packages\schemas\core.py test_autopilot_execution_provider.py`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_provider.py` -> `10 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_noop_execution.py` -> `4 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_no_outbound_guardrails.py` -> `5 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `396 passed`
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+- Required `rg` safety scans confirmed the new provider contract is noop-only,
+  has no forbidden channel constructors, and new live-channel matches are
+  blocked-provider assertions or no-outbound documentation.
+
+Known limitations:
+
+- No live execution provider is registered.
+- The contract is internal service scaffolding only; no operator-facing provider
+  selection UI was added.
+- Future live outreach still requires separate policy-gated implementation,
+  deployment review, and tests.

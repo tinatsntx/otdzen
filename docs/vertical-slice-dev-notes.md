@@ -606,9 +606,13 @@ The durable tables are:
 
 Reports are idempotent for the staged run, envelope set, final-readiness
 signature, and target-envelope fingerprints. Items re-run policy middleware and
-launch eligibility per envelope, then call a deterministic no-op adapter. The
-adapter returns `adapter=noop`, the template/fingerprint it would reference,
-and explicit `external_provider_called=false` and
+launch eligibility per envelope, then call the execution-provider contract in
+`services/orchestrator/execution_provider.py`. The only registered provider is
+`noop`; unknown or live provider names return a blocked machine-readable
+result. The contract declares required inputs, supported channels, forbidden
+side effects, and capability flags. It returns `adapter=noop`, contract version
+`autopilot-execution-provider-contract-v1`, the template/fingerprint it would
+reference, and explicit `external_provider_called=false` and
 `outbound_record_created=false`.
 
 Operator endpoints:
@@ -630,7 +634,10 @@ shows per-target simulated results plus zero-delta proof. It does not expose a
 live launch control. The rehearsal does not send email, submit webforms, send
 SMS, place voice calls, start live chat, start contact discovery, bootstrap
 conversations, create messages, create outbound channel records, bill, call
-external analytics providers, or use a live provider adapter.
+external analytics providers, or use a live provider adapter. Future execution
+providers must be registered in the contract and must keep policy/readiness,
+buyer approval, audit evidence, and side-effect checks ahead of any outbound
+delivery path.
 
 ## Autopilot pre-outreach safety boundary
 

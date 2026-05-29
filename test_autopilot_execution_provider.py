@@ -1,0 +1,152 @@
+import asyncio
+
+import pytest
+
+from packages.schemas.core import AutopilotExecutionProviderResultOut
+from services.api.security import reset_rate_limit_store
+from services.orchestrator.execution_provider import (
+    EXECUTION_PROVIDER_BLOCKED,
+    EXECUTION_PROVIDER_CONTRACT_VERSION,
+    EXECUTION_PROVIDER_NOOP,
+    EXECUTION_PROVIDER_STATUS_BLOCKED,
+    EXECUTION_PROVIDER_STATUS_MISSING_CONTEXT,
+    EXECUTION_PROVIDER_STATUS_READY,
+    ExecutionProviderRequest,
+    execute_execution_provider,
+    list_execution_provider_capabilities,
+)
+from test_autopilot_activation_queue import _admin_headers, _client, _run_with_db, _seed_ready_context
+from test_autopilot_final_outreach_readiness import _prepare_final_ready_context
+
+
+@pytest.fixture(autouse=True)
+def _isolate_rate_limit_store():
+    reset_rate_limit_store()
+    yield
+    reset_rate_limit_store()
+
+
+def _valid_request(provider_name: str = EXECUTION_PROVIDER_NOOP) -> ExecutionProviderRequest:
+    return ExecutionProviderRequest(
+        provider_name=provider_name,
+        target_envelope_id=101,
+        channel="email_draft_review",
+        template_id="otdzen.autopilot.itemized_quote_request",
+        template_version="v1",
+        draft_fingerprint="abc123def4567890",
+        policy_decision={"allowed": True, "reason": "allowed"},
+        launch_eligibility_status="eligible",
+        dealer_id=7,
+        dealer_name="Example Toyota",
+    )
+
+
+def test_execution_provider_registry_exposes_only_noop_capabilities():
+    capabilities = list_execution_provider_capabilities()
+
+    assert [provider["name"] for provider in capabilities] == [EXECUTION_PROVIDER_NOOP]
+    noop = capabilities[0]
+    assert noop["contract_version"] == EXECUTION_PROVIDER_CONTRACT_VERSION
+    assert noop["registered"] is True
+    assert noop["enabled"] is True
+    assert noop["adapter_kind"] == "noop_rehearsal"
+    assert noop["supported_channels"] == ["email_draft_review"]
+    assert noop["live_outbound_enabled"] is False
+    assert noop["external_provider_enabled"] is False
+    assert noop["creates_outbound_records"] is False
+    assert "policy_decision" in noop["required_inputs"]
+    assert "launch_eligibility_status" in noop["required_inputs"]
+    assert "Conversation" in noop["forbidden_side_effects"]
+    assert "Message" in noop["forbidden_side_effects"]
+    assert "EmailDeliveryEvent" in noop["forbidden_side_effects"]
+    assert "payment_authorization" in noop["forbidden_side_effects"]
+
+
+def test_noop_provider_returns_strict_simulated_result_without_side_effects():
+    payload = execute_execution_provider(_valid_request()).to_payload()
+    parsed = AutopilotExecutionProviderResultOut.model_validate(payload)
+
+    assert parsed.provider_name == EXECUTION_PROVIDER_NOOP
+    assert parsed.provider_contract_version == EXECUTION_PROVIDER_CONTRACT_VERSION
+    assert parsed.adapter == EXECUTION_PROVIDER_NOOP
+    assert parsed.status == EXECUTION_PROVIDER_STATUS_READY
+    assert parsed.allowed is True
+    assert parsed.provider_registered is True
+    assert parsed.provider_enabled is True
+    assert parsed.live_outbound_enabled is False
+    assert parsed.external_provider_enabled is False
+    assert parsed.creates_outbound_records is False
+    assert parsed.external_provider_called is False
+    assert parsed.outbound_record_created is False
+    assert parsed.forbidden_side_effects_confirmed is True
+    assert parsed.required_inputs_missing == []
+    assert parsed.would_prepare_channel == "email_draft_review"
+    assert parsed.would_reference_template_id == "otdzen.autopilot.itemized_quote_request"
+    assert parsed.would_reference_fingerprint == "abc123def4567890"
+    assert parsed.audit_payload["policy_allowed"] is True
+    assert parsed.audit_payload["external_provider_called"] is False
+    assert parsed.audit_payload["outbound_record_created"] is False
+
+
+def test_noop_provider_missing_context_stays_simulated_and_not_allowed():
+    request = ExecutionProviderRequest(
+        provider_name=EXECUTION_PROVIDER_NOOP,
+        target_envelope_id=101,
+        channel="email_draft_review",
+        template_id="otdzen.autopilot.itemized_quote_request",
+        policy_decision={"allowed": True},
+        launch_eligibility_status="eligible",
+    )
+
+    payload = execute_execution_provider(request).to_payload()
+
+    assert payload["adapter"] == EXECUTION_PROVIDER_NOOP
+    assert payload["status"] == EXECUTION_PROVIDER_STATUS_MISSING_CONTEXT
+    assert payload["allowed"] is False
+    assert payload["external_provider_called"] is False
+    assert payload["outbound_record_created"] is False
+    assert payload["required_inputs_missing"] == ["template_version", "draft_fingerprint"]
+
+
+@pytest.mark.parametrize("provider_name", ["sendgrid", "private_email", "webform", "twilio_sms", "voice", ""])
+def test_unknown_or_live_execution_provider_is_blocked(provider_name):
+    payload = execute_execution_provider(_valid_request(provider_name=provider_name)).to_payload()
+
+    assert payload["adapter"] == EXECUTION_PROVIDER_BLOCKED
+    assert payload["status"] == EXECUTION_PROVIDER_STATUS_BLOCKED
+    assert payload["allowed"] is False
+    assert payload["provider_registered"] is False
+    assert payload["provider_enabled"] is False
+    assert payload["live_outbound_enabled"] is False
+    assert payload["external_provider_enabled"] is False
+    assert payload["creates_outbound_records"] is False
+    assert payload["external_provider_called"] is False
+    assert payload["outbound_record_created"] is False
+    assert payload["forbidden_side_effects_confirmed"] is True
+    assert payload["audit_payload"]["blocked_unknown_or_live_provider"] is True
+
+
+def test_noop_execution_report_embeds_provider_contract_metadata(monkeypatch):
+    async def scenario(_session_factory):
+        client = _client()
+        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+
+        response = client.post(
+            f"/api/admin/autopilot-outreach-runs/{run_id}/noop-execution/run",
+            headers=_admin_headers(),
+        )
+
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["adapter_name"] == EXECUTION_PROVIDER_NOOP
+        assert payload["final_readiness_snapshot_json"]["execution_provider_contract_version"] == EXECUTION_PROVIDER_CONTRACT_VERSION
+        assert payload["final_readiness_snapshot_json"]["registered_execution_providers"][0]["name"] == EXECUTION_PROVIDER_NOOP
+        item_result = payload["items"][0]["simulated_provider_result_json"]
+        parsed = AutopilotExecutionProviderResultOut.model_validate(item_result)
+        assert parsed.provider_contract_version == EXECUTION_PROVIDER_CONTRACT_VERSION
+        assert parsed.provider_registered is True
+        assert parsed.status == EXECUTION_PROVIDER_STATUS_READY
+        assert parsed.external_provider_called is False
+        assert parsed.outbound_record_created is False
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
