@@ -56,6 +56,7 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^admin\/messaging\/health$/,
   /^admin\/automation-health$/,
   /^admin\/automation-health\/recovery-actions$/,
+  /^admin\/product-events\/summary$/,
   /^admin\/voice\/calls$/,
   /^admin\/voice\/calls\/\d+$/,
   /^vehicle-requests\/\d+\/automation-health$/,

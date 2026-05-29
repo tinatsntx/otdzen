@@ -175,6 +175,32 @@ def test_admin_product_event_summary_is_protected_and_counts(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_admin_product_event_summary_returns_empty_shapes(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            client = _client()
+
+            response = client.get("/api/admin/product-events/summary?since_hours=24", headers=_admin_headers())
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["total_count"] == 0
+            assert payload["counts_by_event"] == {}
+            assert payload["counts_by_day"] == []
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_public_quote_audit_records_product_events(monkeypatch):
     async def scenario():
         engine, session_factory = await _engine_session()

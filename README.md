@@ -202,11 +202,16 @@ The protected operator summary endpoint is:
 
 - `GET /api/admin/product-events/summary?since_hours=168&event_name=quote_verified`
 
-It returns total counts, counts by event, and counts by day. The first pass does
-not add a public client-side tracking endpoint and does not send events to any
-external analytics provider. Event properties are sanitized before persistence;
-keys that look like contact info, credentials, raw messages, raw documents,
-files, blobs, transcripts, or webhook payloads are stripped.
+The protected operator dashboard lives at `/app/admin/analytics`. It reads this
+summary endpoint and renders KPI cards, 24-hour/7-day/30-day window switching,
+funnel ratios, and daily event counts. It does not display event properties or
+buyer-specific evidence.
+
+The endpoint returns total counts, counts by event, and counts by day. This pass
+does not add a public client-side tracking endpoint and does not send events to
+any external analytics provider. Event properties are sanitized before
+persistence; keys that look like contact info, credentials, raw messages, raw
+documents, files, blobs, transcripts, or webhook payloads are stripped.
 
 ## Mail providers
 
@@ -565,6 +570,12 @@ and recovery-action APIs. It can refresh route strategy, prepare/check an
 existing email draft through policy, record no-op operator decisions, and plan
 webform/SMS/voice/contact-discovery recovery without performing live channel
 execution.
+
+The operator analytics dashboard lives at `/app/admin/analytics`. It is
+operator-only, read-only, and backed by the `ProductEvent` summary endpoint.
+It shows public quote audit activation, account/request conversion, quote
+verification, Closing Shield review, approval-gate decision rates, and daily
+event counts without exposing raw payloads or buyer evidence.
 
 ## CI verification
 

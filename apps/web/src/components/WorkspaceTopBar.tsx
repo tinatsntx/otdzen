@@ -92,6 +92,13 @@ function resolveTopBarCopy(pathname: string, mode: "buyer" | "operator") {
     };
   }
 
+  if (pathname.startsWith("/app/admin/analytics")) {
+    return {
+      title: "Analytics",
+      subtitle: "Monitor product funnel and workflow health without exposing buyer evidence.",
+    };
+  }
+
   if (pathname.startsWith("/app/voice")) {
     return {
       title: "Voice calls",

@@ -1,0 +1,56 @@
+import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { BarChart3 } from "lucide-react";
+import OperatorProductAnalytics from "@/components/OperatorProductAnalytics";
+import { OPERATOR_ACCESS_PATH, OPERATOR_SESSION_COOKIE, getOperatorSession } from "@/lib/operator-auth";
+import { fetchApiJson } from "@/lib/server-api";
+import type { ProductEventSummaryRecord } from "@/lib/types";
+import { SectionHeader, Surface } from "@otdzen/ui";
+
+export const dynamic = "force-dynamic";
+
+const DEFAULT_ANALYTICS_WINDOW_HOURS = 168;
+
+async function getInitialSummary() {
+  try {
+    return await fetchApiJson<ProductEventSummaryRecord>(
+      `/api/admin/product-events/summary?since_hours=${DEFAULT_ANALYTICS_WINDOW_HOURS}`,
+    );
+  } catch (error) {
+    console.error("Failed to fetch product analytics summary:", error);
+    return null;
+  }
+}
+
+export default async function OperatorAnalyticsPage() {
+  const cookieStore = await cookies();
+  const operatorSession = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
+
+  if (!operatorSession) {
+    redirect(`${OPERATOR_ACCESS_PATH}?next=/app/admin/analytics`);
+  }
+
+  const initialSummary = await getInitialSummary();
+
+  return (
+    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000">
+      <Surface padding="lg">
+        <SectionHeader
+          eyebrow="Admin"
+          title={
+            <span className="flex items-center gap-3">
+              <BarChart3 className="h-7 w-7 text-[var(--brand-teal)]" />
+              Product analytics dashboard
+            </span>
+          }
+          description="Monitor public quote audit activation, buyer workspace conversion, quote verification, Closing Shield review, and approval-gate decisions without exposing raw buyer evidence."
+        />
+      </Surface>
+
+      <OperatorProductAnalytics
+        initialSummary={initialSummary}
+        initialWindowHours={DEFAULT_ANALYTICS_WINDOW_HOURS}
+      />
+    </div>
+  );
+}
