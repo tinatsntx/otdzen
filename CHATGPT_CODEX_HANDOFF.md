@@ -1530,3 +1530,82 @@ Please review and give Codex the next single implementation step.
     shipped target-envelope step.
   - Codex should not invent the next product direction without ChatGPT Pro.
   - The paste-ready implementation report remains above for manual delivery.
+
+## ChatGPT Pro instruction 27
+
+- Implement Autopilot Target Envelope Buyer Review v1.
+- Reuse existing `ApprovalGate` if possible, preferably
+  `gate_type=outbound_message` with metadata kind
+  `autopilot_target_envelope_review`.
+- Add operator endpoint:
+  `POST /api/admin/autopilot-target-envelope-sets/{id}/request-buyer-review`.
+- Add buyer-scoped endpoints:
+  - `GET /api/vehicle-requests/{id}/autopilot-target-envelope-review`
+  - `POST /api/vehicle-requests/{id}/autopilot-target-envelope-review/approve`
+  - `POST /api/vehicle-requests/{id}/autopilot-target-envelope-review/reject`
+- Operator and buyer flows must audit and emit product events for requested,
+  approved, and rejected review decisions.
+- Buyer UI must show exact per-target message previews and explain that
+  approving previews does not send email, submit webforms, send SMS, place
+  calls, start live chat, start contact discovery, bootstrap conversations, or
+  authorize money, credit, title, trade, deposit, contract, or signature
+  actions.
+- Operator UI must show request-buyer-message-preview-review controls and
+  review status.
+- Extend no-outbound guardrails for request, approve, and reject review flows.
+- Do not add migrations unless necessary, billing, external analytics, OIDC
+  changes, quote-audit rebuilds, runtime behavior changes, or any outbound
+  channel side effects.
+- Leave unrelated untracked `AGENTS.md` and `output/` untouched.
+
+## Codex implementation notes 27
+
+- Created branch `codex/autopilot-target-envelope-review` from live `main`.
+- Added Autopilot Target Envelope Buyer Review v1 using existing
+  `ApprovalGate` records with `gate_type=outbound_message` and
+  `metadata_json.kind=autopilot_target_envelope_review`; no migration was
+  needed.
+- Added operator endpoint
+  `POST /api/admin/autopilot-target-envelope-sets/{id}/request-buyer-review`
+  with active staged-run, request lineage, prepared-envelope, and no-outbound
+  validations.
+- Added buyer-scoped endpoints:
+  - `GET /api/vehicle-requests/{id}/autopilot-target-envelope-review`
+  - `POST /api/vehicle-requests/{id}/autopilot-target-envelope-review/approve`
+  - `POST /api/vehicle-requests/{id}/autopilot-target-envelope-review/reject`
+- Buyer approval/rejection records the review decision only and does not start
+  outreach, create conversations/messages, submit webforms, send SMS/email,
+  place calls, start live chat, run contact discovery, or authorize money,
+  credit, title, trade, deposit, contract, or signature actions.
+- Added target-envelope review fields to the shared Python and TypeScript
+  schemas, Next API proxy allowlist entries, operator review controls, and the
+  buyer request-detail message-preview review panel with the required safety
+  copy.
+- Added product events
+  `autopilot_target_envelope_review_requested/approved/rejected` and audit
+  events `autopilot.target_envelope_review_requested/approved/rejected`.
+- Added regression tests for idempotent operator review requests, buyer view /
+  approve / reject flows, cross-buyer denial, prepared-envelope and active
+  staged-run requirements, audit/product events, and no-outbound side-effect
+  deltas.
+- Extended the full no-outbound guardrail chain so target-envelope review
+  request/approval/rejection also proves zero forbidden channel-record deltas.
+- Updated README and vertical-slice dev notes with the new endpoints and
+  safety boundaries.
+- Verification passed:
+  - `.\.venv\Scripts\python.exe -m compileall services\api\main.py packages\schemas\core.py test_autopilot_target_envelope_review.py test_autopilot_no_outbound_guardrails.py`
+  - `pnpm --dir apps/web exec tsc --noEmit --pretty false`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_target_envelope_review.py` -> `4 passed`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_target_envelope_review.py test_autopilot_target_envelopes.py test_autopilot_dealer_target_set_review.py test_autopilot_no_outbound_guardrails.py test_product_analytics.py` -> `25 passed`
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `375 passed`
+  - `pnpm --dir apps/web lint`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `pnpm --dir apps/web build`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - Required `rg` sweeps for target-envelope review endpoints/events, channel
+    constructors, live send/channel terms, and billing/payment terms; matches
+    were either the new review-only surfaces/safety copy or pre-existing repo
+    surfaces. A diff-only check showed no new channel constructors or live
+    send/delivery paths.

@@ -108,6 +108,7 @@ from packages.schemas.core import (
     AutopilotPreflightRunOut,
     AutopilotReadinessOut,
     AutopilotTargetEnvelopeOut,
+    AutopilotTargetEnvelopeReviewOut,
     AutopilotTargetEnvelopeSetOut,
     AutomationHealthOut,
     AutomationRecoveryActionOut,
@@ -11752,6 +11753,21 @@ AUTOPILOT_TARGET_SET_REVIEW_FORBIDDEN_SIDE_EFFECTS = [
     "no message creation",
     "no money, credit, title, trade, deposit, contract, or signature action",
 ]
+AUTOPILOT_TARGET_ENVELOPE_REVIEW_KIND = "autopilot_target_envelope_review"
+AUTOPILOT_TARGET_ENVELOPE_REVIEW_GATE_TYPE = GateType.OUTBOUND_MESSAGE
+AUTOPILOT_TARGET_ENVELOPE_REVIEW_FORBIDDEN_SIDE_EFFECTS = [
+    "no dealer contact by this message-preview review",
+    "no email send",
+    "no webform submit",
+    "no SMS send",
+    "no voice call",
+    "no live chat",
+    "no contact discovery",
+    "no conversation bootstrap",
+    "no Message row creation",
+    "no outbound channel record creation",
+    "no money, credit, title, trade, deposit, contract, or signature action",
+]
 
 
 def _safe_preview(value: Any, *, limit: int = 2000) -> str:
@@ -12673,6 +12689,332 @@ async def record_autopilot_target_set_review_event(
     )
 
 
+def _autopilot_target_envelope_review_gate_matches(
+    gate: ApprovalGate,
+    envelope_set: AutopilotTargetEnvelopeSet,
+) -> bool:
+    metadata = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
+    return (
+        metadata.get("kind") == AUTOPILOT_TARGET_ENVELOPE_REVIEW_KIND
+        and int(metadata.get("envelope_set_id") or 0) == envelope_set.id
+        and int(metadata.get("target_set_id") or 0) == envelope_set.target_set_id
+        and gate.buyer_id == envelope_set.buyer_id
+        and gate.vehicle_request_id == envelope_set.vehicle_request_id
+    )
+
+
+async def autopilot_target_envelope_review_gates(
+    db: AsyncSession,
+    *,
+    envelope_set: AutopilotTargetEnvelopeSet,
+) -> list[ApprovalGate]:
+    result = await db.execute(
+        select(ApprovalGate)
+        .where(
+            ApprovalGate.buyer_id == envelope_set.buyer_id,
+            ApprovalGate.vehicle_request_id == envelope_set.vehicle_request_id,
+            ApprovalGate.gate_type == AUTOPILOT_TARGET_ENVELOPE_REVIEW_GATE_TYPE,
+        )
+        .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
+    )
+    return [gate for gate in result.scalars().all() if _autopilot_target_envelope_review_gate_matches(gate, envelope_set)]
+
+
+def choose_autopilot_target_envelope_review_gate(gates: list[ApprovalGate]) -> ApprovalGate | None:
+    for status in (GateStatus.PENDING, GateStatus.APPROVED):
+        for gate in gates:
+            if gate.status == status:
+                return gate
+    return gates[0] if gates else None
+
+
+async def autopilot_target_envelope_review_gate(
+    db: AsyncSession,
+    *,
+    envelope_set: AutopilotTargetEnvelopeSet,
+) -> ApprovalGate | None:
+    return choose_autopilot_target_envelope_review_gate(
+        await autopilot_target_envelope_review_gates(db, envelope_set=envelope_set)
+    )
+
+
+def autopilot_target_envelope_review_status_for_gate(gate: ApprovalGate | None) -> str:
+    if gate is None:
+        return "not_requested"
+    if gate.status == GateStatus.PENDING:
+        return "pending_buyer"
+    if gate.status == GateStatus.APPROVED:
+        return "approved"
+    if gate.status == GateStatus.REJECTED:
+        return "rejected"
+    if gate.status == GateStatus.EXPIRED:
+        return "expired"
+    return enum_value(gate.status) or "not_requested"
+
+
+async def latest_autopilot_target_envelope_set_for_request(
+    db: AsyncSession,
+    *,
+    vehicle_request_id: int,
+) -> AutopilotTargetEnvelopeSet | None:
+    result = await db.execute(
+        select(AutopilotTargetEnvelopeSet)
+        .where(AutopilotTargetEnvelopeSet.vehicle_request_id == vehicle_request_id)
+        .order_by(AutopilotTargetEnvelopeSet.created_at.desc(), AutopilotTargetEnvelopeSet.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+def build_autopilot_target_envelope_review_scope(
+    *,
+    envelope_set: AutopilotTargetEnvelopeSet,
+    envelopes: list[AutopilotTargetEnvelope],
+) -> dict[str, Any]:
+    envelope_status_counts: dict[str, int] = {}
+    channels: list[str] = []
+    template_versions: list[str] = []
+    fingerprints: list[str] = []
+    preview_summaries: list[dict[str, Any]] = []
+    for envelope in envelopes:
+        envelope_status_counts[envelope.status] = envelope_status_counts.get(envelope.status, 0) + 1
+        if envelope.channel not in channels:
+            channels.append(envelope.channel)
+        if envelope.template_version and envelope.template_version not in template_versions:
+            template_versions.append(envelope.template_version)
+        if envelope.draft_fingerprint and envelope.draft_fingerprint not in fingerprints:
+            fingerprints.append(envelope.draft_fingerprint)
+        preview_summaries.append(
+            {
+                "envelope_id": envelope.id,
+                "target_id": envelope.target_id,
+                "dealer_name": _safe_preview(envelope.dealer_name, limit=120),
+                "channel": envelope.channel,
+                "status": envelope.status,
+                "launch_eligibility_status": envelope.launch_eligibility_status,
+                "policy_allowed": bool((envelope.policy_decision_json or {}).get("allowed")),
+                "template_version": envelope.template_version,
+                "draft_fingerprint": envelope.draft_fingerprint,
+                "subject_preview": _safe_preview(envelope.subject_preview, limit=180),
+            }
+        )
+    return {
+        "kind": AUTOPILOT_TARGET_ENVELOPE_REVIEW_KIND,
+        "envelope_set_id": envelope_set.id,
+        "target_set_id": envelope_set.target_set_id,
+        "activation_request_id": envelope_set.activation_request_id,
+        "vehicle_request_id": envelope_set.vehicle_request_id,
+        "outreach_run_id": envelope_set.outreach_run_id,
+        "envelope_count": int(envelope_set.envelope_count or 0),
+        "prepared_count": int(envelope_set.prepared_count or 0),
+        "blocked_count": int(envelope_set.blocked_count or 0),
+        "missing_context_count": int(envelope_set.missing_context_count or 0),
+        "envelope_status_counts": envelope_status_counts,
+        "channels": channels,
+        "template_versions": template_versions,
+        "draft_fingerprints": fingerprints,
+        "preview_summaries": preview_summaries,
+        "forbidden_side_effects": AUTOPILOT_TARGET_ENVELOPE_REVIEW_FORBIDDEN_SIDE_EFFECTS,
+        "envelope_set_status": envelope_set.status,
+        "side_effect_counts_json": envelope_set.side_effect_counts_json or {},
+        "outreach_triggered": False,
+        "outbound_records_created": False,
+        "forbidden_side_effects_confirmed": bool(envelope_set.forbidden_side_effects_confirmed),
+    }
+
+
+def autopilot_target_envelope_review_explanation(status: str) -> str:
+    if status == "pending_buyer":
+        return (
+            "Review the message previews. No dealer has been contacted yet. Approving these previews only approves "
+            "the proposed per-dealer message previews for a future policy-checked outreach step. It does not send email, "
+            "submit webforms, send SMS, place calls, start live chat, or start contact discovery. It does not authorize "
+            "money, credit, title, trade, deposit, contract, or signature actions."
+        )
+    if status == "approved":
+        return (
+            "Message previews approved for a future policy-checked outreach step only. No dealer outreach, channel delivery, "
+            "money, credit, title, trade, deposit, contract, or signature action has been performed."
+        )
+    if status == "rejected":
+        return "Message previews are on hold. No dealer outreach or channel action has been performed."
+    return "No per-target message-preview review is pending for this request."
+
+
+async def serialize_autopilot_target_envelope_review(
+    db: AsyncSession,
+    *,
+    vehicle_request: VehicleRequest,
+    envelope_set: AutopilotTargetEnvelopeSet | None = None,
+    gate: ApprovalGate | None = None,
+) -> AutopilotTargetEnvelopeReviewOut:
+    if envelope_set is None:
+        envelope_set = await latest_autopilot_target_envelope_set_for_request(db, vehicle_request_id=vehicle_request.id)
+    if envelope_set is None:
+        return AutopilotTargetEnvelopeReviewOut(
+            review_status="not_available",
+            vehicle_request_id=vehicle_request.id,
+            buyer_safe_explanation="No per-target message previews are ready for buyer review yet. No dealer has been contacted.",
+            forbidden_side_effects=AUTOPILOT_TARGET_ENVELOPE_REVIEW_FORBIDDEN_SIDE_EFFECTS,
+        )
+    envelopes = await load_autopilot_target_envelopes(db, envelope_set_id=envelope_set.id)
+    if gate is None:
+        gate = await autopilot_target_envelope_review_gate(db, envelope_set=envelope_set)
+    status = autopilot_target_envelope_review_status_for_gate(gate)
+    scope = gate.metadata_json if gate is not None and isinstance(gate.metadata_json, dict) else {}
+    forbidden_side_effects = scope.get("forbidden_side_effects")
+    if not isinstance(forbidden_side_effects, list):
+        forbidden_side_effects = AUTOPILOT_TARGET_ENVELOPE_REVIEW_FORBIDDEN_SIDE_EFFECTS
+    return AutopilotTargetEnvelopeReviewOut(
+        review_status=status,
+        approval_gate_id=gate.id if gate is not None else None,
+        approval_gate_status=enum_value(gate.status) if gate is not None else None,
+        envelope_set_id=envelope_set.id,
+        target_set_id=envelope_set.target_set_id,
+        activation_request_id=envelope_set.activation_request_id,
+        outreach_run_id=envelope_set.outreach_run_id,
+        vehicle_request_id=envelope_set.vehicle_request_id,
+        envelope_count=int(envelope_set.envelope_count or 0),
+        prepared_count=int(envelope_set.prepared_count or 0),
+        blocked_count=int(envelope_set.blocked_count or 0),
+        missing_context_count=int(envelope_set.missing_context_count or 0),
+        forbidden_side_effects=[str(item) for item in forbidden_side_effects],
+        buyer_safe_explanation=autopilot_target_envelope_review_explanation(status),
+        envelopes=[serialize_autopilot_target_envelope(envelope) for envelope in envelopes],
+        created_at=gate.created_at if gate is not None else envelope_set.created_at,
+        decided_at=gate.decided_at if gate is not None else None,
+    )
+
+
+async def create_or_reuse_autopilot_target_envelope_review_gate(
+    db: AsyncSession,
+    *,
+    envelope_set: AutopilotTargetEnvelopeSet,
+) -> tuple[ApprovalGate, bool]:
+    existing_gate = await autopilot_target_envelope_review_gate(db, envelope_set=envelope_set)
+    if existing_gate is not None and existing_gate.status in {GateStatus.PENDING, GateStatus.APPROVED}:
+        return existing_gate, False
+
+    envelopes = await load_autopilot_target_envelopes(db, envelope_set_id=envelope_set.id)
+    scope = build_autopilot_target_envelope_review_scope(envelope_set=envelope_set, envelopes=envelopes)
+    gate = ApprovalGate(
+        buyer_id=envelope_set.buyer_id,
+        vehicle_request_id=envelope_set.vehicle_request_id,
+        conversation_id=None,
+        message_id=None,
+        gate_type=AUTOPILOT_TARGET_ENVELOPE_REVIEW_GATE_TYPE,
+        summary="Review and approve the Autopilot per-dealer message previews before any future outreach step.",
+        metadata_json=scope,
+        status=GateStatus.PENDING,
+    )
+    db.add(gate)
+    await db.flush()
+    return gate, True
+
+
+async def record_autopilot_target_envelope_review_event(
+    db: AsyncSession,
+    request: Request,
+    *,
+    event_suffix: str,
+    actor_type: str,
+    actor_id: str | None,
+    gate: ApprovalGate,
+    envelope_set: AutopilotTargetEnvelopeSet,
+) -> None:
+    scope = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
+    payload = {
+        "buyer_id": envelope_set.buyer_id,
+        "vehicle_request_id": envelope_set.vehicle_request_id,
+        "activation_request_id": envelope_set.activation_request_id,
+        "outreach_run_id": envelope_set.outreach_run_id,
+        "target_set_id": envelope_set.target_set_id,
+        "envelope_set_id": envelope_set.id,
+        "approval_gate_id": gate.id,
+        "gate_type": enum_value(gate.gate_type),
+        "gate_status": enum_value(gate.status),
+        "review_status": autopilot_target_envelope_review_status_for_gate(gate),
+        "envelope_count": int(envelope_set.envelope_count or 0),
+        "prepared_count": int(envelope_set.prepared_count or 0),
+        "blocked_count": int(envelope_set.blocked_count or 0),
+        "missing_context_count": int(envelope_set.missing_context_count or 0),
+        "channels": list(scope.get("channels") or []),
+        "forbidden_side_effect_count": len(scope.get("forbidden_side_effects") or []),
+        "outreach_triggered": False,
+        "outbound_records_created": False,
+        "raw_contact_values_included": False,
+        "messages_created": False,
+        "conversations_created": False,
+        "emails_sent": False,
+        "webforms_submitted": False,
+        "sms_sent": False,
+        "voice_calls_placed": False,
+        "contact_discovery_started": False,
+    }
+    await record_audit_event(
+        db,
+        actor_type=actor_type,
+        actor_id=actor_id,
+        event_type=f"autopilot.target_envelope_review_{event_suffix}",
+        entity_type="approval_gate",
+        entity_id=str(gate.id),
+        payload=payload,
+    )
+    try:
+        await record_product_event(
+            db,
+            event_name=f"autopilot_target_envelope_review_{event_suffix}",
+            actor_type=actor_type,
+            buyer_id=envelope_set.buyer_id,
+            vehicle_request_id=envelope_set.vehicle_request_id,
+            entity_type="approval_gate",
+            entity_id=gate.id,
+            source="operator_autopilot_queue" if actor_type == "operator" else "buyer_request_detail",
+            route=request.url.path,
+            properties=payload,
+        )
+    except Exception:
+        logger.warning("autopilot_target_envelope_review_product_event_failed", exc_info=True)
+
+
+async def validate_autopilot_target_envelope_set_for_review(
+    db: AsyncSession,
+    *,
+    envelope_set: AutopilotTargetEnvelopeSet,
+    require_staged_run: bool = True,
+) -> list[AutopilotTargetEnvelope]:
+    target_set = await db.get(AutopilotDealerTargetSet, envelope_set.target_set_id)
+    run = await db.get(AutopilotOutreachRun, envelope_set.outreach_run_id)
+    activation = await db.get(AutopilotActivationRequest, envelope_set.activation_request_id)
+    vehicle_request = await db.get(VehicleRequest, envelope_set.vehicle_request_id)
+    if target_set is None or run is None or activation is None or vehicle_request is None:
+        raise HTTPException(status_code=404, detail="Autopilot target envelope context not found")
+    if (
+        target_set.id != envelope_set.target_set_id
+        or target_set.vehicle_request_id != envelope_set.vehicle_request_id
+        or target_set.buyer_id != envelope_set.buyer_id
+        or target_set.activation_request_id != envelope_set.activation_request_id
+        or target_set.outreach_run_id != envelope_set.outreach_run_id
+        or run.activation_request_id != envelope_set.activation_request_id
+        or run.vehicle_request_id != envelope_set.vehicle_request_id
+        or activation.vehicle_request_id != envelope_set.vehicle_request_id
+        or activation.buyer_id != envelope_set.buyer_id
+        or vehicle_request.buyer_id != envelope_set.buyer_id
+    ):
+        raise HTTPException(status_code=400, detail="Autopilot target envelope set is not attached to its staged context")
+    if require_staged_run:
+        if run.status != "staged":
+            raise HTTPException(status_code=400, detail="Only active staged outreach runs can request message-preview review")
+        if run.expires_at is not None and run.expires_at <= utc_now():
+            raise HTTPException(status_code=400, detail="Expired staged outreach runs cannot request message-preview review")
+    if not bool(envelope_set.forbidden_side_effects_confirmed):
+        raise HTTPException(status_code=400, detail="Message previews must prove zero outbound side effects before buyer review")
+    envelopes = await load_autopilot_target_envelopes(db, envelope_set_id=envelope_set.id)
+    if not any(envelope.status == "prepared" for envelope in envelopes):
+        raise HTTPException(status_code=400, detail="At least one prepared target envelope is required for buyer review")
+    return envelopes
+
+
 def serialize_autopilot_target_envelope(envelope: AutopilotTargetEnvelope) -> AutopilotTargetEnvelopeOut:
     return AutopilotTargetEnvelopeOut(
         id=envelope.id,
@@ -12702,6 +13044,8 @@ async def serialize_autopilot_target_envelope_set(
     envelope_set: AutopilotTargetEnvelopeSet,
 ) -> AutopilotTargetEnvelopeSetOut:
     envelopes = await load_autopilot_target_envelopes(db, envelope_set_id=envelope_set.id)
+    gate = await autopilot_target_envelope_review_gate(db, envelope_set=envelope_set)
+    review_status = autopilot_target_envelope_review_status_for_gate(gate)
     return AutopilotTargetEnvelopeSetOut(
         id=envelope_set.id,
         buyer_id=envelope_set.buyer_id,
@@ -12719,6 +13063,12 @@ async def serialize_autopilot_target_envelope_set(
         side_effect_counts_json=envelope_set.side_effect_counts_json or {},
         forbidden_side_effects_confirmed=bool(envelope_set.forbidden_side_effects_confirmed),
         created_by_operator_id=envelope_set.created_by_operator_id,
+        buyer_review_status=review_status,
+        approval_gate_id=gate.id if gate is not None else None,
+        approval_gate_status=enum_value(gate.status) if gate is not None else None,
+        approval_gate_summary=gate.summary if gate is not None else None,
+        buyer_review_requested_at=gate.created_at if gate is not None else None,
+        buyer_review_decided_at=gate.decided_at if gate is not None else None,
         created_at=envelope_set.created_at,
         updated_at=envelope_set.updated_at,
         envelopes=[serialize_autopilot_target_envelope(envelope) for envelope in envelopes],
@@ -13889,6 +14239,36 @@ async def get_admin_autopilot_target_envelopes_for_target_set(
     return await serialize_autopilot_target_envelope_set(db, envelope_set)
 
 
+@app.post(
+    "/api/admin/autopilot-target-envelope-sets/{envelope_set_id}/request-buyer-review",
+    response_model=AutopilotTargetEnvelopeSetOut,
+)
+async def request_admin_autopilot_target_envelope_buyer_review(
+    envelope_set_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotTargetEnvelopeSetOut:
+    operator_email, _, _ = require_operator(request)
+    envelope_set = await db.get(AutopilotTargetEnvelopeSet, envelope_set_id)
+    if envelope_set is None:
+        raise HTTPException(status_code=404, detail="Autopilot target envelope set not found")
+    await validate_autopilot_target_envelope_set_for_review(db, envelope_set=envelope_set)
+    gate, created = await create_or_reuse_autopilot_target_envelope_review_gate(db, envelope_set=envelope_set)
+    if created:
+        await record_autopilot_target_envelope_review_event(
+            db,
+            request,
+            event_suffix="requested",
+            actor_type="operator",
+            actor_id=operator_email,
+            gate=gate,
+            envelope_set=envelope_set,
+        )
+    await db.commit()
+    await db.refresh(envelope_set)
+    return await serialize_autopilot_target_envelope_set(db, envelope_set)
+
+
 @app.get(
     "/api/admin/autopilot-target-envelope-sets/{envelope_set_id}",
     response_model=AutopilotTargetEnvelopeSetOut,
@@ -13903,6 +14283,85 @@ async def get_admin_autopilot_target_envelope_set(
     if envelope_set is None:
         raise HTTPException(status_code=404, detail="Autopilot target envelope set not found")
     return await serialize_autopilot_target_envelope_set(db, envelope_set)
+
+
+@app.get(
+    "/api/vehicle-requests/{request_id}/autopilot-target-envelope-review",
+    response_model=AutopilotTargetEnvelopeReviewOut,
+)
+async def get_vehicle_request_autopilot_target_envelope_review(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotTargetEnvelopeReviewOut:
+    _buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
+    return await serialize_autopilot_target_envelope_review(db, vehicle_request=vehicle_request)
+
+
+async def decide_autopilot_target_envelope_review(
+    request_id: int,
+    action: str,
+    request: Request,
+    db: AsyncSession,
+) -> AutopilotTargetEnvelopeReviewOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
+    envelope_set = await latest_autopilot_target_envelope_set_for_request(db, vehicle_request_id=vehicle_request.id)
+    if envelope_set is None:
+        raise HTTPException(status_code=404, detail="Autopilot target envelope set not found")
+    gate = await autopilot_target_envelope_review_gate(db, envelope_set=envelope_set)
+    if gate is None or gate.status != GateStatus.PENDING:
+        raise HTTPException(status_code=404, detail="Pending target envelope review not found")
+    if gate.buyer_id != buyer.id:
+        raise HTTPException(status_code=404, detail="Pending target envelope review not found")
+    if action == "approve":
+        await validate_autopilot_target_envelope_set_for_review(db, envelope_set=envelope_set)
+
+    gate.status = GateStatus.APPROVED if action == "approve" else GateStatus.REJECTED
+    gate.resolved_at = utc_now()
+    gate.decided_at = gate.resolved_at
+    gate.decision_reason = action
+    event_suffix = "approved" if gate.status == GateStatus.APPROVED else "rejected"
+    await record_autopilot_target_envelope_review_event(
+        db,
+        request,
+        event_suffix=event_suffix,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        gate=gate,
+        envelope_set=envelope_set,
+    )
+    await db.commit()
+    await db.refresh(gate)
+    return await serialize_autopilot_target_envelope_review(
+        db,
+        vehicle_request=vehicle_request,
+        envelope_set=envelope_set,
+        gate=gate,
+    )
+
+
+@app.post(
+    "/api/vehicle-requests/{request_id}/autopilot-target-envelope-review/approve",
+    response_model=AutopilotTargetEnvelopeReviewOut,
+)
+async def approve_vehicle_request_autopilot_target_envelope_review(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotTargetEnvelopeReviewOut:
+    return await decide_autopilot_target_envelope_review(request_id, "approve", request, db)
+
+
+@app.post(
+    "/api/vehicle-requests/{request_id}/autopilot-target-envelope-review/reject",
+    response_model=AutopilotTargetEnvelopeReviewOut,
+)
+async def reject_vehicle_request_autopilot_target_envelope_review(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotTargetEnvelopeReviewOut:
+    return await decide_autopilot_target_envelope_review(request_id, "reject", request, db)
 
 
 @app.get(

@@ -21,6 +21,7 @@ import type {
   AutopilotAuthorizationRecord,
   AutopilotDealerTargetSetReviewRecord,
   AutopilotReadinessRecord,
+  AutopilotTargetEnvelopeReviewRecord,
   AutomationHealthRecord,
   ClosingAuditRecord,
   CompareBoardRow,
@@ -163,6 +164,15 @@ async function getAutopilotTargetSetReview(id: string) {
   }
 }
 
+async function getAutopilotTargetEnvelopeReview(id: string) {
+  try {
+    return await fetchApiJson<AutopilotTargetEnvelopeReviewRecord>(`/api/vehicle-requests/${id}/autopilot-target-envelope-review`);
+  } catch (error) {
+    console.error("Failed to fetch Autopilot target envelope review:", error);
+    return null;
+  }
+}
+
 export default async function RequestDetailPage({
   params,
 }: {
@@ -184,6 +194,7 @@ export default async function RequestDetailPage({
     autopilotReadiness,
     autopilotAuthorization,
     autopilotTargetSetReview,
+    autopilotTargetEnvelopeReview,
   ] = await Promise.all([
     getRequestDetail(id),
     getRequestConversations(id),
@@ -199,6 +210,7 @@ export default async function RequestDetailPage({
     getAutopilotReadiness(id),
     getAutopilotAuthorization(id),
     getAutopilotTargetSetReview(id),
+    getAutopilotTargetEnvelopeReview(id),
   ]);
 
   if (!request) {
@@ -451,6 +463,7 @@ export default async function RequestDetailPage({
         initialReadiness={autopilotReadiness}
         initialAuthorization={autopilotAuthorization}
         initialTargetSetReview={autopilotTargetSetReview}
+        initialTargetEnvelopeReview={autopilotTargetEnvelopeReview}
       />
 
       {strategy ? (

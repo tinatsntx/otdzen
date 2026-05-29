@@ -3,7 +3,12 @@
 import { useState } from "react";
 import { CheckCircle2, CircleAlert, Loader2, ShieldCheck } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
-import type { AutopilotAuthorizationRecord, AutopilotDealerTargetSetReviewRecord, AutopilotReadinessRecord } from "@/lib/types";
+import type {
+  AutopilotAuthorizationRecord,
+  AutopilotDealerTargetSetReviewRecord,
+  AutopilotReadinessRecord,
+  AutopilotTargetEnvelopeReviewRecord,
+} from "@/lib/types";
 
 type ApiErrorPayload = { detail?: string };
 
@@ -12,18 +17,22 @@ export default function AutopilotReadinessPanel({
   initialReadiness,
   initialAuthorization,
   initialTargetSetReview,
+  initialTargetEnvelopeReview,
 }: {
   requestId: number;
   initialReadiness: AutopilotReadinessRecord | null;
   initialAuthorization: AutopilotAuthorizationRecord | null;
   initialTargetSetReview: AutopilotDealerTargetSetReviewRecord | null;
+  initialTargetEnvelopeReview: AutopilotTargetEnvelopeReviewRecord | null;
 }) {
   const [readiness, setReadiness] = useState(initialReadiness);
   const [authorization, setAuthorization] = useState(initialAuthorization);
   const [targetSetReview, setTargetSetReview] = useState(initialTargetSetReview);
+  const [targetEnvelopeReview, setTargetEnvelopeReview] = useState(initialTargetEnvelopeReview);
   const [isRequesting, setIsRequesting] = useState(false);
   const [authorizationAction, setAuthorizationAction] = useState<"approve" | "reject" | null>(null);
   const [targetSetAction, setTargetSetAction] = useState<"approve" | "reject" | null>(null);
+  const [targetEnvelopeAction, setTargetEnvelopeAction] = useState<"approve" | "reject" | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const isReady = readiness?.ready === true;
@@ -131,6 +140,39 @@ export default function AutopilotReadinessPanel({
     }
   }
 
+  async function decideTargetEnvelopeReview(action: "approve" | "reject") {
+    if (!targetEnvelopeReview || targetEnvelopeReview.review_status !== "pending_buyer") {
+      return;
+    }
+
+    setTargetEnvelopeAction(action);
+    setStatusMessage(null);
+
+    try {
+      const response = await fetch(getApiUrl(`/api/vehicle-requests/${requestId}/autopilot-target-envelope-review/${action}`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      });
+      const payload = (await response.json().catch(() => null)) as AutopilotTargetEnvelopeReviewRecord | ApiErrorPayload | null;
+      if (!response.ok || !payload || isApiErrorPayload(payload)) {
+        setStatusMessage((isApiErrorPayload(payload) ? payload.detail : null) ?? "Could not record message-preview review decision.");
+        return;
+      }
+
+      setTargetEnvelopeReview(payload);
+      setStatusMessage(
+        action === "approve"
+          ? "Message previews approved for a future policy-checked step only. No outreach was started."
+          : "Message previews are on hold. No outreach was started.",
+      );
+    } catch (error) {
+      console.error(error);
+      setStatusMessage("Could not record message-preview review decision.");
+    } finally {
+      setTargetEnvelopeAction(null);
+    }
+  }
+
   return (
     <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -221,6 +263,14 @@ export default function AutopilotReadinessPanel({
               review={targetSetReview}
               busyAction={targetSetAction}
               onDecide={decideTargetSetReview}
+            />
+          ) : null}
+
+          {targetEnvelopeReview && targetEnvelopeReview.review_status !== "not_available" ? (
+            <AutopilotTargetEnvelopeReviewPanel
+              review={targetEnvelopeReview}
+              busyAction={targetEnvelopeAction}
+              onDecide={decideTargetEnvelopeReview}
             />
           ) : null}
 
@@ -485,6 +535,160 @@ function AutopilotTargetSetReviewPanel({
   );
 }
 
+function AutopilotTargetEnvelopeReviewPanel({
+  review,
+  busyAction,
+  onDecide,
+}: {
+  review: AutopilotTargetEnvelopeReviewRecord;
+  busyAction: "approve" | "reject" | null;
+  onDecide: (action: "approve" | "reject") => void;
+}) {
+  const isPending = review.review_status === "pending_buyer";
+  const isApproved = review.review_status === "approved";
+  const isRejected = review.review_status === "rejected";
+
+  return (
+    <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-emerald-950">Autopilot message-preview review</p>
+          <p className="mt-1 text-sm leading-6 text-emerald-900">{review.buyer_safe_explanation}</p>
+          <div className="mt-3 space-y-1 text-sm leading-6 text-emerald-900">
+            <p>Review the message previews.</p>
+            <p>No dealer has been contacted yet.</p>
+            <p>Approving these previews only approves the proposed per-dealer message previews for a future policy-checked outreach step.</p>
+            <p>It does not send email, submit webforms, send SMS, place calls, start live chat, or start contact discovery.</p>
+            <p>It does not authorize money, credit, title, trade, deposit, contract, or signature actions.</p>
+          </div>
+        </div>
+        <span className={authorizationBadgeClassName(review.review_status)}>{targetEnvelopeReviewStatusLabel(review.review_status)}</span>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-4">
+        <div className="rounded-lg border border-emerald-200 bg-white p-3 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Previews</p>
+          <p className="mt-1 font-semibold text-[var(--brand-navy)]">{review.envelope_count}</p>
+        </div>
+        <div className="rounded-lg border border-emerald-200 bg-white p-3 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Prepared</p>
+          <p className="mt-1 font-semibold text-[var(--brand-navy)]">{review.prepared_count}</p>
+        </div>
+        <div className="rounded-lg border border-emerald-200 bg-white p-3 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Blocked</p>
+          <p className="mt-1 font-semibold text-[var(--brand-navy)]">{review.blocked_count}</p>
+        </div>
+        <div className="rounded-lg border border-emerald-200 bg-white p-3 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Gate</p>
+          <p className="mt-1 font-semibold text-[var(--brand-navy)]">
+            {review.approval_gate_id ? `#${review.approval_gate_id}` : "Not requested"}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4 overflow-x-auto rounded-lg border border-emerald-200 bg-white">
+        <table className="min-w-full divide-y divide-[var(--border-soft)] text-sm">
+          <thead className="bg-[#f8fafc] text-left text-xs uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            <tr>
+              <th className="px-3 py-2">Dealer</th>
+              <th className="px-3 py-2">Channel</th>
+              <th className="px-3 py-2">Policy</th>
+              <th className="px-3 py-2">Launch</th>
+              <th className="px-3 py-2">Template</th>
+              <th className="px-3 py-2">Preview</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-soft)]">
+            {review.envelopes.map((envelope) => {
+              const policy = asRecord(envelope.policy_decision_json);
+              return (
+                <tr key={envelope.id}>
+                  <td className="px-3 py-3">
+                    <p className="font-semibold text-[var(--brand-navy)]">{envelope.dealer_name}</p>
+                    <p className="text-xs text-[var(--brand-slate)]">Envelope #{envelope.id}</p>
+                  </td>
+                  <td className="px-3 py-3 text-[var(--brand-slate)]">{formatStatusLabel(envelope.channel)}</td>
+                  <td className="px-3 py-3 text-xs leading-5 text-[var(--brand-slate)]">
+                    <p className={policy.allowed === true ? "font-semibold text-emerald-700" : "font-semibold text-amber-700"}>
+                      {policy.allowed === true ? "Allowed preview" : "Blocked preview"}
+                    </p>
+                    <p>{String(policy.reason ?? "No policy reason recorded.")}</p>
+                  </td>
+                  <td className="px-3 py-3 text-[var(--brand-slate)]">
+                    {formatStatusLabel(envelope.launch_eligibility_status ?? "unknown")}
+                  </td>
+                  <td className="px-3 py-3 text-xs leading-5 text-[var(--brand-slate)]">
+                    <p>{envelope.template_version || "Missing version"}</p>
+                    <p className="max-w-[14rem] break-all">{envelope.draft_fingerprint || "Missing fingerprint"}</p>
+                  </td>
+                  <td className="px-3 py-3">
+                    <p className="max-w-[24rem] text-sm font-semibold text-[var(--brand-navy)]">
+                      {envelope.subject_preview || "No subject preview."}
+                    </p>
+                    <p className="mt-2 max-w-[24rem] whitespace-pre-wrap text-xs leading-5 text-[var(--brand-slate)]">
+                      {truncateText(envelope.body_preview || envelope.webform_preview || "No message preview.", 520)}
+                    </p>
+                    {envelope.blocking_reasons_json.length > 0 ? (
+                      <p className="mt-2 text-xs text-amber-700">{envelope.blocking_reasons_json.join("; ")}</p>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+        <p className="font-semibold">This review does not authorize:</p>
+        <ul className="mt-2 space-y-1">
+          {(review.forbidden_side_effects.length > 0
+            ? review.forbidden_side_effects
+            : ["money, credit, title, trade, deposit, contract, or signature actions"]
+          ).map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </div>
+
+      {isPending ? (
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+          <button
+            type="button"
+            onClick={() => onDecide("approve")}
+            disabled={busyAction !== null}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busyAction === "approve" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Approve message previews
+          </button>
+          <button
+            type="button"
+            onClick={() => onDecide("reject")}
+            disabled={busyAction !== null}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-navy)] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busyAction === "reject" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            Hold previews
+          </button>
+        </div>
+      ) : null}
+
+      {isApproved ? (
+        <p className="mt-4 rounded-lg border border-emerald-200 bg-white p-3 text-sm text-emerald-800">
+          Message previews approved. Outreach is still not started by this approval action.
+        </p>
+      ) : null}
+
+      {isRejected ? (
+        <p className="mt-4 rounded-lg border border-amber-200 bg-white p-3 text-sm text-amber-800">
+          Message previews are on hold. No outreach was started.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function isApiErrorPayload(payload: unknown): payload is ApiErrorPayload {
   return Boolean(payload && typeof payload === "object" && "detail" in payload);
 }
@@ -537,6 +741,22 @@ function targetSetReviewStatusLabel(status: string) {
   return status.replaceAll("_", " ");
 }
 
+function targetEnvelopeReviewStatusLabel(status: string) {
+  if (status === "pending_buyer") {
+    return "Pending preview review";
+  }
+  if (status === "approved") {
+    return "Approved - outreach not started";
+  }
+  if (status === "rejected") {
+    return "On hold";
+  }
+  if (status === "not_requested") {
+    return "Not requested";
+  }
+  return status.replaceAll("_", " ");
+}
+
 function statusBadgeClassName(status: string | undefined) {
   const base = "inline-flex rounded-full border px-3 py-1 text-xs font-semibold";
   if (status === "requested") {
@@ -550,13 +770,13 @@ function statusBadgeClassName(status: string | undefined) {
 
 function authorizationBadgeClassName(status: string | undefined) {
   const base = "inline-flex rounded-full border px-3 py-1 text-xs font-semibold";
-  if (status === "approved_no_outreach_started") {
+  if (status === "approved_no_outreach_started" || status === "approved") {
     return `${base} border-emerald-200 bg-emerald-50 text-emerald-700`;
   }
-  if (status === "pending_buyer_authorization") {
+  if (status === "pending_buyer_authorization" || status === "pending_buyer") {
     return `${base} border-amber-200 bg-amber-50 text-amber-700`;
   }
-  if (status === "rejected_or_on_hold") {
+  if (status === "rejected_or_on_hold" || status === "rejected") {
     return `${base} border-slate-200 bg-white text-slate-700`;
   }
   return `${base} border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
@@ -586,4 +806,11 @@ function formatMoney(value: number | null) {
     return "Not set";
   }
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(value);
+}
+
+function truncateText(value: string, limit: number) {
+  if (value.length <= limit) {
+    return value;
+  }
+  return `${value.slice(0, limit - 1).trimEnd()}...`;
 }

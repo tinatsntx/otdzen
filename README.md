@@ -150,6 +150,9 @@ The API routes are:
 - `GET /api/vehicle-requests/:id/autopilot-target-set-review`
 - `POST /api/vehicle-requests/:id/autopilot-target-set-review/approve`
 - `POST /api/vehicle-requests/:id/autopilot-target-set-review/reject`
+- `GET /api/vehicle-requests/:id/autopilot-target-envelope-review`
+- `POST /api/vehicle-requests/:id/autopilot-target-envelope-review/approve`
+- `POST /api/vehicle-requests/:id/autopilot-target-envelope-review/reject`
 - `POST /api/admin/autopilot-outreach-runs/:id/cancel`
 - `POST /api/admin/autopilot-outreach-runs/:id/expire`
 - `POST /api/admin/autopilot-outreach-runs/:id/revalidate`
@@ -265,13 +268,25 @@ envelopes is pre-execution only: it does not bootstrap conversations, create
 `Message` rows, send email, submit webforms, send SMS, place calls, start live
 chat, start contact discovery, or create delivery/channel records.
 
+Operators can request buyer review for a prepared target envelope set. This
+reuses `ApprovalGate` with `gate_type=outbound_message` and
+`metadata_json.kind=autopilot_target_envelope_review`; no migration is required.
+The buyer request detail page shows the exact per-dealer message previews,
+policy status, launch eligibility, template version/fingerprint, blockers, and
+capped message copy. Buyer approval or rejection records `AuditEvent` and
+privacy-safe `ProductEvent` evidence only. It does not send email, submit
+webforms, send SMS, place calls, start live chat, start contact discovery,
+bootstrap conversations, create `Message` rows, create outbound channel
+records, or authorize money, credit, title, trade, deposit, contract, or
+signature actions.
+
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent, prepare a plan, prepare a policy-checked
 draft packet, request buyer authorization, run final preflight, stage a run, and
 cancel, expire, revalidate, build a dealer target set for that staged run, or
-record buyer review of that target set, and prepare policy-checked per-target
-envelope previews.
+record buyer review of that target set, prepare policy-checked per-target
+envelope previews, and record buyer review of those message previews.
 These are all pre-outreach
 actions. They must not create `Conversation`, `Message`, `WebformAttempt`,
 `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,

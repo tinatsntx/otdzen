@@ -536,6 +536,28 @@ place voice calls, start live chat, start contact discovery, bootstrap
 conversations, create messages, create outbound channel records, bill, or send
 external analytics events.
 
+Operators can request buyer review for a prepared target envelope set through
+`POST /api/admin/autopilot-target-envelope-sets/{id}/request-buyer-review`.
+The flow reuses `ApprovalGate` with `gate_type=outbound_message` and
+`metadata_json.kind=autopilot_target_envelope_review`; no migration is required.
+Buyer-scoped endpoints are:
+
+- `GET /api/vehicle-requests/{id}/autopilot-target-envelope-review`
+- `POST /api/vehicle-requests/{id}/autopilot-target-envelope-review/approve`
+- `POST /api/vehicle-requests/{id}/autopilot-target-envelope-review/reject`
+
+The buyer request detail page shows per-dealer preview rows with recommended
+channel, launch eligibility, policy status, template version/fingerprint,
+subject preview, capped message preview, and blockers/warnings. Buyer approval
+or rejection emits
+`autopilot_target_envelope_review_requested/approved/rejected` product events
+and `autopilot.target_envelope_review_requested/approved/rejected` audit
+events. Review decisions are approval state only: they do not send email,
+submit webforms, send SMS, place calls, start live chat, start contact
+discovery, bootstrap conversations, create messages, create outbound channel
+records, bill, use external analytics providers, or authorize money, credit,
+title, trade, deposit, contract, or signature actions.
+
 ## Autopilot pre-outreach safety boundary
 
 Autopilot can currently record buyer intent, prepare an operator-reviewed plan,
@@ -543,7 +565,7 @@ prepare a policy-checked kickoff draft packet, request and record buyer
 authorization, run a final preflight, stage an outreach run for review, and
 cancel, expire, revalidate, build a dealer target set for that staged run, or
 record buyer review of that target set, and prepare per-target envelope
-previews. These actions are all
+previews, and record buyer review of those message previews. These actions are all
 pre-outreach. They are not dealer contact.
 
 The no-outbound endpoints are:
@@ -567,9 +589,13 @@ The no-outbound endpoints are:
 - `POST /api/admin/autopilot-dealer-target-sets/{id}/target-envelopes/prepare`
 - `GET /api/admin/autopilot-dealer-target-sets/{id}/target-envelopes`
 - `GET /api/admin/autopilot-target-envelope-sets/{id}`
+- `POST /api/admin/autopilot-target-envelope-sets/{id}/request-buyer-review`
 - `GET /api/vehicle-requests/{id}/autopilot-target-set-review`
 - `POST /api/vehicle-requests/{id}/autopilot-target-set-review/approve`
 - `POST /api/vehicle-requests/{id}/autopilot-target-set-review/reject`
+- `GET /api/vehicle-requests/{id}/autopilot-target-envelope-review`
+- `POST /api/vehicle-requests/{id}/autopilot-target-envelope-review/approve`
+- `POST /api/vehicle-requests/{id}/autopilot-target-envelope-review/reject`
 - `POST /api/admin/autopilot-outreach-runs/{id}/cancel`
 - `POST /api/admin/autopilot-outreach-runs/{id}/expire`
 - `POST /api/admin/autopilot-outreach-runs/{id}/revalidate`
