@@ -181,6 +181,7 @@ creation and decisions; and operator automation recovery action creation.
 Operator-only summary:
 
 - `GET /api/admin/product-events/summary`
+- `/app/admin/analytics`
 
 Query parameters:
 
@@ -188,8 +189,11 @@ Query parameters:
 - optional `event_name`
 
 The response includes `since`, `until`, `total_count`, `counts_by_event`, and
-`counts_by_day`. V1 deliberately has no public browser tracking endpoint and no
-external analytics provider.
+`counts_by_day`. The protected operator dashboard renders this summary as KPI
+cards, 24-hour/7-day/30-day windowed views, funnel ratios, and a daily counts
+table. It is read-only and does not expose event properties, raw buyer evidence,
+or document/message contents. V1 deliberately has no public browser tracking
+endpoint and no external analytics provider.
 
 `services.analytics.events.sanitize_product_event_properties` strips keys that
 contain contact-info, credential, raw-message, raw-document, file/blob,

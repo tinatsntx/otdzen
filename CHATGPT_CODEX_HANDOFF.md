@@ -449,3 +449,37 @@ Requested acceptance:
   - `pnpm --dir apps/web build`
   - `git diff --check` -> passed with LF-to-CRLF warnings only
   - Required `rg` checks for analytics hooks, sanitizer-sensitive terms, and channel automation terms completed.
+
+## ChatGPT Pro instruction 10
+
+Goal: implement Operator Product Analytics Dashboard v1.
+
+Requested acceptance:
+
+- Add protected `/app/admin/analytics` using existing operator/admin access conventions.
+- Consume `GET /api/admin/product-events/summary` with 24-hour, 7-day, and 30-day windows.
+- Render KPI cards, funnel ratios, and daily event counts from `ProductEvent` summary data.
+- Add operator navigation and TypeScript types.
+- Keep the dashboard read-only; do not show raw product-event properties or buyer evidence.
+- Do not add external analytics providers, billing, OIDC changes, quote-audit rebuilds, production send behavior, or channel automation changes.
+- Leave unrelated untracked `AGENTS.md` and `output/` untouched.
+
+## Codex implementation notes 10
+
+- Created branch `codex/operator-product-analytics-dashboard` from merged `main`.
+- Added protected route `/app/admin/analytics`, gated with the existing operator session cookie and `/access?next=/app/admin/analytics` redirect.
+- Added `OperatorProductAnalytics` client component with KPI cards, window selector, safe funnel ratios, daily counts table, refresh state, empty state, and privacy-boundary copy.
+- Added `ProductEventSummaryRecord`/`ProductEventDayCount` TypeScript types and allowed the summary endpoint through the Next API proxy for client refreshes.
+- Added Analytics navigation and top-bar copy for the operator workspace.
+- Added an empty-shape backend regression test for the protected product-event summary endpoint.
+- Updated README and vertical-slice notes to document the operator analytics dashboard and the `ProductEvent` vs. `AuditEvent` boundary.
+- Verification passed:
+  - `pnpm --dir apps/web lint`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_product_analytics.py` -> `7 passed`
+  - `pnpm --dir apps/web build`
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> `296 passed`
+  - `git diff --check` -> passed with LF-to-CRLF warnings only
+  - Required `rg` checks for product analytics wiring, sensitive raw fields, and channel automation terms completed. New analytics UI files have no sensitive raw-field or channel-automation matches.
+  - Local browser smoke: unauthenticated `http://127.0.0.1:3300/app/admin/analytics` redirected to `http://127.0.0.1:3300/access?next=/app/admin/analytics`.

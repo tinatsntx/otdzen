@@ -2,6 +2,7 @@
 
 import {
   Activity,
+  BarChart3,
   CheckCircle2,
   ClipboardList,
   FileStack,
@@ -41,6 +42,7 @@ export default function WorkspaceSidebar({
           { href: "/app", label: "Home", icon: <LayoutDashboard className="h-4 w-4" />, section: "Workspace" },
           { href: "/app/requests", label: "Live requests", icon: <ClipboardList className="h-4 w-4" />, section: "Workspace" },
           { href: "/app/dealers", label: "Dealers", icon: <Store className="h-4 w-4" />, section: "Operations" },
+          { href: "/app/admin/analytics", label: "Analytics", icon: <BarChart3 className="h-4 w-4" />, section: "Operations" },
           { href: "/app/admin/automation", label: "Automation", icon: <Activity className="h-4 w-4" />, section: "Operations" },
           { href: "/app/voice", label: "Voice calls", icon: <PhoneCall className="h-4 w-4" />, section: "Operations" },
           { href: "/app/compare", label: "Compare offers", icon: <Scale className="h-4 w-4" />, section: "Operations" },
@@ -144,6 +146,7 @@ function buildRequestItems(base: string, mode: "buyer" | "operator", operatorRol
   return [
     ...sharedItems,
     { href: "/app/dealers", label: "Dealer registry", icon: <Store className="h-4 w-4" />, section: "Operations" },
+    { href: "/app/admin/analytics", label: "Analytics", icon: <BarChart3 className="h-4 w-4" />, section: "Operations" },
     { href: "/app/admin/automation", label: "Automation", icon: <Activity className="h-4 w-4" />, section: "Operations" },
     { href: "/app/voice", label: "Voice calls", icon: <PhoneCall className="h-4 w-4" />, section: "Operations" },
     ...(operatorRole === "admin"

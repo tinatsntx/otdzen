@@ -487,6 +487,19 @@ export interface AutomationRecoveryActionRecord {
   executed_at: string | null;
 }
 
+export interface ProductEventDayCount {
+  day: string;
+  count: number;
+}
+
+export interface ProductEventSummaryRecord {
+  since: string;
+  until: string;
+  total_count: number;
+  counts_by_event: Record<string, number>;
+  counts_by_day: ProductEventDayCount[];
+}
+
 export interface OperatorUserRecord {
   id: number;
   email: string;
