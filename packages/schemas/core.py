@@ -615,6 +615,27 @@ class AutopilotAuthorizationOut(BaseModel):
     buyer_safe_explanation: str
 
 
+class AutopilotPreflightReportOut(BaseModel):
+    id: int
+    buyer_id: int
+    vehicle_request_id: int
+    activation_request_id: int
+    approval_gate_id: int | None = None
+    status: str
+    readiness_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    kickoff_draft_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    authorization_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    channel_health_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    policy_decision_json: Dict[str, Any] = Field(default_factory=dict)
+    recommended_first_channel: str | None = None
+    blocked_reasons_json: list[str] = Field(default_factory=list)
+    warnings_json: list[str] = Field(default_factory=list)
+    forbidden_side_effects_confirmed: bool = False
+    side_effect_counts_json: Dict[str, Any] = Field(default_factory=dict)
+    created_by_operator_id: int | None = None
+    created_at: datetime | None = None
+
+
 class AutopilotActivationListItemOut(BaseModel):
     id: int
     buyer_id: int
@@ -634,6 +655,11 @@ class AutopilotActivationListItemOut(BaseModel):
 class AutopilotKickoffPlanOut(BaseModel):
     activation: AutopilotActivationRequestOut
     plan: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AutopilotPreflightRunOut(BaseModel):
+    activation: AutopilotActivationRequestOut
+    report: AutopilotPreflightReportOut
 
 
 class FeeLineOut(BaseModel):

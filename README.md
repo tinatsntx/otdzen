@@ -134,6 +134,8 @@ The API routes are:
 - `POST /api/admin/autopilot-activations/:id/prepare-kickoff-plan`
 - `POST /api/admin/autopilot-activations/:id/prepare-kickoff-draft`
 - `POST /api/admin/autopilot-activations/:id/request-buyer-authorization`
+- `POST /api/admin/autopilot-activations/:id/run-final-preflight`
+- `GET /api/admin/autopilot-activations/:id/preflight-reports`
 
 Readiness checks vehicle identity, target OTD, walk-away OTD, finance mode,
 search area, quote or public-audit context, dealer or sourcing context, buyer
@@ -160,6 +162,15 @@ records consent state and audit/product events; it does not contact dealers,
 create conversations or messages, submit webforms, send SMS, place calls, start
 live chat, run contact discovery, or authorize money, credit, title, trade,
 deposit, contract, or signature actions.
+
+After buyer authorization is approved, operators can run a final preflight dry
+run. It stores an `AutopilotPreflightReport`, rechecks readiness, buyer
+authorization, kickoff draft policy, channel health, dealer/sourcing context,
+and pending approval gates, then records before/after side-effect counts for
+conversations, messages, webforms, SMS bridge state, masked numbers, voice
+attempts, contact discovery, webchat transcripts, and email delivery events. The
+preflight report is simulation-only and must have zero side-effect deltas before
+it can pass.
 
 ## Launch pricing
 
@@ -257,6 +268,9 @@ Current server-side product events:
 - `autopilot_authorization_requested`
 - `autopilot_authorization_approved`
 - `autopilot_authorization_rejected`
+- `autopilot_final_preflight_passed`
+- `autopilot_final_preflight_blocked`
+- `autopilot_final_preflight_missing_context`
 - `automation_recovery_action_created`
 
 The protected operator summary endpoint is:

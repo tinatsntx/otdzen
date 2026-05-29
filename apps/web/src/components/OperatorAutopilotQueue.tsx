@@ -9,6 +9,8 @@ import type {
   AutopilotActivationRecord,
   AutopilotKickoffDraftPacketRecord,
   AutopilotKickoffPlanRecord,
+  AutopilotPreflightReportRecord,
+  AutopilotPreflightRunRecord,
 } from "@/lib/types";
 
 type OperatorAutopilotQueueProps = {
@@ -29,7 +31,7 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
   const [selectedId, setSelectedId] = useState(initialActivations[0]?.id ?? null);
   const [selectedDetail, setSelectedDetail] = useState<AutopilotActivationRecord | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
-  const [busy, setBusy] = useState<"refresh" | "detail" | "plan" | "draft" | "authorization" | null>(null);
+  const [busy, setBusy] = useState<"refresh" | "detail" | "plan" | "draft" | "authorization" | "preflight" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const selectedListItem = useMemo(
@@ -42,6 +44,8 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
   const draftPacket = asDraftPacket(kickoffPlan.kickoff_draft_packet);
   const authorization = asRecord(kickoffPlan.autopilot_authorization);
   const authorizationStatus = String(authorization.status ?? "authorization_not_requested");
+  const latestPreflightReport = asPreflightReport(kickoffPlan.final_preflight_report);
+  const canRunFinalPreflight = draftPacket?.draft_status === "prepared" && authorizationStatus === "approved_no_outreach_started";
 
   async function refreshQueue(nextStatus = statusFilter) {
     setBusy("refresh");
@@ -134,6 +138,26 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
       setMessage("Buyer authorization requested. No outbound action was performed.");
     } catch {
       setMessage("Buyer authorization could not be requested.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runFinalPreflight() {
+    if (!selectedId) {
+      return;
+    }
+    setBusy("preflight");
+    setMessage(null);
+    try {
+      const result = await fetchJson<AutopilotPreflightRunRecord>(
+        `/api/admin/autopilot-activations/${selectedId}/run-final-preflight`,
+        { method: "POST" },
+      );
+      setSelectedDetail(result.activation);
+      setMessage("Final preflight dry run complete. No outreach, messages, webforms, SMS, calls, chat, or contact discovery were started.");
+    } catch {
+      setMessage("Final preflight dry run could not be completed.");
     } finally {
       setBusy(null);
     }
@@ -264,6 +288,15 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
             {busy === "authorization" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
             Request buyer authorization
           </button>
+          <button
+            type="button"
+            onClick={runFinalPreflight}
+            disabled={!selectedId || busy === "preflight" || !canRunFinalPreflight}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 transition hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "preflight" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Run final preflight
+          </button>
         </div>
 
         {message ? (
@@ -279,6 +312,7 @@ export default function OperatorAutopilotQueue({ initialActivations }: OperatorA
             <PlanPanel plan={kickoffPlan} />
             <DraftPacketPanel packet={draftPacket} />
             <AuthorizationPanel authorization={authorization} draftPacket={draftPacket} />
+            <PreflightReportPanel report={latestPreflightReport} />
           </div>
         ) : (
           <div className="mt-5 rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-6 text-sm text-[var(--brand-slate)]">
@@ -314,6 +348,86 @@ function AuthorizationPanel({
         <Metric label="Approval gate" value={authorization.approval_gate_id ? `#${String(authorization.approval_gate_id)}` : "Not created"} />
         <Metric label="Gate status" value={String(authorization.approval_gate_status ?? "none")} />
         <Metric label="Outreach started" value={authorization.outreach_triggered === true ? "review required" : "No"} />
+      </div>
+    </div>
+  );
+}
+
+function PreflightReportPanel({ report }: { report: AutopilotPreflightReportRecord | null }) {
+  if (!report) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm text-[var(--brand-slate)]">
+        No final preflight dry run has been recorded yet. Run it only after the kickoff draft is prepared and buyer
+        authorization is approved.
+      </div>
+    );
+  }
+
+  const checks = asRecord(report.readiness_snapshot_json.checks);
+  const sideEffects = asRecord(report.side_effect_counts_json);
+  const sideEffectDelta = asRecord(sideEffects.delta);
+  const policyDecision = asRecord(report.policy_decision_json);
+  const blockedReasons = report.blocked_reasons_json;
+  const warnings = report.warnings_json;
+  const deltaEntries = Object.entries(sideEffectDelta);
+
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-white p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-[var(--brand-navy)]">Final preflight dry run</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
+            Simulation report only. This confirms readiness, authorization, policy, channel health, and side-effect counts
+            before any later implementation can consider outreach.
+          </p>
+          {report.created_at ? (
+            <p className="mt-2 text-xs text-[var(--brand-slate)]">
+              Recorded <LocalTimestamp value={report.created_at} />
+            </p>
+          ) : null}
+        </div>
+        <span className={statusBadgeClassName(report.status)}>{formatStatus(report.status)}</span>
+      </div>
+
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <Metric label="Recommended channel" value={report.recommended_first_channel || "Not ready"} />
+        <Metric label="Policy" value={policyDecision.allowed === true ? "Allowed" : String(policyDecision.reason ?? "Blocked")} />
+        <Metric label="Side effects" value={report.forbidden_side_effects_confirmed ? "Zero changes" : "Review required"} />
+      </div>
+
+      <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+        <p className="text-sm font-semibold text-[var(--brand-navy)]">Checklist</p>
+        <div className="mt-3 grid gap-2 md:grid-cols-2">
+          {Object.entries(checks).map(([name, value]) => (
+            <div key={name} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm">
+              <span className="text-[var(--brand-slate)]">{formatStatus(name)}</span>
+              <span className={value === true ? "font-semibold text-emerald-700" : "font-semibold text-amber-700"}>
+                {value === true ? "pass" : "review"}
+              </span>
+            </div>
+          ))}
+          {Object.keys(checks).length === 0 ? <p className="text-sm text-[var(--brand-slate)]">No checklist snapshot was stored.</p> : null}
+        </div>
+      </div>
+
+      {blockedReasons.length > 0 || warnings.length > 0 ? (
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <ListBlock title="Blocked reasons" items={blockedReasons.length > 0 ? blockedReasons : ["No blocking reasons recorded."]} />
+          <ListBlock title="Warnings" items={warnings.length > 0 ? warnings : ["No warnings recorded."]} />
+        </div>
+      ) : null}
+
+      <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        Forbidden side effects confirmed: {report.forbidden_side_effects_confirmed ? "yes" : "review required"}.
+        {deltaEntries.length > 0 ? (
+          <div className="mt-2 grid gap-1 sm:grid-cols-2">
+            {deltaEntries.map(([name, value]) => (
+              <span key={name}>
+                {formatStatus(name)}: {String(value)}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -504,6 +618,45 @@ function asDraftPacket(value: unknown): AutopilotKickoffDraftPacketRecord | null
   };
 }
 
+function asPreflightReport(value: unknown): AutopilotPreflightReportRecord | null {
+  const record = asRecord(value);
+  if (!record.status) {
+    return null;
+  }
+  const readinessSnapshot = asRecord(record.readiness_snapshot_json);
+  const sideEffectCounts = asRecord(record.side_effect_counts_json ?? record.side_effect_counts);
+  return {
+    id: asNumber(record.id) ?? 0,
+    buyer_id: asNumber(record.buyer_id) ?? 0,
+    vehicle_request_id: asNumber(record.vehicle_request_id) ?? 0,
+    activation_request_id: asNumber(record.activation_request_id) ?? 0,
+    approval_gate_id: asNumber(record.approval_gate_id),
+    status: String(record.status),
+    readiness_snapshot_json: {
+      ...readinessSnapshot,
+      checks: asRecord(readinessSnapshot.checks ?? record.checks),
+    },
+    kickoff_draft_snapshot_json: asRecord(record.kickoff_draft_snapshot_json),
+    authorization_snapshot_json: asRecord(record.authorization_snapshot_json),
+    channel_health_snapshot_json: asRecord(record.channel_health_snapshot_json ?? record.channel_health_status),
+    policy_decision_json: asRecord(record.policy_decision_json ?? record.policy_decision),
+    recommended_first_channel:
+      typeof record.recommended_first_channel === "string" && record.recommended_first_channel.trim()
+        ? record.recommended_first_channel
+        : null,
+    blocked_reasons_json: asStringArray(record.blocked_reasons_json ?? record.blocked_reasons),
+    warnings_json: asStringArray(record.warnings_json ?? record.warnings),
+    forbidden_side_effects_confirmed: record.forbidden_side_effects_confirmed === true,
+    side_effect_counts_json: sideEffectCounts,
+    created_by_operator_id: asNumber(record.created_by_operator_id),
+    created_at: typeof record.created_at === "string" ? record.created_at : null,
+  };
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
 function asNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     return value;
@@ -524,13 +677,13 @@ function formatStatus(status: string) {
 
 function statusBadgeClassName(status: string) {
   const base = "inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize";
-  if (status === "kickoff_plan_prepared") {
+  if (status === "kickoff_plan_prepared" || status === "passed" || status === "approved_no_outreach_started") {
     return `${base} border-emerald-200 bg-emerald-50 text-emerald-700`;
   }
   if (status === "ready_for_operator_review" || status === "requested") {
     return `${base} border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
   }
-  if (status.includes("blocked")) {
+  if (status.includes("blocked") || status === "authorization_required" || status === "missing_context") {
     return `${base} border-amber-200 bg-amber-50 text-amber-700`;
   }
   return `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
