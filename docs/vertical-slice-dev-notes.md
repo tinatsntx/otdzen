@@ -300,7 +300,16 @@ webforms, send SMS, place voice calls, start live chat, start contact discovery,
 or contact dealers. Kickoff draft packets include `draft_status`,
 `prepared_at`, `subject`, `body_text`, `webform_message_preview`,
 `dealer_set_summary`, `recommended_first_channel`, `policy_decision_json`,
-`blocking_reasons`, disclosure text, and forbidden-side-effect confirmation. Any
+`blocking_reasons`, disclosure text, and forbidden-side-effect confirmation.
+They also include static template metadata from
+`services/messaging/template_registry.py`: `template_id`,
+`template_version`, `template_purpose`, `template_risk_level`,
+`requires_policy_check`, `allowed_channels`, a privacy-safe
+`template_inputs_summary`, and deterministic `draft_fingerprint`. The v1
+registry entry is `autopilot.kickoff_itemized_otd` / `v1` for the first dealer
+outreach draft requesting an itemized OTD quote. The input summary excludes raw
+quote text, uploaded document contents, message bodies, phone numbers, email
+addresses, tokens, secrets, parser payloads, transcripts, and file blobs. Any
 future outbound execution must still pass policy middleware and buyer approval
 gates where required.
 
@@ -320,7 +329,12 @@ with readiness, kickoff draft, authorization, channel health, policy decision,
 blocked reasons, warnings, and side-effect counts. The dry run re-runs policy
 against the draft text, confirms buyer authorization is approved, checks dealer
 or sourcing context, verifies channel health is available, and confirms no
-pending approval gates remain except the Autopilot authorization gate. It records
+pending approval gates remain except the Autopilot authorization gate. Policy
+decisions stamp `policy_checked_at`, `policy_checked_template_id`,
+`policy_checked_template_version`, and
+`policy_checked_draft_fingerprint`; the preflight and staged-run kickoff
+snapshots preserve template metadata and fingerprints without storing raw body
+text. It records
 before/after/delta counts for `Conversation`, `Message`, `WebformAttempt`,
 `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
 `ContactDiscoveryAttempt`, `WebchatTranscript`, and `EmailDeliveryEvent`.
@@ -475,6 +489,11 @@ Operator endpoints:
 - `GET /api/admin/autopilot-outreach-runs/{id}/evidence-pack`
 
 Missing stages return `status: missing` and `reason: not_available_yet`.
+The kickoff draft section includes template ID, template version, template
+purpose, risk level, allowed channels, template input summary, draft
+fingerprint, policy-checked template/fingerprint metadata, and
+`policy_alignment_status`. Legacy packets without template metadata return a
+safe missing/legacy status instead of failing the pack.
 Sensitive and raw content is excluded or preview-capped: quote/document text,
 message bodies, transcripts, webhook payloads, full contact details, tokens,
 secrets, passwords, SSNs, and file blobs do not appear in the response. Viewing

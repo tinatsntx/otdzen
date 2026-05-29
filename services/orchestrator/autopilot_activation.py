@@ -4,6 +4,12 @@ from typing import Any
 
 from packages.core.enums import FinanceMode
 from packages.db.models import VehicleRequest
+from services.messaging.template_registry import (
+    AUTOPILOT_KICKOFF_TEMPLATE_ID,
+    build_autopilot_kickoff_template_inputs_summary,
+    build_draft_fingerprint,
+    get_template,
+)
 from services.messaging.templates import disclosure_footer, ensure_disclosure
 
 
@@ -117,6 +123,7 @@ def build_autopilot_kickoff_draft(
     vehicle_request: VehicleRequest,
     dealer_set_summary: dict[str, Any],
     prepared_at: str,
+    activation_request_id: int | None = None,
 ) -> dict[str, Any]:
     request_label = vehicle_request_label(vehicle_request)
     missing_context = kickoff_draft_missing_context(vehicle_request=vehicle_request, dealer_set_summary=dealer_set_summary)
@@ -134,7 +141,12 @@ def build_autopilot_kickoff_draft(
         "forbidden_side_effects_confirmed": True,
     }
     if missing_context:
-        return base_packet
+        return with_autopilot_kickoff_template_metadata(
+            base_packet,
+            vehicle_request=vehicle_request,
+            dealer_set_summary=dealer_set_summary,
+            activation_request_id=activation_request_id,
+        )
 
     subject = f"OTD quote request: {request_label}"
     body_lines = [
@@ -167,12 +179,47 @@ def build_autopilot_kickoff_draft(
         "Please state whether add-ons are optional, mandatory, taxable, and removable."
     )
 
-    return {
-        **base_packet,
-        "subject": subject,
-        "body_text": body_text,
-        "webform_message_preview": webform_message_preview,
+    return with_autopilot_kickoff_template_metadata(
+        {
+            **base_packet,
+            "subject": subject,
+            "body_text": body_text,
+            "webform_message_preview": webform_message_preview,
+        },
+        vehicle_request=vehicle_request,
+        dealer_set_summary=dealer_set_summary,
+        activation_request_id=activation_request_id,
+    )
+
+
+def with_autopilot_kickoff_template_metadata(
+    packet: dict[str, Any],
+    *,
+    vehicle_request: VehicleRequest,
+    dealer_set_summary: dict[str, Any],
+    activation_request_id: int | None = None,
+) -> dict[str, Any]:
+    template = get_template(AUTOPILOT_KICKOFF_TEMPLATE_ID)
+    metadata = template.metadata()
+    packet_with_metadata = {
+        **packet,
+        **metadata,
+        "template_inputs_summary": build_autopilot_kickoff_template_inputs_summary(
+            vehicle_request=vehicle_request,
+            dealer_set_summary=dealer_set_summary,
+            activation_request_id=activation_request_id,
+        ),
     }
+    packet_with_metadata["draft_fingerprint"] = build_draft_fingerprint(
+        template_id=packet_with_metadata["template_id"],
+        template_version=packet_with_metadata["template_version"],
+        subject=packet_with_metadata.get("subject"),
+        body_text=packet_with_metadata.get("body_text"),
+        webform_message_preview=packet_with_metadata.get("webform_message_preview"),
+        disclosure_text=packet_with_metadata.get("disclosure_text"),
+        recommended_first_channel=packet_with_metadata.get("recommended_first_channel"),
+    )
+    return packet_with_metadata
 
 
 def kickoff_draft_missing_context(

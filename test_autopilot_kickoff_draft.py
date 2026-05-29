@@ -3,6 +3,7 @@ import asyncio
 from sqlalchemy import select
 
 import services.api.main as api_main
+from services.messaging.template_registry import AUTOPILOT_KICKOFF_TEMPLATE_ID, AUTOPILOT_KICKOFF_TEMPLATE_VERSION
 from packages.core.enums import FinanceMode, RequestStatus
 from packages.db.models import (
     AuditEvent,
@@ -71,6 +72,17 @@ def test_prepare_kickoff_draft_persists_policy_checked_packet_without_outbound_r
         payload = response.json()
         packet = payload["kickoff_plan_json"]["kickoff_draft_packet"]
         assert packet["draft_status"] == "prepared"
+        assert packet["template_id"] == AUTOPILOT_KICKOFF_TEMPLATE_ID
+        assert packet["template_version"] == AUTOPILOT_KICKOFF_TEMPLATE_VERSION
+        assert packet["template_purpose"] == "first dealer outreach draft requesting itemized OTD quote"
+        assert packet["template_risk_level"] == "outbound_preparation"
+        assert packet["requires_policy_check"] is True
+        assert packet["draft_fingerprint"].startswith("sha256:")
+        assert packet["policy_checked_template_id"] == packet["template_id"]
+        assert packet["policy_checked_template_version"] == packet["template_version"]
+        assert packet["policy_checked_draft_fingerprint"] == packet["draft_fingerprint"]
+        assert packet["policy_decision_json"]["policy_checked_draft_fingerprint"] == packet["draft_fingerprint"]
+        assert packet["template_inputs_summary"]["activation_request_id"] == activation_id
         assert packet["forbidden_side_effects_confirmed"] is True
         assert packet["policy_decision_json"]["allowed"] is True
         assert "authorized automated vehicle purchase agent" in packet["body_text"]
@@ -79,6 +91,7 @@ def test_prepare_kickoff_draft_persists_policy_checked_packet_without_outbound_r
         assert "Dealer-installed products" in packet["body_text"]
         assert "Final total out-the-door amount" in packet["body_text"]
         assert duplicate.json()["kickoff_plan_json"]["kickoff_draft_packet"]["prepared_at"] == packet["prepared_at"]
+        assert duplicate.json()["kickoff_plan_json"]["kickoff_draft_packet"]["draft_fingerprint"] == packet["draft_fingerprint"]
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
@@ -94,6 +107,9 @@ def test_prepare_kickoff_draft_persists_policy_checked_packet_without_outbound_r
                 if event.event_name == "autopilot_kickoff_draft_prepared"
             ][0]
             assert "body_text" not in product_payload
+            assert product_payload["template_id"] == AUTOPILOT_KICKOFF_TEMPLATE_ID
+            assert product_payload["template_version"] == AUTOPILOT_KICKOFF_TEMPLATE_VERSION
+            assert product_payload["draft_fingerprint"] == packet["draft_fingerprint"]
             assert product_payload["outbound_records_created"] is False
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
@@ -147,7 +163,10 @@ def test_prepare_kickoff_draft_records_policy_block_without_outbound_records(mon
         assert response.status_code == 200
         packet = response.json()["kickoff_plan_json"]["kickoff_draft_packet"]
         assert packet["draft_status"] == "blocked"
+        assert packet["template_id"] == AUTOPILOT_KICKOFF_TEMPLATE_ID
+        assert packet["policy_checked_draft_fingerprint"] == packet["draft_fingerprint"]
         assert packet["policy_decision_json"]["allowed"] is False
+        assert packet["policy_decision_json"]["policy_checked_template_version"] == AUTOPILOT_KICKOFF_TEMPLATE_VERSION
         assert packet["blocking_reasons"] == ["unsupported_savings_claim"]
 
         async with session_factory() as session:
@@ -205,6 +224,9 @@ def test_prepare_kickoff_draft_handles_missing_context(monkeypatch):
         assert response.status_code == 200
         packet = response.json()["kickoff_plan_json"]["kickoff_draft_packet"]
         assert packet["draft_status"] == "missing_context"
+        assert packet["template_id"] == AUTOPILOT_KICKOFF_TEMPLATE_ID
+        assert packet["template_version"] == AUTOPILOT_KICKOFF_TEMPLATE_VERSION
+        assert packet["draft_fingerprint"].startswith("sha256:")
         assert any("vehicle year" in reason for reason in packet["blocking_reasons"])
         assert any("dealer context" in reason for reason in packet["blocking_reasons"])
 

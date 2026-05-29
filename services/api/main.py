@@ -11715,6 +11715,76 @@ def _kickoff_draft_packet(activation: AutopilotActivationRequest) -> dict[str, A
     return packet if isinstance(packet, dict) else None
 
 
+def autopilot_policy_check_metadata(
+    packet: dict[str, Any] | None,
+    *,
+    checked_at: str,
+) -> dict[str, Any]:
+    if packet is None:
+        return {}
+    return {
+        "policy_checked_at": checked_at,
+        "policy_checked_template_id": packet.get("template_id"),
+        "policy_checked_template_version": packet.get("template_version"),
+        "policy_checked_draft_fingerprint": packet.get("draft_fingerprint"),
+    }
+
+
+def with_autopilot_policy_check_metadata(
+    policy_payload: dict[str, Any],
+    *,
+    packet: dict[str, Any] | None,
+    checked_at: str,
+) -> dict[str, Any]:
+    if packet is None:
+        return policy_payload
+    metadata = autopilot_policy_check_metadata(packet, checked_at=checked_at)
+    return {**policy_payload, **metadata}
+
+
+def apply_autopilot_policy_check_metadata(
+    packet: dict[str, Any],
+    policy_payload: dict[str, Any],
+    *,
+    checked_at: str,
+) -> dict[str, Any]:
+    stamped_policy_payload = with_autopilot_policy_check_metadata(policy_payload, packet=packet, checked_at=checked_at)
+    packet.update(autopilot_policy_check_metadata(packet, checked_at=checked_at))
+    packet["policy_decision_json"] = stamped_policy_payload
+    return stamped_policy_payload
+
+
+def autopilot_kickoff_draft_snapshot(
+    *,
+    packet: dict[str, Any] | None,
+    recommended_first_channel: str | None,
+    dealer_set_summary: dict[str, Any],
+    policy_payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    source = packet or {}
+    policy = policy_payload if isinstance(policy_payload, dict) else {}
+    return {
+        "draft_status": source.get("draft_status"),
+        "prepared_at": source.get("prepared_at"),
+        "subject_preview": _safe_preview(source.get("subject"), limit=240) if packet else None,
+        "recommended_first_channel": recommended_first_channel,
+        "dealer_set_summary": source.get("dealer_set_summary") if packet else dealer_set_summary,
+        "template_metadata_status": "available" if source.get("template_id") and source.get("draft_fingerprint") else "missing",
+        "template_id": source.get("template_id"),
+        "template_version": source.get("template_version"),
+        "template_purpose": source.get("template_purpose"),
+        "template_risk_level": source.get("template_risk_level"),
+        "requires_policy_check": bool(source.get("requires_policy_check")),
+        "allowed_channels": list(source.get("allowed_channels") or []),
+        "template_inputs_summary": source.get("template_inputs_summary") if isinstance(source.get("template_inputs_summary"), dict) else {},
+        "draft_fingerprint": source.get("draft_fingerprint"),
+        "policy_checked_at": policy.get("policy_checked_at") or source.get("policy_checked_at"),
+        "policy_checked_template_id": policy.get("policy_checked_template_id") or source.get("policy_checked_template_id"),
+        "policy_checked_template_version": policy.get("policy_checked_template_version") or source.get("policy_checked_template_version"),
+        "policy_checked_draft_fingerprint": policy.get("policy_checked_draft_fingerprint") or source.get("policy_checked_draft_fingerprint"),
+    }
+
+
 def _autopilot_authorization_gate_matches(gate: ApprovalGate, activation: AutopilotActivationRequest) -> bool:
     metadata = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
     return (
@@ -11773,6 +11843,12 @@ def build_autopilot_authorization_scope(
         "activation_request_id": activation.id,
         "kickoff_draft_status": kickoff_draft_packet.get("draft_status"),
         "draft_subject_preview": _safe_preview(kickoff_draft_packet.get("subject"), limit=240),
+        "template_id": kickoff_draft_packet.get("template_id"),
+        "template_version": kickoff_draft_packet.get("template_version"),
+        "draft_fingerprint": kickoff_draft_packet.get("draft_fingerprint"),
+        "policy_checked_template_id": kickoff_draft_packet.get("policy_checked_template_id"),
+        "policy_checked_template_version": kickoff_draft_packet.get("policy_checked_template_version"),
+        "policy_checked_draft_fingerprint": kickoff_draft_packet.get("policy_checked_draft_fingerprint"),
         "target_otd": vehicle_request.target_otd,
         "walkaway_otd": vehicle_request.walk_away_otd,
         "finance_mode": enum_value(vehicle_request.finance_mode),
@@ -12367,6 +12443,7 @@ async def prepare_admin_autopilot_kickoff_draft(
         vehicle_request=vehicle_request,
         dealer_set_summary=dealer_set_summary,
         prepared_at=utc_now().isoformat(),
+        activation_request_id=activation.id,
     )
     quote_context = await quote_context_summary(db, vehicle_request_id=vehicle_request.id)
     event_suffix = packet["draft_status"]
@@ -12392,7 +12469,8 @@ async def prepare_admin_autopilot_kickoff_draft(
                 "reasons": ["policy_service_error"],
                 "audit_payload": {"error_type": exc.__class__.__name__},
             }
-        packet["policy_decision_json"] = decision_payload
+        checked_at = utc_now().isoformat()
+        decision_payload = apply_autopilot_policy_check_metadata(packet, decision_payload, checked_at=checked_at)
         if not bool(decision_payload.get("allowed")):
             packet["draft_status"] = "blocked"
             packet["blocking_reasons"] = list(decision_payload.get("reasons") or []) or [
@@ -12425,6 +12503,12 @@ async def prepare_admin_autopilot_kickoff_draft(
             "vehicle_request_id": activation.vehicle_request_id,
             "draft_status": packet["draft_status"],
             "subject": packet["subject"],
+            "template_id": packet.get("template_id"),
+            "template_version": packet.get("template_version"),
+            "draft_fingerprint": packet.get("draft_fingerprint"),
+            "policy_checked_template_id": packet.get("policy_checked_template_id"),
+            "policy_checked_template_version": packet.get("policy_checked_template_version"),
+            "policy_checked_draft_fingerprint": packet.get("policy_checked_draft_fingerprint"),
             "dealer_set_summary": dealer_set_summary,
             "policy_decision": packet.get("policy_decision_json") or {},
             "blocking_reasons": packet.get("blocking_reasons") or [],
@@ -12444,6 +12528,9 @@ async def prepare_admin_autopilot_kickoff_draft(
         route=request.url.path,
         properties={
             "draft_status": packet["draft_status"],
+            "template_id": packet.get("template_id"),
+            "template_version": packet.get("template_version"),
+            "draft_fingerprint": packet.get("draft_fingerprint"),
             "policy_allowed": bool((packet.get("policy_decision_json") or {}).get("allowed")),
             "blocking_reason_count": len(packet.get("blocking_reasons") or []),
             "available_dealer_count": dealer_set_summary.get("available_dealer_count"),
@@ -12626,6 +12713,11 @@ async def run_admin_autopilot_final_preflight(
                 "reasons": ["policy_service_error"],
                 "audit_payload": {"error_type": exc.__class__.__name__},
             }
+        policy_payload = with_autopilot_policy_check_metadata(
+            policy_payload,
+            packet=packet,
+            checked_at=utc_now().isoformat(),
+        )
 
     pending_gate_result = await db.execute(
         select(ApprovalGate)
@@ -12705,13 +12797,12 @@ async def run_admin_autopilot_final_preflight(
     else:
         status = "passed"
 
-    kickoff_draft_snapshot = {
-        "draft_status": packet.get("draft_status") if packet else None,
-        "prepared_at": packet.get("prepared_at") if packet else None,
-        "subject_preview": _safe_preview(packet.get("subject"), limit=240) if packet else None,
-        "recommended_first_channel": recommended_first_channel,
-        "dealer_set_summary": packet.get("dealer_set_summary") if packet else dealer_set_summary,
-    }
+    kickoff_draft_snapshot = autopilot_kickoff_draft_snapshot(
+        packet=packet,
+        recommended_first_channel=recommended_first_channel,
+        dealer_set_summary=dealer_set_summary,
+        policy_payload=policy_payload,
+    )
     report = AutopilotPreflightReport(
         buyer_id=activation.buyer_id,
         vehicle_request_id=activation.vehicle_request_id,
@@ -12921,13 +13012,15 @@ async def stage_admin_autopilot_outreach_run(
         )
 
     preflight_snapshot = preflight_report_plan_snapshot(preflight_report)
-    kickoff_draft_snapshot = {
-        "draft_status": packet.get("draft_status") if packet else None,
-        "prepared_at": packet.get("prepared_at") if packet else None,
-        "subject_preview": _safe_preview(packet.get("subject"), limit=240) if packet else None,
-        "recommended_first_channel": recommended_first_channel,
-        "dealer_set_summary": packet.get("dealer_set_summary") if packet else dealer_set_summary,
-    }
+    preflight_policy_payload = (
+        preflight_report.policy_decision_json if isinstance(preflight_report.policy_decision_json, dict) else {}
+    )
+    kickoff_draft_snapshot = autopilot_kickoff_draft_snapshot(
+        packet=packet,
+        recommended_first_channel=recommended_first_channel,
+        dealer_set_summary=dealer_set_summary,
+        policy_payload=preflight_policy_payload,
+    )
     current_authorization_snapshot = {
         **authorization_snapshot,
         "authorization_status": authorization_status,
@@ -13268,6 +13361,11 @@ async def revalidate_admin_autopilot_outreach_run(
                 "reasons": ["policy_service_error"],
                 "audit_payload": {"error_type": exc.__class__.__name__},
             }
+        policy_payload = with_autopilot_policy_check_metadata(
+            policy_payload,
+            packet=packet,
+            checked_at=utc_now().isoformat(),
+        )
 
     pending_gate_result = await db.execute(
         select(ApprovalGate)
