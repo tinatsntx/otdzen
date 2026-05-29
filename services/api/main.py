@@ -45,6 +45,7 @@ from packages.db.models import (
     AutopilotActivationRequest,
     AutopilotDealerTarget,
     AutopilotDealerTargetSet,
+    AutopilotExecutionProviderApprovalEvidence,
     AutopilotLaunchEligibilityRule,
     AutopilotNoopExecutionItem,
     AutopilotNoopExecutionReport,
@@ -97,6 +98,9 @@ from packages.schemas.core import (
     AutopilotDealerTargetSetReviewOut,
     AutopilotDealerTargetSetOut,
     AutopilotExecutionReadinessOut,
+    AutopilotExecutionProviderApprovalEvidenceCreateRequest,
+    AutopilotExecutionProviderApprovalEvidenceListOut,
+    AutopilotExecutionProviderApprovalEvidenceOut,
     AutopilotExecutionProviderApprovalPacketListOut,
     AutopilotExecutionProviderApprovalPacketOut,
     AutopilotExecutionProviderApprovalValidationListOut,
@@ -368,12 +372,14 @@ from services.orchestrator.execution_provider import (
 )
 from services.orchestrator.execution_provider_manifest import (
     EXECUTION_PROVIDER_APPROVAL_APPROVED,
+    EXECUTION_PROVIDER_APPROVAL_EVIDENCE_ALLOWED_STATUSES,
     EXECUTION_PROVIDER_APPROVAL_PACKET_VERSION,
     EXECUTION_PROVIDER_APPROVAL_VALIDATION_VERSION,
     EXECUTION_PROVIDER_MANIFEST_VERSION,
     get_execution_provider_approval_packet,
     list_execution_provider_approval_packets,
     list_execution_provider_approval_validations,
+    normalize_manifest_provider_name,
     validate_execution_provider_approval_packet,
 )
 from services.orchestrator.autopilot_envelopes import (
@@ -14232,6 +14238,52 @@ async def get_admin_autopilot_execution_providers(
     )
 
 
+def serialize_execution_provider_approval_evidence(
+    record: AutopilotExecutionProviderApprovalEvidence,
+) -> dict[str, Any]:
+    return {
+        "id": record.id,
+        "provider_name": record.provider_name,
+        "checklist_key": record.checklist_key,
+        "status": record.status,
+        "note": record.note,
+        "source_ref": record.source_ref,
+        "reviewer": record.reviewer,
+        "reviewer_operator_id": record.reviewer_operator_id,
+        "created_at": record.created_at,
+        "updated_at": record.updated_at,
+        "live_outbound_enabled": False,
+        "external_provider_called": False,
+        "outbound_record_created": False,
+    }
+
+
+async def load_execution_provider_approval_evidence_payloads(
+    db: AsyncSession,
+    *,
+    provider_name: str | None = None,
+) -> list[dict[str, Any]]:
+    normalized_provider = normalize_manifest_provider_name(provider_name) if provider_name else None
+    query = select(AutopilotExecutionProviderApprovalEvidence)
+    if normalized_provider:
+        query = query.where(AutopilotExecutionProviderApprovalEvidence.provider_name == normalized_provider)
+    query = query.order_by(
+        AutopilotExecutionProviderApprovalEvidence.provider_name.asc(),
+        AutopilotExecutionProviderApprovalEvidence.checklist_key.asc(),
+        AutopilotExecutionProviderApprovalEvidence.created_at.desc(),
+        AutopilotExecutionProviderApprovalEvidence.id.desc(),
+    )
+    records = (await db.execute(query)).scalars().all()
+    return [serialize_execution_provider_approval_evidence(record) for record in records]
+
+
+def execution_provider_approval_checklist_keys(provider_name: str) -> set[str]:
+    validation = validate_execution_provider_approval_packet(provider_name)
+    if validation is None:
+        return set()
+    return {item.key for item in validation.required_evidence}
+
+
 @app.get(
     "/api/admin/autopilot-execution-providers/approval-packets",
     response_model=AutopilotExecutionProviderApprovalPacketListOut,
@@ -14271,9 +14323,11 @@ async def get_admin_autopilot_execution_provider_approval_packets(
 )
 async def get_admin_autopilot_execution_provider_approval_checklist_validations(
     request: Request,
+    db: AsyncSession = Depends(get_db),
 ) -> AutopilotExecutionProviderApprovalValidationListOut:
     require_operator(request)
-    validations = list_execution_provider_approval_validations()
+    evidence_records = await load_execution_provider_approval_evidence_payloads(db)
+    validations = list_execution_provider_approval_validations(evidence_records)
     return AutopilotExecutionProviderApprovalValidationListOut.model_validate(
         {
             "validation_version": EXECUTION_PROVIDER_APPROVAL_VALIDATION_VERSION,
@@ -14288,6 +14342,99 @@ async def get_admin_autopilot_execution_provider_approval_checklist_validations(
             "external_provider_called": any(bool(validation.get("external_provider_called")) for validation in validations),
             "outbound_record_created": any(bool(validation.get("outbound_record_created")) for validation in validations),
         }
+    )
+
+
+@app.get(
+    "/api/admin/autopilot-execution-providers/approval-evidence",
+    response_model=AutopilotExecutionProviderApprovalEvidenceListOut,
+)
+async def list_admin_autopilot_execution_provider_approval_evidence(
+    request: Request,
+    provider_name: str | None = Query(default=None, min_length=1, max_length=64),
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotExecutionProviderApprovalEvidenceListOut:
+    require_operator(request)
+    normalized_provider = normalize_manifest_provider_name(provider_name) if provider_name else None
+    if normalized_provider and get_execution_provider_approval_packet(normalized_provider) is None:
+        raise HTTPException(status_code=404, detail="Execution provider approval packet not found")
+    evidence = await load_execution_provider_approval_evidence_payloads(db, provider_name=normalized_provider)
+    return AutopilotExecutionProviderApprovalEvidenceListOut.model_validate(
+        {
+            "provider_name": normalized_provider,
+            "evidence": evidence,
+            "read_only": False,
+            "non_executing": True,
+            "live_outbound_enabled": False,
+            "external_provider_enabled": False,
+            "creates_outbound_records": False,
+            "external_provider_called": False,
+            "outbound_record_created": False,
+        }
+    )
+
+
+@app.post(
+    "/api/admin/autopilot-execution-providers/approval-evidence",
+    response_model=AutopilotExecutionProviderApprovalEvidenceOut,
+)
+async def create_admin_autopilot_execution_provider_approval_evidence(
+    payload: AutopilotExecutionProviderApprovalEvidenceCreateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotExecutionProviderApprovalEvidenceOut:
+    operator_email, operator_name, _ = require_operator(request)
+    normalized_provider = normalize_manifest_provider_name(payload.provider_name)
+    packet = get_execution_provider_approval_packet(normalized_provider)
+    if packet is None:
+        raise HTTPException(status_code=404, detail="Execution provider approval packet not found")
+
+    checklist_key = payload.checklist_key.strip()
+    if checklist_key not in execution_provider_approval_checklist_keys(normalized_provider):
+        raise HTTPException(status_code=400, detail="Checklist key is not required for this provider")
+
+    status = payload.status.strip().lower()
+    if status not in EXECUTION_PROVIDER_APPROVAL_EVIDENCE_ALLOWED_STATUSES:
+        raise HTTPException(status_code=400, detail="Unsupported evidence status")
+
+    reviewer = operator_name or operator_email
+    if operator_name and operator_email and operator_name.strip().lower() != operator_email:
+        reviewer = f"{operator_name} <{operator_email}>"
+    operator_user_id = await operator_user_id_for_email(db, operator_email)
+    evidence = AutopilotExecutionProviderApprovalEvidence(
+        provider_name=normalized_provider,
+        checklist_key=checklist_key,
+        status=status,
+        note=payload.note.strip() if payload.note else None,
+        source_ref=payload.source_ref.strip() if payload.source_ref else None,
+        reviewer=reviewer,
+        reviewer_operator_id=operator_user_id,
+    )
+    db.add(evidence)
+    await db.flush()
+    await record_request_audit_event(
+        db,
+        request,
+        event_type="autopilot.execution_provider_approval_evidence_recorded",
+        entity_type="autopilot_execution_provider_approval_evidence",
+        entity_id=str(evidence.id),
+        payload={
+            "provider_name": normalized_provider,
+            "checklist_key": checklist_key,
+            "status": status,
+            "source_ref": evidence.source_ref,
+            "note_length": len(evidence.note or ""),
+            "approval_status_after_write": packet.approval_status,
+            "registration_approved_after_write": False,
+            "live_outbound_enabled": False,
+            "external_provider_called": False,
+            "outbound_record_created": False,
+        },
+    )
+    await db.commit()
+    await db.refresh(evidence)
+    return AutopilotExecutionProviderApprovalEvidenceOut.model_validate(
+        serialize_execution_provider_approval_evidence(evidence)
     )
 
 
@@ -14313,9 +14460,11 @@ async def get_admin_autopilot_execution_provider_approval_packet(
 async def get_admin_autopilot_execution_provider_approval_packet_validation(
     provider_name: str,
     request: Request,
+    db: AsyncSession = Depends(get_db),
 ) -> AutopilotExecutionProviderApprovalValidationOut:
     require_operator(request)
-    validation = validate_execution_provider_approval_packet(provider_name)
+    evidence_records = await load_execution_provider_approval_evidence_payloads(db, provider_name=provider_name)
+    validation = validate_execution_provider_approval_packet(provider_name, evidence_records)
     if validation is None:
         raise HTTPException(status_code=404, detail="Execution provider approval checklist validation not found")
     return AutopilotExecutionProviderApprovalValidationOut.model_validate(validation.to_payload())

@@ -354,6 +354,13 @@ proof. It keeps `sendgrid`, `private_email`, `webform`, `twilio_sms`, and
 `voice` blocked, does not call external providers, and does not create outbound
 records.
 
+Operators can attach/read checklist evidence with
+`POST /api/admin/autopilot-execution-providers/approval-evidence` and
+`GET /api/admin/autopilot-execution-providers/approval-evidence`. Evidence
+records include provider, checklist key, status, note, source reference,
+reviewer, and timestamps. Accepted evidence can improve checklist scoring, but
+it does not approve provider registration or enable live outbound behavior.
+
 The Autopilot no-op simulation evaluator in
 `services/evaluation/autopilot_noop_simulation.py` scores the pre-outreach
 chain against golden fixtures in

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 
 EXECUTION_PROVIDER_MANIFEST_VERSION = "autopilot-execution-provider-manifest-v1"
@@ -9,6 +9,10 @@ EXECUTION_PROVIDER_APPROVAL_PACKET_VERSION = "autopilot-execution-provider-appro
 EXECUTION_PROVIDER_APPROVAL_VALIDATION_VERSION = "autopilot-execution-provider-approval-validation-v1"
 EXECUTION_PROVIDER_APPROVAL_APPROVED = "approved"
 EXECUTION_PROVIDER_APPROVAL_BLOCKED = "blocked_pending_review"
+EXECUTION_PROVIDER_APPROVAL_EVIDENCE_ACCEPTED_STATUSES = frozenset({"accepted", "approved", "satisfied"})
+EXECUTION_PROVIDER_APPROVAL_EVIDENCE_ALLOWED_STATUSES = frozenset(
+    {"submitted", "accepted", "rejected", "needs_revision"}
+)
 
 
 @dataclass(frozen=True)
@@ -79,9 +83,12 @@ class ExecutionProviderApprovalValidationItem:
     blocking: bool
     summary: str
     source: str
+    evidence: tuple[dict[str, Any], ...] = ()
 
     def to_payload(self) -> dict[str, Any]:
-        return asdict(self)
+        payload = asdict(self)
+        payload["evidence"] = [dict(record) for record in self.evidence]
+        return payload
 
 
 @dataclass(frozen=True)
@@ -145,6 +152,7 @@ class ExecutionProviderApprovalValidation:
     evidence_score_percent: float
     missing_required_count: int
     required_evidence: tuple[ExecutionProviderApprovalValidationItem, ...]
+    evidence_records: tuple[dict[str, Any], ...]
     blockers: tuple[str, ...]
     recommendation: str
     read_only: bool = True
@@ -170,6 +178,7 @@ class ExecutionProviderApprovalValidation:
             "evidence_score_percent": self.evidence_score_percent,
             "missing_required_count": self.missing_required_count,
             "required_evidence": [item.to_payload() for item in self.required_evidence],
+            "evidence_records": [dict(record) for record in self.evidence_records],
             "blockers": list(self.blockers),
             "recommendation": self.recommendation,
             "read_only": self.read_only,
@@ -487,19 +496,61 @@ def list_execution_provider_approval_packets() -> list[dict[str, Any]]:
     ]
 
 
+def _coerce_evidence_record(record: Mapping[str, Any]) -> dict[str, Any]:
+    provider_name = normalize_manifest_provider_name(str(record.get("provider_name") or ""))
+    checklist_key = str(record.get("checklist_key") or "").strip()
+    status = str(record.get("status") or "").strip().lower()
+    return {
+        "id": record.get("id"),
+        "provider_name": provider_name,
+        "checklist_key": checklist_key,
+        "status": status,
+        "note": record.get("note"),
+        "source_ref": record.get("source_ref"),
+        "reviewer": record.get("reviewer"),
+        "reviewer_operator_id": record.get("reviewer_operator_id"),
+        "created_at": record.get("created_at"),
+        "updated_at": record.get("updated_at"),
+        "live_outbound_enabled": False,
+        "external_provider_called": False,
+        "outbound_record_created": False,
+    }
+
+
+def group_execution_provider_approval_evidence(
+    provider_name: str | None,
+    evidence_records: Iterable[Mapping[str, Any]],
+) -> tuple[dict[str, tuple[dict[str, Any], ...]], tuple[dict[str, Any], ...]]:
+    normalized_provider = normalize_manifest_provider_name(provider_name)
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    flattened: list[dict[str, Any]] = []
+    for raw_record in evidence_records:
+        record = _coerce_evidence_record(raw_record)
+        if not record["provider_name"] or record["provider_name"] != normalized_provider or not record["checklist_key"]:
+            continue
+        flattened.append(record)
+        grouped.setdefault(str(record["checklist_key"]), []).append(record)
+    return {key: tuple(records) for key, records in grouped.items()}, tuple(flattened)
+
+
 def _validation_item_from_packet(
     item: ExecutionProviderApprovalChecklistItem,
+    evidence_by_key: Mapping[str, tuple[dict[str, Any], ...]] | None = None,
 ) -> ExecutionProviderApprovalValidationItem:
-    passed = item.status == "approved"
+    records = tuple((evidence_by_key or {}).get(item.key, ()))
+    latest = records[0] if records else None
+    latest_status = str((latest or {}).get("status") or "").strip().lower()
+    passed = item.status == "approved" or latest_status in EXECUTION_PROVIDER_APPROVAL_EVIDENCE_ACCEPTED_STATUSES
     return ExecutionProviderApprovalValidationItem(
         key=item.key,
         label=item.label,
-        status="satisfied" if passed else "missing",
+        status="satisfied" if passed else (latest_status or "missing"),
         required=item.required,
         passed=passed,
         blocking=item.required and not passed,
         summary=item.summary,
-        source="approval_packet",
+        source="approval_evidence" if latest is not None else "approval_packet",
+        evidence=records,
     )
 
 
@@ -507,30 +558,41 @@ def _validation_item_from_required_proof(
     key: str,
     label: str,
     summary: str,
+    evidence_by_key: Mapping[str, tuple[dict[str, Any], ...]] | None = None,
 ) -> ExecutionProviderApprovalValidationItem:
+    records = tuple((evidence_by_key or {}).get(key, ()))
+    latest = records[0] if records else None
+    latest_status = str((latest or {}).get("status") or "").strip().lower()
+    passed = latest_status in EXECUTION_PROVIDER_APPROVAL_EVIDENCE_ACCEPTED_STATUSES
     return ExecutionProviderApprovalValidationItem(
         key=key,
         label=label,
-        status="missing",
+        status="satisfied" if passed else (latest_status or "missing"),
         required=True,
-        passed=False,
-        blocking=True,
+        passed=passed,
+        blocking=not passed,
         summary=summary,
-        source="approval_validator",
+        source="approval_evidence" if latest is not None else "approval_validator",
+        evidence=records,
     )
 
 
 def validate_execution_provider_approval_packet(
     provider_name: str | None,
+    evidence_records: Iterable[Mapping[str, Any]] | None = None,
 ) -> ExecutionProviderApprovalValidation | None:
     packet = get_execution_provider_approval_packet(provider_name)
     if packet is None:
         return None
 
-    packet_items = tuple(_validation_item_from_packet(item) for item in packet.required_evidence)
+    evidence_by_key, normalized_evidence = group_execution_provider_approval_evidence(
+        packet.provider_name,
+        evidence_records or (),
+    )
+    packet_items = tuple(_validation_item_from_packet(item, evidence_by_key) for item in packet.required_evidence)
     existing_keys = {item.key for item in packet_items}
     validator_items = tuple(
-        _validation_item_from_required_proof(key, label, summary)
+        _validation_item_from_required_proof(key, label, summary, evidence_by_key)
         for key, label, summary in _APPROVAL_VALIDATION_REQUIRED_PROOFS
         if key not in existing_keys
     )
@@ -538,6 +600,7 @@ def validate_execution_provider_approval_packet(
     evidence_score = sum(1 for item in required_evidence if item.passed)
     evidence_score_max = len(required_evidence)
     missing_items = tuple(item for item in required_evidence if item.required and not item.passed)
+    ready_for_approval_review = evidence_score_max > 0 and not missing_items
 
     blockers = [
         f"Execution provider '{packet.provider_name}' remains {packet.approval_status}; registration is not approved.",
@@ -550,16 +613,21 @@ def validate_execution_provider_approval_packet(
         provider_label=packet.provider_label,
         approval_status=packet.approval_status,
         approved_for_registration=False,
-        ready_for_approval_review=False,
+        ready_for_approval_review=ready_for_approval_review,
         evidence_score=evidence_score,
         evidence_score_max=evidence_score_max,
         evidence_score_percent=round(evidence_score / evidence_score_max, 4) if evidence_score_max else 0.0,
         missing_required_count=len(missing_items),
         required_evidence=required_evidence,
+        evidence_records=normalized_evidence,
         blockers=tuple(blockers),
         recommendation=(
-            "Keep this provider blocked. Complete counsel, channel, policy, no-outbound, "
-            "evaluation, deployment, and buyer-approval evidence before any separate approval review."
+            "Checklist evidence is complete enough for a separate approval review, but this provider remains blocked until explicit approval."
+            if ready_for_approval_review
+            else (
+                "Keep this provider blocked. Complete counsel, channel, policy, no-outbound, "
+                "evaluation, deployment, and buyer-approval evidence before any separate approval review."
+            )
         ),
         read_only=packet.read_only,
         non_executing=packet.non_executing,
@@ -571,9 +639,12 @@ def validate_execution_provider_approval_packet(
     )
 
 
-def list_execution_provider_approval_validations() -> list[dict[str, Any]]:
+def list_execution_provider_approval_validations(
+    evidence_records: Iterable[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    records = tuple(evidence_records or ())
     validations = [
-        validate_execution_provider_approval_packet(packet.provider_name)
+        validate_execution_provider_approval_packet(packet.provider_name, records)
         for packet in sorted(EXECUTION_PROVIDER_APPROVAL_PACKETS.values(), key=lambda item: item.provider_name)
     ]
     return [validation.to_payload() for validation in validations if validation is not None]

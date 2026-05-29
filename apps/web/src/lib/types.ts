@@ -891,6 +891,34 @@ export interface AutopilotExecutionProviderApprovalPacketListRecord {
   creates_outbound_records: boolean;
 }
 
+export interface AutopilotExecutionProviderApprovalEvidenceRecord {
+  id: number;
+  provider_name: string;
+  checklist_key: string;
+  status: string;
+  note: string | null;
+  source_ref: string | null;
+  reviewer: string;
+  reviewer_operator_id: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+  live_outbound_enabled: boolean;
+  external_provider_called: boolean;
+  outbound_record_created: boolean;
+}
+
+export interface AutopilotExecutionProviderApprovalEvidenceListRecord {
+  provider_name: string | null;
+  evidence: AutopilotExecutionProviderApprovalEvidenceRecord[];
+  read_only: boolean;
+  non_executing: boolean;
+  live_outbound_enabled: boolean;
+  external_provider_enabled: boolean;
+  creates_outbound_records: boolean;
+  external_provider_called: boolean;
+  outbound_record_created: boolean;
+}
+
 export interface AutopilotExecutionProviderApprovalValidationItemRecord {
   key: string;
   label: string;
@@ -900,6 +928,7 @@ export interface AutopilotExecutionProviderApprovalValidationItemRecord {
   blocking: boolean;
   summary: string;
   source: string;
+  evidence: AutopilotExecutionProviderApprovalEvidenceRecord[];
 }
 
 export interface AutopilotExecutionProviderApprovalValidationRecord {
@@ -916,6 +945,7 @@ export interface AutopilotExecutionProviderApprovalValidationRecord {
   evidence_score_percent: number;
   missing_required_count: number;
   required_evidence: AutopilotExecutionProviderApprovalValidationItemRecord[];
+  evidence_records: AutopilotExecutionProviderApprovalEvidenceRecord[];
   blockers: string[];
   recommendation: string;
   read_only: boolean;

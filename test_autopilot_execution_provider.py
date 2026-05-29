@@ -5,6 +5,7 @@ from sqlalchemy import select
 import pytest
 
 from packages.db.models import (
+    AutopilotExecutionProviderApprovalEvidence,
     ContactDiscoveryAttempt,
     Conversation,
     EmailDeliveryEvent,
@@ -16,6 +17,8 @@ from packages.db.models import (
     WebformAttempt,
 )
 from packages.schemas.core import (
+    AutopilotExecutionProviderApprovalEvidenceListOut,
+    AutopilotExecutionProviderApprovalEvidenceOut,
     AutopilotExecutionProviderApprovalPacketListOut,
     AutopilotExecutionProviderApprovalPacketOut,
     AutopilotExecutionProviderApprovalValidationListOut,
@@ -197,6 +200,42 @@ def test_execution_provider_approval_validations_score_missing_review_evidence()
     assert validate_execution_provider_approval_packet("sendgrid").provider_name == "sendgrid"
     assert validate_execution_provider_approval_packet("noop") is None
     assert validate_execution_provider_approval_packet("unknown_provider") is None
+
+
+def test_execution_provider_approval_evidence_scores_without_approving_provider():
+    validation = validate_execution_provider_approval_packet(
+        "sendgrid",
+        [
+            {
+                "id": 1,
+                "provider_name": "sendgrid",
+                "checklist_key": "counsel_compliance_review",
+                "status": "accepted",
+                "note": "Counsel reviewed channel boundaries.",
+                "source_ref": "LEGAL-42",
+                "reviewer": "Admin <admin@otdzen.app>",
+                "reviewer_operator_id": None,
+                "created_at": "2026-05-29T20:25:00",
+                "updated_at": "2026-05-29T20:25:00",
+            }
+        ],
+    )
+
+    assert validation is not None
+    payload = AutopilotExecutionProviderApprovalValidationOut.model_validate(validation.to_payload())
+    counsel = next(item for item in payload.required_evidence if item.key == "counsel_compliance_review")
+    assert counsel.status == "satisfied"
+    assert counsel.passed is True
+    assert counsel.blocking is False
+    assert counsel.source == "approval_evidence"
+    assert counsel.evidence[0].source_ref == "LEGAL-42"
+    assert payload.evidence_score == 1
+    assert payload.missing_required_count == len(payload.required_evidence) - 1
+    assert payload.approved_for_registration is False
+    assert payload.ready_for_approval_review is False
+    assert payload.live_outbound_enabled is False
+    assert payload.external_provider_called is False
+    assert payload.outbound_record_created is False
 
 
 def test_registered_execution_provider_manifest_validation_passes_for_noop_only():
@@ -406,66 +445,202 @@ def test_execution_provider_approval_packet_detail_endpoint_is_read_only_and_404
 
 
 def test_execution_provider_approval_validation_endpoints_are_operator_only(monkeypatch):
-    monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
-    client = _client()
+    async def scenario(_session_factory):
+        client = _client()
 
-    unauthenticated = client.get("/api/admin/autopilot-execution-providers/approval-checklist-validations")
-    buyer = client.get(
-        "/api/admin/autopilot-execution-providers/approval-checklist-validations",
-        headers={"x-otdzen-internal-key": "topsecret"},
-    )
-    operator = client.get(
-        "/api/admin/autopilot-execution-providers/approval-checklist-validations",
-        headers=_admin_headers(),
-    )
+        unauthenticated = client.get("/api/admin/autopilot-execution-providers/approval-checklist-validations")
+        buyer = client.get(
+            "/api/admin/autopilot-execution-providers/approval-checklist-validations",
+            headers={"x-otdzen-internal-key": "topsecret"},
+        )
+        operator = client.get(
+            "/api/admin/autopilot-execution-providers/approval-checklist-validations",
+            headers=_admin_headers(),
+        )
 
-    assert unauthenticated.status_code == 403
-    assert buyer.status_code == 403
-    assert operator.status_code == 200, operator.text
-    payload = AutopilotExecutionProviderApprovalValidationListOut.model_validate(operator.json())
-    assert payload.validation_version == EXECUTION_PROVIDER_APPROVAL_VALIDATION_VERSION
-    assert payload.read_only is True
-    assert payload.non_executing is True
-    assert payload.live_outbound_enabled is False
-    assert payload.external_provider_enabled is False
-    assert payload.creates_outbound_records is False
-    assert payload.external_provider_called is False
-    assert payload.outbound_record_created is False
-    assert [validation.provider_name for validation in payload.validations] == [
-        "private_email",
-        "sendgrid",
-        "twilio_sms",
-        "voice",
-        "webform",
-    ]
+        assert unauthenticated.status_code == 403
+        assert buyer.status_code == 403
+        assert operator.status_code == 200, operator.text
+        payload = AutopilotExecutionProviderApprovalValidationListOut.model_validate(operator.json())
+        assert payload.validation_version == EXECUTION_PROVIDER_APPROVAL_VALIDATION_VERSION
+        assert payload.read_only is True
+        assert payload.non_executing is True
+        assert payload.live_outbound_enabled is False
+        assert payload.external_provider_enabled is False
+        assert payload.creates_outbound_records is False
+        assert payload.external_provider_called is False
+        assert payload.outbound_record_created is False
+        assert [validation.provider_name for validation in payload.validations] == [
+            "private_email",
+            "sendgrid",
+            "twilio_sms",
+            "voice",
+            "webform",
+        ]
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
 def test_execution_provider_approval_validation_detail_endpoint_scores_blockers(monkeypatch):
+    async def scenario(_session_factory):
+        client = _client()
+
+        response = client.get(
+            "/api/admin/autopilot-execution-providers/approval-packets/sendgrid/validation",
+            headers=_admin_headers(),
+        )
+        missing = client.get(
+            "/api/admin/autopilot-execution-providers/approval-packets/noop/validation",
+            headers=_admin_headers(),
+        )
+
+        assert response.status_code == 200, response.text
+        payload = AutopilotExecutionProviderApprovalValidationOut.model_validate(response.json())
+        assert payload.provider_name == "sendgrid"
+        assert payload.approved_for_registration is False
+        assert payload.ready_for_approval_review is False
+        assert payload.evidence_score == 0
+        assert payload.missing_required_count == len(payload.required_evidence)
+        assert payload.external_provider_called is False
+        assert payload.outbound_record_created is False
+        assert any(item.key == "counsel_compliance_review" for item in payload.required_evidence)
+        assert any(item.key == "evaluation_ci_gate" for item in payload.required_evidence)
+        assert any("Missing required evidence" in blocker for blocker in payload.blockers)
+        assert missing.status_code == 404
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_execution_provider_approval_evidence_endpoints_are_operator_only(monkeypatch):
     monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
     client = _client()
 
-    response = client.get(
-        "/api/admin/autopilot-execution-providers/approval-packets/sendgrid/validation",
-        headers=_admin_headers(),
+    unauthenticated_get = client.get("/api/admin/autopilot-execution-providers/approval-evidence?provider_name=sendgrid")
+    unauthenticated_post = client.post(
+        "/api/admin/autopilot-execution-providers/approval-evidence",
+        json={
+            "provider_name": "sendgrid",
+            "checklist_key": "counsel_compliance_review",
+            "status": "accepted",
+        },
     )
-    missing = client.get(
-        "/api/admin/autopilot-execution-providers/approval-packets/noop/validation",
-        headers=_admin_headers(),
+    buyer_post = client.post(
+        "/api/admin/autopilot-execution-providers/approval-evidence",
+        headers={"x-otdzen-internal-key": "topsecret"},
+        json={
+            "provider_name": "sendgrid",
+            "checklist_key": "counsel_compliance_review",
+            "status": "accepted",
+        },
     )
 
-    assert response.status_code == 200, response.text
-    payload = AutopilotExecutionProviderApprovalValidationOut.model_validate(response.json())
-    assert payload.provider_name == "sendgrid"
-    assert payload.approved_for_registration is False
-    assert payload.ready_for_approval_review is False
-    assert payload.evidence_score == 0
-    assert payload.missing_required_count == len(payload.required_evidence)
-    assert payload.external_provider_called is False
-    assert payload.outbound_record_created is False
-    assert any(item.key == "counsel_compliance_review" for item in payload.required_evidence)
-    assert any(item.key == "evaluation_ci_gate" for item in payload.required_evidence)
-    assert any("Missing required evidence" in blocker for blocker in payload.blockers)
-    assert missing.status_code == 404
+    assert unauthenticated_get.status_code == 403
+    assert unauthenticated_post.status_code == 403
+    assert buyer_post.status_code == 403
+
+
+def test_execution_provider_approval_evidence_records_score_and_keep_provider_blocked(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        async with session_factory() as session:
+            before_counts = await _channel_record_counts(session)
+
+        create_response = client.post(
+            "/api/admin/autopilot-execution-providers/approval-evidence",
+            headers=_admin_headers(),
+            json={
+                "provider_name": "sendgrid",
+                "checklist_key": "counsel_compliance_review",
+                "status": "accepted",
+                "note": "Counsel approved review boundaries; no provider was enabled.",
+                "source_ref": "LEGAL-42",
+            },
+        )
+        assert create_response.status_code == 200, create_response.text
+        evidence = AutopilotExecutionProviderApprovalEvidenceOut.model_validate(create_response.json())
+        assert evidence.provider_name == "sendgrid"
+        assert evidence.checklist_key == "counsel_compliance_review"
+        assert evidence.status == "accepted"
+        assert evidence.source_ref == "LEGAL-42"
+        assert evidence.external_provider_called is False
+        assert evidence.outbound_record_created is False
+
+        list_response = client.get(
+            "/api/admin/autopilot-execution-providers/approval-evidence?provider_name=sendgrid",
+            headers=_admin_headers(),
+        )
+        assert list_response.status_code == 200, list_response.text
+        evidence_list = AutopilotExecutionProviderApprovalEvidenceListOut.model_validate(list_response.json())
+        assert evidence_list.provider_name == "sendgrid"
+        assert len(evidence_list.evidence) == 1
+        assert evidence_list.live_outbound_enabled is False
+        assert evidence_list.external_provider_called is False
+        assert evidence_list.outbound_record_created is False
+
+        validation_response = client.get(
+            "/api/admin/autopilot-execution-providers/approval-packets/sendgrid/validation",
+            headers=_admin_headers(),
+        )
+        assert validation_response.status_code == 200, validation_response.text
+        validation = AutopilotExecutionProviderApprovalValidationOut.model_validate(validation_response.json())
+        counsel = next(item for item in validation.required_evidence if item.key == "counsel_compliance_review")
+        assert counsel.passed is True
+        assert counsel.status == "satisfied"
+        assert validation.evidence_score == 1
+        assert validation.approved_for_registration is False
+        assert validation.ready_for_approval_review is False
+        assert validation.external_provider_called is False
+        assert validation.outbound_record_created is False
+        assert any("remains blocked_pending_review" in blocker for blocker in validation.blockers)
+
+        blocked_execute = client.post(
+            "/api/admin/autopilot-execution-providers/validate",
+            headers=_admin_headers(),
+            json={"provider_name": "sendgrid"},
+        )
+        assert blocked_execute.status_code == 200, blocked_execute.text
+        assert blocked_execute.json()["status"] == EXECUTION_PROVIDER_STATUS_BLOCKED
+        assert blocked_execute.json()["external_provider_called"] is False
+        assert blocked_execute.json()["outbound_record_created"] is False
+
+        noop_evidence = client.post(
+            "/api/admin/autopilot-execution-providers/approval-evidence",
+            headers=_admin_headers(),
+            json={
+                "provider_name": "noop",
+                "checklist_key": "counsel_compliance_review",
+                "status": "accepted",
+            },
+        )
+        invalid_key = client.post(
+            "/api/admin/autopilot-execution-providers/approval-evidence",
+            headers=_admin_headers(),
+            json={
+                "provider_name": "sendgrid",
+                "checklist_key": "not_a_required_check",
+                "status": "accepted",
+            },
+        )
+        invalid_status = client.post(
+            "/api/admin/autopilot-execution-providers/approval-evidence",
+            headers=_admin_headers(),
+            json={
+                "provider_name": "sendgrid",
+                "checklist_key": "counsel_compliance_review",
+                "status": "enabled",
+            },
+        )
+        assert noop_evidence.status_code == 404
+        assert invalid_key.status_code == 400
+        assert invalid_status.status_code == 400
+
+        async with session_factory() as session:
+            rows = (await session.execute(select(AutopilotExecutionProviderApprovalEvidence))).scalars().all()
+            after_counts = await _channel_record_counts(session)
+        assert len(rows) == 1
+        assert before_counts == after_counts
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
 def test_execution_provider_approval_packet_endpoints_do_not_create_outbound_records(monkeypatch):

@@ -620,6 +620,8 @@ Operator endpoints:
 - `GET /api/admin/autopilot-execution-providers`
 - `GET /api/admin/autopilot-execution-providers/approval-packets`
 - `GET /api/admin/autopilot-execution-providers/approval-packets/{provider}`
+- `GET /api/admin/autopilot-execution-providers/approval-evidence`
+- `POST /api/admin/autopilot-execution-providers/approval-evidence`
 - `GET /api/admin/autopilot-execution-providers/approval-checklist-validations`
 - `GET /api/admin/autopilot-execution-providers/approval-packets/{provider}/validation`
 - `POST /api/admin/autopilot-execution-providers/validate`
@@ -660,6 +662,16 @@ evaluation gates. Validator reads keep `sendgrid`, `private_email`, `webform`,
 `twilio_sms`, and `voice` blocked, do not approve registration, do not call
 external providers, and do not create outbound records. The operator console can
 load the validator result from each packet card.
+
+Operators can attach checklist evidence through
+`POST /api/admin/autopilot-execution-providers/approval-evidence` and read it
+with `GET /api/admin/autopilot-execution-providers/approval-evidence`. Evidence
+records store provider name, checklist key, status, reviewer, source reference,
+brief note, and timestamps. Accepted evidence can satisfy checklist score items,
+but it never changes provider approval status: `sendgrid`, `private_email`,
+`webform`, `twilio_sms`, and `voice` stay blocked until a separate explicit
+approval implementation exists. Evidence writes are operator-only audit events
+and must not call providers or create outbound channel records.
 
 Reports record `autopilot_noop_execution_completed` or
 `autopilot_noop_execution_blocked` product events and matching

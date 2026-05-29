@@ -979,6 +979,42 @@ class AutopilotExecutionProviderApprovalPacketListOut(BaseModel):
     creates_outbound_records: bool = False
 
 
+class AutopilotExecutionProviderApprovalEvidenceCreateRequest(BaseModel):
+    provider_name: str = Field(min_length=1, max_length=64)
+    checklist_key: str = Field(min_length=1, max_length=128)
+    status: str = Field(default="submitted", min_length=1, max_length=32)
+    note: str | None = Field(default=None, max_length=2000)
+    source_ref: str | None = Field(default=None, max_length=512)
+
+
+class AutopilotExecutionProviderApprovalEvidenceOut(BaseModel):
+    id: int
+    provider_name: str
+    checklist_key: str
+    status: str
+    note: str | None = None
+    source_ref: str | None = None
+    reviewer: str
+    reviewer_operator_id: int | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    live_outbound_enabled: bool = False
+    external_provider_called: bool = False
+    outbound_record_created: bool = False
+
+
+class AutopilotExecutionProviderApprovalEvidenceListOut(BaseModel):
+    provider_name: str | None = None
+    evidence: list[AutopilotExecutionProviderApprovalEvidenceOut] = Field(default_factory=list)
+    read_only: bool = False
+    non_executing: bool = True
+    live_outbound_enabled: bool = False
+    external_provider_enabled: bool = False
+    creates_outbound_records: bool = False
+    external_provider_called: bool = False
+    outbound_record_created: bool = False
+
+
 class AutopilotExecutionProviderApprovalValidationItemOut(BaseModel):
     key: str
     label: str
@@ -988,6 +1024,7 @@ class AutopilotExecutionProviderApprovalValidationItemOut(BaseModel):
     blocking: bool = True
     summary: str
     source: str
+    evidence: list[AutopilotExecutionProviderApprovalEvidenceOut] = Field(default_factory=list)
 
 
 class AutopilotExecutionProviderApprovalValidationOut(BaseModel):
@@ -1004,6 +1041,7 @@ class AutopilotExecutionProviderApprovalValidationOut(BaseModel):
     evidence_score_percent: float
     missing_required_count: int
     required_evidence: list[AutopilotExecutionProviderApprovalValidationItemOut] = Field(default_factory=list)
+    evidence_records: list[AutopilotExecutionProviderApprovalEvidenceOut] = Field(default_factory=list)
     blockers: list[str] = Field(default_factory=list)
     recommendation: str
     read_only: bool = True

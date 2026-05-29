@@ -10,6 +10,7 @@ import type {
   AutopilotDealerTargetSetRecord,
   AutopilotEvidencePackRecord,
   AutopilotExecutionReadinessRecord,
+  AutopilotExecutionProviderApprovalEvidenceRecord,
   AutopilotExecutionProviderApprovalPacketListRecord,
   AutopilotExecutionProviderApprovalValidationRecord,
   AutopilotExecutionProviderRegistryRecord,
@@ -48,6 +49,7 @@ type BusyState =
   | "revalidateRun"
   | "executionReadiness"
   | "providerApprovalPackets"
+  | "providerApprovalEvidence"
   | "providerApprovalValidation"
   | "providerRegistry"
   | "providerValidation"
@@ -68,6 +70,13 @@ const statusOptions = [
   { value: "cancelled", label: "Cancelled" },
 ];
 
+type ProviderApprovalEvidenceForm = {
+  checklistKey: string;
+  status: string;
+  note: string;
+  sourceRef: string;
+};
+
 export default function OperatorAutopilotQueue({
   initialActivations,
   initialLaunchEligibilityRules,
@@ -87,6 +96,12 @@ export default function OperatorAutopilotQueue({
   const [providerApprovalValidation, setProviderApprovalValidation] =
     useState<AutopilotExecutionProviderApprovalValidationRecord | null>(null);
   const [providerValidationResult, setProviderValidationResult] = useState<AutopilotExecutionProviderResultRecord | null>(null);
+  const [providerEvidenceForm, setProviderEvidenceForm] = useState<ProviderApprovalEvidenceForm>({
+    checklistKey: "",
+    status: "submitted",
+    note: "",
+    sourceRef: "",
+  });
   const [finalOutreachReadiness, setFinalOutreachReadiness] = useState<AutopilotFinalOutreachReadinessRecord | null>(null);
   const [noopExecutionReport, setNoopExecutionReport] = useState<AutopilotNoopExecutionReportRecord | null>(null);
   const [dealerTargetSet, setDealerTargetSet] = useState<AutopilotDealerTargetSetRecord | null>(null);
@@ -375,9 +390,53 @@ export default function OperatorAutopilotQueue({
         `/api/admin/autopilot-execution-providers/approval-packets/${encodeURIComponent(providerName)}/validation`,
       );
       setProviderApprovalValidation(validation);
+      const firstOpenItem = validation.required_evidence.find((item) => !item.passed) ?? validation.required_evidence[0];
+      setProviderEvidenceForm((current) => ({
+        ...current,
+        checklistKey:
+          current.checklistKey && validation.required_evidence.some((item) => item.key === current.checklistKey)
+            ? current.checklistKey
+            : (firstOpenItem?.key ?? ""),
+      }));
       setMessage("Provider approval checklist validation loaded. This is read-only; no provider was enabled.");
     } catch {
       setMessage("Provider approval checklist validation could not be loaded.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function saveProviderApprovalEvidence() {
+    if (!providerApprovalValidation || !providerEvidenceForm.checklistKey) {
+      setMessage("Choose a provider checklist item before recording evidence.");
+      return;
+    }
+    setBusy("providerApprovalEvidence");
+    setMessage(null);
+    try {
+      await fetchJson<AutopilotExecutionProviderApprovalEvidenceRecord>(
+        "/api/admin/autopilot-execution-providers/approval-evidence",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            provider_name: providerApprovalValidation.provider_name,
+            checklist_key: providerEvidenceForm.checklistKey,
+            status: providerEvidenceForm.status,
+            note: providerEvidenceForm.note.trim() || null,
+            source_ref: providerEvidenceForm.sourceRef.trim() || null,
+          }),
+        },
+      );
+      const refreshed = await fetchJson<AutopilotExecutionProviderApprovalValidationRecord>(
+        `/api/admin/autopilot-execution-providers/approval-packets/${encodeURIComponent(
+          providerApprovalValidation.provider_name,
+        )}/validation`,
+      );
+      setProviderApprovalValidation(refreshed);
+      setProviderEvidenceForm((current) => ({ ...current, note: "", sourceRef: "" }));
+      setMessage("Provider evidence recorded. The provider remains blocked and no outbound action was performed.");
+    } catch {
+      setMessage("Provider evidence could not be recorded.");
     } finally {
       setBusy(null);
     }
@@ -887,11 +946,14 @@ export default function OperatorAutopilotQueue({
               registry={executionProviders}
               approvalPackets={providerApprovalPackets}
               approvalValidation={providerApprovalValidation}
+              evidenceForm={providerEvidenceForm}
               validationResult={providerValidationResult}
               busy={busy}
               onRefresh={loadExecutionProviders}
               onRefreshPackets={loadProviderApprovalPackets}
               onValidateApprovalPacket={validateProviderApprovalPacket}
+              onEvidenceFormChange={setProviderEvidenceForm}
+              onSaveEvidence={saveProviderApprovalEvidence}
               onValidate={validateExecutionProvider}
             />
             <ExecutionReadinessPanel readiness={executionReadiness} />
@@ -933,21 +995,27 @@ function ExecutionProviderRegistryPanel({
   registry,
   approvalPackets,
   approvalValidation,
+  evidenceForm,
   validationResult,
   busy,
   onRefresh,
   onRefreshPackets,
   onValidateApprovalPacket,
+  onEvidenceFormChange,
+  onSaveEvidence,
   onValidate,
 }: {
   registry: AutopilotExecutionProviderRegistryRecord;
   approvalPackets: AutopilotExecutionProviderApprovalPacketListRecord;
   approvalValidation: AutopilotExecutionProviderApprovalValidationRecord | null;
+  evidenceForm: ProviderApprovalEvidenceForm;
   validationResult: AutopilotExecutionProviderResultRecord | null;
   busy: BusyState;
   onRefresh: () => void;
   onRefreshPackets: () => void;
   onValidateApprovalPacket: (providerName: string) => void;
+  onEvidenceFormChange: (form: ProviderApprovalEvidenceForm) => void;
+  onSaveEvidence: () => void;
   onValidate: (providerName: string) => void;
 }) {
   const blockedProbeProviders = ["sendgrid", "webform", "twilio_sms", "voice", "unknown_provider"];
@@ -955,6 +1023,11 @@ function ExecutionProviderRegistryPanel({
     registry.live_outbound_enabled || registry.external_provider_enabled || registry.creates_outbound_records
       ? "review_required"
       : "noop_only";
+  const selectedEvidenceItem =
+    approvalValidation?.required_evidence.find((item) => item.key === evidenceForm.checklistKey) ??
+    approvalValidation?.required_evidence[0] ??
+    null;
+  const latestEvidence = selectedEvidenceItem?.evidence[0] ?? null;
 
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -1094,6 +1167,84 @@ function ExecutionProviderRegistryPanel({
             <Metric label="Ready for review" value={approvalValidation.ready_for_approval_review ? "Yes" : "No"} />
             <Metric label="Outbound side effects" value={approvalValidation.outbound_record_created ? "Review" : "None"} />
           </div>
+          <div className="mt-3 rounded-lg border border-amber-200 bg-white p-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <p className="text-sm font-semibold text-[var(--brand-navy)]">Record checklist evidence</p>
+                <p className="mt-1 text-xs leading-5 text-[var(--brand-slate)]">
+                  Evidence can satisfy checklist scoring. It does not approve, enable, send, submit, text, call, or create outbound records.
+                </p>
+              </div>
+              <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+                Provider remains blocked
+              </span>
+            </div>
+            <div className="mt-3 grid gap-3 lg:grid-cols-4">
+              <label className="text-xs font-semibold text-[var(--brand-navy)]">
+                Checklist item
+                <select
+                  value={evidenceForm.checklistKey}
+                  onChange={(event) => onEvidenceFormChange({ ...evidenceForm, checklistKey: event.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-[var(--brand-navy)]"
+                >
+                  {approvalValidation.required_evidence.map((item) => (
+                    <option key={item.key} value={item.key}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-[var(--brand-navy)]">
+                Status
+                <select
+                  value={evidenceForm.status}
+                  onChange={(event) => onEvidenceFormChange({ ...evidenceForm, status: event.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-[var(--brand-navy)]"
+                >
+                  <option value="submitted">Submitted</option>
+                  <option value="accepted">Accepted</option>
+                  <option value="needs_revision">Needs revision</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-[var(--brand-navy)] lg:col-span-2">
+                Source reference
+                <input
+                  type="text"
+                  value={evidenceForm.sourceRef}
+                  onChange={(event) => onEvidenceFormChange({ ...evidenceForm, sourceRef: event.target.value })}
+                  placeholder="PR, CI run, ticket, or review link"
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-[var(--brand-navy)]"
+                />
+              </label>
+            </div>
+            <label className="mt-3 block text-xs font-semibold text-[var(--brand-navy)]">
+              Note
+              <textarea
+                value={evidenceForm.note}
+                onChange={(event) => onEvidenceFormChange({ ...evidenceForm, note: event.target.value })}
+                rows={3}
+                placeholder="Brief review note; do not paste secrets or raw buyer documents"
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-[var(--brand-navy)]"
+              />
+            </label>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs leading-5 text-[var(--brand-slate)]">
+                {latestEvidence
+                  ? `Latest ${formatStatus(selectedEvidenceItem?.label ?? "item")}: ${formatStatus(latestEvidence.status)} by ${latestEvidence.reviewer}`
+                  : "No evidence recorded for this checklist item yet."}
+              </p>
+              <button
+                type="button"
+                onClick={onSaveEvidence}
+                disabled={busy === "providerApprovalEvidence" || !evidenceForm.checklistKey}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition hover:border-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {busy === "providerApprovalEvidence" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+                Save evidence
+              </button>
+            </div>
+          </div>
           <div className="mt-3 grid gap-3 lg:grid-cols-2">
             <div className="rounded-lg border border-amber-200 bg-white p-3">
               <p className="text-sm font-semibold text-[var(--brand-navy)]">Required evidence</p>
@@ -1107,6 +1258,11 @@ function ExecutionProviderRegistryPanel({
                       </span>
                     </div>
                     <p className="mt-1 text-xs leading-5 text-[var(--brand-slate)]">{item.summary}</p>
+                    {item.evidence.length > 0 ? (
+                      <p className="mt-1 text-xs leading-5 text-[var(--brand-slate)]">
+                        Latest evidence: {formatStatus(item.evidence[0].status)} by {item.evidence[0].reviewer}
+                      </p>
+                    ) : null}
                   </div>
                 ))}
                 {approvalValidation.required_evidence.length > 8 ? (
