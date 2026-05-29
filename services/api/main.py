@@ -43,6 +43,7 @@ from packages.db.models import (
     ApprovalGate,
     Artifact,
     AutopilotActivationRequest,
+    AutopilotLaunchEligibilityRule,
     AutopilotOutreachRun,
     AutopilotPreflightReport,
     AutomationRecoveryAction,
@@ -86,6 +87,9 @@ from packages.schemas.core import (
     AutopilotActivationSummaryOut,
     AutopilotActivationStatusOut,
     AutopilotAuthorizationOut,
+    AutopilotLaunchEligibilityDecisionOut,
+    AutopilotLaunchEligibilityEvaluateRequest,
+    AutopilotLaunchEligibilityRuleOut,
     AutopilotOutreachRunCancelRequest,
     AutopilotOutreachRunLifecycleOut,
     AutopilotKickoffPlanOut,
@@ -335,6 +339,14 @@ from services.orchestrator.sourcing import (
     summarize_request_dealer_coverage,
 )
 from services.policy.middleware import policy_service
+from services.policy.launch_eligibility import (
+    AUTOPILOT_DRAFT_REVIEW_CHANNEL,
+    AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
+    AutopilotLaunchEligibilityDecision,
+    evaluate_autopilot_launch_eligibility,
+    list_autopilot_launch_eligibility_rules,
+    serialize_launch_eligibility_rule,
+)
 from services.pricing.clean_otd import QuoteFinancials, quote_financials_from_models
 from services.pricing.intelligence import (
     build_request_price_plan,
@@ -11843,6 +11855,145 @@ def autopilot_side_effect_delta(before: dict[str, int], after: dict[str, int]) -
     }
 
 
+def autopilot_launch_state_code(vehicle_request: VehicleRequest | None, buyer: Buyer | None = None) -> str | None:
+    if vehicle_request is None:
+        return None
+    return (
+        normalize_us_state_code(vehicle_request.purchase_state)
+        or normalize_us_state_code(vehicle_request.registration_state)
+        or normalize_us_state_code(buyer.home_state if buyer is not None else None)
+    )
+
+
+async def evaluate_launch_eligibility_for_request(
+    db: AsyncSession,
+    *,
+    vehicle_request: VehicleRequest,
+    buyer: Buyer | None = None,
+    channel: str | None = None,
+    disclosure_version: str | None = None,
+) -> AutopilotLaunchEligibilityDecision:
+    return await evaluate_autopilot_launch_eligibility(
+        db,
+        state_code=autopilot_launch_state_code(vehicle_request, buyer),
+        channel=channel or AUTOPILOT_DRAFT_REVIEW_CHANNEL,
+        disclosure_version=disclosure_version or AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
+    )
+
+
+async def record_launch_eligibility_events(
+    db: AsyncSession,
+    request: Request,
+    *,
+    actor_id: str,
+    buyer_id: int | None,
+    vehicle_request_id: int | None,
+    entity_type: str,
+    entity_id: str | int,
+    decision: AutopilotLaunchEligibilityDecision,
+) -> None:
+    event_suffix = "evaluated" if decision.allowed else "blocked"
+    payload = {
+        "buyer_id": buyer_id,
+        "vehicle_request_id": vehicle_request_id,
+        "status": decision.status,
+        "allowed": decision.allowed,
+        "state_code": decision.state_code,
+        "channel": decision.channel,
+        "disclosure_version": decision.disclosure_version,
+        "reason": decision.reason,
+        "matched_rule_id": decision.matched_rule_id,
+        "matched_rule_count": decision.matched_rule_count,
+        "outreach_triggered": False,
+        "outbound_records_created": False,
+    }
+    try:
+        async with db.begin_nested():
+            await record_audit_event(
+                db,
+                actor_type="operator",
+                actor_id=actor_id,
+                event_type=f"autopilot.launch_eligibility_{event_suffix}",
+                entity_type=entity_type,
+                entity_id=str(entity_id),
+                payload=payload,
+            )
+    except Exception:
+        logger.exception("Autopilot launch eligibility audit event write failed")
+    await record_product_event(
+        db,
+        event_name=f"autopilot_launch_eligibility_{event_suffix}",
+        actor_type="operator",
+        buyer_id=buyer_id,
+        vehicle_request_id=vehicle_request_id,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        source="operator_autopilot_queue",
+        route=request.url.path,
+        properties=payload,
+    )
+
+
+@app.get("/api/admin/autopilot-launch-eligibility", response_model=list[AutopilotLaunchEligibilityRuleOut])
+async def list_admin_autopilot_launch_eligibility(
+    request: Request,
+    include_inactive: bool = Query(default=False),
+    db: AsyncSession = Depends(get_db),
+) -> list[AutopilotLaunchEligibilityRuleOut]:
+    require_operator(request)
+    rules = await list_autopilot_launch_eligibility_rules(db, include_inactive=include_inactive)
+    return [AutopilotLaunchEligibilityRuleOut.model_validate(serialize_launch_eligibility_rule(rule)) for rule in rules]
+
+
+@app.post("/api/admin/autopilot-launch-eligibility/evaluate", response_model=AutopilotLaunchEligibilityDecisionOut)
+async def evaluate_admin_autopilot_launch_eligibility(
+    payload: AutopilotLaunchEligibilityEvaluateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotLaunchEligibilityDecisionOut:
+    operator_email, _, _ = require_operator(request)
+    vehicle_request: VehicleRequest | None = None
+    buyer: Buyer | None = None
+    run: AutopilotOutreachRun | None = None
+    if payload.outreach_run_id is not None:
+        run = await db.get(AutopilotOutreachRun, payload.outreach_run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+        vehicle_request = await db.get(VehicleRequest, run.vehicle_request_id)
+        buyer = await db.get(Buyer, run.buyer_id)
+    elif payload.vehicle_request_id is not None:
+        vehicle_request = await db.get(VehicleRequest, payload.vehicle_request_id)
+        if vehicle_request is None:
+            raise HTTPException(status_code=404, detail="Request not found")
+        buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id is not None else None
+
+    state_code = payload.state_code or autopilot_launch_state_code(vehicle_request, buyer)
+    if payload.channel is not None:
+        channel = payload.channel
+    elif run is not None and run.recommended_first_channel:
+        channel = run.recommended_first_channel
+    else:
+        channel = AUTOPILOT_DRAFT_REVIEW_CHANNEL
+    decision = await evaluate_autopilot_launch_eligibility(
+        db,
+        state_code=state_code,
+        channel=channel,
+        disclosure_version=payload.disclosure_version or AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
+    )
+    await record_launch_eligibility_events(
+        db,
+        request,
+        actor_id=operator_email,
+        buyer_id=buyer.id if buyer is not None else None,
+        vehicle_request_id=vehicle_request.id if vehicle_request is not None else None,
+        entity_type="autopilot_launch_eligibility_rule",
+        entity_id=decision.matched_rule_id or "unmatched",
+        decision=decision,
+    )
+    await db.commit()
+    return AutopilotLaunchEligibilityDecisionOut.model_validate(decision.to_payload())
+
+
 def serialize_autopilot_preflight_report(report: AutopilotPreflightReport) -> AutopilotPreflightReportOut:
     return AutopilotPreflightReportOut(
         id=report.id,
@@ -11885,6 +12036,11 @@ def preflight_report_plan_snapshot(report: AutopilotPreflightReport) -> dict[str
     authorization_snapshot = report.authorization_snapshot_json or {}
     channel_health_snapshot = report.channel_health_snapshot_json or {}
     policy_decision = report.policy_decision_json or {}
+    launch_eligibility = (
+        readiness_snapshot.get("launch_eligibility")
+        if isinstance(readiness_snapshot.get("launch_eligibility"), dict)
+        else {}
+    )
     return {
         "id": report.id,
         "status": report.status,
@@ -11902,6 +12058,15 @@ def preflight_report_plan_snapshot(report: AutopilotPreflightReport) -> dict[str
             "allowed": bool(policy_decision.get("allowed")),
             "severity": policy_decision.get("severity"),
             "reason": policy_decision.get("reason"),
+        },
+        "launch_eligibility": {
+            "status": launch_eligibility.get("status"),
+            "allowed": bool(launch_eligibility.get("allowed")),
+            "state_code": launch_eligibility.get("state_code"),
+            "channel": launch_eligibility.get("channel"),
+            "disclosure_version": launch_eligibility.get("disclosure_version"),
+            "reason": launch_eligibility.get("reason"),
+            "matched_rule_id": launch_eligibility.get("matched_rule_id"),
         },
         "blocked_reasons": list(report.blocked_reasons_json or []),
         "warnings": list(report.warnings_json or []),
@@ -12358,6 +12523,12 @@ async def run_admin_autopilot_final_preflight(
     health = await build_automation_health(db, vehicle_request=vehicle_request, config=automation_runtime_config())
     channel_health_snapshot = health.model_dump(mode="json")
     quote_context = await quote_context_summary(db, vehicle_request_id=vehicle_request.id)
+    launch_eligibility = await evaluate_launch_eligibility_for_request(
+        db,
+        vehicle_request=vehicle_request,
+        buyer=buyer,
+    )
+    launch_eligibility_payload = launch_eligibility.to_payload()
 
     policy_payload: dict[str, Any] = {
         "allowed": False,
@@ -12416,6 +12587,7 @@ async def run_admin_autopilot_final_preflight(
         "dealer_or_sourcing_context_available": bool(dealer_set_summary.get("dealer_context_present")),
         "recommended_first_channel_present": bool(recommended_first_channel),
         "channel_health_available": bool(channel_health_snapshot.get("channel_count", 0)),
+        "launch_eligibility_allowed": bool(launch_eligibility.allowed),
         "no_pending_blocking_approval_gates_except_authorization": len(pending_blocking_gates) == 0,
     }
     blocked_reasons: list[str] = []
@@ -12439,6 +12611,8 @@ async def run_admin_autopilot_final_preflight(
         blocked_reasons.append("Recommended first channel is missing.")
     if not checks["channel_health_available"]:
         blocked_reasons.append("Channel health snapshot is unavailable.")
+    if not checks["launch_eligibility_allowed"]:
+        blocked_reasons.append(launch_eligibility.operator_message)
     if pending_blocking_gates:
         blocked_reasons.append("Pending approval gates remain before outreach can be considered.")
 
@@ -12472,7 +12646,7 @@ async def run_admin_autopilot_final_preflight(
         activation_request_id=activation.id,
         approval_gate_id=gate.id if gate is not None else None,
         status=status,
-        readiness_snapshot_json={**readiness_snapshot, "checks": checks},
+        readiness_snapshot_json={**readiness_snapshot, "checks": checks, "launch_eligibility": launch_eligibility_payload},
         kickoff_draft_snapshot_json=kickoff_draft_snapshot,
         authorization_snapshot_json={
             **authorization_snapshot,
@@ -12514,10 +12688,21 @@ async def run_admin_autopilot_final_preflight(
             "checks": checks,
             "blocked_reasons": blocked_reasons,
             "warnings": warnings,
+            "launch_eligibility": launch_eligibility_payload,
             "side_effect_delta": side_effect_counts.get("delta", {}),
             "forbidden_side_effects_confirmed": forbidden_side_effects_confirmed,
             "outreach_triggered": False,
         },
+    )
+    await record_launch_eligibility_events(
+        db,
+        request,
+        actor_id=operator_email,
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=activation.vehicle_request_id,
+        entity_type="autopilot_preflight_report",
+        entity_id=report.id,
+        decision=launch_eligibility,
     )
     await record_product_event(
         db,
@@ -12536,6 +12721,8 @@ async def run_admin_autopilot_final_preflight(
             "forbidden_side_effects_confirmed": forbidden_side_effects_confirmed,
             "outbound_records_created": not forbidden_side_effects_confirmed,
             "recommended_first_channel_present": bool(recommended_first_channel),
+            "launch_eligibility_status": launch_eligibility.status,
+            "launch_eligibility_allowed": launch_eligibility.allowed,
         },
     )
     await db.commit()
@@ -12676,11 +12863,20 @@ async def stage_admin_autopilot_outreach_run(
         "approval_gate_status": enum_value(gate.status) if gate is not None else None,
         "outreach_triggered": False,
     }
+    preflight_readiness_snapshot = (
+        preflight_report.readiness_snapshot_json if isinstance(preflight_report.readiness_snapshot_json, dict) else {}
+    )
+    launch_eligibility_snapshot = (
+        preflight_readiness_snapshot.get("launch_eligibility")
+        if isinstance(preflight_readiness_snapshot.get("launch_eligibility"), dict)
+        else {}
+    )
     dealer_channel_plan = {
         "stage_only": True,
         "execution_enabled": False,
         "recommended_first_channel": recommended_first_channel,
         "dealer_set_summary": dealer_set_summary,
+        "launch_eligibility": launch_eligibility_snapshot,
         "forbidden_side_effects": [
             "no dealer email send",
             "no webform submit",
@@ -12942,6 +13138,12 @@ async def revalidate_admin_autopilot_outreach_run(
     health = await build_automation_health(db, vehicle_request=vehicle_request, config=automation_runtime_config())
     channel_health_snapshot = health.model_dump(mode="json")
     quote_context = await quote_context_summary(db, vehicle_request_id=vehicle_request.id)
+    launch_eligibility = await evaluate_launch_eligibility_for_request(
+        db,
+        vehicle_request=vehicle_request,
+        buyer=buyer,
+    )
+    launch_eligibility_payload = launch_eligibility.to_payload()
 
     policy_payload: dict[str, Any] = {
         "allowed": False,
@@ -13006,6 +13208,7 @@ async def revalidate_admin_autopilot_outreach_run(
         "dealer_or_sourcing_context_available": bool(dealer_set_summary.get("dealer_context_present")),
         "recommended_first_channel_present": bool(recommended_first_channel),
         "channel_health_available": bool(channel_health_snapshot.get("channel_count", 0)),
+        "launch_eligibility_allowed": bool(launch_eligibility.allowed),
         "no_pending_blocking_approval_gates_except_authorization": len(pending_blocking_gates) == 0,
         "no_newer_blocking_approval_gates": len(newer_pending_blocking_gates) == 0,
     }
@@ -13028,6 +13231,8 @@ async def revalidate_admin_autopilot_outreach_run(
         blocked_reasons.append("Recommended first channel is missing.")
     if not checks["channel_health_available"]:
         blocked_reasons.append("Channel health snapshot is unavailable.")
+    if not checks["launch_eligibility_allowed"]:
+        blocked_reasons.append(launch_eligibility.operator_message)
     if pending_blocking_gates:
         blocked_reasons.append("Pending approval gates remain before outreach can be considered.")
     if newer_pending_blocking_gates:
@@ -13071,6 +13276,7 @@ async def revalidate_admin_autopilot_outreach_run(
             "total_stuck_count": channel_health_snapshot.get("total_stuck_count"),
             "total_policy_blocked_count": channel_health_snapshot.get("total_policy_blocked_count"),
         },
+        "launch_eligibility": launch_eligibility_payload,
         "side_effect_counts": side_effect_counts,
         "outreach_triggered": False,
         "outbound_records_created": not forbidden_side_effects_confirmed,
@@ -13085,6 +13291,16 @@ async def revalidate_admin_autopilot_outreach_run(
     )
     refresh_activation_outreach_run_snapshot(activation, run)
     event_suffix = "revalidated" if result_status == "passed" else "revalidation_blocked"
+    await record_launch_eligibility_events(
+        db,
+        request,
+        actor_id=operator_email,
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=activation.vehicle_request_id,
+        entity_type="autopilot_outreach_run",
+        entity_id=run.id,
+        decision=launch_eligibility,
+    )
     await persist_autopilot_outreach_run_event(
         db,
         request,
