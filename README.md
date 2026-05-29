@@ -114,6 +114,27 @@ curl -X POST http://127.0.0.1:8000/api/public/quote-audit \
   -F "raw_text=2026 Lexus LX 600 Luxury sale price \$116,950 paint protection package \$1,995 doc fee \$225 tax \$7,600 registration \$225 OTD \$127,000"
 ```
 
+## Autopilot readiness
+
+Request detail now includes an Autopilot readiness panel. It is a buyer-facing
+checklist and activation-intent recorder only; it does not start dealer
+outreach, send email, submit webforms, send SMS, place voice calls, start live
+chat, or run contact discovery.
+
+The API routes are:
+
+- `GET /api/vehicle-requests/:id/autopilot-readiness`
+- `POST /api/vehicle-requests/:id/request-autopilot`
+
+Readiness checks vehicle identity, target OTD, walk-away OTD, finance mode,
+search area, quote or public-audit context, dealer or sourcing context, buyer
+contact availability, approval-gate understanding, and policy-channel
+readiness. If ready, the POST records non-binding buyer intent through
+`AuditEvent` and privacy-safe `ProductEvent` rows. If not ready, it records a
+blocked activation attempt and returns the missing items. Activation is
+idempotent and never performs money, credit, title, trade, deposit, contract, or
+signature actions.
+
 ## Launch pricing
 
 Pricing v0 uses founding one-time packages instead of subscription-first copy. The
@@ -204,6 +225,9 @@ Current server-side product events:
 - `closing_audit_created`
 - `approval_gate_created`
 - `approval_gate_decided`
+- `autopilot_readiness_viewed`
+- `autopilot_activation_requested`
+- `autopilot_activation_blocked`
 - `automation_recovery_action_created`
 
 The protected operator summary endpoint is:

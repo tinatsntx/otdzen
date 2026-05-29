@@ -549,6 +549,25 @@ class RequestCoverageOut(BaseModel):
     dealers: list[RequestCoverageDealerOut] = Field(default_factory=list)
 
 
+class AutopilotReadinessChecklistItemOut(BaseModel):
+    key: str
+    label: str
+    status: str
+    required: bool = True
+    message: str
+
+
+class AutopilotReadinessOut(BaseModel):
+    vehicle_request_id: int
+    ready: bool
+    status: str
+    checklist: list[AutopilotReadinessChecklistItemOut] = Field(default_factory=list)
+    blocking_reasons: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    recommended_next_action: str
+    activation_requested: bool = False
+
+
 class FeeLineOut(BaseModel):
     type: FeeLineType
     label: str

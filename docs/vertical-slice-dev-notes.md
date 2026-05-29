@@ -9,6 +9,7 @@ Buyer API endpoints resolve the authenticated buyer through the existing OIDC/Au
 - `GET /api/vehicle-requests`, `POST /api/vehicle-requests`, `GET/PATCH /api/vehicle-requests/{id}`
 - `POST /api/uploads`, `POST /api/quotes/parse`, `GET /api/quotes/{id}`, `POST /api/quotes/{id}/verify`
 - `GET /api/vehicle-requests/{id}/leaderboard`, `GET /api/vehicle-requests/{id}/compare-table`
+- `GET /api/vehicle-requests/{id}/autopilot-readiness`, `POST /api/vehicle-requests/{id}/request-autopilot`
 - `POST /api/conversations/bootstrap`, `GET /api/conversations/{id}`, `POST /api/conversations/{id}/send-next`, pause/resume endpoints
 - `GET /api/vehicle-requests/{id}/approvals`, `POST /api/approvals/{id}/approve`, `POST /api/approvals/{id}/reject`
 - `GET /api/vehicle-requests/{id}/automation-health`, `GET /api/admin/automation-health`
@@ -57,6 +58,35 @@ document content, emails, phone numbers, tokens, or raw parser payloads.
 The authenticated request form displays the imported audit's quoted OTD, clean
 OTD, suspicious-flag count, confidence/clarification state, and explicit copy
 that nothing has been sent to a dealer yet.
+
+## Autopilot readiness
+
+Autopilot readiness is the buyer-scoped, non-binding activation-intent check on
+request detail. It answers whether the saved request has enough context for a
+future policy-safe Autopilot run, but it does not contact dealers, submit
+webforms, send SMS, place voice calls, start live chat, or trigger contact
+discovery.
+
+Endpoints:
+
+- `GET /api/vehicle-requests/{id}/autopilot-readiness`
+- `POST /api/vehicle-requests/{id}/request-autopilot`
+
+The readiness evaluator lives in `services/orchestrator/autopilot_readiness.py`
+and checks vehicle identity, target OTD, walk-away OTD, finance mode, search
+area, quote or public audit context, dealer or sourcing context, buyer contact
+availability, approval-gate understanding, and policy-channel readiness. The
+response includes `ready`, `status`, checklist items, blocking reasons,
+warnings, a recommended next action, and whether activation intent has already
+been recorded.
+
+`request-autopilot` is idempotent. If the request is not ready, it returns the
+same readiness payload and records `autopilot.activation_blocked` plus
+`autopilot_activation_blocked`. If ready, it records buyer intent with
+`autopilot.activation_requested` plus `autopilot_activation_requested` and marks
+the response as requested by reading that audit evidence. It does not change
+outbound channel behavior or create messages, webform attempts, SMS records,
+voice attempts, live-chat work, billing records, or external analytics events.
 
 ## Email stub
 
@@ -204,7 +234,8 @@ events remain the evidence/compliance record.
 The product ledger records server-side events for public quote audit start,
 completion, and clarification; buyer account creation; vehicle request creation;
 quote parse and verification; Closing Shield audit creation; approval gate
-creation and decisions; and operator automation recovery action creation.
+creation and decisions; Autopilot readiness/activation intent; and operator
+automation recovery action creation.
 
 Operator-only summary:
 
