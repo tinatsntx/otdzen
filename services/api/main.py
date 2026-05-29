@@ -90,6 +90,7 @@ from packages.schemas.core import (
     AutopilotActivationStatusOut,
     AutopilotAuthorizationOut,
     AutopilotDealerTargetOut,
+    AutopilotDealerTargetSetReviewOut,
     AutopilotDealerTargetSetOut,
     AutopilotExecutionReadinessOut,
     AutopilotEvidencePackOut,
@@ -11727,6 +11728,20 @@ async def quote_context_summary(
 
 AUTOPILOT_AUTHORIZATION_KIND = "autopilot_outreach_authorization"
 AUTOPILOT_AUTHORIZATION_GATE_TYPE = GateType.OUTBOUND_MESSAGE
+AUTOPILOT_TARGET_SET_REVIEW_KIND = "autopilot_dealer_target_set_review"
+AUTOPILOT_TARGET_SET_REVIEW_GATE_TYPE = GateType.OUTBOUND_MESSAGE
+AUTOPILOT_TARGET_SET_REVIEW_FORBIDDEN_SIDE_EFFECTS = [
+    "no dealer contact by this target-set review",
+    "no email send",
+    "no webform submit",
+    "no SMS send",
+    "no voice call",
+    "no live chat",
+    "no contact discovery",
+    "no conversation bootstrap",
+    "no message creation",
+    "no money, credit, title, trade, deposit, contract, or signature action",
+]
 
 
 def _safe_preview(value: Any, *, limit: int = 2000) -> str:
@@ -12302,11 +12317,187 @@ def serialize_autopilot_dealer_target(target: AutopilotDealerTarget) -> Autopilo
     )
 
 
+def _autopilot_target_set_review_gate_matches(gate: ApprovalGate, target_set: AutopilotDealerTargetSet) -> bool:
+    metadata = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
+    return (
+        metadata.get("kind") == AUTOPILOT_TARGET_SET_REVIEW_KIND
+        and int(metadata.get("target_set_id") or 0) == target_set.id
+        and gate.buyer_id == target_set.buyer_id
+        and gate.vehicle_request_id == target_set.vehicle_request_id
+    )
+
+
+async def autopilot_target_set_review_gates(
+    db: AsyncSession,
+    *,
+    target_set: AutopilotDealerTargetSet,
+) -> list[ApprovalGate]:
+    result = await db.execute(
+        select(ApprovalGate)
+        .where(
+            ApprovalGate.buyer_id == target_set.buyer_id,
+            ApprovalGate.vehicle_request_id == target_set.vehicle_request_id,
+            ApprovalGate.gate_type == AUTOPILOT_TARGET_SET_REVIEW_GATE_TYPE,
+        )
+        .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
+    )
+    return [gate for gate in result.scalars().all() if _autopilot_target_set_review_gate_matches(gate, target_set)]
+
+
+def choose_autopilot_target_set_review_gate(gates: list[ApprovalGate]) -> ApprovalGate | None:
+    for status in (GateStatus.PENDING, GateStatus.APPROVED):
+        for gate in gates:
+            if gate.status == status:
+                return gate
+    return gates[0] if gates else None
+
+
+async def autopilot_target_set_review_gate(
+    db: AsyncSession,
+    *,
+    target_set: AutopilotDealerTargetSet,
+) -> ApprovalGate | None:
+    return choose_autopilot_target_set_review_gate(await autopilot_target_set_review_gates(db, target_set=target_set))
+
+
+def autopilot_target_set_review_status_for_gate(gate: ApprovalGate | None) -> str:
+    if gate is None:
+        return "not_requested"
+    if gate.status == GateStatus.PENDING:
+        return "pending_buyer"
+    if gate.status == GateStatus.APPROVED:
+        return "approved"
+    if gate.status == GateStatus.REJECTED:
+        return "rejected"
+    if gate.status == GateStatus.EXPIRED:
+        return "expired"
+    return enum_value(gate.status) or "not_requested"
+
+
+async def latest_autopilot_dealer_target_set_for_request(
+    db: AsyncSession,
+    *,
+    vehicle_request_id: int,
+) -> AutopilotDealerTargetSet | None:
+    result = await db.execute(
+        select(AutopilotDealerTargetSet)
+        .where(AutopilotDealerTargetSet.vehicle_request_id == vehicle_request_id)
+        .order_by(AutopilotDealerTargetSet.created_at.desc(), AutopilotDealerTargetSet.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+def build_autopilot_target_set_review_scope(
+    *,
+    target_set: AutopilotDealerTargetSet,
+    targets: list[AutopilotDealerTarget],
+) -> dict[str, Any]:
+    target_status_counts: dict[str, int] = {}
+    recommended_channels: list[str] = []
+    for target in targets:
+        target_status_counts[target.status] = target_status_counts.get(target.status, 0) + 1
+        if target.channel not in recommended_channels:
+            recommended_channels.append(target.channel)
+    return {
+        "kind": AUTOPILOT_TARGET_SET_REVIEW_KIND,
+        "target_set_id": target_set.id,
+        "activation_request_id": target_set.activation_request_id,
+        "vehicle_request_id": target_set.vehicle_request_id,
+        "outreach_run_id": target_set.outreach_run_id,
+        "target_count": int(target_set.target_count or 0),
+        "included_target_count": int(target_set.included_target_count or 0),
+        "blocked_target_count": int(target_set.blocked_target_count or 0),
+        "review_required_target_count": int(target_set.review_required_target_count or 0),
+        "missing_context_target_count": int(target_set.missing_context_target_count or 0),
+        "target_status_counts": target_status_counts,
+        "recommended_channels": recommended_channels,
+        "forbidden_side_effects": AUTOPILOT_TARGET_SET_REVIEW_FORBIDDEN_SIDE_EFFECTS,
+        "target_set_status": target_set.status,
+        "strategy_version": target_set.strategy_version,
+        "outreach_triggered": False,
+        "outbound_records_created": False,
+        "forbidden_side_effects_confirmed": bool(target_set.forbidden_side_effects_confirmed),
+    }
+
+
+def autopilot_target_set_review_explanation(status: str) -> str:
+    if status == "pending_buyer":
+        return (
+            "Review the dealer target set. No dealer has been contacted yet. Approving this target set only approves "
+            "the proposed dealer/channel list for a future policy-checked outreach step. It does not send email, "
+            "submit webforms, send SMS, place calls, start live chat, start contact discovery, or authorize money, "
+            "credit, title, trade, deposit, contract, or signature actions."
+        )
+    if status == "approved":
+        return (
+            "Target set approved for a future policy-checked outreach step only. No dealer outreach, channel delivery, "
+            "money, credit, title, trade, deposit, contract, or signature action has been performed."
+        )
+    if status == "rejected":
+        return "Target set is on hold. No dealer outreach or channel action has been performed."
+    return "No dealer target set review is pending for this request."
+
+
+async def serialize_autopilot_target_set_review(
+    db: AsyncSession,
+    *,
+    vehicle_request: VehicleRequest,
+    target_set: AutopilotDealerTargetSet | None = None,
+    gate: ApprovalGate | None = None,
+) -> AutopilotDealerTargetSetReviewOut:
+    if target_set is None:
+        target_set = await latest_autopilot_dealer_target_set_for_request(db, vehicle_request_id=vehicle_request.id)
+    if target_set is None:
+        return AutopilotDealerTargetSetReviewOut(
+            review_status="not_available",
+            vehicle_request_id=vehicle_request.id,
+            buyer_safe_explanation="No dealer target set is ready for buyer review yet. No dealer has been contacted.",
+            forbidden_side_effects=AUTOPILOT_TARGET_SET_REVIEW_FORBIDDEN_SIDE_EFFECTS,
+        )
+    targets = await load_autopilot_dealer_targets(db, target_set_id=target_set.id)
+    if gate is None:
+        gate = await autopilot_target_set_review_gate(db, target_set=target_set)
+    status = autopilot_target_set_review_status_for_gate(gate)
+    scope = gate.metadata_json if gate is not None and isinstance(gate.metadata_json, dict) else {}
+    recommended_channels = scope.get("recommended_channels")
+    if not isinstance(recommended_channels, list):
+        recommended_channels = []
+        for target in targets:
+            if target.channel not in recommended_channels:
+                recommended_channels.append(target.channel)
+    forbidden_side_effects = scope.get("forbidden_side_effects")
+    if not isinstance(forbidden_side_effects, list):
+        forbidden_side_effects = AUTOPILOT_TARGET_SET_REVIEW_FORBIDDEN_SIDE_EFFECTS
+    return AutopilotDealerTargetSetReviewOut(
+        review_status=status,
+        approval_gate_id=gate.id if gate is not None else None,
+        approval_gate_status=enum_value(gate.status) if gate is not None else None,
+        target_set_id=target_set.id,
+        activation_request_id=target_set.activation_request_id,
+        outreach_run_id=target_set.outreach_run_id,
+        vehicle_request_id=target_set.vehicle_request_id,
+        target_count=int(target_set.target_count or 0),
+        included_target_count=int(target_set.included_target_count or 0),
+        blocked_target_count=int(target_set.blocked_target_count or 0),
+        review_required_target_count=int(target_set.review_required_target_count or 0),
+        missing_context_target_count=int(target_set.missing_context_target_count or 0),
+        recommended_channels=[str(channel) for channel in recommended_channels],
+        forbidden_side_effects=[str(item) for item in forbidden_side_effects],
+        buyer_safe_explanation=autopilot_target_set_review_explanation(status),
+        targets=[serialize_autopilot_dealer_target(target) for target in targets],
+        created_at=gate.created_at if gate is not None else target_set.created_at,
+        decided_at=gate.decided_at if gate is not None else None,
+    )
+
+
 async def serialize_autopilot_dealer_target_set(
     db: AsyncSession,
     target_set: AutopilotDealerTargetSet,
 ) -> AutopilotDealerTargetSetOut:
     targets = await load_autopilot_dealer_targets(db, target_set_id=target_set.id)
+    gate = await autopilot_target_set_review_gate(db, target_set=target_set)
+    review_status = autopilot_target_set_review_status_for_gate(gate)
     return AutopilotDealerTargetSetOut(
         id=target_set.id,
         buyer_id=target_set.buyer_id,
@@ -12325,6 +12516,12 @@ async def serialize_autopilot_dealer_target_set(
         side_effect_counts_json=target_set.side_effect_counts_json or {},
         forbidden_side_effects_confirmed=bool(target_set.forbidden_side_effects_confirmed),
         created_by_operator_id=target_set.created_by_operator_id,
+        buyer_review_status=review_status,
+        approval_gate_id=gate.id if gate is not None else None,
+        approval_gate_status=enum_value(gate.status) if gate is not None else None,
+        approval_gate_summary=gate.summary if gate is not None else None,
+        buyer_review_requested_at=gate.created_at if gate is not None else None,
+        buyer_review_decided_at=gate.decided_at if gate is not None else None,
         created_at=target_set.created_at,
         updated_at=target_set.updated_at,
         targets=[serialize_autopilot_dealer_target(target) for target in targets],
@@ -12380,6 +12577,87 @@ async def record_autopilot_dealer_target_set_events(
         entity_type="autopilot_dealer_target_set",
         entity_id=target_set.id,
         source="operator_autopilot_queue",
+        route=request.url.path,
+        properties=payload,
+    )
+
+
+async def create_or_reuse_autopilot_target_set_review_gate(
+    db: AsyncSession,
+    *,
+    target_set: AutopilotDealerTargetSet,
+) -> tuple[ApprovalGate, bool]:
+    existing_gate = await autopilot_target_set_review_gate(db, target_set=target_set)
+    if existing_gate is not None and existing_gate.status in {GateStatus.PENDING, GateStatus.APPROVED}:
+        return existing_gate, False
+
+    targets = await load_autopilot_dealer_targets(db, target_set_id=target_set.id)
+    scope = build_autopilot_target_set_review_scope(target_set=target_set, targets=targets)
+    gate = ApprovalGate(
+        buyer_id=target_set.buyer_id,
+        vehicle_request_id=target_set.vehicle_request_id,
+        conversation_id=None,
+        message_id=None,
+        gate_type=AUTOPILOT_TARGET_SET_REVIEW_GATE_TYPE,
+        summary="Review and approve the Autopilot dealer/channel target set before any future outreach step.",
+        metadata_json=scope,
+        status=GateStatus.PENDING,
+    )
+    db.add(gate)
+    await db.flush()
+    return gate, True
+
+
+async def record_autopilot_target_set_review_event(
+    db: AsyncSession,
+    request: Request,
+    *,
+    event_suffix: str,
+    actor_type: str,
+    actor_id: str | None,
+    gate: ApprovalGate,
+    target_set: AutopilotDealerTargetSet,
+) -> None:
+    scope = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
+    payload = {
+        "buyer_id": target_set.buyer_id,
+        "vehicle_request_id": target_set.vehicle_request_id,
+        "activation_request_id": target_set.activation_request_id,
+        "outreach_run_id": target_set.outreach_run_id,
+        "target_set_id": target_set.id,
+        "approval_gate_id": gate.id,
+        "gate_type": enum_value(gate.gate_type),
+        "gate_status": enum_value(gate.status),
+        "review_status": autopilot_target_set_review_status_for_gate(gate),
+        "target_count": int(target_set.target_count or 0),
+        "included_target_count": int(target_set.included_target_count or 0),
+        "blocked_target_count": int(target_set.blocked_target_count or 0),
+        "review_required_target_count": int(target_set.review_required_target_count or 0),
+        "missing_context_target_count": int(target_set.missing_context_target_count or 0),
+        "recommended_channels": list(scope.get("recommended_channels") or []),
+        "forbidden_side_effect_count": len(scope.get("forbidden_side_effects") or []),
+        "outreach_triggered": False,
+        "outbound_records_created": False,
+        "raw_contact_values_included": False,
+    }
+    await record_audit_event(
+        db,
+        actor_type=actor_type,
+        actor_id=actor_id,
+        event_type=f"autopilot.dealer_target_set_review_{event_suffix}",
+        entity_type="approval_gate",
+        entity_id=str(gate.id),
+        payload=payload,
+    )
+    await record_product_event(
+        db,
+        event_name=f"autopilot_dealer_target_set_review_{event_suffix}",
+        actor_type=actor_type,
+        buyer_id=target_set.buyer_id,
+        vehicle_request_id=target_set.vehicle_request_id,
+        entity_type="approval_gate",
+        entity_id=gate.id,
+        source="operator_autopilot_queue" if actor_type == "operator" else "buyer_request_detail",
         route=request.url.path,
         properties=payload,
     )
@@ -13396,6 +13674,124 @@ async def get_admin_autopilot_dealer_target_set(
 
 
 @app.post(
+    "/api/admin/autopilot-dealer-target-sets/{target_set_id}/request-buyer-review",
+    response_model=AutopilotDealerTargetSetOut,
+)
+async def request_admin_autopilot_dealer_target_set_buyer_review(
+    target_set_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotDealerTargetSetOut:
+    operator_email, _, _ = require_operator(request)
+    target_set = await db.get(AutopilotDealerTargetSet, target_set_id)
+    if target_set is None:
+        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
+    run = await db.get(AutopilotOutreachRun, target_set.outreach_run_id)
+    if run is None or run.id != target_set.outreach_run_id:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    if run.activation_request_id != target_set.activation_request_id or run.vehicle_request_id != target_set.vehicle_request_id:
+        raise HTTPException(status_code=400, detail="Dealer target set is not attached to its staged run context")
+    activation = await db.get(AutopilotActivationRequest, target_set.activation_request_id)
+    vehicle_request = await db.get(VehicleRequest, target_set.vehicle_request_id)
+    if activation is None or vehicle_request is None:
+        raise HTTPException(status_code=404, detail="Dealer target set context not found")
+    if activation.vehicle_request_id != target_set.vehicle_request_id or activation.buyer_id != target_set.buyer_id:
+        raise HTTPException(status_code=400, detail="Dealer target set is not attached to its activation context")
+
+    gate, created = await create_or_reuse_autopilot_target_set_review_gate(db, target_set=target_set)
+    if created:
+        await record_autopilot_target_set_review_event(
+            db,
+            request,
+            event_suffix="requested",
+            actor_type="operator",
+            actor_id=operator_email,
+            gate=gate,
+            target_set=target_set,
+        )
+    await db.commit()
+    await db.refresh(target_set)
+    return await serialize_autopilot_dealer_target_set(db, target_set)
+
+
+@app.get(
+    "/api/vehicle-requests/{request_id}/autopilot-target-set-review",
+    response_model=AutopilotDealerTargetSetReviewOut,
+)
+async def get_vehicle_request_autopilot_target_set_review(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotDealerTargetSetReviewOut:
+    _buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
+    return await serialize_autopilot_target_set_review(db, vehicle_request=vehicle_request)
+
+
+async def decide_autopilot_target_set_review(
+    request_id: int,
+    action: str,
+    request: Request,
+    db: AsyncSession,
+) -> AutopilotDealerTargetSetReviewOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
+    target_set = await latest_autopilot_dealer_target_set_for_request(db, vehicle_request_id=vehicle_request.id)
+    if target_set is None:
+        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
+    gate = await autopilot_target_set_review_gate(db, target_set=target_set)
+    if gate is None or gate.status != GateStatus.PENDING:
+        raise HTTPException(status_code=404, detail="Pending dealer target set review not found")
+    if gate.buyer_id != buyer.id:
+        raise HTTPException(status_code=404, detail="Pending dealer target set review not found")
+
+    gate.status = GateStatus.APPROVED if action == "approve" else GateStatus.REJECTED
+    gate.resolved_at = utc_now()
+    gate.decided_at = gate.resolved_at
+    gate.decision_reason = action
+    event_suffix = "approved" if gate.status == GateStatus.APPROVED else "rejected"
+    await record_autopilot_target_set_review_event(
+        db,
+        request,
+        event_suffix=event_suffix,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        gate=gate,
+        target_set=target_set,
+    )
+    await db.commit()
+    await db.refresh(gate)
+    return await serialize_autopilot_target_set_review(
+        db,
+        vehicle_request=vehicle_request,
+        target_set=target_set,
+        gate=gate,
+    )
+
+
+@app.post(
+    "/api/vehicle-requests/{request_id}/autopilot-target-set-review/approve",
+    response_model=AutopilotDealerTargetSetReviewOut,
+)
+async def approve_vehicle_request_autopilot_target_set_review(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotDealerTargetSetReviewOut:
+    return await decide_autopilot_target_set_review(request_id, "approve", request, db)
+
+
+@app.post(
+    "/api/vehicle-requests/{request_id}/autopilot-target-set-review/reject",
+    response_model=AutopilotDealerTargetSetReviewOut,
+)
+async def reject_vehicle_request_autopilot_target_set_review(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotDealerTargetSetReviewOut:
+    return await decide_autopilot_target_set_review(request_id, "reject", request, db)
+
+
+@app.post(
     "/api/admin/autopilot-outreach-runs/{run_id}/cancel",
     response_model=AutopilotOutreachRunLifecycleOut,
 )
@@ -14387,6 +14783,20 @@ async def resolve_gate(
                     "outreach_triggered": False,
                     "outbound_records_created": False,
                 },
+            )
+    if gate_metadata.get("kind") == AUTOPILOT_TARGET_SET_REVIEW_KIND:
+        target_set_id = int(gate_metadata.get("target_set_id") or 0)
+        target_set = await db.get(AutopilotDealerTargetSet, target_set_id) if target_set_id else None
+        if target_set is not None:
+            event_suffix = "approved" if gate.status == GateStatus.APPROVED else "rejected"
+            await record_autopilot_target_set_review_event(
+                db,
+                request,
+                event_suffix=event_suffix,
+                actor_type="buyer" if buyer is not None else "operator",
+                actor_id=str(buyer.id) if buyer is not None else None,
+                gate=gate,
+                target_set=target_set,
             )
     await db.commit()
     return {"status": "success", "gate_id": gate.id, "new_status": gate.status.value}

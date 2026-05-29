@@ -458,6 +458,7 @@ Operator endpoints:
 - `POST /api/admin/autopilot-outreach-runs/{id}/dealer-target-set/build`
 - `GET /api/admin/autopilot-outreach-runs/{id}/dealer-target-set`
 - `GET /api/admin/autopilot-dealer-target-sets/{id}`
+- `POST /api/admin/autopilot-dealer-target-sets/{id}/request-buyer-review`
 
 The builder requires the run to be `staged`, not expired, and
 `ready_for_future_execution_review`. It excludes internal/test dealers,
@@ -481,12 +482,32 @@ Creation records one privacy-safe product/audit pair:
 Idempotent rebuilds return the existing target set for the same staged-run
 snapshot and do not duplicate target rows or events.
 
+Buyer review reuses the existing `ApprovalGate` table with
+`gate_type=outbound_message` and
+`metadata_json.kind=autopilot_dealer_target_set_review`. No migration is
+required. The operator endpoint creates or reuses one pending/approved gate for
+the target set and records `autopilot_dealer_target_set_review_requested` /
+`autopilot.dealer_target_set_review_requested`. Buyer-scoped endpoints:
+
+- `GET /api/vehicle-requests/{id}/autopilot-target-set-review`
+- `POST /api/vehicle-requests/{id}/autopilot-target-set-review/approve`
+- `POST /api/vehicle-requests/{id}/autopilot-target-set-review/reject`
+
+Approval or rejection records
+`autopilot_dealer_target_set_review_approved/rejected` product events and
+`autopilot.dealer_target_set_review_approved/rejected` audit events. The
+decision only approves or holds the proposed dealer/channel list for a future
+policy-checked step. It does not send, submit, call, text, start live chat,
+start contact discovery, create conversations, create messages, or authorize
+money, credit, title, trade, deposit, contract, or signature actions.
+
 ## Autopilot pre-outreach safety boundary
 
 Autopilot can currently record buyer intent, prepare an operator-reviewed plan,
 prepare a policy-checked kickoff draft packet, request and record buyer
 authorization, run a final preflight, stage an outreach run for review, and
-cancel, expire, revalidate, or build a dealer target set for that staged run. These actions are all
+cancel, expire, revalidate, build a dealer target set for that staged run, or
+record buyer review of that target set. These actions are all
 pre-outreach. They are not dealer contact.
 
 The no-outbound endpoints are:
@@ -506,6 +527,10 @@ The no-outbound endpoints are:
 - `POST /api/admin/autopilot-outreach-runs/{id}/dealer-target-set/build`
 - `GET /api/admin/autopilot-outreach-runs/{id}/dealer-target-set`
 - `GET /api/admin/autopilot-dealer-target-sets/{id}`
+- `POST /api/admin/autopilot-dealer-target-sets/{id}/request-buyer-review`
+- `GET /api/vehicle-requests/{id}/autopilot-target-set-review`
+- `POST /api/vehicle-requests/{id}/autopilot-target-set-review/approve`
+- `POST /api/vehicle-requests/{id}/autopilot-target-set-review/reject`
 - `POST /api/admin/autopilot-outreach-runs/{id}/cancel`
 - `POST /api/admin/autopilot-outreach-runs/{id}/expire`
 - `POST /api/admin/autopilot-outreach-runs/{id}/revalidate`

@@ -146,6 +146,10 @@ The API routes are:
 - `POST /api/admin/autopilot-outreach-runs/:id/dealer-target-set/build`
 - `GET /api/admin/autopilot-outreach-runs/:id/dealer-target-set`
 - `GET /api/admin/autopilot-dealer-target-sets/:id`
+- `POST /api/admin/autopilot-dealer-target-sets/:id/request-buyer-review`
+- `GET /api/vehicle-requests/:id/autopilot-target-set-review`
+- `POST /api/vehicle-requests/:id/autopilot-target-set-review/approve`
+- `POST /api/vehicle-requests/:id/autopilot-target-set-review/reject`
 - `POST /api/admin/autopilot-outreach-runs/:id/cancel`
 - `POST /api/admin/autopilot-outreach-runs/:id/expire`
 - `POST /api/admin/autopilot-outreach-runs/:id/revalidate`
@@ -240,11 +244,23 @@ events. The response includes target counts, per-target launch status,
 warnings/blockers, redacted contact-evidence summaries, and zero-delta
 side-effect proof.
 
+Operators can request buyer review for a built dealer target set. This reuses
+the existing `ApprovalGate` table with `gate_type=outbound_message` and
+`metadata_json.kind=autopilot_dealer_target_set_review`; no migration is
+required. The buyer request detail page can show the proposed dealer/channel
+list and lets the buyer approve or hold that target set for a future
+policy-checked outreach step only. Approval or rejection records
+`AuditEvent`/`ProductEvent` evidence and never contacts dealers, sends email,
+submits webforms, sends SMS, places calls, starts live chat, starts contact
+discovery, creates conversations or messages, or authorizes money, credit,
+title, trade, deposit, contract, or signature actions.
+
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent, prepare a plan, prepare a policy-checked
 draft packet, request buyer authorization, run final preflight, stage a run, and
-cancel, expire, revalidate, or build a dealer target set for that staged run.
+cancel, expire, revalidate, build a dealer target set for that staged run, or
+record buyer review of that target set.
 These are all pre-outreach
 actions. They must not create `Conversation`, `Message`, `WebformAttempt`,
 `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,

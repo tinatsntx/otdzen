@@ -13,6 +13,8 @@ const ALLOWED_POST_PROXY_PATHS = [
   /^vehicle-requests\/\d+\/closing-audits$/,
   /^vehicle-requests\/\d+\/autopilot-authorization\/approve$/,
   /^vehicle-requests\/\d+\/autopilot-authorization\/reject$/,
+  /^vehicle-requests\/\d+\/autopilot-target-set-review\/approve$/,
+  /^vehicle-requests\/\d+\/autopilot-target-set-review\/reject$/,
   /^vehicle-requests\/\d+\/request-autopilot$/,
   /^inventory-snapshots\/\d+\/market-comparables$/,
   /^conversations\/bootstrap$/,
@@ -34,6 +36,7 @@ const ALLOWED_POST_PROXY_PATHS = [
   // send, execute, deliver, webform, SMS, voice, live-chat, or contact-discovery
   // paths here without a separate policy-gated live-outreach implementation.
   /^admin\/autopilot-outreach-runs\/\d+\/dealer-target-set\/build$/,
+  /^admin\/autopilot-dealer-target-sets\/\d+\/request-buyer-review$/,
   /^admin\/autopilot-outreach-runs\/\d+\/cancel$/,
   /^admin\/autopilot-outreach-runs\/\d+\/expire$/,
   /^admin\/autopilot-outreach-runs\/\d+\/revalidate$/,
@@ -68,6 +71,7 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^vehicle-requests\/\d+\/inventory-candidates$/,
   /^vehicle-requests\/\d+\/autopilot-activation$/,
   /^vehicle-requests\/\d+\/autopilot-authorization$/,
+  /^vehicle-requests\/\d+\/autopilot-target-set-review$/,
   /^vehicle-requests\/\d+\/autopilot-readiness$/,
   /^contact-discovery\/\d+$/,
   /^contact-discovery\/\d+\/transcript$/,
