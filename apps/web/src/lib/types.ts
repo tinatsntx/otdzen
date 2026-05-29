@@ -518,6 +518,19 @@ export interface AutopilotActivationStatusRecord {
   activation: AutopilotActivationRecord | null;
 }
 
+export interface AutopilotAuthorizationRecord {
+  vehicle_request_id: number;
+  authorization_status: string;
+  approval_gate_id: number | null;
+  approval_gate_status: string | null;
+  activation_request_id: number | null;
+  draft_summary: Record<string, unknown>;
+  scope_summary: Record<string, unknown>;
+  created_at: string | null;
+  decided_at: string | null;
+  buyer_safe_explanation: string;
+}
+
 export interface AutopilotActivationListItemRecord {
   id: number;
   buyer_id: number;

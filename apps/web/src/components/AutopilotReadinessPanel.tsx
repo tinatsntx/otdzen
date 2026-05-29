@@ -3,19 +3,23 @@
 import { useState } from "react";
 import { CheckCircle2, CircleAlert, Loader2, ShieldCheck } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
-import type { AutopilotReadinessRecord } from "@/lib/types";
+import type { AutopilotAuthorizationRecord, AutopilotReadinessRecord } from "@/lib/types";
 
 type ApiErrorPayload = { detail?: string };
 
 export default function AutopilotReadinessPanel({
   requestId,
   initialReadiness,
+  initialAuthorization,
 }: {
   requestId: number;
   initialReadiness: AutopilotReadinessRecord | null;
+  initialAuthorization: AutopilotAuthorizationRecord | null;
 }) {
   const [readiness, setReadiness] = useState(initialReadiness);
+  const [authorization, setAuthorization] = useState(initialAuthorization);
   const [isRequesting, setIsRequesting] = useState(false);
+  const [authorizationAction, setAuthorizationAction] = useState<"approve" | "reject" | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const isReady = readiness?.ready === true;
@@ -54,6 +58,39 @@ export default function AutopilotReadinessPanel({
       setStatusMessage("Could not record Autopilot intent.");
     } finally {
       setIsRequesting(false);
+    }
+  }
+
+  async function decideAuthorization(action: "approve" | "reject") {
+    if (!authorization || authorization.authorization_status !== "pending_buyer_authorization") {
+      return;
+    }
+
+    setAuthorizationAction(action);
+    setStatusMessage(null);
+
+    try {
+      const response = await fetch(getApiUrl(`/api/vehicle-requests/${requestId}/autopilot-authorization/${action}`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      });
+      const payload = (await response.json().catch(() => null)) as AutopilotAuthorizationRecord | ApiErrorPayload | null;
+      if (!response.ok || !payload || isApiErrorPayload(payload)) {
+        setStatusMessage((isApiErrorPayload(payload) ? payload.detail : null) ?? "Could not record Autopilot authorization decision.");
+        return;
+      }
+
+      setAuthorization(payload);
+      setStatusMessage(
+        action === "approve"
+          ? "Autopilot authorization approved. No dealer outreach was started by this approval."
+          : "Autopilot authorization is on hold. No dealer outreach was started.",
+      );
+    } catch (error) {
+      console.error(error);
+      setStatusMessage("Could not record Autopilot authorization decision.");
+    } finally {
+      setAuthorizationAction(null);
     }
   }
 
@@ -134,6 +171,14 @@ export default function AutopilotReadinessPanel({
             </div>
           ) : null}
 
+          {authorization ? (
+            <AutopilotAuthorizationPanel
+              authorization={authorization}
+              busyAction={authorizationAction}
+              onDecide={decideAuthorization}
+            />
+          ) : null}
+
           <div className="mt-5 flex flex-col gap-3 border-t border-[var(--border-soft)] pt-4 md:flex-row md:items-center md:justify-between">
             <p className="text-sm leading-6 text-[var(--brand-slate)]">{readiness.recommended_next_action}</p>
             <button
@@ -162,6 +207,111 @@ export default function AutopilotReadinessPanel({
   );
 }
 
+function AutopilotAuthorizationPanel({
+  authorization,
+  busyAction,
+  onDecide,
+}: {
+  authorization: AutopilotAuthorizationRecord;
+  busyAction: "approve" | "reject" | null;
+  onDecide: (action: "approve" | "reject") => void;
+}) {
+  const draft = asRecord(authorization.draft_summary);
+  const scope = asRecord(authorization.scope_summary);
+  const channels = asStringArray(scope.allowed_channels_preview);
+  const forbiddenSideEffects = asStringArray(scope.forbidden_side_effects);
+  const isPending = authorization.authorization_status === "pending_buyer_authorization";
+  const isApproved = authorization.authorization_status === "approved_no_outreach_started";
+  const isRejected = authorization.authorization_status === "rejected_or_on_hold";
+
+  return (
+    <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-[var(--brand-navy)]">Autopilot authorization</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">{authorization.buyer_safe_explanation}</p>
+        </div>
+        <span className={authorizationBadgeClassName(authorization.authorization_status)}>
+          {authorizationStatusLabel(authorization.authorization_status)}
+        </span>
+      </div>
+
+      {authorization.authorization_status === "no_draft_yet" ? (
+        <p className="mt-3 rounded-lg border border-dashed border-[var(--border-soft)] bg-white p-3 text-sm text-[var(--brand-slate)]">
+          A policy-checked draft must be prepared before you can review Autopilot outreach authorization.
+        </p>
+      ) : (
+        <div className="mt-4 grid gap-3 lg:grid-cols-2">
+          <div className="rounded-lg border border-[var(--border-soft)] bg-white p-3">
+            <p className="text-sm font-semibold text-[var(--brand-navy)]">Draft preview</p>
+            <p className="mt-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Subject</p>
+            <p className="mt-1 text-sm text-[var(--brand-slate)]">{String(draft.subject ?? "No subject prepared.")}</p>
+            <p className="mt-3 text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Body</p>
+            <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[var(--brand-slate)]">
+              {String(draft.body_preview ?? "No body preview prepared.")}
+            </p>
+          </div>
+          <div className="rounded-lg border border-[var(--border-soft)] bg-white p-3">
+            <p className="text-sm font-semibold text-[var(--brand-navy)]">Scope</p>
+            <div className="mt-2 space-y-2 text-sm text-[var(--brand-slate)]">
+              <p>Target OTD: {formatMoney(asNumber(scope.target_otd))}</p>
+              <p>Walk-away OTD: {formatMoney(asNumber(scope.walkaway_otd))}</p>
+              <p>Finance mode: {String(scope.finance_mode ?? "not set").replaceAll("_", " ")}</p>
+              <p>Proposed channels: {channels.length > 0 ? channels.join(", ") : "not ready yet"}</p>
+            </div>
+            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              <p className="font-semibold">This approval does not authorize:</p>
+              <ul className="mt-2 space-y-1">
+                {(forbiddenSideEffects.length > 0
+                  ? forbiddenSideEffects
+                  : ["money, credit, title, trade, deposit, contract, or signature actions"]
+                ).map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isPending ? (
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+          <button
+            type="button"
+            onClick={() => onDecide("approve")}
+            disabled={busyAction !== null}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busyAction === "approve" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Approve Autopilot authorization
+          </button>
+          <button
+            type="button"
+            onClick={() => onDecide("reject")}
+            disabled={busyAction !== null}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-navy)] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busyAction === "reject" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            Hold for now
+          </button>
+        </div>
+      ) : null}
+
+      {isApproved ? (
+        <p className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          Approved. Outreach is still not started by this approval action.
+        </p>
+      ) : null}
+
+      {isRejected ? (
+        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          Autopilot outreach authorization is on hold.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function isApiErrorPayload(payload: unknown): payload is ApiErrorPayload {
   return Boolean(payload && typeof payload === "object" && "detail" in payload);
 }
@@ -179,6 +329,25 @@ function formatStatusLabel(status: string) {
   return status.replaceAll("_", " ");
 }
 
+function authorizationStatusLabel(status: string) {
+  if (status === "no_draft_yet") {
+    return "No draft yet";
+  }
+  if (status === "authorization_not_requested") {
+    return "Not requested";
+  }
+  if (status === "pending_buyer_authorization") {
+    return "Pending buyer authorization";
+  }
+  if (status === "approved_no_outreach_started") {
+    return "Approved - outreach not started";
+  }
+  if (status === "rejected_or_on_hold") {
+    return "On hold";
+  }
+  return status.replaceAll("_", " ");
+}
+
 function statusBadgeClassName(status: string | undefined) {
   const base = "inline-flex rounded-full border px-3 py-1 text-xs font-semibold";
   if (status === "requested") {
@@ -188,4 +357,44 @@ function statusBadgeClassName(status: string | undefined) {
     return `${base} border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
   }
   return `${base} border-amber-200 bg-amber-50 text-amber-700`;
+}
+
+function authorizationBadgeClassName(status: string | undefined) {
+  const base = "inline-flex rounded-full border px-3 py-1 text-xs font-semibold";
+  if (status === "approved_no_outreach_started") {
+    return `${base} border-emerald-200 bg-emerald-50 text-emerald-700`;
+  }
+  if (status === "pending_buyer_authorization") {
+    return `${base} border-amber-200 bg-amber-50 text-amber-700`;
+  }
+  if (status === "rejected_or_on_hold") {
+    return `${base} border-slate-200 bg-white text-slate-700`;
+  }
+  return `${base} border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+function asNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function formatMoney(value: number | null) {
+  if (value === null) {
+    return "Not set";
+  }
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(value);
 }

@@ -125,11 +125,15 @@ The API routes are:
 
 - `GET /api/vehicle-requests/:id/autopilot-readiness`
 - `GET /api/vehicle-requests/:id/autopilot-activation`
+- `GET /api/vehicle-requests/:id/autopilot-authorization`
 - `POST /api/vehicle-requests/:id/request-autopilot`
+- `POST /api/vehicle-requests/:id/autopilot-authorization/approve`
+- `POST /api/vehicle-requests/:id/autopilot-authorization/reject`
 - `GET /api/admin/autopilot-activations`
 - `GET /api/admin/autopilot-activations/:id`
 - `POST /api/admin/autopilot-activations/:id/prepare-kickoff-plan`
 - `POST /api/admin/autopilot-activations/:id/prepare-kickoff-draft`
+- `POST /api/admin/autopilot-activations/:id/request-buyer-authorization`
 
 Readiness checks vehicle identity, target OTD, walk-away OTD, finance mode,
 search area, quote or public-audit context, dealer or sourcing context, buyer
@@ -148,6 +152,14 @@ messages, webforms, SMS, calls, live chat, contact discovery, or dealer
 outreach. Draft packets are stored on the activation queue item with subject,
 body preview, webform preview, policy decision, missing-context or blocked
 state, and explicit forbidden-side-effect confirmation.
+
+Operators can request buyer authorization for a prepared kickoff draft. The
+authorization reuses the existing `ApprovalGate` wall with an
+`outbound_message` gate and Autopilot metadata. Buyer approval or rejection only
+records consent state and audit/product events; it does not contact dealers,
+create conversations or messages, submit webforms, send SMS, place calls, start
+live chat, run contact discovery, or authorize money, credit, title, trade,
+deposit, contract, or signature actions.
 
 ## Launch pricing
 
@@ -242,6 +254,9 @@ Current server-side product events:
 - `autopilot_readiness_viewed`
 - `autopilot_activation_requested`
 - `autopilot_activation_blocked`
+- `autopilot_authorization_requested`
+- `autopilot_authorization_approved`
+- `autopilot_authorization_rejected`
 - `automation_recovery_action_created`
 
 The protected operator summary endpoint is:

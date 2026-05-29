@@ -602,6 +602,19 @@ class AutopilotActivationStatusOut(BaseModel):
     activation: AutopilotActivationRequestOut | None = None
 
 
+class AutopilotAuthorizationOut(BaseModel):
+    vehicle_request_id: int
+    authorization_status: str
+    approval_gate_id: int | None = None
+    approval_gate_status: str | None = None
+    activation_request_id: int | None = None
+    draft_summary: Dict[str, Any] = Field(default_factory=dict)
+    scope_summary: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime | None = None
+    decided_at: datetime | None = None
+    buyer_safe_explanation: str
+
+
 class AutopilotActivationListItemOut(BaseModel):
     id: int
     buyer_id: int

@@ -271,6 +271,9 @@ audit/product events without creating a queue row.
 Buyer endpoint:
 
 - `GET /api/vehicle-requests/{id}/autopilot-activation`
+- `GET /api/vehicle-requests/{id}/autopilot-authorization`
+- `POST /api/vehicle-requests/{id}/autopilot-authorization/approve`
+- `POST /api/vehicle-requests/{id}/autopilot-authorization/reject`
 
 Operator endpoints:
 
@@ -278,6 +281,7 @@ Operator endpoints:
 - `GET /api/admin/autopilot-activations/{id}`
 - `POST /api/admin/autopilot-activations/{id}/prepare-kickoff-plan`
 - `POST /api/admin/autopilot-activations/{id}/prepare-kickoff-draft`
+- `POST /api/admin/autopilot-activations/{id}/request-buyer-authorization`
 
 The operator UI is `/app/admin/autopilot`. It shows activation queue status,
 readiness snapshots, a plan-only kickoff checklist, and a policy-checked kickoff
@@ -291,6 +295,16 @@ or contact dealers. Kickoff draft packets include `draft_status`,
 `blocking_reasons`, disclosure text, and forbidden-side-effect confirmation. Any
 future outbound execution must still pass policy middleware and buyer approval
 gates where required.
+
+Autopilot outreach authorization reuses `ApprovalGate` with the existing
+`outbound_message` gate type and metadata marker
+`autopilot_outreach_authorization`. Operators can request buyer authorization
+only after a kickoff draft packet is prepared. Buyers can approve or reject the
+authorization from the request detail page. Approval means OTDZEN may later
+begin policy-checked dealer outreach for that request; it does not send,
+submit, text, call, chat, start contact discovery, bootstrap conversations, or
+create outbound `Message`/channel attempt records. It also does not authorize
+money, credit, title, trade, deposit, contract, or signature actions.
 
 ## Seed data
 
