@@ -555,6 +555,18 @@ export interface AutopilotKickoffPlanRecord {
 export interface AutopilotKickoffDraftPacketRecord {
   draft_status: "prepared" | "blocked" | "missing_context" | string;
   prepared_at: string | null;
+  template_id?: string | null;
+  template_version?: string | null;
+  template_purpose?: string | null;
+  template_risk_level?: string | null;
+  requires_policy_check?: boolean;
+  allowed_channels?: string[];
+  template_inputs_summary?: Record<string, unknown>;
+  draft_fingerprint?: string | null;
+  policy_checked_at?: string | null;
+  policy_checked_template_id?: string | null;
+  policy_checked_template_version?: string | null;
+  policy_checked_draft_fingerprint?: string | null;
   subject: string;
   body_text: string;
   webform_message_preview: string;

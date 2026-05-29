@@ -575,6 +575,10 @@ function EvidenceSection({ title, section }: { title: string; section: Record<st
       <div className="mt-2 grid gap-1 text-[var(--brand-slate)]">
         {reason ? <span>{formatStatus(reason)}</span> : null}
         {section.id ? <span>ID: #{String(section.id)}</span> : null}
+        {section.template_id ? <span>Template: {String(section.template_id)}</span> : null}
+        {section.template_version ? <span>Version: {String(section.template_version)}</span> : null}
+        {section.draft_fingerprint_short ? <span>Fingerprint: {String(section.draft_fingerprint_short)}</span> : null}
+        {section.policy_alignment_status ? <span>Policy check: {formatStatus(String(section.policy_alignment_status))}</span> : null}
         {section.status && status !== "missing" ? <span>Available for review</span> : null}
         {section.outreach_triggered === false ? <span>No outreach triggered</span> : null}
         {section.forbidden_side_effects_confirmed === true ? <span>Forbidden side effects confirmed clear</span> : null}
@@ -1070,6 +1074,8 @@ function DraftPacketPanel({ packet }: { packet: AutopilotKickoffDraftPacketRecor
     );
   }
   const policy = asRecord(packet.policy_decision_json);
+  const fingerprint = packet.draft_fingerprint ?? "Missing or legacy";
+  const policyFingerprint = packet.policy_checked_draft_fingerprint ?? String(policy.policy_checked_draft_fingerprint ?? "Not checked");
   return (
     <div className="rounded-xl border border-[var(--border-soft)] bg-white p-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -1088,6 +1094,16 @@ function DraftPacketPanel({ packet }: { packet: AutopilotKickoffDraftPacketRecor
           ))}
         </div>
       ) : null}
+      <div className="mt-4 grid gap-3 md:grid-cols-3">
+        <Metric label="Template ID" value={packet.template_id || "Missing or legacy"} />
+        <Metric label="Template version" value={packet.template_version || "Missing"} />
+        <Metric label="Draft fingerprint" value={fingerprint} />
+      </div>
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <Metric label="Template risk" value={packet.template_risk_level || "Unknown"} />
+        <Metric label="Policy required" value={packet.requires_policy_check ? "Yes" : "Review"} />
+        <Metric label="Policy fingerprint" value={policyFingerprint} />
+      </div>
       <div className="mt-4 space-y-3">
         <PreviewBlock title="Subject" value={packet.subject || "No subject prepared."} />
         <PreviewBlock title="Email body preview" value={packet.body_text || "No body prepared."} />
@@ -1117,7 +1133,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-[var(--border-soft)] bg-white p-3">
       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">{label}</p>
-      <p className="mt-1 text-sm font-semibold text-[var(--brand-navy)]">{value}</p>
+      <p className="mt-1 break-words text-sm font-semibold text-[var(--brand-navy)]">{value}</p>
     </div>
   );
 }
@@ -1164,6 +1180,20 @@ function asDraftPacket(value: unknown): AutopilotKickoffDraftPacketRecord | null
   return {
     draft_status: String(record.draft_status),
     prepared_at: typeof record.prepared_at === "string" ? record.prepared_at : null,
+    template_id: typeof record.template_id === "string" ? record.template_id : null,
+    template_version: typeof record.template_version === "string" ? record.template_version : null,
+    template_purpose: typeof record.template_purpose === "string" ? record.template_purpose : null,
+    template_risk_level: typeof record.template_risk_level === "string" ? record.template_risk_level : null,
+    requires_policy_check: record.requires_policy_check === true,
+    allowed_channels: asStringArray(record.allowed_channels),
+    template_inputs_summary: asRecord(record.template_inputs_summary),
+    draft_fingerprint: typeof record.draft_fingerprint === "string" ? record.draft_fingerprint : null,
+    policy_checked_at: typeof record.policy_checked_at === "string" ? record.policy_checked_at : null,
+    policy_checked_template_id: typeof record.policy_checked_template_id === "string" ? record.policy_checked_template_id : null,
+    policy_checked_template_version:
+      typeof record.policy_checked_template_version === "string" ? record.policy_checked_template_version : null,
+    policy_checked_draft_fingerprint:
+      typeof record.policy_checked_draft_fingerprint === "string" ? record.policy_checked_draft_fingerprint : null,
     subject: typeof record.subject === "string" ? record.subject : "",
     body_text: typeof record.body_text === "string" ? record.body_text : "",
     webform_message_preview: typeof record.webform_message_preview === "string" ? record.webform_message_preview : "",

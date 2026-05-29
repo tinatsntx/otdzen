@@ -9,6 +9,7 @@ from packages.db.models import (
     ProductEvent,
 )
 from packages.schemas.core import PolicyEvalResponse
+from services.messaging.template_registry import AUTOPILOT_KICKOFF_TEMPLATE_ID, AUTOPILOT_KICKOFF_TEMPLATE_VERSION
 from test_autopilot_activation_queue import (
     _admin_headers,
     _buyer_headers,
@@ -63,6 +64,13 @@ def test_stage_outreach_run_creates_idempotent_staged_record_without_side_effect
         assert all(value == 0 for value in run["side_effect_counts_json"]["delta"].values())
         assert run["dealer_channel_plan_json"]["execution_enabled"] is False
         assert "body_text" not in run["kickoff_draft_snapshot_json"]
+        assert run["kickoff_draft_snapshot_json"]["template_id"] == AUTOPILOT_KICKOFF_TEMPLATE_ID
+        assert run["kickoff_draft_snapshot_json"]["template_version"] == AUTOPILOT_KICKOFF_TEMPLATE_VERSION
+        assert run["kickoff_draft_snapshot_json"]["draft_fingerprint"].startswith("sha256:")
+        assert (
+            run["kickoff_draft_snapshot_json"]["policy_checked_draft_fingerprint"]
+            == run["kickoff_draft_snapshot_json"]["draft_fingerprint"]
+        )
         assert first_payload["activation"]["kickoff_plan_json"]["staged_outreach_run"]["status"] == "staged"
         assert first_payload["activation"]["kickoff_plan_json"]["outreach_triggered"] is False
 

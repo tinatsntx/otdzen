@@ -4,7 +4,8 @@ import json
 from sqlalchemy import select
 
 from packages.core.enums import ActorType
-from packages.db.models import AuditEvent, ProductEvent
+from packages.db.models import AuditEvent, AutopilotActivationRequest, ProductEvent
+from services.messaging.template_registry import AUTOPILOT_KICKOFF_TEMPLATE_ID, AUTOPILOT_KICKOFF_TEMPLATE_VERSION
 from test_autopilot_activation_queue import (
     _admin_headers,
     _buyer_headers,
@@ -53,6 +54,11 @@ def test_operator_can_view_complete_evidence_pack_without_outbound_side_effects(
         assert '"body_text"' not in serialized
         assert '"body_html"' not in serialized
         assert payload["kickoff_draft_summary"]["status"] == "available"
+        assert payload["kickoff_draft_summary"]["template_metadata_status"] == "available"
+        assert payload["kickoff_draft_summary"]["template_id"] == AUTOPILOT_KICKOFF_TEMPLATE_ID
+        assert payload["kickoff_draft_summary"]["template_version"] == AUTOPILOT_KICKOFF_TEMPLATE_VERSION
+        assert payload["kickoff_draft_summary"]["draft_fingerprint"].startswith("sha256:")
+        assert payload["kickoff_draft_summary"]["policy_alignment_status"] == "policy_checked_current_fingerprint"
         assert len(payload["kickoff_draft_summary"]["draft_excerpt"]) <= 243
         assert payload["final_preflight_summary"]["status"] == "available"
         assert payload["staged_run_summary"]["status"] == "available"
@@ -66,6 +72,49 @@ def test_operator_can_view_complete_evidence_pack_without_outbound_side_effects(
             assert after_counts == before_counts
             assert "autopilot_evidence_pack_viewed" in [event.event_name for event in product_events]
             assert "autopilot.evidence_pack_viewed" in [event.event_type for event in audit_events]
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_evidence_pack_legacy_draft_metadata_degrades_gracefully(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        activation_id, _run_id = _stage_ready_run(client)
+
+        async with session_factory() as session:
+            activation = await session.get(AutopilotActivationRequest, activation_id)
+            assert activation is not None
+            plan = activation.kickoff_plan_json if isinstance(activation.kickoff_plan_json, dict) else {}
+            packet = dict(plan.get("kickoff_draft_packet") or {})
+            for key in (
+                "template_id",
+                "template_version",
+                "template_purpose",
+                "template_risk_level",
+                "requires_policy_check",
+                "allowed_channels",
+                "template_inputs_summary",
+                "draft_fingerprint",
+                "policy_checked_at",
+                "policy_checked_template_id",
+                "policy_checked_template_version",
+                "policy_checked_draft_fingerprint",
+            ):
+                packet.pop(key, None)
+            packet["policy_decision_json"] = {"allowed": True, "reason": "legacy policy payload"}
+            activation.kickoff_plan_json = {**plan, "kickoff_draft_packet": packet}
+            await session.commit()
+
+        response = client.get(
+            f"/api/admin/autopilot-activations/{activation_id}/evidence-pack",
+            headers=_admin_headers(),
+        )
+        assert response.status_code == 200
+        summary = response.json()["kickoff_draft_summary"]
+        assert summary["status"] == "available"
+        assert summary["template_metadata_status"] == "missing"
+        assert summary["template_metadata_reason"] == "legacy_packet_without_template_metadata"
+        assert summary["policy_alignment_status"] == "legacy_packet_without_template_metadata"
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 

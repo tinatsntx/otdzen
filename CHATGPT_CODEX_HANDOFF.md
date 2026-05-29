@@ -1072,3 +1072,61 @@ Requested acceptance:
     Conversation/Message/channel-side-effect row creation.
   - Diff-specific live-channel keyword search found only negated safety copy.
   - Diff-specific billing search found only non-goal documentation text.
+
+## Codex ship notes 21
+
+- Committed branch `codex/autopilot-evidence-pack` as
+  `f24e03321a2456297529bc92d2ecd791ab34ec18`.
+- Opened PR #22: `https://github.com/tinatsntx/otdzen/pull/22`.
+- PR checks passed:
+  - Backend tests and evaluation harnesses -> pass
+  - Web lint and build -> pass
+- Merged PR #22 into `main` as
+  `07e0909d3289214ce566f57db5606c008c573039`.
+- Main CI run `26619642313` passed:
+  - Backend tests and evaluation harnesses in 2m29s
+  - Web lint and build in 58s
+- Render deploys are live on `07e0909d3289214ce566f57db5606c008c573039`:
+  - API `dep-d8ci4a7aqgkc73d5p230`
+  - Web `dep-d8ci4a7aqgkc73d5p4e0`
+  - Worker `dep-d8ci4a7aqgkc73d5p390`
+- Production smoke passed:
+  - `https://api.otdzen.app/health` -> 200 `{"status":"ok"}`
+  - `https://otdzen.app/audit` -> 200
+  - `https://otdzen.app/app/admin/autopilot` -> 307 to
+    `/access?next=%2Fapp%2Fadmin%2Fautopilot`
+
+## ChatGPT Pro instruction 22
+
+- Implement Autopilot Draft Template Versioning + Fingerprint Registry v1.
+- Add a static registry entry for `autopilot.kickoff_itemized_otd` version
+  `v1` with purpose, risk level, policy-check requirement, and allowed draft
+  channels.
+- Enrich kickoff draft packets with template metadata, a privacy-safe
+  `template_inputs_summary`, and a deterministic `draft_fingerprint`.
+- Stamp policy checks with checked-at/template/fingerprint metadata.
+- Preserve template metadata and fingerprint in activation kickoff packets,
+  final preflight snapshots, staged outreach run snapshots, and evidence packs.
+- Show template metadata and fingerprints in the operator UI, including safe
+  legacy/missing states.
+- Add regression tests and docs without enabling dealer outreach, outbound
+  messages, conversations, webforms, SMS, voice, live chat, contact discovery,
+  billing, prompt execution, OIDC changes, or quote-audit rebuilds.
+
+## Codex implementation notes 22
+
+- Created branch `codex/autopilot-template-versioning` from live `main`.
+- Added `services/messaging/template_registry.py` with the static kickoff draft
+  template registry and deterministic SHA-256 draft fingerprint helper.
+- Updated kickoff draft packet construction to attach template metadata,
+  privacy-safe input summaries, and fingerprints for both prepared and
+  missing-context packets.
+- Updated Autopilot policy-check paths to stamp checked-at/template/fingerprint
+  metadata on kickoff packets, preflight policy decisions, staged-run snapshots,
+  and revalidation policy decisions.
+- Updated evidence-pack summaries and operator UI surfaces to display template
+  ID, version, risk, fingerprint, policy-checked fingerprint, and safe legacy
+  metadata status.
+- Added and updated regression tests for registry behavior, fingerprint
+  determinism, policy metadata stamping, preflight/staging propagation,
+  evidence-pack legacy degradation, and no-outbound safety.

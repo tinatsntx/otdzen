@@ -315,10 +315,42 @@ def kickoff_draft_summary(activation: AutopilotActivationRequest, tracker: Redac
     if not packet:
         return missing_section()
     policy = packet.get("policy_decision_json") if isinstance(packet.get("policy_decision_json"), dict) else {}
+    template_id = packet.get("template_id")
+    template_version = packet.get("template_version")
+    draft_fingerprint = packet.get("draft_fingerprint")
+    policy_fingerprint = policy.get("policy_checked_draft_fingerprint") or packet.get("policy_checked_draft_fingerprint")
+    metadata_available = bool(template_id and template_version and draft_fingerprint)
+    if not metadata_available:
+        policy_alignment_status = "legacy_packet_without_template_metadata"
+    elif not policy_fingerprint:
+        policy_alignment_status = "policy_check_metadata_missing"
+    elif policy_fingerprint == draft_fingerprint:
+        policy_alignment_status = "policy_checked_current_fingerprint"
+    else:
+        policy_alignment_status = "policy_fingerprint_mismatch"
     return section(
         "available",
         draft_status=safe_preview(packet.get("draft_status"), tracker=tracker),
         prepared_at=safe_preview(packet.get("prepared_at"), tracker=tracker),
+        template_metadata_status="available" if metadata_available else "missing",
+        template_metadata_reason=None if metadata_available else "legacy_packet_without_template_metadata",
+        template_id=safe_preview(template_id, tracker=tracker),
+        template_version=safe_preview(template_version, tracker=tracker),
+        template_purpose=safe_preview(packet.get("template_purpose"), tracker=tracker),
+        template_risk_level=safe_preview(packet.get("template_risk_level"), tracker=tracker),
+        requires_policy_check=packet.get("requires_policy_check") is True,
+        allowed_channels=sanitize_payload(packet.get("allowed_channels") or [], tracker),
+        template_inputs_summary=sanitize_payload(packet.get("template_inputs_summary") or {}, tracker),
+        draft_fingerprint=safe_preview(draft_fingerprint, tracker=tracker),
+        draft_fingerprint_short=safe_preview(str(draft_fingerprint or "")[:19], tracker=tracker),
+        policy_checked_at=safe_preview(policy.get("policy_checked_at") or packet.get("policy_checked_at"), tracker=tracker),
+        policy_checked_template_id=safe_preview(policy.get("policy_checked_template_id") or packet.get("policy_checked_template_id"), tracker=tracker),
+        policy_checked_template_version=safe_preview(
+            policy.get("policy_checked_template_version") or packet.get("policy_checked_template_version"),
+            tracker=tracker,
+        ),
+        policy_checked_draft_fingerprint=safe_preview(policy_fingerprint, tracker=tracker),
+        policy_alignment_status=policy_alignment_status,
         subject_preview=safe_preview(packet.get("subject"), limit=160, tracker=tracker),
         draft_excerpt=safe_preview(packet.get("body_text"), limit=240, tracker=tracker),
         webform_excerpt=safe_preview(packet.get("webform_message_preview"), limit=240, tracker=tracker),

@@ -161,7 +161,12 @@ and draft packets are preview-only: they do not create conversations, outbound
 messages, webforms, SMS, calls, live chat, contact discovery, or dealer
 outreach. Draft packets are stored on the activation queue item with subject,
 body preview, webform preview, policy decision, missing-context or blocked
-state, and explicit forbidden-side-effect confirmation.
+state, and explicit forbidden-side-effect confirmation. Each packet also carries
+static template metadata from `services/messaging/template_registry.py`,
+including `autopilot.kickoff_itemized_otd` version `v1`, a privacy-safe template
+input summary, and a deterministic `draft_fingerprint` built from the template
+ID, template version, draft text, disclosure, webform preview, and recommended
+first channel.
 
 Operators can request buyer authorization for a prepared kickoff draft. The
 authorization reuses the existing `ApprovalGate` wall with an
@@ -178,7 +183,9 @@ and pending approval gates, then records before/after side-effect counts for
 conversations, messages, webforms, SMS bridge state, masked numbers, voice
 attempts, contact discovery, webchat transcripts, and email delivery events. The
 preflight report is simulation-only and must have zero side-effect deltas before
-it can pass.
+it can pass. Policy checks stamp the template ID, template version, checked time,
+and draft fingerprint so reviewers can confirm that the checked draft is the
+same versioned draft being staged.
 
 After a passed final preflight, operators can stage an Autopilot outreach run
 for later review. Staging persists an `AutopilotOutreachRun` with locked
@@ -239,7 +246,10 @@ Operators can view a read-only Autopilot compliance evidence pack from
 `/app/admin/autopilot`. The pack summarizes the activation chain, readiness
 snapshot, kickoff plan, kickoff draft summary, buyer authorization, final
 preflight, staged run, launch eligibility, no-outbound proof, and related
-audit/product event summaries. Missing stages are returned as
+audit/product event summaries. The kickoff draft summary includes template ID,
+template version, template risk, draft fingerprint, policy-checked fingerprint,
+and a legacy/missing metadata status when older packets do not have those
+fields. Missing stages are returned as
 `status: missing` with `reason: not_available_yet` instead of failing the
 whole pack.
 

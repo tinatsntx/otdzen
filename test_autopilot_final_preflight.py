@@ -9,6 +9,7 @@ from packages.db.models import (
     ProductEvent,
 )
 from packages.schemas.core import PolicyEvalResponse
+from services.messaging.template_registry import AUTOPILOT_KICKOFF_TEMPLATE_ID, AUTOPILOT_KICKOFF_TEMPLATE_VERSION
 from test_autopilot_activation_queue import (
     _admin_headers,
     _buyer_headers,
@@ -48,6 +49,15 @@ def test_final_preflight_passes_after_buyer_authorization_without_side_effects(m
         assert all(value is True for value in report["readiness_snapshot_json"]["checks"].values())
         assert report["side_effect_counts_json"]["all_zero"] is True
         assert all(value == 0 for value in report["side_effect_counts_json"]["delta"].values())
+        assert report["kickoff_draft_snapshot_json"]["template_id"] == AUTOPILOT_KICKOFF_TEMPLATE_ID
+        assert report["kickoff_draft_snapshot_json"]["template_version"] == AUTOPILOT_KICKOFF_TEMPLATE_VERSION
+        assert report["kickoff_draft_snapshot_json"]["draft_fingerprint"].startswith("sha256:")
+        assert report["policy_decision_json"]["policy_checked_template_id"] == AUTOPILOT_KICKOFF_TEMPLATE_ID
+        assert report["policy_decision_json"]["policy_checked_template_version"] == AUTOPILOT_KICKOFF_TEMPLATE_VERSION
+        assert (
+            report["policy_decision_json"]["policy_checked_draft_fingerprint"]
+            == report["kickoff_draft_snapshot_json"]["draft_fingerprint"]
+        )
         assert payload["activation"]["kickoff_plan_json"]["final_preflight_report"]["status"] == "passed"
         assert payload["activation"]["kickoff_plan_json"]["outreach_triggered"] is False
 
