@@ -325,6 +325,16 @@ flags. Validation probes for `sendgrid`, `webform`, `twilio_sms`, `voice`, or
 unknown providers return blocked results without external calls or outbound
 records.
 
+The Autopilot no-op simulation evaluator in
+`services/evaluation/autopilot_noop_simulation.py` scores the pre-outreach
+chain against golden fixtures in
+`tests/fixtures/autopilot/noop_simulations.json`. The fixtures cover the happy
+path, missing buyer approvals, blocked launch eligibility, unknown providers,
+expired/cancelled runs, missing dealer context, and forbidden side-effect
+deltas. The evaluator reuses the execution-provider contract and asserts
+provider status, report status, readiness status, blocking reasons, zero
+external calls, and zero outbound records.
+
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent, prepare a plan, prepare a policy-checked
@@ -452,6 +462,12 @@ Closing Shield golden evaluation:
 
 ```bash
 .\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json
+```
+
+Autopilot no-op simulation evaluation:
+
+```bash
+.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
 ```
 
 ## Product analytics event ledger

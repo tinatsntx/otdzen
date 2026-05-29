@@ -638,6 +638,27 @@ template/fingerprint summaries, policy/launch summaries, and side-effect
 deltas only. They must not include message bodies, raw documents, transcripts,
 tokens, secrets, full phone numbers, or full emails.
 
+The golden evaluator in `services/evaluation/autopilot_noop_simulation.py`
+keeps this chain regression-testable without touching the database or invoking
+providers. It reads `tests/fixtures/autopilot/noop_simulations.json`, reuses the
+execution-provider contract, and scores final-readiness status, report status,
+item/provider status, expected blocker text, side-effect deltas, external
+provider calls, and outbound-record creation. Fixtures currently cover:
+
+- happy path no-op rehearsal
+- missing buyer approvals
+- blocked launch eligibility
+- unknown provider
+- expired and cancelled runs
+- missing dealer context
+- forbidden side-effect delta detection
+
+Run it with:
+
+```bash
+.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
+```
+
 The operator UI labels this as "No-op rehearsal only - no dealer contacted" and
 shows per-target simulated results plus zero-delta proof. It does not expose a
 live launch control. The rehearsal does not send email, submit webforms, send
