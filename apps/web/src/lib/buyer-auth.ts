@@ -126,13 +126,18 @@ export async function isValidBuyerSession(token?: string | null): Promise<boolea
 }
 
 export function sanitizeBuyerNextPath(candidate?: string | null): string {
-  if (!candidate || !candidate.startsWith("/") || candidate.startsWith("//")) {
+  const normalized = candidate?.trim();
+  if (!normalized || !normalized.startsWith("/") || normalized.startsWith("//") || normalized.startsWith("/\\")) {
     return DEFAULT_BUYER_APP_PATH;
   }
 
-  if (candidate.startsWith(BUYER_ACCESS_PATH)) {
+  if (/[\r\n]/.test(normalized)) {
     return DEFAULT_BUYER_APP_PATH;
   }
 
-  return candidate;
+  if (normalized.startsWith(BUYER_ACCESS_PATH)) {
+    return DEFAULT_BUYER_APP_PATH;
+  }
+
+  return normalized;
 }

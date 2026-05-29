@@ -304,6 +304,62 @@ def test_vehicle_request_creation_records_product_event(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_public_audit_conversion_failure_records_privacy_safe_event(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with session_factory() as session:
+                session.add(Buyer(id=1, email="buyer@example.com", legal_name="Buyer Example", home_state="TX", active=True))
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            client = _client()
+            response = client.post(
+                "/api/vehicle-requests",
+                headers=_buyer_headers(),
+                json={
+                    "public_audit_session_id": "pa_missing",
+                    "purchase_state": "TX",
+                    "search_city": "Austin",
+                    "year_range": "2026",
+                    "make": "Toyota",
+                    "model": "RAV4",
+                    "trim": "XLE",
+                    "drivetrain": "AWD",
+                    "msrp_cap": 43000,
+                    "target_otd": 41000,
+                    "finance_mode": "cash",
+                    "radius_miles": 125,
+                    "raw_text": "should not persist to analytics",
+                },
+            )
+            assert response.status_code == 400
+
+            async with session_factory() as session:
+                event = (
+                    await session.execute(
+                        select(ProductEvent).where(ProductEvent.event_name == "public_quote_audit_conversion_failed")
+                    )
+                ).scalar_one()
+                assert event.buyer_id == 1
+                assert event.anonymous_id == "pa_missing"
+                assert event.properties_json == {
+                    "failure_reason": "session_not_found",
+                    "duplicate_import": False,
+                }
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_automation_recovery_action_records_product_event(monkeypatch):
     async def scenario():
         engine, session_factory = await _engine_session()
