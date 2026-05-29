@@ -48,6 +48,8 @@ from packages.db.models import (
     AutopilotLaunchEligibilityRule,
     AutopilotOutreachRun,
     AutopilotPreflightReport,
+    AutopilotTargetEnvelope,
+    AutopilotTargetEnvelopeSet,
     AutomationRecoveryAction,
     AuditEvent,
     BenchmarkSnapshot,
@@ -105,6 +107,8 @@ from packages.schemas.core import (
     AutopilotPreflightReportOut,
     AutopilotPreflightRunOut,
     AutopilotReadinessOut,
+    AutopilotTargetEnvelopeOut,
+    AutopilotTargetEnvelopeSetOut,
     AutomationHealthOut,
     AutomationRecoveryActionOut,
     AutomationRecoveryExecuteRequest,
@@ -332,6 +336,12 @@ from services.messaging.webforms import build_webform_submission_payload, execut
 from services.closing.audit import audit_closing_terms, closing_audit_from_payload
 from services.orchestrator.autopilot_evidence import build_autopilot_evidence_pack
 from services.orchestrator.autopilot_execution_readiness import build_autopilot_execution_readiness
+from services.orchestrator.autopilot_envelopes import (
+    AutopilotEnvelopeError,
+    build_autopilot_target_envelope_set,
+    latest_autopilot_target_envelope_set_for_target_set,
+    load_autopilot_target_envelopes,
+)
 from services.orchestrator.autopilot_readiness import AutopilotReadinessSignals, evaluate_autopilot_readiness
 from services.orchestrator.autopilot_targeting import (
     AutopilotTargetingError,
@@ -12663,6 +12673,118 @@ async def record_autopilot_target_set_review_event(
     )
 
 
+def serialize_autopilot_target_envelope(envelope: AutopilotTargetEnvelope) -> AutopilotTargetEnvelopeOut:
+    return AutopilotTargetEnvelopeOut(
+        id=envelope.id,
+        envelope_set_id=envelope.envelope_set_id,
+        target_id=envelope.target_id,
+        dealer_id=envelope.dealer_id,
+        dealer_name=envelope.dealer_name,
+        channel=envelope.channel,
+        status=envelope.status,
+        subject_preview=envelope.subject_preview,
+        body_preview=envelope.body_preview,
+        webform_preview=envelope.webform_preview,
+        template_id=envelope.template_id,
+        template_version=envelope.template_version,
+        draft_fingerprint=envelope.draft_fingerprint,
+        policy_decision_json=envelope.policy_decision_json or {},
+        launch_eligibility_status=envelope.launch_eligibility_status,
+        blocking_reasons_json=list(envelope.blocking_reasons_json or []),
+        warnings_json=list(envelope.warnings_json or []),
+        metadata_json=envelope.metadata_json or {},
+        created_at=envelope.created_at,
+    )
+
+
+async def serialize_autopilot_target_envelope_set(
+    db: AsyncSession,
+    envelope_set: AutopilotTargetEnvelopeSet,
+) -> AutopilotTargetEnvelopeSetOut:
+    envelopes = await load_autopilot_target_envelopes(db, envelope_set_id=envelope_set.id)
+    return AutopilotTargetEnvelopeSetOut(
+        id=envelope_set.id,
+        buyer_id=envelope_set.buyer_id,
+        vehicle_request_id=envelope_set.vehicle_request_id,
+        activation_request_id=envelope_set.activation_request_id,
+        outreach_run_id=envelope_set.outreach_run_id,
+        target_set_id=envelope_set.target_set_id,
+        target_review_gate_id=envelope_set.target_review_gate_id,
+        status=envelope_set.status,
+        idempotency_key=envelope_set.idempotency_key,
+        envelope_count=int(envelope_set.envelope_count or 0),
+        prepared_count=int(envelope_set.prepared_count or 0),
+        blocked_count=int(envelope_set.blocked_count or 0),
+        missing_context_count=int(envelope_set.missing_context_count or 0),
+        side_effect_counts_json=envelope_set.side_effect_counts_json or {},
+        forbidden_side_effects_confirmed=bool(envelope_set.forbidden_side_effects_confirmed),
+        created_by_operator_id=envelope_set.created_by_operator_id,
+        created_at=envelope_set.created_at,
+        updated_at=envelope_set.updated_at,
+        envelopes=[serialize_autopilot_target_envelope(envelope) for envelope in envelopes],
+    )
+
+
+async def record_autopilot_target_envelope_set_events(
+    db: AsyncSession,
+    request: Request,
+    *,
+    operator_email: str,
+    envelope_set: AutopilotTargetEnvelopeSet,
+    created: bool,
+) -> None:
+    if not created:
+        return
+    event_suffix = "prepared" if envelope_set.status == "prepared" else "blocked"
+    side_effect_counts = envelope_set.side_effect_counts_json or {}
+    payload = {
+        "buyer_id": envelope_set.buyer_id,
+        "vehicle_request_id": envelope_set.vehicle_request_id,
+        "activation_request_id": envelope_set.activation_request_id,
+        "outreach_run_id": envelope_set.outreach_run_id,
+        "target_set_id": envelope_set.target_set_id,
+        "target_review_gate_id": envelope_set.target_review_gate_id,
+        "envelope_set_id": envelope_set.id,
+        "status": envelope_set.status,
+        "envelope_count": int(envelope_set.envelope_count or 0),
+        "prepared_count": int(envelope_set.prepared_count or 0),
+        "blocked_count": int(envelope_set.blocked_count or 0),
+        "missing_context_count": int(envelope_set.missing_context_count or 0),
+        "side_effect_delta": side_effect_counts.get("delta", {}),
+        "forbidden_side_effects_confirmed": bool(envelope_set.forbidden_side_effects_confirmed),
+        "outbound_records_created": not bool(envelope_set.forbidden_side_effects_confirmed),
+        "outreach_triggered": False,
+        "conversations_created": False,
+        "messages_created": False,
+        "emails_sent": False,
+        "webforms_submitted": False,
+        "sms_sent": False,
+        "voice_calls_placed": False,
+        "contact_discovery_started": False,
+    }
+    await record_audit_event(
+        db,
+        actor_type="operator",
+        actor_id=operator_email,
+        event_type=f"autopilot.target_envelope_set_{event_suffix}",
+        entity_type="autopilot_target_envelope_set",
+        entity_id=str(envelope_set.id),
+        payload=payload,
+    )
+    await record_product_event(
+        db,
+        event_name=f"autopilot_target_envelope_set_{event_suffix}",
+        actor_type="operator",
+        buyer_id=envelope_set.buyer_id,
+        vehicle_request_id=envelope_set.vehicle_request_id,
+        entity_type="autopilot_target_envelope_set",
+        entity_id=envelope_set.id,
+        source="operator_autopilot_queue",
+        route=request.url.path,
+        properties=payload,
+    )
+
+
 async def get_autopilot_outreach_run_by_key(
     db: AsyncSession,
     *,
@@ -13712,6 +13834,75 @@ async def request_admin_autopilot_dealer_target_set_buyer_review(
     await db.commit()
     await db.refresh(target_set)
     return await serialize_autopilot_dealer_target_set(db, target_set)
+
+
+@app.post(
+    "/api/admin/autopilot-dealer-target-sets/{target_set_id}/target-envelopes/prepare",
+    response_model=AutopilotTargetEnvelopeSetOut,
+)
+async def prepare_admin_autopilot_target_envelopes(
+    target_set_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotTargetEnvelopeSetOut:
+    operator_email, _, _ = require_operator(request)
+    operator_user_id = await operator_user_id_for_email(db, operator_email)
+    target_set = await db.get(AutopilotDealerTargetSet, target_set_id)
+    if target_set is None:
+        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
+    try:
+        envelope_set, created = await build_autopilot_target_envelope_set(
+            db,
+            target_set=target_set,
+            created_by_operator_id=operator_user_id,
+        )
+    except AutopilotEnvelopeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await record_autopilot_target_envelope_set_events(
+        db,
+        request,
+        operator_email=operator_email,
+        envelope_set=envelope_set,
+        created=created,
+    )
+    await db.commit()
+    await db.refresh(envelope_set)
+    return await serialize_autopilot_target_envelope_set(db, envelope_set)
+
+
+@app.get(
+    "/api/admin/autopilot-dealer-target-sets/{target_set_id}/target-envelopes",
+    response_model=AutopilotTargetEnvelopeSetOut,
+)
+async def get_admin_autopilot_target_envelopes_for_target_set(
+    target_set_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotTargetEnvelopeSetOut:
+    require_operator(request)
+    target_set = await db.get(AutopilotDealerTargetSet, target_set_id)
+    if target_set is None:
+        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
+    envelope_set = await latest_autopilot_target_envelope_set_for_target_set(db, target_set_id=target_set.id)
+    if envelope_set is None:
+        raise HTTPException(status_code=404, detail="Autopilot target envelope set not found")
+    return await serialize_autopilot_target_envelope_set(db, envelope_set)
+
+
+@app.get(
+    "/api/admin/autopilot-target-envelope-sets/{envelope_set_id}",
+    response_model=AutopilotTargetEnvelopeSetOut,
+)
+async def get_admin_autopilot_target_envelope_set(
+    envelope_set_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotTargetEnvelopeSetOut:
+    require_operator(request)
+    envelope_set = await db.get(AutopilotTargetEnvelopeSet, envelope_set_id)
+    if envelope_set is None:
+        raise HTTPException(status_code=404, detail="Autopilot target envelope set not found")
+    return await serialize_autopilot_target_envelope_set(db, envelope_set)
 
 
 @app.get(

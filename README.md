@@ -255,12 +255,23 @@ submits webforms, sends SMS, places calls, starts live chat, starts contact
 discovery, creates conversations or messages, or authorizes money, credit,
 title, trade, deposit, contract, or signature actions.
 
+After buyer target-set approval, operators can prepare per-target outreach
+envelope previews. This persists `AutopilotTargetEnvelopeSet` and
+`AutopilotTargetEnvelope` rows from the approved target set and the locked
+kickoff draft packet. Each envelope stores subject/body/webform previews,
+template metadata, draft fingerprint, policy decision JSON, launch eligibility
+status, blockers/warnings, and zero-delta side-effect proof. Preparing
+envelopes is pre-execution only: it does not bootstrap conversations, create
+`Message` rows, send email, submit webforms, send SMS, place calls, start live
+chat, start contact discovery, or create delivery/channel records.
+
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent, prepare a plan, prepare a policy-checked
 draft packet, request buyer authorization, run final preflight, stage a run, and
 cancel, expire, revalidate, build a dealer target set for that staged run, or
-record buyer review of that target set.
+record buyer review of that target set, and prepare policy-checked per-target
+envelope previews.
 These are all pre-outreach
 actions. They must not create `Conversation`, `Message`, `WebformAttempt`,
 `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
