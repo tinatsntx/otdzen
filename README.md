@@ -325,6 +325,15 @@ flags. Validation probes for `sendgrid`, `webform`, `twilio_sms`, `voice`, or
 unknown providers return blocked results without external calls or outbound
 records.
 
+The provider registry is guarded by the approval manifest in
+`services/orchestrator/execution_provider_manifest.py`. Only `noop` is approved
+for registration in this manifest. Live provider names such as `sendgrid`,
+`private_email`, `webform`, `twilio_sms`, and `voice` are explicitly blocked
+pending separate policy, compliance, buyer-approval, and deployment review.
+Runtime provider lookup and registry listing consult the manifest, so an
+accidentally added non-approved provider remains blocked and hidden from the
+registered-provider list.
+
 The Autopilot no-op simulation evaluator in
 `services/evaluation/autopilot_noop_simulation.py` scores the pre-outreach
 chain against golden fixtures in

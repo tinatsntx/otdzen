@@ -3,6 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Protocol
 
+from services.orchestrator.execution_provider_manifest import (
+    is_execution_provider_registration_approved,
+    validate_registered_execution_providers,
+)
+
 
 EXECUTION_PROVIDER_CONTRACT_VERSION = "autopilot-execution-provider-contract-v1"
 EXECUTION_PROVIDER_NOOP = "noop"
@@ -236,7 +241,7 @@ def normalize_execution_provider_name(provider_name: str | None) -> str:
 def get_execution_provider(provider_name: str | None) -> ExecutionProvider:
     normalized = normalize_execution_provider_name(provider_name)
     provider = REGISTERED_EXECUTION_PROVIDERS.get(normalized)
-    if provider is not None:
+    if provider is not None and is_execution_provider_registration_approved(normalized, provider.capabilities):
         return provider
     return BlockedExecutionProvider(normalized)
 
@@ -245,7 +250,12 @@ def list_execution_provider_capabilities() -> list[dict[str, Any]]:
     return [
         provider.capabilities.to_payload()
         for provider in sorted(REGISTERED_EXECUTION_PROVIDERS.values(), key=lambda item: item.capabilities.name)
+        if is_execution_provider_registration_approved(provider.capabilities.name, provider.capabilities)
     ]
+
+
+def validate_execution_provider_registry() -> dict[str, Any]:
+    return validate_registered_execution_providers(REGISTERED_EXECUTION_PROVIDERS).to_payload()
 
 
 def execute_execution_provider(request: ExecutionProviderRequest) -> ExecutionProviderResult:
