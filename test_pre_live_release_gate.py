@@ -27,14 +27,14 @@ def _write_smoke(tmp_path: Path, payload: dict[str, object]) -> Path:
     return path
 
 
-def _build(tmp_path: Path, smoke_path: Path) -> dict[str, object]:
+def _build(tmp_path: Path, smoke_path: Path, *, target: str = "production") -> dict[str, object]:
     output = tmp_path / "pre-live-release-gate-report.json"
     build_report(
         Namespace(
             checks_dir=str(tmp_path / "checks"),
             smoke_report=str(smoke_path),
             output=str(output),
-            target="production",
+            target=target,
             commit="abc123",
             ref="main",
             workflow_name="Pre-Live Release Gate",
@@ -45,7 +45,7 @@ def _build(tmp_path: Path, smoke_path: Path) -> dict[str, object]:
     return json.loads(output.read_text(encoding="utf-8"))
 
 
-def test_pre_live_release_gate_passes_with_structured_smoke_skip(tmp_path: Path) -> None:
+def test_pre_live_release_gate_fails_production_with_structured_smoke_skip(tmp_path: Path) -> None:
     _record(tmp_path, "backend_pytest", 0)
     _record(tmp_path, "web_build", 0)
     smoke = _write_smoke(
@@ -66,16 +66,45 @@ def test_pre_live_release_gate_passes_with_structured_smoke_skip(tmp_path: Path)
 
     report = _build(tmp_path, smoke)
 
-    assert report["status"] == "passed_with_skips"
-    assert report["passed"] is True
+    assert report["status"] == "failed"
+    assert report["passed"] is False
     assert report["check_counts"] == {"failed": 0, "passed": 2, "skipped": 0, "total": 2}
     assert report["operator_smoke"]["status"] == "skipped"
-    assert report["blockers"] == []
-    assert "Operator smoke skipped protected probes" in report["warnings"][0]
+    assert report["blockers"] == [
+        "Production operator smoke skipped protected probes because base URL or credentials were missing."
+    ]
+    assert report["warnings"] == []
     assert "commit" in report["artifact_fields"]
     assert "checks" in report["artifact_fields"]
     assert "operator_smoke" in report["artifact_fields"]
     assert "blockers" in report["artifact_fields"]
+
+
+def test_pre_live_release_gate_allows_staging_structured_smoke_skip(tmp_path: Path) -> None:
+    _record(tmp_path, "backend_pytest", 0)
+    _record(tmp_path, "web_build", 0)
+    smoke = _write_smoke(
+        tmp_path,
+        {
+            "status": "skipped",
+            "passed": True,
+            "skipped": True,
+            "protected_credentials_present": False,
+            "endpoint_count": 1,
+            "passed_count": 0,
+            "failed_count": 0,
+            "skipped_count": 1,
+            "failures": [],
+            "endpoints": [],
+        },
+    )
+
+    report = _build(tmp_path, smoke, target="staging")
+
+    assert report["status"] == "passed_with_skips"
+    assert report["passed"] is True
+    assert report["blockers"] == []
+    assert "Operator smoke skipped protected probes" in report["warnings"][0]
 
 
 def test_pre_live_release_gate_fails_on_required_check_failure(tmp_path: Path) -> None:
@@ -133,6 +162,7 @@ def test_pre_live_release_gate_workflow_is_manual_artifact_backed_and_read_only(
     workflow = Path(".github/workflows/pre-live-release-gate.yml").read_text(encoding="utf-8")
 
     assert "workflow_dispatch:" in workflow
+    assert "default: true" in workflow
     assert "pull_request:" not in workflow
     assert "\npush:" not in workflow
     assert "permissions:\n  contents: read" in workflow
@@ -143,6 +173,9 @@ def test_pre_live_release_gate_workflow_is_manual_artifact_backed_and_read_only(
     assert "python -m services.evaluation.autopilot_api_noop_simulation" in workflow
     assert "python -m services.evaluation.operator_smoke" in workflow
     assert "env -u OTDZEN_API_BASE_URL -u OTDZEN_API_URL -u OTDZEN_API_INTERNAL_KEY" in workflow
+    assert "smoke_fail_on_skip=\"${{ inputs.fail_on_skip }}\"" in workflow
+    assert "if [[ \"${{ inputs.target }}\" == \"production\" ]]; then" in workflow
+    assert "smoke_fail_on_skip=\"true\"" in workflow
     assert "pnpm --dir apps/web lint" in workflow
     assert "pnpm --dir apps/web build" in workflow
     assert "pre-live-release-gate-report.json" in workflow

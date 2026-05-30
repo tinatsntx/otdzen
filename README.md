@@ -468,8 +468,10 @@ lint/build, and the same GET-only operator smoke harness. It never runs on PRs
 or pushes. `tools/pre_live_release_gate.py` records each check result and writes
 `release-gate/pre-live-release-gate-report.json` with the commit, ref, target,
 check pass/fail/skip counts, operator-smoke summary, blockers, warnings, and
-safety confirmations. Missing operator-smoke secrets remain a structured skip
-unless `fail_on_skip=true`. The release-gate artifact does not approve
+safety confirmations. Production gates enforce authenticated operator smoke:
+missing production smoke base URL or operator credentials are blockers even if
+the workflow input is overridden. Staging gates can still return a structured
+skip when `fail_on_skip=false`. The release-gate artifact does not approve
 providers, create approval evidence, create snapshots, create messages, create
 outbound channel records, contact dealers, call providers, send email/SMS,
 submit webforms, bill, or launch delivery.

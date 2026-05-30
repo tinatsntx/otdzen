@@ -138,6 +138,7 @@ def build_report(args: argparse.Namespace) -> int:
     smoke = _summarize_operator_smoke(Path(args.smoke_report))
     blockers: list[str] = []
     warnings: list[str] = []
+    is_production = str(args.target).lower() == "production"
 
     for check in checks:
         if check.required and check.status == "failed":
@@ -147,7 +148,11 @@ def build_report(args: argparse.Namespace) -> int:
     elif not smoke.passed:
         blockers.extend(smoke.failures or [f"Operator smoke status is {smoke.status}."])
     elif smoke.skipped:
-        warnings.append("Operator smoke skipped protected probes because base URL or credentials were missing.")
+        message = "Operator smoke skipped protected probes because base URL or credentials were missing."
+        if is_production:
+            blockers.append(f"Production {message[0].lower()}{message[1:]}")
+        else:
+            warnings.append(message)
     if smoke.unsafe_flags:
         blockers.append("Operator smoke reported unsafe live-provider or outbound side-effect flags.")
 
