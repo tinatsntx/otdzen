@@ -460,6 +460,20 @@ create conversations or messages, create outbound channel records, contact
 dealers, call providers, send email, submit webforms, send SMS, place calls,
 start contact discovery, bill, or launch delivery.
 
+The manual GitHub workflow `.github/workflows/pre-live-release-gate.yml` builds
+a broader pre-live release-readiness artifact on demand. It runs the backend
+tests, Alembic upgrade against a disposable SQLite database, quote and Closing
+Shield golden evaluations, Autopilot no-op fixture/API-chain evaluations, web
+lint/build, and the same GET-only operator smoke harness. It never runs on PRs
+or pushes. `tools/pre_live_release_gate.py` records each check result and writes
+`release-gate/pre-live-release-gate-report.json` with the commit, ref, target,
+check pass/fail/skip counts, operator-smoke summary, blockers, warnings, and
+safety confirmations. Missing operator-smoke secrets remain a structured skip
+unless `fail_on_skip=true`. The release-gate artifact does not approve
+providers, create approval evidence, create snapshots, create messages, create
+outbound channel records, contact dealers, call providers, send email/SMS,
+submit webforms, bill, or launch delivery.
+
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent, prepare a plan, prepare a policy-checked

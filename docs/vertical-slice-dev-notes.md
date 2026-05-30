@@ -1006,6 +1006,35 @@ live-provider/outbound side-effect flags. The workflow is still GET-only and
 does not mutate evidence, snapshots, approvals, messages, channel records, or
 provider state.
 
+### Manual pre-live release gate
+
+`.github/workflows/pre-live-release-gate.yml` is an operator-triggered
+`workflow_dispatch` release gate for the no-live-outreach pre-live path. It has
+no `pull_request` or `push` trigger. The workflow installs Python and web
+dependencies, then records pass/fail results for:
+
+- Alembic upgrade against a disposable SQLite database
+- backend pytest
+- quote parser golden evaluation
+- Closing Shield golden evaluation
+- Autopilot no-op fixture evaluation
+- Autopilot API-chain no-op evaluation
+- web lint
+- web build
+- GET-only operator smoke
+
+`tools/pre_live_release_gate.py` writes one JSON result per check and builds
+`release-gate/pre-live-release-gate-report.json`. The artifact includes commit,
+ref, target, check counts, per-check commands/statuses/log paths, operator-smoke
+status, blockers, warnings, artifact fields, and safety confirmations. Operator
+smoke uses the same production/staging secrets as the standalone smoke workflow.
+Missing smoke secrets produce a skipped smoke summary unless `fail_on_skip=true`.
+
+The release gate is evidence-only. It does not approve providers, write approval
+evidence, create release-candidate snapshots, create messages, create outbound
+records, contact dealers, call providers, send email, submit webforms, send SMS,
+place calls, start contact discovery, bill, or launch delivery.
+
 ## Seed data
 
 Development seed data is safe to rerun and includes multiple buyers, OIDC identities, vehicle requests, dealers, quotes, suspicious/low-confidence fee lines, conversations/messages, pending/approved/rejected approval gates, artifacts, closing audits with drift items, delivery events, and audit events.

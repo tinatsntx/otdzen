@@ -2955,3 +2955,83 @@ Safety confirmations:
   snapshots, create conversations or messages, create outbound channel records,
   contact dealers, call providers, send email, submit webforms, send SMS, place
   calls, start contact discovery, bill, or launch delivery.
+
+## ChatGPT Pro instruction 46
+
+Goal: implement Manual Pre-Live Release Gate Workflow v1.
+
+Scope:
+
+- Add a manual `workflow_dispatch` release-gate workflow that runs backend/web
+  checks, quote/closing evaluations, Autopilot fixture/API-chain evaluations,
+  operator smoke, and emits a release-readiness artifact.
+- Keep it manual-only and evidence-only.
+- Artifact must include commit, checks, smoke result, blockers, warnings, and
+  safety confirmations.
+
+Implementation plan:
+
+- Add `tools/pre_live_release_gate.py` to record per-check JSON and build the
+  final release-gate report.
+- Add `.github/workflows/pre-live-release-gate.yml`.
+- Add focused tests for report generation and workflow safety.
+- Update README and vertical-slice notes.
+- Verify locally, then commit, push, PR, merge, watch CI/deploy, and dispatch
+  the workflow from `main` if GitHub exposes it.
+
+## Codex implementation notes 46
+
+- Created branch `codex/autonomous-chatgpt-loop-pre-live-release-gate-workflow`.
+- Added `.github/workflows/pre-live-release-gate.yml`.
+- Added `tools/pre_live_release_gate.py` with `record-check` and
+  `build-report` subcommands.
+- The workflow is manual-only through `workflow_dispatch`; it has no PR or push
+  trigger and read-only `contents: read` permissions.
+- The workflow runs Alembic upgrade, full backend pytest, quote parser eval,
+  Closing Shield eval, Autopilot no-op eval, Autopilot API-chain eval, web lint,
+  web build, and the GET-only operator smoke harness.
+- Operator smoke clears CI-only `OTDZEN_API_BASE_URL`, `OTDZEN_API_URL`, and
+  `OTDZEN_API_INTERNAL_KEY` fallback variables before running, so missing smoke
+  secrets produce a true structured skip instead of probing localhost or using a
+  dummy CI key.
+- The release artifact includes commit, ref, target, per-check status/commands,
+  check counts, operator-smoke summary, blockers, warnings, artifact fields, and
+  safety confirmations.
+- Added `test_pre_live_release_gate.py` for report generation, blocker
+  detection, unsafe smoke detection, and workflow safety.
+- Updated README and vertical-slice notes with the manual gate, artifact fields,
+  skip behavior, and no-mutation boundary.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall tools\pre_live_release_gate.py test_pre_live_release_gate.py`
+  -> passed
+- `.\.venv\Scripts\python.exe -m pytest -q test_pre_live_release_gate.py` -> `4 passed`
+- Workflow safety scan for `pull_request:`, `push:`, `approval-evidence`,
+  `noop-execution/run`, and secret fallback expressions -> no matches
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests\fixtures\quotes\golden_quotes.json`
+  -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests\fixtures\closing\golden_closing_audits.json`
+  -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests\fixtures\autopilot\noop_simulations.json`
+  -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation`
+  -> passed, 5/5 scenarios with zero external provider calls and zero outbound records
+- `.\.venv\Scripts\python.exe -m pytest -q test_pre_live_release_gate.py test_operator_smoke.py test_launch_pricing.py`
+  -> `11 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `440 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+
+Safety confirmations:
+
+- The release-gate workflow is manual-only and evidence-only.
+- It invokes only test/evaluation/build commands plus the GET-only operator
+  smoke harness.
+- It does not approve providers, write approval evidence, create snapshots,
+  create conversations or messages, create outbound channel records, contact
+  dealers, call providers, send email, submit webforms, send SMS, place calls,
+  start contact discovery, bill, or launch delivery.

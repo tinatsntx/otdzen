@@ -1,0 +1,163 @@
+from __future__ import annotations
+
+import json
+from argparse import Namespace
+from pathlib import Path
+
+from tools.pre_live_release_gate import build_report, record_check
+
+
+def _record(tmp_path: Path, name: str, exit_code: int) -> None:
+    record_check(
+        Namespace(
+            name=name,
+            command=f"run {name}",
+            exit_code=exit_code,
+            duration_seconds=1,
+            log_path=f"logs/{name}.log",
+            output=str(tmp_path / "checks" / f"{name}.json"),
+            optional=False,
+        )
+    )
+
+
+def _write_smoke(tmp_path: Path, payload: dict[str, object]) -> Path:
+    path = tmp_path / "operator-smoke-report.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+def _build(tmp_path: Path, smoke_path: Path) -> dict[str, object]:
+    output = tmp_path / "pre-live-release-gate-report.json"
+    build_report(
+        Namespace(
+            checks_dir=str(tmp_path / "checks"),
+            smoke_report=str(smoke_path),
+            output=str(output),
+            target="production",
+            commit="abc123",
+            ref="main",
+            workflow_name="Pre-Live Release Gate",
+            run_id="42",
+            run_url="https://github.example/runs/42",
+        )
+    )
+    return json.loads(output.read_text(encoding="utf-8"))
+
+
+def test_pre_live_release_gate_passes_with_structured_smoke_skip(tmp_path: Path) -> None:
+    _record(tmp_path, "backend_pytest", 0)
+    _record(tmp_path, "web_build", 0)
+    smoke = _write_smoke(
+        tmp_path,
+        {
+            "status": "skipped",
+            "passed": True,
+            "skipped": True,
+            "protected_credentials_present": False,
+            "endpoint_count": 1,
+            "passed_count": 0,
+            "failed_count": 0,
+            "skipped_count": 1,
+            "failures": [],
+            "endpoints": [],
+        },
+    )
+
+    report = _build(tmp_path, smoke)
+
+    assert report["status"] == "passed_with_skips"
+    assert report["passed"] is True
+    assert report["check_counts"] == {"failed": 0, "passed": 2, "skipped": 0, "total": 2}
+    assert report["operator_smoke"]["status"] == "skipped"
+    assert report["blockers"] == []
+    assert "Operator smoke skipped protected probes" in report["warnings"][0]
+    assert "commit" in report["artifact_fields"]
+    assert "checks" in report["artifact_fields"]
+    assert "operator_smoke" in report["artifact_fields"]
+    assert "blockers" in report["artifact_fields"]
+
+
+def test_pre_live_release_gate_fails_on_required_check_failure(tmp_path: Path) -> None:
+    _record(tmp_path, "backend_pytest", 1)
+    smoke = _write_smoke(
+        tmp_path,
+        {
+            "status": "passed",
+            "passed": True,
+            "skipped": False,
+            "protected_credentials_present": True,
+            "endpoint_count": 2,
+            "passed_count": 2,
+            "failed_count": 0,
+            "skipped_count": 0,
+            "failures": [],
+            "endpoints": [],
+        },
+    )
+
+    report = _build(tmp_path, smoke)
+
+    assert report["status"] == "failed"
+    assert report["passed"] is False
+    assert report["blockers"] == ["backend_pytest failed with exit code 1."]
+
+
+def test_pre_live_release_gate_fails_on_unsafe_operator_smoke(tmp_path: Path) -> None:
+    _record(tmp_path, "backend_pytest", 0)
+    smoke = _write_smoke(
+        tmp_path,
+        {
+            "status": "failed",
+            "passed": False,
+            "skipped": False,
+            "protected_credentials_present": True,
+            "endpoint_count": 1,
+            "passed_count": 0,
+            "failed_count": 1,
+            "skipped_count": 0,
+            "failures": ["execution_provider_registry: Unsafe side-effect flags were true in the response."],
+            "endpoints": [{"name": "execution_provider_registry", "unsafe_flags": ["$.live_outbound_enabled"]}],
+        },
+    )
+
+    report = _build(tmp_path, smoke)
+
+    assert report["status"] == "failed"
+    assert "execution_provider_registry" in report["blockers"][0]
+    assert "unsafe live-provider or outbound side-effect flags" in report["blockers"][1]
+    assert report["operator_smoke"]["unsafe_flags"] == ["$.live_outbound_enabled"]
+
+
+def test_pre_live_release_gate_workflow_is_manual_artifact_backed_and_read_only() -> None:
+    workflow = Path(".github/workflows/pre-live-release-gate.yml").read_text(encoding="utf-8")
+
+    assert "workflow_dispatch:" in workflow
+    assert "pull_request:" not in workflow
+    assert "\npush:" not in workflow
+    assert "permissions:\n  contents: read" in workflow
+    assert "python -m pytest -q" in workflow
+    assert "python -m services.evaluation.quote_parser" in workflow
+    assert "python -m services.evaluation.closing_audit" in workflow
+    assert "python -m services.evaluation.autopilot_noop_simulation" in workflow
+    assert "python -m services.evaluation.autopilot_api_noop_simulation" in workflow
+    assert "python -m services.evaluation.operator_smoke" in workflow
+    assert "env -u OTDZEN_API_BASE_URL -u OTDZEN_API_URL -u OTDZEN_API_INTERNAL_KEY" in workflow
+    assert "pnpm --dir apps/web lint" in workflow
+    assert "pnpm --dir apps/web build" in workflow
+    assert "pre-live-release-gate-report.json" in workflow
+    assert "actions/upload-artifact@v4" in workflow
+    assert "|| secrets." not in workflow
+
+    for secret_name in (
+        "OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL",
+        "OTDZEN_OPERATOR_SMOKE_PRODUCTION_INTERNAL_KEY",
+        "OTDZEN_OPERATOR_SMOKE_PRODUCTION_EMAIL",
+        "OTDZEN_OPERATOR_SMOKE_STAGING_BASE_URL",
+        "OTDZEN_OPERATOR_SMOKE_STAGING_INTERNAL_KEY",
+        "OTDZEN_OPERATOR_SMOKE_STAGING_EMAIL",
+    ):
+        assert f"secrets.{secret_name}" in workflow
+
+    mutation_terms = ("approval-evidence", "noop-execution/run", "validate")
+    assert not any(term in workflow for term in mutation_terms)
