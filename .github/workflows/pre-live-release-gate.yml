@@ -1,0 +1,210 @@
+name: Pre-Live Release Gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Environment secret set to use for operator smoke.
+        required: true
+        default: production
+        type: choice
+        options:
+          - production
+          - staging
+      fail_on_skip:
+        description: Fail when operator smoke skips because required secrets are missing.
+        required: false
+        default: false
+        type: boolean
+      activation_id:
+        description: Optional Autopilot activation id for contextual operator smoke probes.
+        required: false
+        type: string
+      outreach_run_id:
+        description: Optional Autopilot outreach run id for contextual operator smoke probes.
+        required: false
+        type: string
+      snapshot_id:
+        description: Optional pre-live release-candidate snapshot id for drift probes.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DATABASE_URL: sqlite+aiosqlite:///./otdzen_release_gate.db
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  NEXT_PUBLIC_OTDZEN_API_URL: http://127.0.0.1:8000
+  NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+  OTDZEN_ALLOWED_HOSTS: localhost,127.0.0.1,api.otdzen.app
+  OTDZEN_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000,https://otdzen.app
+  OTDZEN_API_INTERNAL_KEY: ci-internal-key
+  OTDZEN_API_URL: http://127.0.0.1:8000
+  OTDZEN_BUYER_SESSION_SECRET: ci-buyer-session-secret
+  OTDZEN_DISABLE_BACKGROUND_WORKERS: "true"
+  OTDZEN_OPERATOR_PASSCODE: ci-operator-passcode
+  OTDZEN_OPERATOR_SESSION_SECRET: ci-operator-session-secret
+  OTDZEN_OPERATOR_SMOKE_NAME: GitHub Pre-Live Release Gate
+  OTDZEN_OPERATOR_SMOKE_ROLE: admin
+  OTDZEN_OPERATOR_SMOKE_ACTIVATION_ID: ${{ inputs.activation_id }}
+  OTDZEN_OPERATOR_SMOKE_OUTREACH_RUN_ID: ${{ inputs.outreach_run_id }}
+  OTDZEN_OPERATOR_SMOKE_SNAPSHOT_ID: ${{ inputs.snapshot_id }}
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  pre-live-release-gate:
+    name: Build pre-live release-readiness artifact
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+
+      - name: Enable pnpm through Corepack
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.32.1 --activate
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m playwright install chromium
+          pnpm install --frozen-lockfile
+
+      - name: Select production smoke secrets
+        if: ${{ inputs.target == 'production' }}
+        shell: bash
+        env:
+          SELECTED_BASE_URL: ${{ secrets.OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL }}
+          SELECTED_INTERNAL_KEY: ${{ secrets.OTDZEN_OPERATOR_SMOKE_PRODUCTION_INTERNAL_KEY }}
+          SELECTED_OPERATOR_EMAIL: ${{ secrets.OTDZEN_OPERATOR_SMOKE_PRODUCTION_EMAIL }}
+        run: |
+          {
+            echo "OTDZEN_OPERATOR_SMOKE_BASE_URL=${SELECTED_BASE_URL}"
+            echo "OTDZEN_OPERATOR_SMOKE_INTERNAL_KEY=${SELECTED_INTERNAL_KEY}"
+            echo "OTDZEN_OPERATOR_SMOKE_EMAIL=${SELECTED_OPERATOR_EMAIL}"
+          } >> "$GITHUB_ENV"
+
+      - name: Select staging smoke secrets
+        if: ${{ inputs.target == 'staging' }}
+        shell: bash
+        env:
+          SELECTED_BASE_URL: ${{ secrets.OTDZEN_OPERATOR_SMOKE_STAGING_BASE_URL }}
+          SELECTED_INTERNAL_KEY: ${{ secrets.OTDZEN_OPERATOR_SMOKE_STAGING_INTERNAL_KEY }}
+          SELECTED_OPERATOR_EMAIL: ${{ secrets.OTDZEN_OPERATOR_SMOKE_STAGING_EMAIL }}
+        run: |
+          {
+            echo "OTDZEN_OPERATOR_SMOKE_BASE_URL=${SELECTED_BASE_URL}"
+            echo "OTDZEN_OPERATOR_SMOKE_INTERNAL_KEY=${SELECTED_INTERNAL_KEY}"
+            echo "OTDZEN_OPERATOR_SMOKE_EMAIL=${SELECTED_OPERATOR_EMAIL}"
+          } >> "$GITHUB_ENV"
+
+      - name: Run release gate checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-gate/checks release-gate/logs
+
+          run_check() {
+            local name="$1"
+            local command="$2"
+            local log_path="release-gate/logs/${name}.log"
+            local started
+            local finished
+            local exit_code
+            started="$(date +%s)"
+            set +e
+            bash -o pipefail -c "${command}" > "${log_path}" 2>&1
+            exit_code="$?"
+            set -e
+            finished="$(date +%s)"
+            python tools/pre_live_release_gate.py record-check \
+              --name "${name}" \
+              --command "${command}" \
+              --exit-code "${exit_code}" \
+              --duration-seconds "$((finished - started))" \
+              --log-path "${log_path}" \
+              --output "release-gate/checks/${name}.json"
+          }
+
+          smoke_args=(--compact)
+          if [[ "${{ inputs.fail_on_skip }}" == "true" ]]; then
+            smoke_args+=(--fail-on-skip)
+          fi
+
+          run_check "alembic_upgrade" "python -m alembic upgrade head"
+          run_check "backend_pytest" "python -m pytest -q"
+          run_check "quote_parser_eval" "python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json"
+          run_check "closing_audit_eval" "python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json"
+          run_check "autopilot_noop_eval" "python -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json"
+          run_check "autopilot_api_noop_eval" "python -m services.evaluation.autopilot_api_noop_simulation"
+          run_check "web_lint" "pnpm --dir apps/web lint"
+          run_check "web_build" "pnpm --dir apps/web build"
+          run_check "operator_smoke" "env -u OTDZEN_API_BASE_URL -u OTDZEN_API_URL -u OTDZEN_API_INTERNAL_KEY python -m services.evaluation.operator_smoke ${smoke_args[*]} > release-gate/operator-smoke-report.json"
+
+      - name: Build release-readiness artifact
+        if: always()
+        shell: bash
+        run: |
+          python tools/pre_live_release_gate.py build-report \
+            --checks-dir release-gate/checks \
+            --smoke-report release-gate/operator-smoke-report.json \
+            --output release-gate/pre-live-release-gate-report.json \
+            --target "${{ inputs.target }}" \
+            --commit "${GITHUB_SHA}" \
+            --ref "${GITHUB_REF_NAME}" \
+            --workflow-name "${GITHUB_WORKFLOW}" \
+            --run-id "${GITHUB_RUN_ID}" \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" || true
+
+      - name: Summarize release gate
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Pre-live release gate"
+            echo
+            echo '```json'
+            if [[ -f release-gate/pre-live-release-gate-report.json ]]; then
+              cat release-gate/pre-live-release-gate-report.json
+            else
+              echo '{"status":"missing_report"}'
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release gate artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pre-live-release-gate-${{ inputs.target }}
+          path: release-gate/
+          if-no-files-found: error
+
+      - name: Fail release gate on blockers
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import sys
+          with open("release-gate/pre-live-release-gate-report.json", "r", encoding="utf-8") as handle:
+              report = json.load(handle)
+          if report.get("status") == "failed":
+              for blocker in report.get("blockers", []):
+                  print(f"BLOCKER: {blocker}")
+              sys.exit(1)
+          print(f"Release gate status: {report.get('status')}")
+          PY
