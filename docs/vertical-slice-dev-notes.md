@@ -939,6 +939,50 @@ conversations or messages, create outbound channel records, contact dealers,
 send email, submit webforms, send SMS, place calls, start live chat, start
 contact discovery, bill, or launch delivery.
 
+### Operator-authenticated smoke harness
+
+`services/evaluation/operator_smoke.py` is a post-deploy, read-only smoke
+harness for protected operator/admin endpoints. It reads
+`OTDZEN_OPERATOR_SMOKE_BASE_URL`, `OTDZEN_API_INTERNAL_KEY`, and
+`OTDZEN_OPERATOR_SMOKE_EMAIL` or `OTDZEN_OPERATOR_EMAIL`, then sends GET-only
+probes with the same internal-key/operator headers the API expects.
+
+Default probes cover:
+
+- `GET /health`
+- `GET /api/admin/autopilot-execution-providers`
+- `GET /api/admin/autopilot-execution-providers/approval-packets`
+- `GET /api/admin/autopilot-execution-providers/approval-checklist-validations`
+- `GET /api/admin/autopilot-pre-live-runbook`
+- `GET /api/admin/autopilot-pre-live-release-candidate-snapshots`
+- `GET /api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check`
+  when `OTDZEN_OPERATOR_SMOKE_SNAPSHOT_ID`,
+  `OTDZEN_OPERATOR_SMOKE_ACTIVATION_ID`, or
+  `OTDZEN_OPERATOR_SMOKE_OUTREACH_RUN_ID` is supplied
+
+Missing base URL or operator credentials returns a structured skipped report
+and does not attempt protected admin calls. With credentials, the report is a
+structured pass/fail ledger of status codes, response summaries, and unsafe
+side-effect flags. The harness fails if any read-only response reports
+`live_outbound_enabled`, `external_provider_enabled`,
+`creates_outbound_records`, `external_provider_called`,
+`outbound_record_created`, or `outreach_triggered` as `true`.
+
+Run it after deploy with:
+
+```powershell
+$env:OTDZEN_OPERATOR_SMOKE_BASE_URL = "https://api.otdzen.app"
+$env:OTDZEN_API_INTERNAL_KEY = "<internal-key>"
+$env:OTDZEN_OPERATOR_SMOKE_EMAIL = "operator@example.com"
+.\.venv\Scripts\python.exe -m services.evaluation.operator_smoke
+```
+
+The smoke harness is evidence-only: it never posts, approves providers, writes
+approval evidence, creates snapshots, creates conversations or messages, creates
+outbound channel records, contacts dealers, calls providers, sends email,
+submits webforms, sends SMS, places calls, starts contact discovery, bills, or
+launches delivery.
+
 ## Seed data
 
 Development seed data is safe to rerun and includes multiple buyers, OIDC identities, vehicle requests, dealers, quotes, suspicious/low-confidence fee lines, conversations/messages, pending/approved/rejected approval gates, artifacts, closing audits with drift items, delivery events, and audit events.

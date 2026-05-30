@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from urllib.parse import urlparse
+
+from services.evaluation.operator_smoke import (
+    OperatorSmokeConfig,
+    OperatorSmokeHttpResponse,
+    run_operator_smoke,
+)
+
+
+class FakeTransport:
+    def __init__(self, responses: dict[str, OperatorSmokeHttpResponse]):
+        self.responses = responses
+        self.calls: list[tuple[str, Mapping[str, str], float]] = []
+
+    def __call__(
+        self,
+        url: str,
+        headers: Mapping[str, str],
+        timeout_seconds: float,
+    ) -> OperatorSmokeHttpResponse:
+        self.calls.append((url, dict(headers), timeout_seconds))
+        parsed = urlparse(url)
+        key = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+        return self.responses.get(key, OperatorSmokeHttpResponse(status_code=200, payload={"status": "ok"}))
+
+
+def test_operator_smoke_skips_safely_without_base_url() -> None:
+    transport = FakeTransport({})
+    report = run_operator_smoke(
+        OperatorSmokeConfig(base_url=None, internal_key=None, operator_email=None),
+        transport=transport,
+    )
+
+    assert report.status == "skipped"
+    assert report.passed is True
+    assert report.skipped is True
+    assert report.endpoint_count == 1
+    assert not transport.calls
+
+
+def test_operator_smoke_runs_health_and_skips_protected_without_credentials() -> None:
+    transport = FakeTransport({"/health": OperatorSmokeHttpResponse(status_code=200, payload={"status": "ok"})})
+    report = run_operator_smoke(
+        OperatorSmokeConfig(base_url="https://api.example.test", internal_key=None, operator_email=None),
+        transport=transport,
+    )
+
+    assert report.status == "skipped"
+    assert report.passed is True
+    assert report.protected_credentials_present is False
+    assert [urlparse(call[0]).path for call in transport.calls] == ["/health"]
+    assert report.passed_count == 1
+    assert report.skipped_count >= 1
+
+
+def test_operator_smoke_probes_read_only_operator_endpoints_with_context() -> None:
+    transport = FakeTransport(
+        {
+            "/health": OperatorSmokeHttpResponse(status_code=200, payload={"status": "ok"}),
+            "/api/admin/autopilot-execution-providers": OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "validation_only": True,
+                    "live_outbound_enabled": False,
+                    "external_provider_enabled": False,
+                    "creates_outbound_records": False,
+                    "providers": [],
+                },
+            ),
+            "/api/admin/autopilot-execution-providers/approval-packets": OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "read_only": True,
+                    "non_executing": True,
+                    "live_outbound_enabled": False,
+                    "external_provider_enabled": False,
+                    "creates_outbound_records": False,
+                    "packets": [],
+                },
+            ),
+            "/api/admin/autopilot-execution-providers/approval-checklist-validations": OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "read_only": True,
+                    "non_executing": True,
+                    "external_provider_called": False,
+                    "outbound_record_created": False,
+                    "validations": [],
+                },
+            ),
+            "/api/admin/autopilot-pre-live-runbook?activation_id=7&outreach_run_id=11": OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={"status": "go_review_ready", "ready_for_go_review": True},
+            ),
+            "/api/admin/autopilot-pre-live-release-candidate-snapshots?activation_id=7&outreach_run_id=11": OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "read_only": True,
+                    "non_executing": True,
+                    "external_provider_called": False,
+                    "outbound_record_created": False,
+                    "snapshots": [],
+                },
+            ),
+            "/api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check?snapshot_id=3&activation_id=7&outreach_run_id=11": OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "status": "unchanged",
+                    "drift_detected": False,
+                    "state_fingerprint_match": True,
+                    "live_outbound_enabled": False,
+                    "external_provider_called": False,
+                    "outbound_record_created": False,
+                },
+            ),
+        }
+    )
+    report = run_operator_smoke(
+        OperatorSmokeConfig(
+            base_url="https://api.example.test/",
+            internal_key="test-key",
+            operator_email="operator@example.test",
+            operator_name="Operator One",
+            operator_role="admin",
+            activation_id=7,
+            outreach_run_id=11,
+            snapshot_id=3,
+        ),
+        transport=transport,
+    )
+
+    assert report.status == "passed"
+    assert report.passed is True
+    assert report.skipped is False
+    assert report.failed_count == 0
+    assert report.skipped_count == 0
+    assert any(endpoint.name == "pre_live_release_candidate_snapshot_drift" for endpoint in report.endpoints)
+    protected_calls = [call for call in transport.calls if urlparse(call[0]).path != "/health"]
+    assert protected_calls
+    assert all(call[1]["x-otdzen-internal-key"] == "test-key" for call in protected_calls)
+    assert all(call[1]["x-otdzen-operator-email"] == "operator@example.test" for call in protected_calls)
+    assert all(call[1]["x-otdzen-operator-role"] == "admin" for call in protected_calls)
+
+
+def test_operator_smoke_fails_on_non_200_response() -> None:
+    transport = FakeTransport(
+        {
+            "/health": OperatorSmokeHttpResponse(status_code=200, payload={"status": "ok"}),
+            "/api/admin/autopilot-execution-providers": OperatorSmokeHttpResponse(
+                status_code=403,
+                payload={"detail": "Forbidden"},
+            ),
+        }
+    )
+    report = run_operator_smoke(
+        OperatorSmokeConfig(
+            base_url="https://api.example.test",
+            internal_key="wrong-key",
+            operator_email="operator@example.test",
+        ),
+        transport=transport,
+    )
+
+    assert report.status == "failed"
+    assert report.passed is False
+    assert any("execution_provider_registry" in failure for failure in report.failures)
+
+
+def test_operator_smoke_fails_on_unsafe_side_effect_flags() -> None:
+    transport = FakeTransport(
+        {
+            "/health": OperatorSmokeHttpResponse(status_code=200, payload={"status": "ok"}),
+            "/api/admin/autopilot-execution-providers": OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={"live_outbound_enabled": True},
+            ),
+        }
+    )
+    report = run_operator_smoke(
+        OperatorSmokeConfig(
+            base_url="https://api.example.test",
+            internal_key="test-key",
+            operator_email="operator@example.test",
+        ),
+        transport=transport,
+    )
+
+    assert report.status == "failed"
+    unsafe_endpoint = next(endpoint for endpoint in report.endpoints if endpoint.name == "execution_provider_registry")
+    assert unsafe_endpoint.unsafe_flags == ["$.live_outbound_enabled"]

@@ -424,6 +424,19 @@ authorization, missing target-envelope approval, blocked launch eligibility, and
 unknown provider validation. The evaluator remains no-op only and does not call
 external providers or create outbound records.
 
+The post-deploy operator smoke harness in
+`services/evaluation/operator_smoke.py` probes the live API with read-only GET
+requests. Set `OTDZEN_OPERATOR_SMOKE_BASE_URL`, `OTDZEN_API_INTERNAL_KEY`, and
+`OTDZEN_OPERATOR_SMOKE_EMAIL` or `OTDZEN_OPERATOR_EMAIL` to run protected
+operator probes. Optional `OTDZEN_OPERATOR_SMOKE_ACTIVATION_ID`,
+`OTDZEN_OPERATOR_SMOKE_OUTREACH_RUN_ID`, and
+`OTDZEN_OPERATOR_SMOKE_SNAPSHOT_ID` add contextual runbook/snapshot/drift
+checks. Missing base URL or operator credentials produces a structured skipped
+report instead of attempting protected calls. The harness never posts, approves
+providers, contacts dealers, creates channel records, or launches delivery, and
+it fails if a read-only response reports live provider or outbound side-effect
+flags as enabled.
+
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent, prepare a plan, prepare a policy-checked
@@ -563,6 +576,15 @@ Autopilot API-chain no-op simulation evaluation:
 
 ```bash
 .\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation
+```
+
+Operator-authenticated post-deploy smoke harness:
+
+```bash
+$env:OTDZEN_OPERATOR_SMOKE_BASE_URL = "https://api.otdzen.app"
+$env:OTDZEN_API_INTERNAL_KEY = "<internal-key>"
+$env:OTDZEN_OPERATOR_SMOKE_EMAIL = "operator@example.com"
+.\.venv\Scripts\python.exe -m services.evaluation.operator_smoke
 ```
 
 ## Product analytics event ledger

@@ -2786,3 +2786,83 @@ Safety confirmations:
   email delivery events, webforms, voice calls, masked-number bindings,
   contact-discovery attempts, provider calls, or outbound records.
 - Drift check does not approve providers or enable live dealer contact.
+
+Shipping/production evidence:
+
+- Branch commit: `920f1255dbd6a8013028ef1637cc18e525500062`
+- PR: `https://github.com/tinatsntx/otdzen/pull/43`
+- Merged main commit: `c9fabc2b9399d99b67f15b7a0391219c47d0bb72`
+- PR CI run `26690005184` passed.
+- Main CI run `26690082250` passed.
+- Render deploys for `c9fabc2b9399d99b67f15b7a0391219c47d0bb72` are live:
+  - API `dep-d8dhnoh9rddc739d2sgg`
+  - web `dep-d8dhnoh9rddc739d2uh0`
+  - worker `dep-d8dhnoh9rddc739d2tlg`
+- Production probes passed:
+  - `https://api.otdzen.app/health` -> `200 {"status":"ok"}`
+  - `https://otdzen.app/` -> `200`
+  - `https://otdzen.app/audit` -> `200`
+  - unauthenticated `GET /api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check` -> `403`
+
+## ChatGPT Pro instruction 44
+
+Goal: implement Operator Authenticated Smoke Harness v1 for post-deploy
+read-only checks of protected Autopilot/admin endpoints.
+
+Scope:
+
+- Add a CLI that reads base URL plus internal/operator credentials from
+  environment or arguments.
+- Probe health plus read-only admin endpoints: provider registry, approval
+  packets, approval validations, pre-live runbook, snapshot list, and drift
+  check when contextual IDs are supplied.
+- Missing credentials must skip safely with a structured report.
+- With credentials, return a structured pass/fail report.
+- Keep the harness read-only: no mutations, provider approvals, outbound
+  records, provider calls, dealer contact, or launch.
+
+## Codex implementation notes 44
+
+- Added `services/evaluation/operator_smoke.py`.
+- Added an injectable-transport design so tests do not make network calls.
+- Added strict Pydantic report schemas for smoke report and endpoint results.
+- Added credential/header handling for `x-otdzen-internal-key` and operator
+  email/name/role headers.
+- Added GET-only probes for health, execution-provider registry, approval
+  packets, approval checklist validations, pre-live runbook, snapshot list, and
+  contextual drift check.
+- Added safe skip behavior when base URL or protected operator credentials are
+  unavailable.
+- Added response safety scanning for live-provider/outbound side-effect flags.
+- Updated README and vertical-slice dev notes with usage and non-goals.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall services\evaluation\operator_smoke.py test_operator_smoke.py` -> passed
+- `.\.venv\Scripts\python.exe -m pytest -q test_operator_smoke.py` -> `5 passed`
+- `.\.venv\Scripts\python.exe -m services.evaluation.operator_smoke --compact` -> skipped safely with no base URL and no protected calls
+- `.\.venv\Scripts\python.exe -m services.evaluation.operator_smoke --base-url https://api.otdzen.app --compact` -> health `200`, protected probes skipped safely without credentials
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `435 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> `1 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+- Operator smoke safety scans -> passed; no mutation verbs, outbound launch
+  paths, or true live-provider/outbound side-effect flags were found in the
+  harness.
+
+Safety confirmations:
+
+- Operator smoke probes are GET-only.
+- Missing base URL or operator credentials skip safely with structured output.
+- The harness does not create snapshots, approval evidence, approvals,
+  conversations, messages, channel records, dealer contact, provider calls,
+  outbound records, or launch delivery.
+- The harness fails if protected read-only responses report live provider or
+  outbound side-effect flags as enabled.
