@@ -1001,10 +1001,28 @@ Secrets are target-specific:
 
 Missing base URL or operator credentials produces the same structured skipped
 report as the local CLI unless `fail_on_skip=true`. Configured runs upload
-`operator-smoke-report.json` and fail on non-200 protected responses or unsafe
-live-provider/outbound side-effect flags. The workflow is still GET-only and
-does not mutate evidence, snapshots, approvals, messages, channel records, or
-provider state.
+`operator-smoke-secret-check.json` and `operator-smoke-report.json`; the secret
+check is redacted and reports only required secret names plus present/missing
+booleans. It never prints secret values. Configured runs fail on non-200
+protected responses or unsafe live-provider/outbound side-effect flags. The
+workflow is still GET-only and does not mutate evidence, snapshots, approvals,
+messages, channel records, or provider state.
+
+Set production smoke secrets with:
+
+```powershell
+gh secret set OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL --body "https://api.otdzen.app"
+gh secret set OTDZEN_OPERATOR_SMOKE_PRODUCTION_INTERNAL_KEY --body "<internal-key>"
+gh secret set OTDZEN_OPERATOR_SMOKE_PRODUCTION_EMAIL --body "operator@example.com"
+```
+
+Set staging smoke secrets with:
+
+```powershell
+gh secret set OTDZEN_OPERATOR_SMOKE_STAGING_BASE_URL --body "https://api-staging.example.com"
+gh secret set OTDZEN_OPERATOR_SMOKE_STAGING_INTERNAL_KEY --body "<staging-internal-key>"
+gh secret set OTDZEN_OPERATOR_SMOKE_STAGING_EMAIL --body "operator@example.com"
+```
 
 ### Manual pre-live release gate
 
@@ -1028,10 +1046,12 @@ dependencies, then records pass/fail results for:
 ref, target, check counts, per-check commands/statuses/log paths, operator-smoke
 status, blockers, warnings, artifact fields, and safety confirmations. Operator
 smoke uses the same production/staging secrets as the standalone smoke workflow.
-Production release gates always treat skipped authenticated smoke as a blocker,
-so missing production smoke base URL or credentials cannot produce a passing
-production readiness artifact. Staging gates can still produce a skipped smoke
-summary when `fail_on_skip=false`.
+The artifact also includes `operator-smoke-secret-check.json`, which identifies
+missing smoke secret names without printing secret values. Production release
+gates always treat skipped authenticated smoke as a blocker, so missing
+production smoke base URL or credentials cannot produce a passing production
+readiness artifact. Staging gates can still produce a skipped smoke summary
+when `fail_on_skip=false`.
 
 The release gate is evidence-only. It does not approve providers, write approval
 evidence, create release-candidate snapshots, create messages, create outbound

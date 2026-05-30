@@ -202,11 +202,15 @@ def test_operator_smoke_workflow_is_manual_read_only_and_secret_backed() -> None
     assert "pull_request:" not in workflow
     assert "\npush:" not in workflow
     assert "permissions:\n  contents: read" in workflow
+    assert "python tools/operator_smoke_secret_check.py" in workflow
+    assert "--output operator-smoke-secret-check.json" in workflow
     assert "python -m services.evaluation.operator_smoke" in workflow
     assert "--fail-on-skip" in workflow
     assert "set -euo pipefail" in workflow
     assert "tee operator-smoke-report.json" in workflow
+    assert "Operator smoke secret presence" in workflow
     assert "actions/upload-artifact@v4" in workflow
+    assert "operator-smoke-secret-check.json" in workflow
     assert "|| secrets." not in workflow
     assert "if: ${{ inputs.target == 'production' }}" in workflow
     assert "if: ${{ inputs.target == 'staging' }}" in workflow

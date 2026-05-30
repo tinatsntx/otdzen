@@ -3113,3 +3113,81 @@ Safety confirmations:
 - No provider approvals, approval evidence writes, snapshots, messages,
   conversations, outbound channel records, dealer contact, provider calls,
   email/SMS/webform/voice sends, billing, or launch delivery were added.
+
+## ChatGPT Pro instruction 48
+
+Goal: implement Production Smoke Secret Bootstrap + Validation v1.
+
+Scope:
+
+- Add a redacted smoke-secret presence checker.
+- Wire the checker into the manual operator smoke and pre-live release-gate
+  workflows.
+- Add GitHub Actions summaries and uploaded artifacts that identify missing
+  secret names without printing values.
+- Document required production/staging `gh secret set` commands.
+- Keep the strict production gate fail-closed behavior.
+- Do not change runtime/product behavior.
+
+Implementation plan:
+
+- Add `tools/operator_smoke_secret_check.py`.
+- Add focused tests for missing/present secret reports and redaction.
+- Update workflow tests to pin checker usage, artifacts, and summaries.
+- Update README and vertical-slice notes with setup commands and redaction
+  behavior.
+
+## Codex implementation notes 48
+
+- Created branch `codex/autonomous-chatgpt-loop-smoke-secret-bootstrap`.
+- Added `tools/operator_smoke_secret_check.py`, a deterministic redacted
+  presence checker for production and staging operator-smoke secrets.
+- Wired the checker into `.github/workflows/operator-smoke.yml` and
+  `.github/workflows/pre-live-release-gate.yml` before any smoke execution.
+- Added summary output and uploaded artifacts for
+  `operator-smoke-secret-check.json` without printing secret values.
+- Documented required production/staging `gh secret set` commands in
+  `README.md` and `docs/vertical-slice-dev-notes.md`.
+- Added focused tests for redaction, missing-secret names, workflow summaries,
+  and workflow artifact inclusion.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall tools\operator_smoke_secret_check.py test_operator_smoke_secret_check.py test_operator_smoke.py test_pre_live_release_gate.py`
+  -> passed
+- `.\.venv\Scripts\python.exe -m pytest -q test_operator_smoke_secret_check.py test_operator_smoke.py test_pre_live_release_gate.py`
+  -> `13 passed`
+- Missing production-secret check -> passed=false with only secret names and
+  redacted setup commands
+- Present staging-secret check -> passed=true; actual URL/key/email values were
+  not printed
+- Workflow safety scans for automatic triggers, approval writes, no-op
+  execution calls, secret fallback expressions, sample secrets, and outbound
+  mutation wording -> no matches
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests\fixtures\quotes\golden_quotes.json`
+  -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests\fixtures\closing\golden_closing_audits.json`
+  -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests\fixtures\autopilot\noop_simulations.json`
+  -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation`
+  -> passed, 5/5 scenarios with zero external provider calls and zero outbound records
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `443 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> `1 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+
+Safety confirmations:
+
+- The checker reports only secret names, booleans, and placeholder setup
+  commands.
+- The workflows remain manual-only and evidence-only.
+- Production pre-live gates still fail closed if authenticated smoke cannot run.
+- No production email, SMS, webform, voice, provider call, approval write,
+  billing, signing, deposit, credit application, title commitment, trade
+  transfer, or launch delivery behavior was added.
+- The Codex Chrome extension bridge continued to time out in this thread after
+  a fresh-window retry, while Chrome/extension/native-host checks all passed.
