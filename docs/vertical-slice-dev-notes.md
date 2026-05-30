@@ -1028,7 +1028,10 @@ dependencies, then records pass/fail results for:
 ref, target, check counts, per-check commands/statuses/log paths, operator-smoke
 status, blockers, warnings, artifact fields, and safety confirmations. Operator
 smoke uses the same production/staging secrets as the standalone smoke workflow.
-Missing smoke secrets produce a skipped smoke summary unless `fail_on_skip=true`.
+Production release gates always treat skipped authenticated smoke as a blocker,
+so missing production smoke base URL or credentials cannot produce a passing
+production readiness artifact. Staging gates can still produce a skipped smoke
+summary when `fail_on_skip=false`.
 
 The release gate is evidence-only. It does not approve providers, write approval
 evidence, create release-candidate snapshots, create messages, create outbound

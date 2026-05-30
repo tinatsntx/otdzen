@@ -12,9 +12,9 @@ on:
           - production
           - staging
       fail_on_skip:
-        description: Fail when operator smoke skips because required secrets are missing.
+        description: Fail when operator smoke skips because required secrets are missing. Production always enforces this.
         required: false
-        default: false
+        default: true
         type: boolean
       activation_id:
         description: Optional Autopilot activation id for contextual operator smoke probes.
@@ -141,7 +141,11 @@ jobs:
           }
 
           smoke_args=(--compact)
-          if [[ "${{ inputs.fail_on_skip }}" == "true" ]]; then
+          smoke_fail_on_skip="${{ inputs.fail_on_skip }}"
+          if [[ "${{ inputs.target }}" == "production" ]]; then
+            smoke_fail_on_skip="true"
+          fi
+          if [[ "${smoke_fail_on_skip}" == "true" ]]; then
             smoke_args+=(--fail-on-skip)
           fi
 

@@ -3035,3 +3035,81 @@ Safety confirmations:
   create conversations or messages, create outbound channel records, contact
   dealers, call providers, send email, submit webforms, send SMS, place calls,
   start contact discovery, bill, or launch delivery.
+
+## ChatGPT Pro instruction 47
+
+Goal: implement Strict Production Pre-Live Smoke Gate v1.
+
+Scope:
+
+- Production release gates must fail if authenticated operator smoke secrets are
+  missing and protected probes are skipped.
+- Staging/dev release gates may still allow skipped smoke when explicitly
+  requested.
+- Keep the workflow manual-only, evidence-only, and GET-only for smoke probes.
+- Do not change runtime/product behavior.
+
+Implementation plan:
+
+- Make the pre-live release workflow default `fail_on_skip=true`.
+- Force `--fail-on-skip` for `target=production` even if the input is
+  overridden.
+- Make the report builder treat production smoke skip as a blocker.
+- Preserve staging skip warning behavior.
+- Update focused tests and docs.
+
+## Codex implementation notes 47
+
+- Created branch `codex/autonomous-chatgpt-loop-strict-production-smoke-gate`.
+- Updated `.github/workflows/pre-live-release-gate.yml` so `fail_on_skip`
+  defaults to `true`.
+- Added an effective `smoke_fail_on_skip` guard that always forces
+  `--fail-on-skip` when `target=production`.
+- Updated `tools/pre_live_release_gate.py` so a production operator-smoke skip
+  becomes a blocker even if a report is assembled independently of the workflow
+  shell exit code.
+- Preserved staging skip behavior as a `passed_with_skips` warning when
+  `fail_on_skip=false`.
+- Expanded focused tests for production-skip failure, staging-skip allowance,
+  workflow defaults, and production enforcement.
+- Updated README and vertical-slice notes with the strict production smoke gate
+  behavior.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall tools\pre_live_release_gate.py test_pre_live_release_gate.py`
+  -> passed
+- `.\.venv\Scripts\python.exe -m pytest -q test_pre_live_release_gate.py test_operator_smoke.py`
+  -> `11 passed`
+- Workflow safety scan for `pull_request:`, `push:`, `approval-evidence`,
+  `noop-execution/run`, and secret fallback expressions -> no matches
+- Workflow enforcement scan confirmed `workflow_dispatch`, `default: true`,
+  `contents: read`, `smoke_fail_on_skip`, `--fail-on-skip`, and GET-only smoke
+  invocation
+- Mutation/outbound wording safety scan of the workflow, report builder, and
+  focused tests -> no matches
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests\fixtures\quotes\golden_quotes.json`
+  -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests\fixtures\closing\golden_closing_audits.json`
+  -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests\fixtures\autopilot\noop_simulations.json`
+  -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation`
+  -> passed, 5/5 scenarios with zero external provider calls and zero outbound records
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `441 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> `1 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+
+Safety confirmations:
+
+- The strict production gate is still manual-only and evidence-only.
+- Smoke probes remain GET-only.
+- Production cannot pass with skipped authenticated smoke probes.
+- Staging can still produce a structured skip when explicitly requested.
+- No provider approvals, approval evidence writes, snapshots, messages,
+  conversations, outbound channel records, dealer contact, provider calls,
+  email/SMS/webform/voice sends, billing, or launch delivery were added.
