@@ -50,6 +50,7 @@ from packages.db.models import (
     AutopilotNoopExecutionItem,
     AutopilotNoopExecutionReport,
     AutopilotOutreachRun,
+    AutopilotPreLiveReleaseCandidateSnapshot,
     AutopilotPreflightReport,
     AutopilotTargetEnvelope,
     AutopilotTargetEnvelopeSet,
@@ -121,6 +122,8 @@ from packages.schemas.core import (
     AutopilotOutreachRunOut,
     AutopilotOutreachRunStageOut,
     AutopilotPreLiveRunbookOut,
+    AutopilotPreLiveReleaseCandidateSnapshotListOut,
+    AutopilotPreLiveReleaseCandidateSnapshotOut,
     AutopilotPreflightReportOut,
     AutopilotPreflightRunOut,
     AutopilotReadinessOut,
@@ -366,6 +369,11 @@ from services.orchestrator.autopilot_noop_execution import (
     run_autopilot_noop_execution,
 )
 from services.orchestrator.autopilot_pre_live_runbook import build_autopilot_pre_live_runbook
+from services.orchestrator.autopilot_pre_live_snapshot import (
+    create_pre_live_release_candidate_snapshot,
+    list_pre_live_release_candidate_snapshots,
+    serialize_pre_live_release_candidate_snapshot,
+)
 from services.orchestrator.execution_provider import (
     EXECUTION_PROVIDER_CONTRACT_VERSION,
     ExecutionProviderRequest,
@@ -14235,6 +14243,96 @@ async def get_admin_autopilot_pre_live_runbook(
         outreach_run_id=outreach_run_id,
     )
     return AutopilotPreLiveRunbookOut.model_validate(payload)
+
+
+@app.get(
+    "/api/admin/autopilot-pre-live-release-candidate-snapshots",
+    response_model=AutopilotPreLiveReleaseCandidateSnapshotListOut,
+)
+async def list_admin_autopilot_pre_live_release_candidate_snapshots(
+    request: Request,
+    activation_id: int | None = Query(default=None, ge=1),
+    outreach_run_id: int | None = Query(default=None, ge=1),
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotPreLiveReleaseCandidateSnapshotListOut:
+    require_operator(request)
+    snapshots = await list_pre_live_release_candidate_snapshots(
+        db,
+        activation_id=activation_id,
+        outreach_run_id=outreach_run_id,
+    )
+    return AutopilotPreLiveReleaseCandidateSnapshotListOut.model_validate(
+        {
+            "snapshots": snapshots,
+            "read_only": True,
+            "non_executing": True,
+            "live_outbound_enabled": False,
+            "external_provider_called": False,
+            "outbound_record_created": False,
+        }
+    )
+
+
+@app.post(
+    "/api/admin/autopilot-pre-live-release-candidate-snapshots",
+    response_model=AutopilotPreLiveReleaseCandidateSnapshotOut,
+)
+async def create_admin_autopilot_pre_live_release_candidate_snapshot(
+    request: Request,
+    activation_id: int | None = Query(default=None, ge=1),
+    outreach_run_id: int | None = Query(default=None, ge=1),
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotPreLiveReleaseCandidateSnapshotOut:
+    operator_email, _operator_name, _operator_role = require_operator(request)
+    operator_user_id = await operator_user_id_for_email(db, operator_email)
+    async with db.begin_nested():
+        payload = await create_pre_live_release_candidate_snapshot(
+            db,
+            activation_id=activation_id,
+            outreach_run_id=outreach_run_id,
+            operator_user_id=operator_user_id,
+        )
+        await record_request_audit_event(
+            db,
+            request,
+            event_type="autopilot.pre_live_release_candidate_snapshot_created",
+            entity_type="autopilot_pre_live_release_candidate_snapshot",
+            entity_id=str(payload["id"]),
+            payload={
+                "snapshot_key": payload["snapshot_key"],
+                "fingerprint": payload["fingerprint"],
+                "status": payload["status"],
+                "ready_for_go_review": payload["ready_for_go_review"],
+                "activation_request_id": payload["activation_request_id"],
+                "outreach_run_id": payload["outreach_run_id"],
+                "vehicle_request_id": payload["vehicle_request_id"],
+                "read_only": True,
+                "immutable": True,
+                "live_outbound_enabled": False,
+                "external_provider_called": False,
+                "outbound_record_created": False,
+            },
+        )
+    await db.commit()
+    return AutopilotPreLiveReleaseCandidateSnapshotOut.model_validate(payload)
+
+
+@app.get(
+    "/api/admin/autopilot-pre-live-release-candidate-snapshots/{snapshot_id}",
+    response_model=AutopilotPreLiveReleaseCandidateSnapshotOut,
+)
+async def get_admin_autopilot_pre_live_release_candidate_snapshot(
+    snapshot_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotPreLiveReleaseCandidateSnapshotOut:
+    require_operator(request)
+    snapshot = await db.get(AutopilotPreLiveReleaseCandidateSnapshot, snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Pre-live release candidate snapshot not found")
+    return AutopilotPreLiveReleaseCandidateSnapshotOut.model_validate(
+        serialize_pre_live_release_candidate_snapshot(snapshot)
+    )
 
 
 @app.get(

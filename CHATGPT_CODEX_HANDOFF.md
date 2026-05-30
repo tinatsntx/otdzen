@@ -2455,3 +2455,259 @@ Safety confirmations:
   records.
 - Live providers remain blocked; `noop` remains the only registered execution
   provider.
+
+Shipping/production evidence:
+
+- Branch commit: `e5c20331f81b029167f02502e8662718d91f1dc8`
+- PR: `https://github.com/tinatsntx/otdzen/pull/41`
+- Merged main commit: `edb4760e8151923ba35dc6553383c6dc4cb4fa19`
+- PR CI run `26654659013` passed.
+- Main CI run `26654831018` passed.
+- Render deploys for `edb4760e8151923ba35dc6553383c6dc4cb4fa19` are live:
+  - worker `dep-d8ctklkm0tmc73f79030`
+  - API `dep-d8ctklkm0tmc73f7913g`
+  - web `dep-d8ctklkm0tmc73f7928g`
+- Production probes passed:
+  - `https://api.otdzen.app/health` -> `200 {"status":"ok"}`
+  - `https://otdzen.app/` -> `200`
+  - `https://otdzen.app/audit` -> `200`
+  - unauthenticated `https://api.otdzen.app/api/admin/autopilot-pre-live-runbook`
+    -> `403 Forbidden`
+
+## ChatGPT Pro handoff pending 41
+
+Codex needs to send this report to the existing ChatGPT Pro project chat and
+request the next single step:
+
+```text
+Codex implementation report:
+
+Completed step:
+Implemented, shipped, and production-verified Autopilot Pre-Live Go/No-Go Runbook v1.
+
+Files changed:
+- CHATGPT_CODEX_HANDOFF.md
+- README.md
+- docs/vertical-slice-dev-notes.md
+- packages/schemas/core.py
+- services/api/main.py
+- services/orchestrator/autopilot_pre_live_runbook.py
+- apps/web/src/app/api/[...path]/route.ts
+- apps/web/src/components/OperatorAutopilotQueue.tsx
+- apps/web/src/lib/types.ts
+- test_autopilot_execution_provider.py
+
+What changed:
+- Added a read-only runbook compiler in services/orchestrator/autopilot_pre_live_runbook.py.
+- Added operator-only GET /api/admin/autopilot-pre-live-runbook with optional activation_id and outreach_run_id query params.
+- The runbook compiles existing durable state into sections for noop-only execution provider registry, blocked live-provider approval packets, provider approval evidence and checklist scoring, CI/evaluation gate declarations, launch eligibility, final readiness, buyer approval gates, and no-outbound proof.
+- Added strict Pydantic and TypeScript schemas.
+- Added Next.js proxy allowlist for the GET-only endpoint.
+- Added the operator-console Pre-live runbook panel with blockers, warnings, checklist sections, safety metrics, and recommended next action.
+- Updated README and vertical-slice notes.
+- Added focused regression tests for operator-only access, fully green go-review state after no-op rehearsal, missing no-op rehearsal blocker, and no outbound side effects.
+
+User-facing behavior now:
+Operators can load a single pre-live go/no-go checklist from the Autopilot admin console. It clearly shows readiness, provider, evidence, launch eligibility, buyer approval, and no-outbound blockers without implying that anything was sent, approved, enabled, or delivered.
+
+Verification performed locally:
+- .\.venv\Scripts\python.exe -m compileall services\orchestrator\autopilot_pre_live_runbook.py services\api\main.py packages\schemas\core.py test_autopilot_execution_provider.py -> passed
+- pnpm --dir apps/web exec tsc --noEmit --pretty false -> passed
+- .\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_provider.py -q -> 30 passed
+- .\.venv\Scripts\python.exe -m alembic upgrade head -> passed
+- .\.venv\Scripts\python.exe seed_db.py -> passed
+- .\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json -> passed, 10/10 fixtures
+- .\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json -> passed, 15/15 fixtures
+- .\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json -> passed, 8/8 fixtures
+- .\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation -> passed, 5/5 scenarios
+- .\.venv\Scripts\python.exe -m pytest -q -> 426 passed
+- .\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py -> 1 passed
+- pnpm --dir apps/web lint -> passed
+- pnpm --dir apps/web build -> passed
+- git diff --check -> passed with LF-to-CRLF warnings only
+- Runbook safety scan -> passed, no unsafe true provider/live/outbound flags in changed runbook files.
+
+CI / shipping:
+- PR #41: https://github.com/tinatsntx/otdzen/pull/41
+- Branch commit: e5c20331f81b029167f02502e8662718d91f1dc8
+- Merged main commit: edb4760e8151923ba35dc6553383c6dc4cb4fa19
+- PR CI run 26654659013 passed.
+- Main CI run 26654831018 passed.
+- Render deploys for edb4760e8151923ba35dc6553383c6dc4cb4fa19 are live:
+  - worker dep-d8ctklkm0tmc73f79030
+  - API dep-d8ctklkm0tmc73f7913g
+  - web dep-d8ctklkm0tmc73f7928g
+- Production probes passed:
+  - https://api.otdzen.app/health -> 200 {"status":"ok"}
+  - https://otdzen.app/ -> 200
+  - https://otdzen.app/audit -> 200
+  - unauthenticated https://api.otdzen.app/api/admin/autopilot-pre-live-runbook -> 403 Forbidden
+
+Bugs fixed during implementation:
+- Fixed a small CI-gate label variable bug caught by focused runbook tests.
+
+Assumptions made:
+- Missing live-provider evidence should be a warning, not a go/no-go blocker, while live providers remain blocked and no live delivery path exists.
+- A completed no-op rehearsal with zero side effects should be required for go/no-go readiness.
+- The runbook should not write audit/product events because the requested endpoint is explicitly read-only and non-executing.
+
+Known issues:
+- Only unrelated untracked local paths remain: .codex-local/, .playwright-mcp/, AGENTS.md, output/.
+- Operator-authenticated production UI was not browser-probed because no operator credentials were pasted into tools.
+
+Blockers:
+- None for the shipped runbook.
+
+Safety confirmations:
+- The runbook is GET-only and operator-only.
+- It compiles existing records only and does not write audit events, approve providers, call providers, contact dealers, or create outbound channel records.
+- noop remains the only registered execution provider.
+- sendgrid, private_email, webform, twilio_sms, and voice remain blocked.
+- No live email, SMS, voice, webform, payment, deposit, checkout, provider call, dealer contact, used-car workflow, loan marketplace, dealer CRM, or human-negotiator path was enabled.
+
+Recommended next focus:
+Final launch-readiness review or the next small hardening gate, but ChatGPT Pro should decide.
+
+Please review and give Codex the next single implementation step using exactly: Goal; Files; Requirements; Acceptance; Verification; Report.
+```
+
+## Coordination blocker 41
+
+After PR #41 shipped, Codex retried Chrome coordination against the existing
+project chat URL. Chrome is installed and running, the Codex Chrome Extension
+is installed/enabled in the selected `Default` profile, and the native host
+manifest is correct. A fresh Chrome window was opened for that profile.
+
+This Codex thread still cannot control Chrome because the current browser
+runtime lacks the privileged native pipe required by the Chrome plugin. The
+in-app browser fallback reaches the ChatGPT login screen rather than the
+signed-in project chat, and Windows Computer Use reports `Computer Use native
+pipe path is unavailable`.
+
+Resumed coordination retry on 2026-05-30:
+
+- Current repo state confirmed:
+  - `main...origin/main`
+  - `HEAD` = `edb4760e8151923ba35dc6553383c6dc4cb4fa19`
+  - local handoff note modified
+  - unrelated untracked `.codex-local/`, `.playwright-mcp/`, `AGENTS.md`, and
+    `output/` left untouched
+- Chrome side rechecked:
+  - Chrome running
+  - Codex Chrome Extension installed/enabled in selected `Default` profile
+  - native host manifest correct
+  - fresh Chrome window opened
+- Codex runtime side still lacks `nodeRepl.nativePipe`, and Chrome browser
+  runtime setup timed out with `browser-runtime-setup-timeout`.
+
+Second resumed coordination retry on 2026-05-30:
+
+- Reconfirmed `main...origin/main` at
+  `edb4760e8151923ba35dc6553383c6dc4cb4fa19`.
+- Re-read the attached autonomous workflow files from `Downloads`; they require
+  exhausting the Chrome access acceleration protocol before using the manual
+  handoff packet.
+- Reset the JavaScript runtime and rechecked metadata:
+  - `nodeRepl.nativePipe` remained absent.
+  - request metadata still points at thread/session
+    `019e6f0f-c767-7401-a840-3d36d3c59aaf`.
+- Retried the bundled Chrome browser client after reset:
+  - setup failed with `browser-runtime-setup-timeout`.
+  - `hasNativePipe` stayed `false`.
+- Checked the visible fallback browser:
+  - it showed isolated `about:blank`/error tabs.
+  - opening the target ChatGPT project URL redirected to ChatGPT login, so it
+    is not the signed-in project-chat profile.
+
+Next safe action when coordination is restored:
+
+1. Paste the pending report above into the existing ChatGPT Pro project chat.
+2. Ask for the next single implementation step.
+3. Continue the autonomous implementation loop from `main` at
+   `edb4760e8151923ba35dc6553383c6dc4cb4fa19`.
+
+## Coordination recovered 42
+
+The signed-in ChatGPT project chat was reached through the available browser
+automation surface at:
+
+`https://chatgpt.com/g/g-p-69b6f6f762b08191bf0887d72fb1d9a5-otdzen/c/6a18546d-c27c-8325-949c-2cd70295adee`
+
+Codex posted the shipped Pre-Live Go/No-Go Runbook v1 report and ChatGPT Pro
+returned the next step: implement Autopilot Pre-Live Release Candidate Snapshot
+v1.
+
+Latest explicit Chrome retry on 2026-05-30:
+
+- Chrome was running.
+- Codex Chrome Extension was installed/enabled in the selected `Default`
+  profile.
+- Native host manifest was correct.
+- A fresh Chrome window was opened.
+- This Codex thread still timed out during the Chrome browser-client handshake,
+  so implementation continued from the already-captured project-chat
+  instruction.
+
+## ChatGPT Pro instruction 42
+
+Goal: implement Autopilot Pre-Live Release Candidate Snapshot v1.
+
+Scope:
+
+- Add an operator-only immutable snapshot of the current no-live-outreach
+  readiness state before any future provider work.
+- Capture runbook verdict, provider registry, approval evidence score,
+  CI/evaluation gate summary, final readiness, no-op rehearsal,
+  no-outbound proof, launch eligibility, timestamps, and an immutable
+  fingerprint.
+- Add backend model, migration, schemas, endpoints, operator UI, docs, and
+  focused tests.
+- Keep the feature non-executing: no provider approval, no provider calls, no
+  outbound records, no dealer contact, and no launch.
+
+## Codex implementation notes 42
+
+- Created branch `codex/autonomous-chatgpt-loop-pre-live-rc-snapshot`.
+- Added `AutopilotPreLiveReleaseCandidateSnapshot` and Alembic migration
+  `e7c4d2a9b8f1_add_autopilot_pre_live_release_candidate_snapshots.py`.
+- Added `services/orchestrator/autopilot_pre_live_snapshot.py` to build a
+  deterministic release-candidate snapshot from the existing pre-live runbook.
+- Added strict Pydantic and TypeScript snapshot schemas.
+- Added operator-only endpoints:
+  - `GET /api/admin/autopilot-pre-live-release-candidate-snapshots`
+  - `POST /api/admin/autopilot-pre-live-release-candidate-snapshots`
+  - `GET /api/admin/autopilot-pre-live-release-candidate-snapshots/{id}`
+- Added Next.js proxy allowlist entries for the new operator-only endpoints.
+- Added an operator-console Pre-live release candidate snapshot panel and CTA.
+- Added focused tests for operator-only access, immutable/read-only response
+  shape, blocked versus go-review-ready snapshots, audit event creation, and no
+  outbound side effects.
+- Updated README and vertical-slice dev notes.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall services\orchestrator\autopilot_pre_live_snapshot.py services\api\main.py packages\db\models.py packages\schemas\core.py test_autopilot_execution_provider.py` -> passed
+- `pnpm --dir apps/web exec tsc --noEmit --pretty false` -> passed
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_provider.py -q` -> `32 passed`
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `428 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> `1 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+- Pre-live snapshot safety scan -> passed for the new snapshot service; no live-provider enablement, provider calls, outbound records, or channel-record creation paths were found.
+
+Safety confirmations:
+
+- Snapshot endpoints are operator-only.
+- Snapshots are immutable/read-only after creation; no update/delete route was added.
+- Snapshot creation writes only the snapshot row and a privacy-safe audit event.
+- No provider is approved or enabled by snapshot creation.
+- No live email, SMS, voice, webform, payment, deposit, checkout, provider
+  call, dealer contact, used-car workflow, loan marketplace, dealer CRM, or
+  human-negotiator path was enabled.

@@ -23,6 +23,8 @@ import type {
   AutopilotOutreachRunLifecycleRecord,
   AutopilotOutreachRunRecord,
   AutopilotOutreachRunStageRecord,
+  AutopilotPreLiveReleaseCandidateSnapshotListRecord,
+  AutopilotPreLiveReleaseCandidateSnapshotRecord,
   AutopilotPreLiveRunbookRecord,
   AutopilotPreflightReportRecord,
   AutopilotPreflightRunRecord,
@@ -56,6 +58,7 @@ type BusyState =
   | "providerValidation"
   | "finalReadiness"
   | "preLiveRunbook"
+  | "preLiveSnapshot"
   | "noopExecution"
   | "targetSet"
   | "targetReview"
@@ -106,6 +109,9 @@ export default function OperatorAutopilotQueue({
   });
   const [finalOutreachReadiness, setFinalOutreachReadiness] = useState<AutopilotFinalOutreachReadinessRecord | null>(null);
   const [preLiveRunbook, setPreLiveRunbook] = useState<AutopilotPreLiveRunbookRecord | null>(null);
+  const [preLiveSnapshots, setPreLiveSnapshots] = useState<AutopilotPreLiveReleaseCandidateSnapshotRecord[]>([]);
+  const [selectedPreLiveSnapshot, setSelectedPreLiveSnapshot] =
+    useState<AutopilotPreLiveReleaseCandidateSnapshotRecord | null>(null);
   const [noopExecutionReport, setNoopExecutionReport] = useState<AutopilotNoopExecutionReportRecord | null>(null);
   const [dealerTargetSet, setDealerTargetSet] = useState<AutopilotDealerTargetSetRecord | null>(null);
   const [targetEnvelopeSet, setTargetEnvelopeSet] = useState<AutopilotTargetEnvelopeSetRecord | null>(null);
@@ -144,6 +150,12 @@ export default function OperatorAutopilotQueue({
     finalOutreachReadiness?.ready === true &&
     finalOutreachReadiness.status === "ready_for_future_execution_review";
 
+  function clearPreLiveReviewState() {
+    setPreLiveRunbook(null);
+    setPreLiveSnapshots([]);
+    setSelectedPreLiveSnapshot(null);
+  }
+
   async function refreshQueue(nextStatus = statusFilter) {
     setBusy("refresh");
     setMessage(null);
@@ -156,7 +168,7 @@ export default function OperatorAutopilotQueue({
       setEvidencePack(null);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -174,7 +186,7 @@ export default function OperatorAutopilotQueue({
     setEvidencePack(null);
     setExecutionReadiness(null);
     setFinalOutreachReadiness(null);
-    setPreLiveRunbook(null);
+    clearPreLiveReviewState();
     setNoopExecutionReport(null);
     setDealerTargetSet(null);
     setTargetEnvelopeSet(null);
@@ -201,7 +213,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -234,7 +246,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -260,7 +272,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -286,7 +298,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -312,7 +324,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -443,7 +455,7 @@ export default function OperatorAutopilotQueue({
         )}/validation`,
       );
       setProviderApprovalValidation(refreshed);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setProviderEvidenceForm((current) => ({ ...current, note: "", sourceRef: "" }));
       setMessage("Provider evidence recorded. The provider remains blocked and no outbound action was performed.");
     } catch {
@@ -509,7 +521,7 @@ export default function OperatorAutopilotQueue({
         `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/final-outreach-readiness`,
       );
       setFinalOutreachReadiness(readiness);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setMessage("Final outreach readiness refreshed. No dealer contact or outbound records were created.");
     } catch {
@@ -542,6 +554,36 @@ export default function OperatorAutopilotQueue({
     }
   }
 
+  async function createPreLiveSnapshot() {
+    if (!selectedId && !latestOutreachRun) {
+      setMessage("Select an activation or staged run before creating a release-candidate snapshot.");
+      return;
+    }
+    setBusy("preLiveSnapshot");
+    setMessage(null);
+    try {
+      const query = latestOutreachRun
+        ? `?outreach_run_id=${encodeURIComponent(String(latestOutreachRun.id))}`
+        : selectedId
+          ? `?activation_id=${encodeURIComponent(String(selectedId))}`
+          : "";
+      const snapshot = await fetchJson<AutopilotPreLiveReleaseCandidateSnapshotRecord>(
+        `/api/admin/autopilot-pre-live-release-candidate-snapshots${query}`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+      const list = await fetchJson<AutopilotPreLiveReleaseCandidateSnapshotListRecord>(
+        `/api/admin/autopilot-pre-live-release-candidate-snapshots${query}`,
+      );
+      setSelectedPreLiveSnapshot(snapshot);
+      setPreLiveSnapshots(list.snapshots);
+      setMessage("Pre-live release candidate snapshot created. It is immutable and did not create outbound records.");
+    } catch {
+      setMessage("Pre-live release candidate snapshot could not be created.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function loadNoopExecutionReport() {
     if (!latestOutreachRun) {
       setMessage("Stage an outreach run before loading a no-op rehearsal report.");
@@ -554,7 +596,7 @@ export default function OperatorAutopilotQueue({
         `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/noop-execution`,
       );
       setNoopExecutionReport(report);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setMessage("No-op rehearsal report loaded. It did not contact dealers or create outbound records.");
     } catch {
       setMessage("No no-op rehearsal report is available for this staged run yet.");
@@ -575,7 +617,7 @@ export default function OperatorAutopilotQueue({
         { method: "POST" },
       );
       setNoopExecutionReport(report);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setMessage(
         report.status === "completed"
           ? "No-op execution rehearsal complete. No dealer contacted and no outbound records were created."
@@ -602,7 +644,7 @@ export default function OperatorAutopilotQueue({
       setDealerTargetSet(targetSet);
       setTargetEnvelopeSet(null);
       setFinalOutreachReadiness(null);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setMessage(
         targetSet.status === "ready"
@@ -630,7 +672,7 @@ export default function OperatorAutopilotQueue({
       setDealerTargetSet(targetSet);
       setTargetEnvelopeSet(null);
       setFinalOutreachReadiness(null);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setMessage("Buyer dealer target review requested. No dealer contact or outbound records were created.");
     } catch {
@@ -653,7 +695,7 @@ export default function OperatorAutopilotQueue({
       );
       setTargetEnvelopeSet(envelopeSet);
       setFinalOutreachReadiness(null);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setMessage(
         envelopeSet.status === "prepared"
@@ -680,7 +722,7 @@ export default function OperatorAutopilotQueue({
       );
       setTargetEnvelopeSet(envelopeSet);
       setFinalOutreachReadiness(null);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setMessage("Buyer message-preview review requested. No dealer contact or outbound records were created.");
     } catch {
@@ -715,7 +757,7 @@ export default function OperatorAutopilotQueue({
       }
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
-      setPreLiveRunbook(null);
+      clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
       setTargetEnvelopeSet(null);
@@ -925,6 +967,15 @@ export default function OperatorAutopilotQueue({
           </button>
           <button
             type="button"
+            onClick={createPreLiveSnapshot}
+            disabled={(!selectedId && !latestOutreachRun) || busy === "preLiveSnapshot"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-950 transition hover:border-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "preLiveSnapshot" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+            Create RC snapshot
+          </button>
+          <button
+            type="button"
             onClick={runNoopExecution}
             disabled={!canRunNoopExecution || busy === "noopExecution"}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-lime-300 bg-lime-50 px-4 py-3 text-sm font-semibold text-lime-950 transition hover:border-lime-500 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1008,6 +1059,7 @@ export default function OperatorAutopilotQueue({
               onValidate={validateExecutionProvider}
             />
             <PreLiveRunbookPanel runbook={preLiveRunbook} />
+            <PreLiveSnapshotPanel snapshots={preLiveSnapshots} selectedSnapshot={selectedPreLiveSnapshot} />
             <ExecutionReadinessPanel readiness={executionReadiness} />
             <FinalOutreachReadinessPanel readiness={finalOutreachReadiness} />
             <NoopExecutionReportPanel report={noopExecutionReport} finalReadiness={finalOutreachReadiness} />
@@ -1513,6 +1565,95 @@ function PreLiveRunbookPanel({ runbook }: { runbook: AutopilotPreLiveRunbookReco
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+function PreLiveSnapshotPanel({
+  snapshots,
+  selectedSnapshot,
+}: {
+  snapshots: AutopilotPreLiveReleaseCandidateSnapshotRecord[];
+  selectedSnapshot: AutopilotPreLiveReleaseCandidateSnapshotRecord | null;
+}) {
+  if (!selectedSnapshot && snapshots.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+        No pre-live release candidate snapshot has been created in this session. Create one only after the runbook and
+        no-op rehearsal reflect the state you want preserved for review.
+      </div>
+    );
+  }
+
+  const snapshot = selectedSnapshot ?? snapshots[0];
+  const providerRegistry = asRecord(snapshot.provider_registry_json);
+  const approvalEvidence = asRecord(snapshot.approval_evidence_summary_json);
+  const ciEval = asRecord(snapshot.ci_eval_gate_summary_json);
+  const statusClassName =
+    snapshot.ready_for_go_review && snapshot.status === "go_review_ready"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+      : "border-amber-200 bg-amber-50 text-amber-700";
+
+  return (
+    <div className="rounded-xl border border-sky-200 bg-sky-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-sky-950">Pre-live release candidate snapshot</p>
+          <div className="mt-1 space-y-1 text-sm leading-6 text-sky-900">
+            <p>Immutable operator evidence. It freezes the runbook verdict, provider state, evaluation gates, and no-outbound proof.</p>
+            <p>No provider is approved, no dealer is contacted, and no outbound record is created by this snapshot.</p>
+          </div>
+          <p className="mt-2 text-xs text-sky-900">
+            Created <LocalTimestamp value={snapshot.created_at} /> · {snapshot.snapshot_key}
+          </p>
+        </div>
+        <span className={`inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize ${statusClassName}`}>
+          {snapshot.ready_for_go_review ? "RC captured" : formatStatus(snapshot.status)}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-4">
+        <Metric label="Immutable" value={snapshot.immutable && snapshot.read_only ? "Yes" : "Review"} />
+        <Metric label="Fingerprint" value={snapshot.fingerprint.slice(0, 12)} />
+        <Metric label="Provider call" value={snapshot.external_provider_called ? "Review" : "None"} />
+        <Metric label="Outbound records" value={snapshot.outbound_record_created ? "Review" : "None"} />
+        <Metric label="Activation" value={snapshot.activation_request_id ? `#${snapshot.activation_request_id}` : "Not selected"} />
+        <Metric label="Staged run" value={snapshot.staged_run_id ? `#${snapshot.staged_run_id}` : "Not staged"} />
+        <Metric label="CI gates" value={String(ciEval.gate_count ?? "Recorded")} />
+        <Metric label="Evidence records" value={String(approvalEvidence.record_count ?? 0)} />
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
+        <ListBlock
+          title="Frozen safety proof"
+          items={[
+            snapshot.live_outbound_enabled ? "Live outbound requires review." : "Live outbound disabled.",
+            snapshot.outreach_triggered ? "Outreach state requires review." : "No outreach triggered.",
+            snapshot.forbidden_side_effects_confirmed ? "Forbidden side effects confirmed absent." : "Side-effect proof requires review.",
+          ]}
+        />
+        <ListBlock
+          title="Captured sources"
+          items={[
+            `Providers: ${Array.isArray(providerRegistry.registered_provider_names) ? providerRegistry.registered_provider_names.join(", ") : "recorded"}`,
+            `Evidence accepted: ${String(approvalEvidence.accepted_count ?? 0)}`,
+            `Runbook generated: ${snapshot.runbook_generated_at ? new Date(snapshot.runbook_generated_at).toLocaleString() : "not recorded"}`,
+          ]}
+        />
+      </div>
+
+      {snapshot.blockers.length > 0 || snapshot.warnings.length > 0 ? (
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <ListBlock title="Snapshot blockers" items={snapshot.blockers.length > 0 ? snapshot.blockers : ["No blockers captured."]} />
+          <ListBlock title="Snapshot warnings" items={snapshot.warnings.length > 0 ? snapshot.warnings : ["No warnings captured."]} />
+        </div>
+      ) : null}
+
+      {snapshots.length > 1 ? (
+        <p className="mt-4 text-xs text-sky-900">
+          {snapshots.length} snapshots are available for this selected context. The newest snapshot is shown.
+        </p>
+      ) : null}
     </div>
   );
 }

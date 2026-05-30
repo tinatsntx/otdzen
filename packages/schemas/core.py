@@ -1125,6 +1125,48 @@ class AutopilotPreLiveRunbookOut(BaseModel):
     summary: Dict[str, Any] = Field(default_factory=dict)
 
 
+class AutopilotPreLiveReleaseCandidateSnapshotOut(BaseModel):
+    id: int
+    snapshot_key: str
+    snapshot_version: str
+    status: str
+    ready_for_go_review: bool = False
+    activation_request_id: int | None = None
+    outreach_run_id: int | None = None
+    staged_run_id: int | None = None
+    vehicle_request_id: int | None = None
+    runbook_generated_at: datetime | None = None
+    snapshot_payload_json: Dict[str, Any] = Field(default_factory=dict)
+    provider_registry_json: Dict[str, Any] = Field(default_factory=dict)
+    approval_evidence_summary_json: Dict[str, Any] = Field(default_factory=dict)
+    ci_eval_gate_summary_json: Dict[str, Any] = Field(default_factory=dict)
+    final_readiness_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    noop_rehearsal_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    no_outbound_proof_json: Dict[str, Any] = Field(default_factory=dict)
+    launch_eligibility_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    blockers: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    fingerprint: str
+    read_only: bool = True
+    immutable: bool = True
+    live_outbound_enabled: bool = False
+    external_provider_called: bool = False
+    outbound_record_created: bool = False
+    outreach_triggered: bool = False
+    forbidden_side_effects_confirmed: bool = True
+    created_by_operator_id: int | None = None
+    created_at: datetime
+
+
+class AutopilotPreLiveReleaseCandidateSnapshotListOut(BaseModel):
+    snapshots: list[AutopilotPreLiveReleaseCandidateSnapshotOut] = Field(default_factory=list)
+    read_only: bool = True
+    non_executing: bool = True
+    live_outbound_enabled: bool = False
+    external_provider_called: bool = False
+    outbound_record_created: bool = False
+
+
 class AutopilotNoopExecutionItemOut(BaseModel):
     id: int
     report_id: int

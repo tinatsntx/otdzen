@@ -145,6 +145,9 @@ The API routes are:
 - `GET /api/admin/autopilot-outreach-runs/:id/execution-readiness`
 - `GET /api/admin/autopilot-outreach-runs/:id/final-outreach-readiness`
 - `GET /api/admin/autopilot-pre-live-runbook`
+- `GET /api/admin/autopilot-pre-live-release-candidate-snapshots`
+- `POST /api/admin/autopilot-pre-live-release-candidate-snapshots`
+- `GET /api/admin/autopilot-pre-live-release-candidate-snapshots/:id`
 - `POST /api/admin/autopilot-outreach-runs/:id/dealer-target-set/build`
 - `GET /api/admin/autopilot-outreach-runs/:id/dealer-target-set`
 - `GET /api/admin/autopilot-dealer-target-sets/:id`
@@ -372,6 +375,19 @@ provider, creates outbound records, writes audit rows, contacts dealers, or
 calls external providers. Missing no-op rehearsal proof blocks go/no-go review;
 missing live-provider evidence is a warning while live providers remain
 blocked. The operator console shows this as the Pre-live runbook panel.
+
+Operators can freeze the same no-live-outreach evidence into an immutable
+release-candidate snapshot with
+`POST /api/admin/autopilot-pre-live-release-candidate-snapshots`. The endpoint
+accepts optional `activation_id` or `outreach_run_id`, writes a read-only
+`AutopilotPreLiveReleaseCandidateSnapshot`, and records a privacy-safe audit
+event. Snapshots persist the runbook verdict, provider registry, approval
+evidence score, CI/evaluation gate summary, final readiness, no-op rehearsal,
+no-outbound proof, launch eligibility, blockers, warnings, and a deterministic
+fingerprint. Operators can list or fetch snapshots with the matching GET
+endpoints. Snapshot creation does not approve providers, create outbound
+records, contact dealers, launch delivery, or call external providers. The
+operator console shows this as the Pre-live release candidate snapshot panel.
 
 The Autopilot no-op simulation evaluator in
 `services/evaluation/autopilot_noop_simulation.py` scores the pre-outreach

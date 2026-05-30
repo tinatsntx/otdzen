@@ -35,6 +35,7 @@ const ALLOWED_POST_PROXY_PATHS = [
   /^admin\/autopilot-activations\/\d+\/prepare-kickoff-plan$/,
   /^admin\/autopilot-execution-providers\/approval-evidence$/,
   /^admin\/autopilot-execution-providers\/validate$/,
+  /^admin\/autopilot-pre-live-release-candidate-snapshots$/,
   /^admin\/autopilot-launch-eligibility\/evaluate$/,
   // Autopilot admin proxy entries are pre-outreach only. Do not add launch,
   // send, execute, deliver, webform, SMS, voice, live-chat, or contact-discovery
@@ -93,6 +94,8 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^admin\/autopilot-activations\/\d+\/execution-readiness$/,
   /^admin\/autopilot-activations\/\d+\/preflight-reports$/,
   /^admin\/autopilot-pre-live-runbook$/,
+  /^admin\/autopilot-pre-live-release-candidate-snapshots$/,
+  /^admin\/autopilot-pre-live-release-candidate-snapshots\/\d+$/,
   /^admin\/autopilot-execution-providers$/,
   /^admin\/autopilot-execution-providers\/approval-checklist-validations$/,
   /^admin\/autopilot-execution-providers\/approval-evidence$/,

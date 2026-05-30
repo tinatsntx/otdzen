@@ -407,6 +407,43 @@ class AutopilotNoopExecutionItem(Base):
     created_at = Column(DateTime, default=utc_now, index=True)
 
 
+class AutopilotPreLiveReleaseCandidateSnapshot(Base):
+    __tablename__ = "autopilot_pre_live_release_candidate_snapshots"
+    __table_args__ = (
+        UniqueConstraint("fingerprint", name="uq_autopilot_pre_live_rc_snap_fingerprint"),
+        Index("ix_autopilot_pre_live_rc_operator", "created_by_operator_id"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    snapshot_key = Column(String, nullable=False, unique=True, index=True)
+    status = Column(String, nullable=False, index=True)
+    ready_for_go_review = Column(Boolean, default=False, index=True)
+    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=True, index=True)
+    outreach_run_id = Column(Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=True, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    runbook_generated_at = Column(DateTime, nullable=True, index=True)
+    snapshot_payload_json = Column(JSON, default=dict)
+    provider_registry_json = Column(JSON, default=dict)
+    approval_evidence_summary_json = Column(JSON, default=dict)
+    ci_eval_gate_summary_json = Column(JSON, default=dict)
+    final_readiness_snapshot_json = Column(JSON, default=dict)
+    noop_rehearsal_snapshot_json = Column(JSON, default=dict)
+    no_outbound_proof_json = Column(JSON, default=dict)
+    launch_eligibility_snapshot_json = Column(JSON, default=dict)
+    blockers_json = Column(JSON, default=list)
+    warnings_json = Column(JSON, default=list)
+    fingerprint = Column(String, nullable=False, unique=True, index=True)
+    read_only = Column(Boolean, default=True)
+    immutable = Column(Boolean, default=True)
+    live_outbound_enabled = Column(Boolean, default=False)
+    external_provider_called = Column(Boolean, default=False)
+    outbound_record_created = Column(Boolean, default=False)
+    outreach_triggered = Column(Boolean, default=False)
+    forbidden_side_effects_confirmed = Column(Boolean, default=True)
+    created_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
+
+
 class AutopilotExecutionProviderApprovalEvidence(Base):
     __tablename__ = "autopilot_execution_provider_approval_evidence"
     __table_args__ = (

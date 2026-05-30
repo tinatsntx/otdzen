@@ -5,7 +5,9 @@ from sqlalchemy import select
 import pytest
 
 from packages.db.models import (
+    AuditEvent,
     AutopilotExecutionProviderApprovalEvidence,
+    AutopilotPreLiveReleaseCandidateSnapshot,
     ContactDiscoveryAttempt,
     Conversation,
     EmailDeliveryEvent,
@@ -24,6 +26,8 @@ from packages.schemas.core import (
     AutopilotExecutionProviderApprovalValidationListOut,
     AutopilotExecutionProviderApprovalValidationOut,
     AutopilotExecutionProviderResultOut,
+    AutopilotPreLiveReleaseCandidateSnapshotListOut,
+    AutopilotPreLiveReleaseCandidateSnapshotOut,
     AutopilotPreLiveRunbookOut,
 )
 from services.api.security import reset_rate_limit_store
@@ -853,6 +857,131 @@ def test_pre_live_runbook_blocks_missing_noop_rehearsal(monkeypatch):
         noop_item = next(item for item in no_outbound.items if item.key == "noop_execution_report_completed")
         assert noop_item.status == "missing"
         assert noop_item.blocking is True
+
+        async with session_factory() as session:
+            after_counts = await _channel_record_counts(session)
+        assert before_counts == after_counts
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_pre_live_release_candidate_snapshot_is_operator_only_and_immutable(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        noop_response = client.post(
+            f"/api/admin/autopilot-outreach-runs/{run_id}/noop-execution/run",
+            headers=_admin_headers(),
+        )
+        assert noop_response.status_code == 200, noop_response.text
+
+        async with session_factory() as session:
+            before_counts = await _channel_record_counts(session)
+
+        unauthenticated = client.post(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots?outreach_run_id={run_id}",
+            json={},
+        )
+        buyer = client.post(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots?outreach_run_id={run_id}",
+            headers=_buyer_headers(1),
+            json={},
+        )
+        created = client.post(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots?outreach_run_id={run_id}",
+            headers=_admin_headers(),
+            json={},
+        )
+
+        assert unauthenticated.status_code == 403
+        assert buyer.status_code == 403
+        assert created.status_code == 200, created.text
+        payload = AutopilotPreLiveReleaseCandidateSnapshotOut.model_validate(created.json())
+        assert payload.snapshot_version == "autopilot-pre-live-rc-snapshot-v1"
+        assert payload.status == "go_review_ready"
+        assert payload.ready_for_go_review is True
+        assert payload.immutable is True
+        assert payload.read_only is True
+        assert len(payload.fingerprint) == 64
+        assert payload.outreach_run_id == run_id
+        assert payload.staged_run_id == run_id
+        assert payload.external_provider_called is False
+        assert payload.outbound_record_created is False
+        assert payload.live_outbound_enabled is False
+        assert payload.outreach_triggered is False
+        assert payload.forbidden_side_effects_confirmed is True
+        assert payload.provider_registry_json["registered_provider_names"] == [EXECUTION_PROVIDER_NOOP]
+        assert payload.ci_eval_gate_summary_json["gate_count"] >= 1
+        assert payload.noop_rehearsal_snapshot_json["item"]["status"] == "pass"
+        assert payload.no_outbound_proof_json["section"]["status"] == "pass"
+
+        mutate = client.patch(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots/{payload.id}",
+            headers=_admin_headers(),
+            json={"status": "mutated"},
+        )
+        assert mutate.status_code in {404, 405}
+
+        detail = client.get(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots/{payload.id}",
+            headers=_admin_headers(),
+        )
+        assert detail.status_code == 200, detail.text
+        detail_payload = AutopilotPreLiveReleaseCandidateSnapshotOut.model_validate(detail.json())
+        assert detail_payload.fingerprint == payload.fingerprint
+        assert detail_payload.status == payload.status
+
+        listed = client.get(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots?outreach_run_id={run_id}",
+            headers=_admin_headers(),
+        )
+        assert listed.status_code == 200, listed.text
+        list_payload = AutopilotPreLiveReleaseCandidateSnapshotListOut.model_validate(listed.json())
+        assert [snapshot.id for snapshot in list_payload.snapshots] == [payload.id]
+        assert list_payload.non_executing is True
+        assert list_payload.outbound_record_created is False
+
+        async with session_factory() as session:
+            after_counts = await _channel_record_counts(session)
+            records = (await session.execute(select(AutopilotPreLiveReleaseCandidateSnapshot))).scalars().all()
+            audit_events = (
+                await session.execute(
+                    select(AuditEvent).where(
+                        AuditEvent.event_type == "autopilot.pre_live_release_candidate_snapshot_created"
+                    )
+                )
+            ).scalars().all()
+        assert before_counts == after_counts
+        assert len(records) == 1
+        assert records[0].fingerprint == payload.fingerprint
+        assert len(audit_events) == 1
+        assert audit_events[0].payload_json["outbound_record_created"] is False
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_pre_live_release_candidate_snapshot_captures_blocked_runbook_without_outbound(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        async with session_factory() as session:
+            before_counts = await _channel_record_counts(session)
+
+        created = client.post(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots?outreach_run_id={run_id}",
+            headers=_admin_headers(),
+            json={},
+        )
+
+        assert created.status_code == 200, created.text
+        payload = AutopilotPreLiveReleaseCandidateSnapshotOut.model_validate(created.json())
+        assert payload.status == "blocked"
+        assert payload.ready_for_go_review is False
+        assert payload.immutable is True
+        assert any("no-op execution rehearsal" in blocker.lower() for blocker in payload.blockers)
+        assert payload.noop_rehearsal_snapshot_json["item"]["status"] == "missing"
+        assert payload.external_provider_called is False
+        assert payload.outbound_record_created is False
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
