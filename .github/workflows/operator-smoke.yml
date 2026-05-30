@@ -89,6 +89,15 @@ jobs:
             echo "OTDZEN_OPERATOR_SMOKE_EMAIL=${SELECTED_OPERATOR_EMAIL}"
           } >> "$GITHUB_ENV"
 
+      - name: Check operator smoke secret presence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/operator_smoke_secret_check.py \
+            --target "${{ inputs.target }}" \
+            --output operator-smoke-secret-check.json \
+            --compact
+
       - name: Run read-only operator smoke probes
         shell: bash
         run: |
@@ -104,6 +113,16 @@ jobs:
         shell: bash
         run: |
           {
+            echo "## Operator smoke secret presence"
+            echo
+            echo '```json'
+            if [[ -f operator-smoke-secret-check.json ]]; then
+              cat operator-smoke-secret-check.json
+            else
+              echo '{"status":"missing_secret_presence_report"}'
+            fi
+            echo '```'
+            echo
             echo "## Operator smoke report"
             echo
             echo '```json'
@@ -120,5 +139,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: operator-smoke-report-${{ inputs.target }}
-          path: operator-smoke-report.json
+          path: |
+            operator-smoke-report.json
+            operator-smoke-secret-check.json
           if-no-files-found: warn

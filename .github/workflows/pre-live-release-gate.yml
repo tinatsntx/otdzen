@@ -112,6 +112,16 @@ jobs:
             echo "OTDZEN_OPERATOR_SMOKE_EMAIL=${SELECTED_OPERATOR_EMAIL}"
           } >> "$GITHUB_ENV"
 
+      - name: Check operator smoke secret presence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-gate
+          python tools/operator_smoke_secret_check.py \
+            --target "${{ inputs.target }}" \
+            --output release-gate/operator-smoke-secret-check.json \
+            --compact
+
       - name: Run release gate checks
         shell: bash
         run: |
@@ -179,6 +189,16 @@ jobs:
         shell: bash
         run: |
           {
+            echo "## Operator smoke secret presence"
+            echo
+            echo '```json'
+            if [[ -f release-gate/operator-smoke-secret-check.json ]]; then
+              cat release-gate/operator-smoke-secret-check.json
+            else
+              echo '{"status":"missing_secret_presence_report"}'
+            fi
+            echo '```'
+            echo
             echo "## Pre-live release gate"
             echo
             echo '```json'

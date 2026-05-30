@@ -453,12 +453,30 @@ secrets:
 - `OTDZEN_OPERATOR_SMOKE_STAGING_EMAIL`
 
 Missing secrets skip safely by default. Configured runs emit
-`operator-smoke-report.json` in the job log, summary, and artifact, and fail on
-HTTP errors or unsafe live-provider/outbound side-effect flags. The workflow
-does not post, approve providers, write approval evidence, create snapshots,
-create conversations or messages, create outbound channel records, contact
-dealers, call providers, send email, submit webforms, send SMS, place calls,
-start contact discovery, bill, or launch delivery.
+`operator-smoke-secret-check.json` and `operator-smoke-report.json` in the job
+summary and artifact. The secret check is redacted: it reports only required
+secret names and present/missing booleans, never secret values. Configured runs
+fail on HTTP errors or unsafe live-provider/outbound side-effect flags. The
+workflow does not post, approve providers, write approval evidence, create
+snapshots, create conversations or messages, create outbound channel records,
+contact dealers, call providers, send email, submit webforms, send SMS, place
+calls, start contact discovery, bill, or launch delivery.
+
+Set production smoke secrets with placeholder-safe commands like:
+
+```powershell
+gh secret set OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL --body "https://api.otdzen.app"
+gh secret set OTDZEN_OPERATOR_SMOKE_PRODUCTION_INTERNAL_KEY --body "<internal-key>"
+gh secret set OTDZEN_OPERATOR_SMOKE_PRODUCTION_EMAIL --body "operator@example.com"
+```
+
+Set staging smoke secrets the same way:
+
+```powershell
+gh secret set OTDZEN_OPERATOR_SMOKE_STAGING_BASE_URL --body "https://api-staging.example.com"
+gh secret set OTDZEN_OPERATOR_SMOKE_STAGING_INTERNAL_KEY --body "<staging-internal-key>"
+gh secret set OTDZEN_OPERATOR_SMOKE_STAGING_EMAIL --body "operator@example.com"
+```
 
 The manual GitHub workflow `.github/workflows/pre-live-release-gate.yml` builds
 a broader pre-live release-readiness artifact on demand. It runs the backend
@@ -468,7 +486,9 @@ lint/build, and the same GET-only operator smoke harness. It never runs on PRs
 or pushes. `tools/pre_live_release_gate.py` records each check result and writes
 `release-gate/pre-live-release-gate-report.json` with the commit, ref, target,
 check pass/fail/skip counts, operator-smoke summary, blockers, warnings, and
-safety confirmations. Production gates enforce authenticated operator smoke:
+safety confirmations. The artifact also includes
+`operator-smoke-secret-check.json`, which identifies missing smoke secret names
+without printing values. Production gates enforce authenticated operator smoke:
 missing production smoke base URL or operator credentials are blockers even if
 the workflow input is overridden. Staging gates can still return a structured
 skip when `fail_on_skip=false`. The release-gate artifact does not approve

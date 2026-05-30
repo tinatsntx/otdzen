@@ -166,6 +166,8 @@ def test_pre_live_release_gate_workflow_is_manual_artifact_backed_and_read_only(
     assert "pull_request:" not in workflow
     assert "\npush:" not in workflow
     assert "permissions:\n  contents: read" in workflow
+    assert "python tools/operator_smoke_secret_check.py" in workflow
+    assert "--output release-gate/operator-smoke-secret-check.json" in workflow
     assert "python -m pytest -q" in workflow
     assert "python -m services.evaluation.quote_parser" in workflow
     assert "python -m services.evaluation.closing_audit" in workflow
@@ -179,6 +181,8 @@ def test_pre_live_release_gate_workflow_is_manual_artifact_backed_and_read_only(
     assert "pnpm --dir apps/web lint" in workflow
     assert "pnpm --dir apps/web build" in workflow
     assert "pre-live-release-gate-report.json" in workflow
+    assert "Operator smoke secret presence" in workflow
+    assert "operator-smoke-secret-check.json" in workflow
     assert "actions/upload-artifact@v4" in workflow
     assert "|| secrets." not in workflow
 
