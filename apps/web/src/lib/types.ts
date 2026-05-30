@@ -866,6 +866,48 @@ export interface AutopilotPreLiveRunbookRecord {
   summary: Record<string, unknown>;
 }
 
+export interface AutopilotPreLiveReleaseCandidateSnapshotRecord {
+  id: number;
+  snapshot_key: string;
+  snapshot_version: string;
+  status: string;
+  ready_for_go_review: boolean;
+  activation_request_id: number | null;
+  outreach_run_id: number | null;
+  staged_run_id: number | null;
+  vehicle_request_id: number | null;
+  runbook_generated_at: string | null;
+  snapshot_payload_json: Record<string, unknown>;
+  provider_registry_json: Record<string, unknown>;
+  approval_evidence_summary_json: Record<string, unknown>;
+  ci_eval_gate_summary_json: Record<string, unknown>;
+  final_readiness_snapshot_json: Record<string, unknown>;
+  noop_rehearsal_snapshot_json: Record<string, unknown>;
+  no_outbound_proof_json: Record<string, unknown>;
+  launch_eligibility_snapshot_json: Record<string, unknown>;
+  blockers: string[];
+  warnings: string[];
+  fingerprint: string;
+  read_only: boolean;
+  immutable: boolean;
+  live_outbound_enabled: boolean;
+  external_provider_called: boolean;
+  outbound_record_created: boolean;
+  outreach_triggered: boolean;
+  forbidden_side_effects_confirmed: boolean;
+  created_by_operator_id: number | null;
+  created_at: string;
+}
+
+export interface AutopilotPreLiveReleaseCandidateSnapshotListRecord {
+  snapshots: AutopilotPreLiveReleaseCandidateSnapshotRecord[];
+  read_only: boolean;
+  non_executing: boolean;
+  live_outbound_enabled: boolean;
+  external_provider_called: boolean;
+  outbound_record_created: boolean;
+}
+
 export interface AutopilotExecutionProviderCapabilitiesRecord {
   name: string;
   contract_version: string;

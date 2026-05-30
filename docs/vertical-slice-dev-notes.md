@@ -782,6 +782,9 @@ The no-outbound endpoints are:
 - `GET /api/admin/autopilot-outreach-runs/{id}/execution-readiness`
 - `GET /api/admin/autopilot-outreach-runs/{id}/final-outreach-readiness`
 - `GET /api/admin/autopilot-pre-live-runbook`
+- `GET /api/admin/autopilot-pre-live-release-candidate-snapshots`
+- `POST /api/admin/autopilot-pre-live-release-candidate-snapshots`
+- `GET /api/admin/autopilot-pre-live-release-candidate-snapshots/{id}`
 - `POST /api/admin/autopilot-outreach-runs/{id}/dealer-target-set/build`
 - `GET /api/admin/autopilot-outreach-runs/{id}/dealer-target-set`
 - `GET /api/admin/autopilot-dealer-target-sets/{id}`
@@ -897,6 +900,26 @@ The response includes `ready_for_go_review`, `blockers`, `warnings`,
 `outbound_record_created=false`. Missing no-op rehearsal proof blocks go/no-go
 review; missing live-provider evidence is a warning while live providers remain
 blocked.
+
+`POST /api/admin/autopilot-pre-live-release-candidate-snapshots` lets an
+operator capture an immutable release-candidate evidence snapshot from the same
+runbook source. It accepts optional `activation_id` or `outreach_run_id` query
+parameters, persists `AutopilotPreLiveReleaseCandidateSnapshot`, and returns a
+strict read-only payload with `snapshot_key`, status, readiness, selected
+activation/staged-run IDs, runbook timestamp, provider registry, approval
+evidence, CI/evaluation gate summary, final readiness, no-op rehearsal,
+no-outbound proof, launch eligibility, blockers, warnings, safety flags, and a
+SHA-256 fingerprint. `GET /api/admin/autopilot-pre-live-release-candidate-snapshots`
+lists snapshots and
+`GET /api/admin/autopilot-pre-live-release-candidate-snapshots/{id}` returns a
+single snapshot. There are intentionally no update or delete routes.
+
+Snapshot creation is operator-only and evidence-only. It writes the snapshot and
+a privacy-safe `autopilot.pre_live_release_candidate_snapshot_created` audit
+event, but it does not approve live providers, create conversations or
+messages, create outbound channel records, contact dealers, call provider
+adapters, send email, submit webforms, send SMS, place calls, start live chat,
+start contact discovery, bill, or launch delivery.
 
 ## Seed data
 
