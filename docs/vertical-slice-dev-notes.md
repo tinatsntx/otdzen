@@ -983,6 +983,29 @@ outbound channel records, contacts dealers, calls providers, sends email,
 submits webforms, sends SMS, places calls, starts contact discovery, bills, or
 launches delivery.
 
+The manual workflow `.github/workflows/operator-smoke.yml` exposes the same
+harness through `workflow_dispatch` only. It intentionally has no `pull_request`
+or `push` trigger, so operator-authenticated production/staging smoke probes run
+only when an operator starts them from GitHub Actions. Inputs are `target`
+(`production` or `staging`), `fail_on_skip`, and optional
+`activation_id`/`outreach_run_id`/`snapshot_id` context values.
+
+Secrets are target-specific:
+
+- `OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL`
+- `OTDZEN_OPERATOR_SMOKE_PRODUCTION_INTERNAL_KEY`
+- `OTDZEN_OPERATOR_SMOKE_PRODUCTION_EMAIL`
+- `OTDZEN_OPERATOR_SMOKE_STAGING_BASE_URL`
+- `OTDZEN_OPERATOR_SMOKE_STAGING_INTERNAL_KEY`
+- `OTDZEN_OPERATOR_SMOKE_STAGING_EMAIL`
+
+Missing base URL or operator credentials produces the same structured skipped
+report as the local CLI unless `fail_on_skip=true`. Configured runs upload
+`operator-smoke-report.json` and fail on non-200 protected responses or unsafe
+live-provider/outbound side-effect flags. The workflow is still GET-only and
+does not mutate evidence, snapshots, approvals, messages, channel records, or
+provider state.
+
 ## Seed data
 
 Development seed data is safe to rerun and includes multiple buyers, OIDC identities, vehicle requests, dealers, quotes, suspicious/low-confidence fee lines, conversations/messages, pending/approved/rejected approval gates, artifacts, closing audits with drift items, delivery events, and audit events.

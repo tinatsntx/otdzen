@@ -2866,3 +2866,92 @@ Safety confirmations:
   outbound records, or launch delivery.
 - The harness fails if protected read-only responses report live provider or
   outbound side-effect flags as enabled.
+
+## ChatGPT Pro instruction 45
+
+Goal: implement Manual Operator Smoke Workflow v1.
+
+Scope:
+
+- Add a manual `workflow_dispatch` GitHub Actions workflow that runs the
+  read-only operator smoke harness against production or staging.
+- Use repo secrets for the target base URL, internal key, and operator email.
+- Support `fail_on_skip` and optional activation/outreach-run/snapshot context.
+- Keep the workflow GET-only, no-mutation, and manual-only; no PR or push
+  auto-run.
+
+Chrome coordination note:
+
+- The Chrome extension-backed route was retried on 2026-05-30 after the user
+  confirmed another Codex project could use it.
+- Chrome is running, the Codex Chrome Extension is installed/enabled in the
+  selected `Default` profile, and the native-host manifest is correct.
+- A fresh Chrome window was opened with user standing approval, but this thread
+  still timed out during the extension browser-client handshake.
+- Codex continued from the already-captured ChatGPT Pro project-chat
+  instruction above instead of stalling the implementation loop.
+
+Implementation plan:
+
+- Add `.github/workflows/operator-smoke.yml` with only `workflow_dispatch`.
+- Add static regression coverage in `test_operator_smoke.py`.
+- Document target-specific secrets, skip behavior, reports, and safety
+  boundaries in README and vertical-slice notes.
+- Verify locally, then commit, push, open/merge a PR, watch CI/deploy, and run
+  the workflow from `main` if GitHub exposes it.
+
+## Codex implementation notes 45
+
+- Created branch `codex/autonomous-chatgpt-loop-operator-smoke-workflow`.
+- Added `.github/workflows/operator-smoke.yml`.
+- The workflow is manual-only through `workflow_dispatch`; it has no PR or push
+  trigger and read-only `contents: read` permissions.
+- It supports `production` or `staging`, `fail_on_skip`, and optional
+  activation/outreach-run/snapshot IDs.
+- Production and staging secrets are selected in separate conditional steps so
+  missing staging secrets cannot fall back to production secrets.
+- The workflow runs `python -m services.evaluation.operator_smoke --compact`,
+  preserves the command exit code with `set -euo pipefail`, writes
+  `operator-smoke-report.json`, adds the JSON report to the GitHub step summary,
+  and uploads the report as an artifact.
+- Added static workflow coverage in `test_operator_smoke.py` to pin the manual
+  trigger, secret names, `fail_on_skip`, report artifact, pipefail behavior, and
+  absence of mutation paths.
+- Updated README and vertical-slice notes with workflow inputs, required
+  secrets, skip behavior, and safety boundaries.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m pytest -q test_operator_smoke.py` -> `6 passed`
+- `.\.venv\Scripts\python.exe -m services.evaluation.operator_smoke --compact`
+  -> skipped safely with no base URL and no network calls
+- `.\.venv\Scripts\python.exe -m services.evaluation.operator_smoke --base-url https://api.otdzen.app --compact`
+  -> health `200`; protected probes skipped safely without credentials
+- Workflow safety scan for `pull_request:`, `push:`, mutation verbs,
+  `approval-evidence`, `noop-execution/run`, and secret fallback expressions ->
+  no matches
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests\fixtures\quotes\golden_quotes.json`
+  -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests\fixtures\closing\golden_closing_audits.json`
+  -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests\fixtures\autopilot\noop_simulations.json`
+  -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation`
+  -> passed, 5/5 scenarios with zero external provider calls and zero outbound records
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `436 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> `1 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+
+Safety confirmations:
+
+- The workflow invokes only the GET-only smoke harness.
+- Missing secrets skip safely by default; `fail_on_skip=true` converts that skip
+  into a failed workflow run for operator enforcement.
+- The workflow does not post, approve providers, write approval evidence, create
+  snapshots, create conversations or messages, create outbound channel records,
+  contact dealers, call providers, send email, submit webforms, send SMS, place
+  calls, start contact discovery, bill, or launch delivery.
