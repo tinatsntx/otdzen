@@ -2711,3 +2711,78 @@ Safety confirmations:
 - No live email, SMS, voice, webform, payment, deposit, checkout, provider
   call, dealer contact, used-car workflow, loan marketplace, dealer CRM, or
   human-negotiator path was enabled.
+
+Shipping/production evidence:
+
+- Branch commit: `d4246f914e25647cd14edd724f54968f065f6c31`
+- PR: `https://github.com/tinatsntx/otdzen/pull/42`
+- Merged main commit: `f62bc20b66f7b598877bf132c56db8385e9a2e81`
+- PR CI run `26689310538` passed.
+- Main CI run `26689394625` passed.
+- Render deploys for `f62bc20b66f7b598877bf132c56db8385e9a2e81` are live:
+  - worker `dep-d8dh91flk1mc73dgo8pg`
+  - API `dep-d8dh91flk1mc73dgo7kg`
+  - web `dep-d8dh91flk1mc73dgo9l0`
+- Production probes passed:
+  - `https://api.otdzen.app/health` -> `200 {"status":"ok"}`
+  - `https://otdzen.app/` -> `200`
+  - `https://otdzen.app/audit` -> `200`
+  - unauthenticated `GET /api/admin/autopilot-pre-live-release-candidate-snapshots` -> `403`
+  - unauthenticated `POST /api/admin/autopilot-pre-live-release-candidate-snapshots` -> `403`
+
+## ChatGPT Pro instruction 43
+
+Goal: implement Autopilot Pre-Live RC Snapshot Drift Check v1.
+
+Scope:
+
+- Add an operator-only read-only drift check comparing the latest immutable RC
+  snapshot against the current pre-live runbook/readiness state.
+- Compare fingerprint, runbook verdict, provider registry, evidence score,
+  evaluation gates, final readiness, no-op rehearsal, launch eligibility,
+  blockers, and warnings.
+- Report `unchanged`, `changed`, `stale`, or `blocked`.
+- Do not approve providers, call providers, create outbound records, or contact
+  dealers.
+
+## Codex implementation notes 43
+
+- Created branch `codex/autonomous-chatgpt-loop-pre-live-rc-drift-check`.
+- Added a stable state fingerprint alongside the existing timestamped snapshot
+  fingerprint so later runbook generation times do not create false drift.
+- Added a read-only drift builder in
+  `services/orchestrator/autopilot_pre_live_snapshot.py`.
+- Added operator endpoint:
+  - `GET /api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check`
+- Added strict Pydantic and TypeScript drift schemas.
+- Added Next.js proxy allowlist for the GET-only drift endpoint.
+- Added an operator-console `Check RC drift` action and RC drift panel.
+- Updated README and vertical-slice dev notes.
+
+Verification performed:
+
+- `.\.venv\Scripts\python.exe -m compileall services\orchestrator\autopilot_pre_live_snapshot.py services\api\main.py packages\schemas\core.py test_autopilot_execution_provider.py` -> passed
+- `pnpm --dir apps/web exec tsc --noEmit --pretty false` -> passed
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_provider.py -q` -> `34 passed`
+- `.\.venv\Scripts\python.exe -m alembic upgrade head` -> passed
+- `.\.venv\Scripts\python.exe seed_db.py` -> passed
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios
+- `.\.venv\Scripts\python.exe -m pytest -q` -> `430 passed`
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> `1 passed`
+- `pnpm --dir apps/web lint` -> passed
+- `pnpm --dir apps/web build` -> passed
+- `git diff --check` -> passed with LF-to-CRLF warnings only
+- Drift-service safety scan -> passed; no live-provider enablement, provider
+  calls, outbound records, or channel-record creation paths were found.
+
+Safety confirmations:
+
+- Drift check is operator-only and read-only.
+- Drift check can report stale, unchanged, changed, and blocked states.
+- Drift check does not create snapshots, approvals, messages, conversations,
+  email delivery events, webforms, voice calls, masked-number bindings,
+  contact-discovery attempts, provider calls, or outbound records.
+- Drift check does not approve providers or enable live dealer contact.

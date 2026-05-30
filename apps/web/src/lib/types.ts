@@ -908,6 +908,48 @@ export interface AutopilotPreLiveReleaseCandidateSnapshotListRecord {
   outbound_record_created: boolean;
 }
 
+export interface AutopilotPreLiveReleaseCandidateSnapshotDriftItemRecord {
+  key: string;
+  label: string;
+  status: string;
+  severity: string;
+  changed: boolean;
+  summary: string;
+  snapshot_value: unknown;
+  current_value: unknown;
+}
+
+export interface AutopilotPreLiveReleaseCandidateSnapshotDriftRecord {
+  drift_check_version: string;
+  status: string;
+  drift_detected: boolean;
+  snapshot_id: number | null;
+  snapshot_key: string | null;
+  snapshot_fingerprint: string | null;
+  current_fingerprint: string | null;
+  snapshot_state_fingerprint: string | null;
+  current_state_fingerprint: string | null;
+  state_fingerprint_match: boolean;
+  snapshot_created_at: string | null;
+  snapshot_runbook_generated_at: string | null;
+  current_runbook_generated_at: string | null;
+  activation_request_id: number | null;
+  outreach_run_id: number | null;
+  staged_run_id: number | null;
+  vehicle_request_id: number | null;
+  items: AutopilotPreLiveReleaseCandidateSnapshotDriftItemRecord[];
+  blockers: string[];
+  warnings: string[];
+  recommended_next_action: string;
+  read_only: boolean;
+  non_executing: boolean;
+  live_outbound_enabled: boolean;
+  external_provider_called: boolean;
+  outbound_record_created: boolean;
+  outreach_triggered: boolean;
+  forbidden_side_effects_confirmed: boolean;
+}
+
 export interface AutopilotExecutionProviderCapabilitiesRecord {
   name: string;
   contract_version: string;

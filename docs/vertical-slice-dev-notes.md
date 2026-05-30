@@ -784,6 +784,7 @@ The no-outbound endpoints are:
 - `GET /api/admin/autopilot-pre-live-runbook`
 - `GET /api/admin/autopilot-pre-live-release-candidate-snapshots`
 - `POST /api/admin/autopilot-pre-live-release-candidate-snapshots`
+- `GET /api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check`
 - `GET /api/admin/autopilot-pre-live-release-candidate-snapshots/{id}`
 - `POST /api/admin/autopilot-outreach-runs/{id}/dealer-target-set/build`
 - `GET /api/admin/autopilot-outreach-runs/{id}/dealer-target-set`
@@ -920,6 +921,23 @@ event, but it does not approve live providers, create conversations or
 messages, create outbound channel records, contact dealers, call provider
 adapters, send email, submit webforms, send SMS, place calls, start live chat,
 start contact discovery, bill, or launch delivery.
+
+`GET /api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check`
+compares a saved release-candidate snapshot with the current pre-live runbook.
+Operators can pass `snapshot_id`, `activation_id`, or `outreach_run_id`; without
+`snapshot_id`, the latest matching snapshot is used. The response is read-only
+and reports `unchanged`, `changed`, `stale`, or `blocked`, plus itemized
+comparisons for the timestamped snapshot fingerprint, stable state fingerprint,
+runbook verdict, provider registry, approval evidence score, CI/evaluation
+gates, launch eligibility, final readiness, no-op rehearsal, no-outbound proof,
+and blocker/warning lists. The stable state fingerprint ignores volatile
+timestamps so a newly generated runbook is not marked drifted solely because it
+was checked later.
+
+Drift checks never create snapshots, approve providers, call providers, create
+conversations or messages, create outbound channel records, contact dealers,
+send email, submit webforms, send SMS, place calls, start live chat, start
+contact discovery, bill, or launch delivery.
 
 ## Seed data
 

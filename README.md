@@ -147,6 +147,7 @@ The API routes are:
 - `GET /api/admin/autopilot-pre-live-runbook`
 - `GET /api/admin/autopilot-pre-live-release-candidate-snapshots`
 - `POST /api/admin/autopilot-pre-live-release-candidate-snapshots`
+- `GET /api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check`
 - `GET /api/admin/autopilot-pre-live-release-candidate-snapshots/:id`
 - `POST /api/admin/autopilot-outreach-runs/:id/dealer-target-set/build`
 - `GET /api/admin/autopilot-outreach-runs/:id/dealer-target-set`
@@ -388,6 +389,19 @@ fingerprint. Operators can list or fetch snapshots with the matching GET
 endpoints. Snapshot creation does not approve providers, create outbound
 records, contact dealers, launch delivery, or call external providers. The
 operator console shows this as the Pre-live release candidate snapshot panel.
+
+Operators can run a read-only drift check against the latest or selected
+release-candidate snapshot with
+`GET /api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check`.
+The response compares the saved snapshot to the current runbook state and
+reports `unchanged`, `changed`, `stale`, or `blocked`. It compares the stored
+timestamped snapshot fingerprint, a stable state fingerprint, runbook verdict,
+provider registry, approval evidence score, CI/evaluation gates, final
+readiness, no-op rehearsal, launch eligibility, blockers, warnings, and
+no-outbound proof. Drift checks are GET-only and never approve providers, call
+external providers, create conversations/messages/channel records, contact
+dealers, or launch delivery. The operator console shows this as the RC drift
+panel.
 
 The Autopilot no-op simulation evaluator in
 `services/evaluation/autopilot_noop_simulation.py` scores the pre-outreach

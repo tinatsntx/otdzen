@@ -122,6 +122,7 @@ from packages.schemas.core import (
     AutopilotOutreachRunOut,
     AutopilotOutreachRunStageOut,
     AutopilotPreLiveRunbookOut,
+    AutopilotPreLiveReleaseCandidateSnapshotDriftOut,
     AutopilotPreLiveReleaseCandidateSnapshotListOut,
     AutopilotPreLiveReleaseCandidateSnapshotOut,
     AutopilotPreflightReportOut,
@@ -370,6 +371,7 @@ from services.orchestrator.autopilot_noop_execution import (
 )
 from services.orchestrator.autopilot_pre_live_runbook import build_autopilot_pre_live_runbook
 from services.orchestrator.autopilot_pre_live_snapshot import (
+    build_pre_live_release_candidate_snapshot_drift,
     create_pre_live_release_candidate_snapshot,
     list_pre_live_release_candidate_snapshots,
     serialize_pre_live_release_candidate_snapshot,
@@ -14315,6 +14317,27 @@ async def create_admin_autopilot_pre_live_release_candidate_snapshot(
         )
     await db.commit()
     return AutopilotPreLiveReleaseCandidateSnapshotOut.model_validate(payload)
+
+
+@app.get(
+    "/api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check",
+    response_model=AutopilotPreLiveReleaseCandidateSnapshotDriftOut,
+)
+async def get_admin_autopilot_pre_live_release_candidate_snapshot_drift(
+    request: Request,
+    snapshot_id: int | None = Query(default=None, ge=1),
+    activation_id: int | None = Query(default=None, ge=1),
+    outreach_run_id: int | None = Query(default=None, ge=1),
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotPreLiveReleaseCandidateSnapshotDriftOut:
+    require_operator(request)
+    payload = await build_pre_live_release_candidate_snapshot_drift(
+        db,
+        snapshot_id=snapshot_id,
+        activation_id=activation_id,
+        outreach_run_id=outreach_run_id,
+    )
+    return AutopilotPreLiveReleaseCandidateSnapshotDriftOut.model_validate(payload)
 
 
 @app.get(
