@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 from urllib.parse import urlparse
 
 from services.evaluation.operator_smoke import (
@@ -191,3 +192,41 @@ def test_operator_smoke_fails_on_unsafe_side_effect_flags() -> None:
     assert report.status == "failed"
     unsafe_endpoint = next(endpoint for endpoint in report.endpoints if endpoint.name == "execution_provider_registry")
     assert unsafe_endpoint.unsafe_flags == ["$.live_outbound_enabled"]
+
+
+def test_operator_smoke_workflow_is_manual_read_only_and_secret_backed() -> None:
+    workflow_path = Path(".github/workflows/operator-smoke.yml")
+    workflow = workflow_path.read_text(encoding="utf-8")
+
+    assert "workflow_dispatch:" in workflow
+    assert "pull_request:" not in workflow
+    assert "\npush:" not in workflow
+    assert "permissions:\n  contents: read" in workflow
+    assert "python -m services.evaluation.operator_smoke" in workflow
+    assert "--fail-on-skip" in workflow
+    assert "set -euo pipefail" in workflow
+    assert "tee operator-smoke-report.json" in workflow
+    assert "actions/upload-artifact@v4" in workflow
+    assert "|| secrets." not in workflow
+    assert "if: ${{ inputs.target == 'production' }}" in workflow
+    assert "if: ${{ inputs.target == 'staging' }}" in workflow
+
+    for secret_name in (
+        "OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL",
+        "OTDZEN_OPERATOR_SMOKE_PRODUCTION_INTERNAL_KEY",
+        "OTDZEN_OPERATOR_SMOKE_PRODUCTION_EMAIL",
+        "OTDZEN_OPERATOR_SMOKE_STAGING_BASE_URL",
+        "OTDZEN_OPERATOR_SMOKE_STAGING_INTERNAL_KEY",
+        "OTDZEN_OPERATOR_SMOKE_STAGING_EMAIL",
+    ):
+        assert f"secrets.{secret_name}" in workflow
+
+    for env_name in (
+        "OTDZEN_OPERATOR_SMOKE_BASE_URL",
+        "OTDZEN_OPERATOR_SMOKE_INTERNAL_KEY",
+        "OTDZEN_OPERATOR_SMOKE_EMAIL",
+    ):
+        assert env_name in workflow
+
+    mutation_terms = (" POST ", " PUT ", " PATCH ", " DELETE ", "approval-evidence", "noop-execution/run")
+    assert not any(term in workflow for term in mutation_terms)

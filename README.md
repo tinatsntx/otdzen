@@ -437,6 +437,29 @@ providers, contacts dealers, creates channel records, or launches delivery, and
 it fails if a read-only response reports live provider or outbound side-effect
 flags as enabled.
 
+The manual GitHub workflow `.github/workflows/operator-smoke.yml` runs the same
+GET-only harness on demand from Actions > Operator Smoke > Run workflow. It does
+not run on PRs or pushes. Choose `production` or `staging`, optionally pass
+activation/outreach-run/snapshot IDs for contextual probes, and set
+`fail_on_skip=true` only when missing secrets should fail the run instead of
+returning a structured skipped report. The workflow reads only these repo
+secrets:
+
+- `OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL`
+- `OTDZEN_OPERATOR_SMOKE_PRODUCTION_INTERNAL_KEY`
+- `OTDZEN_OPERATOR_SMOKE_PRODUCTION_EMAIL`
+- `OTDZEN_OPERATOR_SMOKE_STAGING_BASE_URL`
+- `OTDZEN_OPERATOR_SMOKE_STAGING_INTERNAL_KEY`
+- `OTDZEN_OPERATOR_SMOKE_STAGING_EMAIL`
+
+Missing secrets skip safely by default. Configured runs emit
+`operator-smoke-report.json` in the job log, summary, and artifact, and fail on
+HTTP errors or unsafe live-provider/outbound side-effect flags. The workflow
+does not post, approve providers, write approval evidence, create snapshots,
+create conversations or messages, create outbound channel records, contact
+dealers, call providers, send email, submit webforms, send SMS, place calls,
+start contact discovery, bill, or launch delivery.
+
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent, prepare a plan, prepare a policy-checked
