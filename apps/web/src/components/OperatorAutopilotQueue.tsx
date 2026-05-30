@@ -23,6 +23,7 @@ import type {
   AutopilotOutreachRunLifecycleRecord,
   AutopilotOutreachRunRecord,
   AutopilotOutreachRunStageRecord,
+  AutopilotPreLiveReleaseCandidateSnapshotDriftRecord,
   AutopilotPreLiveReleaseCandidateSnapshotListRecord,
   AutopilotPreLiveReleaseCandidateSnapshotRecord,
   AutopilotPreLiveRunbookRecord,
@@ -59,6 +60,7 @@ type BusyState =
   | "finalReadiness"
   | "preLiveRunbook"
   | "preLiveSnapshot"
+  | "preLiveSnapshotDrift"
   | "noopExecution"
   | "targetSet"
   | "targetReview"
@@ -112,6 +114,8 @@ export default function OperatorAutopilotQueue({
   const [preLiveSnapshots, setPreLiveSnapshots] = useState<AutopilotPreLiveReleaseCandidateSnapshotRecord[]>([]);
   const [selectedPreLiveSnapshot, setSelectedPreLiveSnapshot] =
     useState<AutopilotPreLiveReleaseCandidateSnapshotRecord | null>(null);
+  const [preLiveSnapshotDrift, setPreLiveSnapshotDrift] =
+    useState<AutopilotPreLiveReleaseCandidateSnapshotDriftRecord | null>(null);
   const [noopExecutionReport, setNoopExecutionReport] = useState<AutopilotNoopExecutionReportRecord | null>(null);
   const [dealerTargetSet, setDealerTargetSet] = useState<AutopilotDealerTargetSetRecord | null>(null);
   const [targetEnvelopeSet, setTargetEnvelopeSet] = useState<AutopilotTargetEnvelopeSetRecord | null>(null);
@@ -154,6 +158,7 @@ export default function OperatorAutopilotQueue({
     setPreLiveRunbook(null);
     setPreLiveSnapshots([]);
     setSelectedPreLiveSnapshot(null);
+    setPreLiveSnapshotDrift(null);
   }
 
   async function refreshQueue(nextStatus = statusFilter) {
@@ -576,9 +581,43 @@ export default function OperatorAutopilotQueue({
       );
       setSelectedPreLiveSnapshot(snapshot);
       setPreLiveSnapshots(list.snapshots);
+      setPreLiveSnapshotDrift(null);
       setMessage("Pre-live release candidate snapshot created. It is immutable and did not create outbound records.");
     } catch {
       setMessage("Pre-live release candidate snapshot could not be created.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function checkPreLiveSnapshotDrift() {
+    if (!selectedId && !latestOutreachRun && !selectedPreLiveSnapshot) {
+      setMessage("Select an activation, staged run, or release-candidate snapshot before checking drift.");
+      return;
+    }
+    setBusy("preLiveSnapshotDrift");
+    setMessage(null);
+    try {
+      const params = new URLSearchParams();
+      if (selectedPreLiveSnapshot) {
+        params.set("snapshot_id", String(selectedPreLiveSnapshot.id));
+      } else if (latestOutreachRun) {
+        params.set("outreach_run_id", String(latestOutreachRun.id));
+      } else if (selectedId) {
+        params.set("activation_id", String(selectedId));
+      }
+      const query = params.toString() ? `?${params.toString()}` : "";
+      const drift = await fetchJson<AutopilotPreLiveReleaseCandidateSnapshotDriftRecord>(
+        `/api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check${query}`,
+      );
+      setPreLiveSnapshotDrift(drift);
+      setMessage(
+        drift.status === "unchanged"
+          ? "Release-candidate snapshot still matches the current runbook state."
+          : "Release-candidate snapshot drift check needs operator review. No outbound action was performed.",
+      );
+    } catch {
+      setMessage("Pre-live release candidate snapshot drift check could not be loaded.");
     } finally {
       setBusy(null);
     }
@@ -976,6 +1015,15 @@ export default function OperatorAutopilotQueue({
           </button>
           <button
             type="button"
+            onClick={checkPreLiveSnapshotDrift}
+            disabled={(!selectedId && !latestOutreachRun && !selectedPreLiveSnapshot) || busy === "preLiveSnapshotDrift"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950 transition hover:border-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "preLiveSnapshotDrift" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            Check RC drift
+          </button>
+          <button
+            type="button"
             onClick={runNoopExecution}
             disabled={!canRunNoopExecution || busy === "noopExecution"}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-lime-300 bg-lime-50 px-4 py-3 text-sm font-semibold text-lime-950 transition hover:border-lime-500 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1060,6 +1108,7 @@ export default function OperatorAutopilotQueue({
             />
             <PreLiveRunbookPanel runbook={preLiveRunbook} />
             <PreLiveSnapshotPanel snapshots={preLiveSnapshots} selectedSnapshot={selectedPreLiveSnapshot} />
+            <PreLiveSnapshotDriftPanel drift={preLiveSnapshotDrift} />
             <ExecutionReadinessPanel readiness={executionReadiness} />
             <FinalOutreachReadinessPanel readiness={finalOutreachReadiness} />
             <NoopExecutionReportPanel report={noopExecutionReport} finalReadiness={finalOutreachReadiness} />
@@ -1656,6 +1705,95 @@ function PreLiveSnapshotPanel({
       ) : null}
     </div>
   );
+}
+
+function PreLiveSnapshotDriftPanel({ drift }: { drift: AutopilotPreLiveReleaseCandidateSnapshotDriftRecord | null }) {
+  if (!drift) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-white p-4 text-sm leading-6 text-[var(--brand-slate)]">
+        No release-candidate drift check has been run in this session. Check drift before relying on a saved snapshot for provider review.
+      </div>
+    );
+  }
+
+  const statusClassName =
+    drift.status === "unchanged"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+      : drift.status === "blocked"
+        ? "border-rose-200 bg-rose-50 text-rose-700"
+        : "border-amber-200 bg-amber-50 text-amber-700";
+  const changedItems = drift.items.filter((item) => item.changed);
+
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-amber-950">Release-candidate snapshot drift</p>
+          <div className="mt-1 space-y-1 text-sm leading-6 text-amber-900">
+            <p>{drift.recommended_next_action}</p>
+            <p>This check is read-only. It does not approve providers, contact dealers, or create outbound records.</p>
+          </div>
+        </div>
+        <span className={`inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize ${statusClassName}`}>
+          {formatStatus(drift.status)}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-4">
+        <Metric label="State match" value={drift.state_fingerprint_match ? "Yes" : "Review"} />
+        <Metric label="Snapshot" value={drift.snapshot_key ?? "Missing"} />
+        <Metric label="Snapshot state" value={drift.snapshot_state_fingerprint?.slice(0, 12) ?? "Missing"} />
+        <Metric label="Current state" value={drift.current_state_fingerprint?.slice(0, 12) ?? "Missing"} />
+        <Metric label="Provider call" value={drift.external_provider_called ? "Review" : "None"} />
+        <Metric label="Outbound records" value={drift.outbound_record_created ? "Review" : "None"} />
+        <Metric label="Changed checks" value={String(changedItems.length)} />
+        <Metric label="Current run" value={drift.staged_run_id ? `#${drift.staged_run_id}` : "Not staged"} />
+      </div>
+
+      <div className="mt-4 overflow-hidden rounded-lg border border-amber-200 bg-white">
+        <div className="grid grid-cols-1 gap-2 border-b border-amber-100 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-amber-900 md:grid-cols-[1.1fr_0.8fr_2fr] md:gap-3">
+          <span>Check</span>
+          <span>Status</span>
+          <span>Summary</span>
+        </div>
+        {drift.items.map((item) => (
+          <div key={item.key} className="grid grid-cols-1 gap-2 border-b border-amber-100 px-3 py-3 text-sm last:border-b-0 md:grid-cols-[1.1fr_0.8fr_2fr] md:gap-3">
+            <span className="font-medium text-slate-950">{item.label}</span>
+            <span className="capitalize text-slate-700">{formatStatus(item.status)}</span>
+            <span className="text-slate-700">{item.summary}</span>
+          </div>
+        ))}
+      </div>
+
+      {changedItems.length > 0 ? (
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          {changedItems.slice(0, 4).map((item) => (
+            <div key={`${item.key}-detail`} className="rounded-lg border border-amber-200 bg-white p-3 text-sm leading-6">
+              <p className="font-semibold text-slate-950">{item.label}</p>
+              <p className="text-slate-700">{item.summary}</p>
+              <p className="mt-2 text-xs text-slate-500">Snapshot: {summarizeDriftValue(item.snapshot_value)}</p>
+              <p className="text-xs text-slate-500">Current: {summarizeDriftValue(item.current_value)}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function summarizeDriftValue(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "Not recorded";
+  }
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  try {
+    const text = JSON.stringify(value);
+    return text.length > 140 ? `${text.slice(0, 137)}...` : text;
+  } catch {
+    return "Recorded";
+  }
 }
 
 function ExecutionReadinessPanel({ readiness }: { readiness: AutopilotExecutionReadinessRecord | null }) {

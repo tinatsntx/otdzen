@@ -1167,6 +1167,48 @@ class AutopilotPreLiveReleaseCandidateSnapshotListOut(BaseModel):
     outbound_record_created: bool = False
 
 
+class AutopilotPreLiveReleaseCandidateSnapshotDriftItemOut(BaseModel):
+    key: str
+    label: str
+    status: str
+    severity: str = "info"
+    changed: bool = False
+    summary: str
+    snapshot_value: Any | None = None
+    current_value: Any | None = None
+
+
+class AutopilotPreLiveReleaseCandidateSnapshotDriftOut(BaseModel):
+    drift_check_version: str
+    status: str
+    drift_detected: bool
+    snapshot_id: int | None = None
+    snapshot_key: str | None = None
+    snapshot_fingerprint: str | None = None
+    current_fingerprint: str | None = None
+    snapshot_state_fingerprint: str | None = None
+    current_state_fingerprint: str | None = None
+    state_fingerprint_match: bool = False
+    snapshot_created_at: datetime | None = None
+    snapshot_runbook_generated_at: datetime | None = None
+    current_runbook_generated_at: datetime | None = None
+    activation_request_id: int | None = None
+    outreach_run_id: int | None = None
+    staged_run_id: int | None = None
+    vehicle_request_id: int | None = None
+    items: list[AutopilotPreLiveReleaseCandidateSnapshotDriftItemOut] = Field(default_factory=list)
+    blockers: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    recommended_next_action: str
+    read_only: bool = True
+    non_executing: bool = True
+    live_outbound_enabled: bool = False
+    external_provider_called: bool = False
+    outbound_record_created: bool = False
+    outreach_triggered: bool = False
+    forbidden_side_effects_confirmed: bool = True
+
+
 class AutopilotNoopExecutionItemOut(BaseModel):
     id: int
     report_id: int

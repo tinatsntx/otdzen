@@ -26,6 +26,7 @@ from packages.schemas.core import (
     AutopilotExecutionProviderApprovalValidationListOut,
     AutopilotExecutionProviderApprovalValidationOut,
     AutopilotExecutionProviderResultOut,
+    AutopilotPreLiveReleaseCandidateSnapshotDriftOut,
     AutopilotPreLiveReleaseCandidateSnapshotListOut,
     AutopilotPreLiveReleaseCandidateSnapshotOut,
     AutopilotPreLiveRunbookOut,
@@ -982,6 +983,161 @@ def test_pre_live_release_candidate_snapshot_captures_blocked_runbook_without_ou
         assert payload.noop_rehearsal_snapshot_json["item"]["status"] == "missing"
         assert payload.external_provider_called is False
         assert payload.outbound_record_created is False
+
+        async with session_factory() as session:
+            after_counts = await _channel_record_counts(session)
+        assert before_counts == after_counts
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_pre_live_release_candidate_snapshot_drift_is_operator_only_and_unchanged(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        noop_response = client.post(
+            f"/api/admin/autopilot-outreach-runs/{run_id}/noop-execution/run",
+            headers=_admin_headers(),
+        )
+        assert noop_response.status_code == 200, noop_response.text
+        created = client.post(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots?outreach_run_id={run_id}",
+            headers=_admin_headers(),
+            json={},
+        )
+        assert created.status_code == 200, created.text
+        snapshot = AutopilotPreLiveReleaseCandidateSnapshotOut.model_validate(created.json())
+
+        async with session_factory() as session:
+            before_counts = await _channel_record_counts(session)
+            before_audit_count = len(
+                (
+                    await session.execute(
+                        select(AuditEvent).where(
+                            AuditEvent.event_type == "autopilot.pre_live_release_candidate_snapshot_created"
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+        unauthenticated = client.get(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check?outreach_run_id={run_id}",
+        )
+        buyer = client.get(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check?outreach_run_id={run_id}",
+            headers=_buyer_headers(1),
+        )
+        checked = client.get(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check?snapshot_id={snapshot.id}",
+            headers=_admin_headers(),
+        )
+
+        assert unauthenticated.status_code == 403
+        assert buyer.status_code == 403
+        assert checked.status_code == 200, checked.text
+        drift = AutopilotPreLiveReleaseCandidateSnapshotDriftOut.model_validate(checked.json())
+        assert drift.drift_check_version == "autopilot-pre-live-rc-snapshot-drift-v1"
+        assert drift.status == "unchanged"
+        assert drift.drift_detected is False
+        assert drift.snapshot_id == snapshot.id
+        assert drift.snapshot_fingerprint == snapshot.fingerprint
+        assert drift.state_fingerprint_match is True
+        assert drift.snapshot_state_fingerprint == drift.current_state_fingerprint
+        assert drift.external_provider_called is False
+        assert drift.outbound_record_created is False
+        assert drift.live_outbound_enabled is False
+        assert {item.key for item in drift.items} >= {
+            "snapshot_fingerprint",
+            "state_fingerprint",
+            "runbook_verdict",
+            "provider_registry",
+            "approval_evidence",
+            "ci_eval_gates",
+            "launch_eligibility",
+            "final_readiness",
+            "noop_rehearsal",
+            "no_outbound_proof",
+            "blockers_warnings",
+        }
+        state_item = next(item for item in drift.items if item.key == "state_fingerprint")
+        assert state_item.status == "unchanged"
+
+        async with session_factory() as session:
+            after_counts = await _channel_record_counts(session)
+            after_audit_count = len(
+                (
+                    await session.execute(
+                        select(AuditEvent).where(
+                            AuditEvent.event_type == "autopilot.pre_live_release_candidate_snapshot_created"
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        assert before_counts == after_counts
+        assert before_audit_count == after_audit_count
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_pre_live_release_candidate_snapshot_drift_reports_stale_blocked_and_changed(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        async with session_factory() as session:
+            before_counts = await _channel_record_counts(session)
+
+        stale = client.get(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check?outreach_run_id={run_id}",
+            headers=_admin_headers(),
+        )
+        assert stale.status_code == 200, stale.text
+        stale_payload = AutopilotPreLiveReleaseCandidateSnapshotDriftOut.model_validate(stale.json())
+        assert stale_payload.status == "stale"
+        assert stale_payload.snapshot_id is None
+        assert stale_payload.drift_detected is True
+
+        created = client.post(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots?outreach_run_id={run_id}",
+            headers=_admin_headers(),
+            json={},
+        )
+        assert created.status_code == 200, created.text
+        snapshot = AutopilotPreLiveReleaseCandidateSnapshotOut.model_validate(created.json())
+        assert snapshot.status == "blocked"
+
+        blocked = client.get(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check?snapshot_id={snapshot.id}",
+            headers=_admin_headers(),
+        )
+        assert blocked.status_code == 200, blocked.text
+        blocked_payload = AutopilotPreLiveReleaseCandidateSnapshotDriftOut.model_validate(blocked.json())
+        assert blocked_payload.status == "blocked"
+        assert blocked_payload.state_fingerprint_match is True
+        assert any("no-op execution rehearsal" in blocker.lower() for blocker in blocked_payload.blockers)
+
+        noop_response = client.post(
+            f"/api/admin/autopilot-outreach-runs/{run_id}/noop-execution/run",
+            headers=_admin_headers(),
+        )
+        assert noop_response.status_code == 200, noop_response.text
+
+        changed = client.get(
+            f"/api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check?snapshot_id={snapshot.id}",
+            headers=_admin_headers(),
+        )
+        assert changed.status_code == 200, changed.text
+        changed_payload = AutopilotPreLiveReleaseCandidateSnapshotDriftOut.model_validate(changed.json())
+        assert changed_payload.status == "changed"
+        assert changed_payload.drift_detected is True
+        assert changed_payload.state_fingerprint_match is False
+        assert next(item for item in changed_payload.items if item.key == "noop_rehearsal").status == "changed"
+        assert next(item for item in changed_payload.items if item.key == "runbook_verdict").status == "changed"
+        assert changed_payload.external_provider_called is False
+        assert changed_payload.outbound_record_created is False
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
