@@ -3346,3 +3346,81 @@ Safety confirmations:
 - No production email, SMS, webform, voice, provider call, approval write,
   billing, signing, deposit, credit application, title commitment, trade
   transfer, dealer contact, or launch delivery behavior was added.
+
+## Codex continuation notes 52
+
+After PR #50 was merged, the handoff-only commit was deployed and the
+credentialed production gates were rerun against the final live SHA.
+
+Merged commit:
+
+- `1e548d71f7bf3c2f4deea4172622c0602db52b70`
+
+Main CI:
+
+- Run ID: `26723835927`
+- URL: `https://github.com/tinatsntx/otdzen/actions/runs/26723835927`
+- Result: success
+- Backend tests and evaluation harnesses: passed
+- Web lint and build: passed
+
+Render deploys on the merged commit:
+
+- API `otdzen-api`: `dep-d8e9oadckfvc739q43lg`, live
+- Web `otdzen-web`: `dep-d8e9oalckfvc739q45m0`, live
+- Worker `otdzen-worker`: `dep-d8e9oalckfvc739q44qg`, live
+
+Non-mutating production probes:
+
+- `https://api.otdzen.app/health` -> 200
+- `https://otdzen.app/` -> 200
+- `https://otdzen.app/audit` -> 200
+- `https://api.otdzen.app/api/admin/provider-registry` without credentials -> 403
+
+Current-SHA Credentialed Operator Smoke:
+
+- Run ID: `26723933349`
+- URL: `https://github.com/tinatsntx/otdzen/actions/runs/26723933349`
+- Result: success
+- Artifact: `operator-smoke-report-production`
+- Secret presence check: passed
+- Protected credentials present: true
+- Smoke status: passed
+- Protected probes: 6 total, 6 passed, 0 failed, 0 skipped
+- Read-only: true
+- Non-executing: true
+- Live outbound enabled: false
+- External provider called: false
+- Outbound record created: false
+
+Current-SHA Strict Production Pre-Live Release Gate:
+
+- Run ID: `26723950383`
+- URL: `https://github.com/tinatsntx/otdzen/actions/runs/26723950383`
+- Commit: `1e548d71f7bf3c2f4deea4172622c0602db52b70`
+- Result: success
+- Artifact: `pre-live-release-gate-production`
+- Secret presence check: passed
+- Protected credentials present: true
+- Gate status: passed
+- Check counts: 9 total, 9 passed, 0 failed, 0 skipped
+- Blockers: none
+- Warnings: none
+- Operator smoke status: passed
+- Operator smoke probes: 6 total, 6 passed, 0 failed, 0 skipped
+- Unsafe flags: none
+- Safety confirmations:
+  - `manual_workflow_dispatch_only`
+  - `no_provider_approval`
+  - `no_outbound_records`
+  - `no_external_provider_calls`
+  - `no_dealer_contact`
+  - `operator_smoke_get_only`
+
+Safety confirmations:
+
+- No secret values were printed, written, committed, or pasted into ChatGPT.
+- The production smoke and pre-live gate remained manual workflow dispatches.
+- No production email, SMS, webform, voice, provider call, approval write,
+  billing, signing, deposit, credit application, title commitment, trade
+  transfer, dealer contact, or launch delivery behavior was added.
