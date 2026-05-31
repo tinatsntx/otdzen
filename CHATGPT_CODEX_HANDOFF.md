@@ -3284,3 +3284,65 @@ Decision:
   credential precondition is still unmet and reruns would produce the same
   protected-smoke skip / strict fail-closed evidence without advancing
   readiness.
+
+## Codex continuation notes 51
+
+Production smoke secrets were configured after owner approval, using existing
+production Render values as the source of truth and stdin-based `gh secret set`
+calls so values did not appear in command arguments, logs, files, or output.
+
+Configured GitHub secret names:
+
+- `OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL`
+- `OTDZEN_OPERATOR_SMOKE_PRODUCTION_INTERNAL_KEY`
+- `OTDZEN_OPERATOR_SMOKE_PRODUCTION_EMAIL`
+
+Credentialed Operator Smoke:
+
+- Run ID: `26723546105`
+- URL: `https://github.com/tinatsntx/otdzen/actions/runs/26723546105`
+- Commit: `11a4eb92fe4c155018f366a2d7675c643800914d`
+- Result: success
+- Artifact: `operator-smoke-report-production`
+- Secret presence check: passed
+- Protected credentials present: true
+- Smoke status: passed
+- Protected probes: 6 total, 6 passed, 0 failed, 0 skipped
+- Unsafe flags: none
+- External provider called: false
+- Outbound record created: false
+
+Strict Production Pre-Live Release Gate:
+
+- Run ID: `26723570400`
+- URL: `https://github.com/tinatsntx/otdzen/actions/runs/26723570400`
+- Commit: `11a4eb92fe4c155018f366a2d7675c643800914d`
+- Result: success
+- Artifact: `pre-live-release-gate-production`
+- Secret presence check: passed
+- Protected credentials present: true
+- Gate status: passed
+- Check counts: 9 total, 9 passed, 0 failed, 0 skipped
+- Blockers: none
+- Warnings: none
+- Operator smoke status: passed
+- Operator smoke probes: 6 total, 6 passed, 0 failed, 0 skipped
+- Unsafe flags: none
+- External provider called: false
+- Outbound record created: false
+- Live outbound enabled: false
+- Safety confirmations:
+  - `manual_workflow_dispatch_only`
+  - `no_provider_approval`
+  - `no_outbound_records`
+  - `no_external_provider_calls`
+  - `no_dealer_contact`
+  - `operator_smoke_get_only`
+
+Safety confirmations:
+
+- No secret values were printed, written, committed, or pasted into ChatGPT.
+- No product/runtime behavior changed.
+- No production email, SMS, webform, voice, provider call, approval write,
+  billing, signing, deposit, credit application, title commitment, trade
+  transfer, dealer contact, or launch delivery behavior was added.
