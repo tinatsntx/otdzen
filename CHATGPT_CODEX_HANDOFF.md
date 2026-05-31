@@ -3191,3 +3191,96 @@ Safety confirmations:
   transfer, or launch delivery behavior was added.
 - The Codex Chrome extension bridge continued to time out in this thread after
   a fresh-window retry, while Chrome/extension/native-host checks all passed.
+
+## ChatGPT Pro instruction 49
+
+Goal: run Credentialed Production Operator Smoke + Strict Pre-Live Gate v1.
+
+Scope:
+
+- Configure required production smoke secrets if values are available.
+- Run manual Operator Smoke against production with protected smoke required.
+- Run manual Production Pre-Live Release Gate.
+- Confirm protected probes are not skipped and artifacts show no unsafe flags.
+- If required secret values are unavailable, stop and report exact missing
+  names plus redacted setup commands.
+
+Required production smoke secret names verified from current workflows:
+
+- `OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL`
+- `OTDZEN_OPERATOR_SMOKE_PRODUCTION_INTERNAL_KEY`
+- `OTDZEN_OPERATOR_SMOKE_PRODUCTION_EMAIL`
+
+## Codex implementation notes 49
+
+- Re-checked `main` at `8d7c417149bbeb323341554b90b01519bbcdbbab`.
+- Confirmed no open PRs.
+- Confirmed latest main CI run `26693048431` passed.
+- Confirmed latest manual Operator Smoke run `26693136118` passed with a
+  structured skip because credentials were missing.
+- Confirmed latest strict Production Pre-Live Gate run `26693153738` failed
+  closed as expected because credentials were missing.
+- Inspected `.github/workflows/operator-smoke.yml`,
+  `.github/workflows/pre-live-release-gate.yml`, README, vertical-slice notes,
+  and `tools/operator_smoke_secret_check.py` to verify the authoritative secret
+  names.
+- Ran `gh secret list`; no repository secrets were returned.
+- Checked local environment presence for the required smoke secret variables
+  and common internal-key aliases; none were present.
+- Ran the redacted production secret checker:
+  `.\.venv\Scripts\python.exe tools\operator_smoke_secret_check.py --target production --compact`
+  -> passed=false with only missing secret names and redacted setup commands.
+
+Blocked operational requirement:
+
+- Credentialed production smoke cannot run until these values are configured:
+  - `OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL`
+  - `OTDZEN_OPERATOR_SMOKE_PRODUCTION_INTERNAL_KEY`
+  - `OTDZEN_OPERATOR_SMOKE_PRODUCTION_EMAIL`
+
+Redacted setup commands for the owner:
+
+```powershell
+gh secret set OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL --body "https://api.otdzen.app"
+gh secret set OTDZEN_OPERATOR_SMOKE_PRODUCTION_INTERNAL_KEY --body "<internal-key>"
+gh secret set OTDZEN_OPERATOR_SMOKE_PRODUCTION_EMAIL --body "<operator-email>"
+```
+
+Safety confirmations:
+
+- No secret values were printed, written, committed, or pasted into ChatGPT.
+- No production email, SMS, webform, voice, provider call, approval write,
+  billing, signing, deposit, credit application, title commitment, trade
+  transfer, or launch delivery behavior was added.
+
+## Codex continuation notes 50
+
+Re-check timestamp: `2026-05-31T14:56:59.4265519-05:00`.
+
+Current-state evidence:
+
+- `git status --short --branch` -> `main...origin/main` with only
+  `CHATGPT_CODEX_HANDOFF.md` modified plus unrelated untracked `.codex-local/`,
+  `.playwright-mcp/`, `AGENTS.md`, and `output/`.
+- `git log -1 --oneline` -> `8d7c417 add operator smoke secret presence check`.
+- `gh pr list --state open` -> no open PRs.
+- `gh secret list` -> no repository secrets returned.
+- Latest relevant workflow state on `main` remains:
+  - CI Verification `26693048431` -> success.
+  - Operator Smoke `26693136118` -> success with structured skip because
+    credentials were missing.
+  - Pre-Live Release Gate `26693153738` -> failure by strict fail-closed
+    behavior because credentials were missing.
+- Redacted checker rerun:
+  `.\.venv\Scripts\python.exe tools\operator_smoke_secret_check.py --target production --compact`
+  -> `passed=false`, `protected_credentials_present=false`, missing
+  `OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL`,
+  `OTDZEN_OPERATOR_SMOKE_PRODUCTION_INTERNAL_KEY`, and
+  `OTDZEN_OPERATOR_SMOKE_PRODUCTION_EMAIL`.
+
+Decision:
+
+- Did not dispatch Operator Smoke or Pre-Live Release Gate again because the
+  credential precondition is still unmet and reruns would produce the same
+  protected-smoke skip / strict fail-closed evidence without advancing
+  readiness.
