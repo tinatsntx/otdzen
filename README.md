@@ -803,6 +803,15 @@ Event properties are sanitized before persistence; keys that look like contact
 info, credentials, raw messages, raw documents, files, blobs, transcripts, or
 webhook payloads are stripped.
 
+Operator-facing list APIs enforce the same internal-record boundary at the
+backend. `GET /api/buyers` excludes internal/demo/QA buyers before applying its
+limit, and `GET /api/vehicle-requests` excludes requests owned by those buyers
+before serializing the operator queue response.
+Shared request-detail access also returns not found to operator sessions for
+requests owned by internal/demo/QA buyers, so hidden demo rows cannot be opened
+by direct ID through the request detail, conversation, artifact, compare, or
+activity APIs.
+
 ## Mail providers
 
 OTDZEN now routes outbound and inbound mail through a provider facade:

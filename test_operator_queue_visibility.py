@@ -198,8 +198,24 @@ def test_operator_dashboard_stats_and_compare_board_ignore_internal_requests(mon
             requests_response = client.get("/api/vehicle-requests", headers=_operator_headers())
             assert requests_response.status_code == 200
             requests_payload = requests_response.json()
-            assert len(requests_payload) == 2
-            assert {item["id"]: item["internal_record"] for item in requests_payload} == {1: False, 2: True}
+            assert len(requests_payload) == 1
+            assert requests_payload[0]["id"] == 1
+            assert requests_payload[0]["internal_record"] is False
+
+            direct_internal_response = client.get("/api/vehicle-requests/2", headers=_operator_headers())
+            assert direct_internal_response.status_code == 404
+
+            internal_conversations_response = client.get(
+                "/api/vehicle-requests/2/conversations",
+                headers=_operator_headers(),
+            )
+            assert internal_conversations_response.status_code == 404
+
+            internal_conversation_response = client.get("/api/conversations/2", headers=_operator_headers())
+            assert internal_conversation_response.status_code == 404
+
+            internal_compare_response = client.get("/api/vehicle-requests/2/compare-table", headers=_operator_headers())
+            assert internal_compare_response.status_code == 404
 
             compare_response = client.get("/api/compare-board", headers=_operator_headers())
             assert compare_response.status_code == 200

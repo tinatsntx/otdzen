@@ -3820,6 +3820,51 @@ Safety confirmations:
 - Stripe remains recorded as the planned billing provider only; no checkout or
   payment collection runtime was added.
 
+## Codex continuation notes 62
+
+Codex implemented the next internal-record boundary hardening step for operator
+queues and request-scoped APIs.
+
+Changes implemented:
+
+- `GET /api/vehicle-requests` now excludes requests owned by internal/demo/QA
+  buyers before serializing the operator queue response.
+- Shared request access now returns not found for operator sessions when the
+  target request belongs to an internal/demo/QA buyer, covering direct request
+  detail, conversation, artifact, compare, activity, and related
+  request-scoped reads.
+- `test_operator_queue_visibility.py` now verifies the operator request list
+  only returns live requests and direct internal request/conversation/compare
+  lookups return 404.
+- README, demo readiness notes, and vertical-slice notes now document the
+  server-side operator request boundary.
+
+Verification:
+
+- `.\.venv\Scripts\python.exe -m pytest -q test_operator_queue_visibility.py`:
+  2 passed.
+- `.\.venv\Scripts\python.exe -m pytest -q`: 463 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness
+  --compact`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary
+  --compact`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion
+  --compact`: passed.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No production email, SMTP, IMAP, SendGrid call, provider call, webhook
+  delivery, outbound message record, dealer contact, approval write, live
+  outreach, checkout, payment, Stripe runtime, signing, deposit, credit
+  application, title commitment, trade transfer, or launch delivery behavior was
+  added.
+- No Phase 5 live-provider implementation was added.
+- Stripe remains recorded as the planned billing provider only; no checkout or
+  payment collection runtime was added.
+
 - The new public smoke is GET-only, unauthenticated, and read-only.
 - ChatGPT Pro was not sent an outbound report during this turn because the UI
   message still needs action-time confirmation before Codex can send it.

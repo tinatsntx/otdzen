@@ -1648,6 +1648,10 @@ async def ensure_request_access(
         raise HTTPException(status_code=404, detail="Request not found")
     if buyer is None and not has_operator_session(request):
         raise HTTPException(status_code=401, detail="Buyer authentication required")
+    if buyer is None and vehicle_request.buyer_id:
+        request_buyer = await db.get(Buyer, vehicle_request.buyer_id)
+        if is_internal_buyer_record(request_buyer):
+            raise HTTPException(status_code=404, detail="Request not found")
 
     return vehicle_request
 
@@ -5409,6 +5413,14 @@ async def list_vehicle_requests(
         db,
         [vehicle_request.buyer_id for vehicle_request in requests if vehicle_request.buyer_id],
     )
+    if operator_session:
+        requests = [
+            vehicle_request
+            for vehicle_request in requests
+            if not is_internal_buyer_record(
+                buyers_by_id.get(vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+            )
+        ]
     return [
         await serialize_vehicle_request_summary(
             db,

@@ -108,6 +108,12 @@ is committed, pushed, deployed, and smoked.
 - The operator subscriber API excludes internal/demo/QA buyer records before
   applying the requested list limit, so demo accounts do not crowd out live
   subscriber rows.
+- The operator vehicle-request list API excludes requests owned by
+  internal/demo/QA buyer records before serialization, so demo requests do not
+  reach live operator queues and compare-board candidates.
+- Operator direct request-detail access returns not found for requests owned by
+  internal/demo/QA buyers, so hidden demo requests cannot be reopened by ID
+  through shared detail, conversation, artifact, compare, or activity endpoints.
 - Channel runtime preservation is documented separately in
   `docs/channel-runtime-preservation-map.md`.
 - The live email provider design gate preserves SendGrid and PrivateEmail

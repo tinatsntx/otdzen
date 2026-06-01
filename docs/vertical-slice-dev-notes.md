@@ -258,6 +258,15 @@ daily counts table. It is read-only and does not expose event properties, raw
 buyer evidence, or document/message contents. V1 deliberately has no public
 browser tracking endpoint and no external analytics provider.
 
+Operator request-list and subscriber-list APIs also enforce the internal record
+boundary server-side. `GET /api/vehicle-requests` removes requests owned by
+internal/demo/QA buyers before serialization for operator sessions, and
+`GET /api/buyers` removes internal/demo/QA buyers before applying its result
+limit. Shared request-detail access also returns not found for operator
+sessions when the target request belongs to an internal/demo/QA buyer, covering
+direct request detail, conversation, artifact, compare, activity, and related
+request-scoped reads.
+
 `services.analytics.events.sanitize_product_event_properties` strips keys that
 contain contact-info, credential, raw-message, raw-document, file/blob,
 transcript, or webhook-payload terms. Product events must not store raw uploaded
