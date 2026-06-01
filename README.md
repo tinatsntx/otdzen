@@ -23,6 +23,8 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 
 The current preservation boundary for those live/proven channel surfaces is in
 [`docs/channel-runtime-preservation-map.md`](docs/channel-runtime-preservation-map.md).
+The investor/demo readiness package is in
+[`docs/demo-readiness.md`](docs/demo-readiness.md).
 
 ## Local setup
 

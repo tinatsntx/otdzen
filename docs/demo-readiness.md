@@ -1,0 +1,152 @@
+# OTDZEN Investor / Demo Readiness Package v1
+
+## Product One-Liner
+
+OTDZEN helps a buyer understand and control a new-car deal by turning written
+dealer quotes, workspace requests, final paperwork, and approval moments into a
+calm evidence trail around the real out-the-door number.
+
+## Problem
+
+Car buyers often lose the thread because dealer communication, monthly-payment
+talk, add-ons, final paperwork, and approval decisions are scattered across
+emails, worksheets, screenshots, web forms, and phone conversations. The buyer
+needs one place that keeps the economic facts visible, records what happened,
+and prevents money, credit, title, trade, deposit, contract, or signature steps
+from moving without explicit buyer approval.
+
+## Current Live Capabilities
+
+- Public quote audit at `/audit` for pasted quote text and supported quote
+  uploads.
+- Buyer workspace request intake, saved quote context, comparison surfaces, and
+  request detail.
+- Durable messaging, conversation, attachment, audit-event, product-event, and
+  delivery-status records.
+- Provider-backed email, inbound parsing, webform, SMS bridge, voice,
+  live-chat/contact-discovery, automation-health, and recovery surfaces as
+  documented in `docs/channel-runtime-preservation-map.md`.
+- Closing Shield final-paperwork review with durable `ClosingAudit` and
+  `ClosingDriftItem` records.
+- Pre-live Autopilot readiness, plan, draft, buyer authorization, final
+  preflight, staged outreach-run review, target-set review, target-envelope
+  review, final outreach readiness, provider approval evidence, and no-op
+  execution rehearsal.
+- Founding launch pricing copy driven by
+  `packages/core/launch_pricing.json`: Free Quote Audit, Deal Check Pass,
+  Closing Shield Only, and Autopilot Buy.
+
+This package does not add or change runtime behavior.
+
+## Demo Flow
+
+### 1. Quote Audit
+
+Start with the public quote audit. Show that a buyer can paste or upload a
+dealer quote and receive a normalized view of sale price, discounts, incentives,
+fees, taxes, title/registration, quoted OTD, clean OTD, suspicious fee labels,
+confidence, and a copyable clarification reply. The public audit itself does
+not create dealer contact or bind the buyer to any action.
+
+### 2. Buyer Workspace
+
+Move the saved quote context into the authenticated workspace. Show request
+intake, vehicle and search-area context, saved artifacts, comparison surfaces,
+dealer-thread visibility, approval cards, automation-health status, and audit
+events. The workspace is buyer-scoped; cross-buyer access is expected to return
+not found.
+
+### 3. Closing Shield
+
+Upload or select a final-paperwork example. Show durable closing audit records,
+drift items, severity, detected evidence snippets, confidence, and approval
+gates for sensitive findings. Acknowledgement can mark non-blocking findings as
+reviewed, but it cannot resolve approval gates. Clarification requests stay
+policy-checked and draft/stub/blocked as applicable.
+
+### 4. Pre-Live Autopilot
+
+Show the Autopilot readiness and operator review path as pre-live control
+surfaces: readiness checklist, activation intent, kickoff plan, kickoff draft,
+buyer authorization, final preflight, staged run, target set, target envelope
+previews, final outreach readiness, and no-op execution rehearsal. The
+Autopilot baseline proves the sequence can be reviewed with zero forbidden
+side-effect deltas before any later live-provider milestone.
+
+## Current Baseline And Evidence
+
+- Baseline tag: `pre-live-no-outbound-autopilot-baseline`
+- Baseline tag commit: `55a3648fb6ad983c7ab2407b292e3c645fbbbfd5`
+- Baseline tag evidence: credentialed production Operator Smoke run
+  `26723933349`, strict production Pre-Live Gate run `26723950383`, and final
+  main CI run `26724167328` are recorded in the tag annotation.
+- Latest verified production deploy before this package:
+  `0ccf32184acf530cb7c99e6d31c640745b32d1a5`
+- Render deploy evidence for `0ccf32184acf530cb7c99e6d31c640745b32d1a5`:
+  `otdzen-api`, `otdzen-web`, and `otdzen-worker` were live from `main`.
+- CI evidence for `0ccf32184acf530cb7c99e6d31c640745b32d1a5`: GitHub Actions
+  run `26772606958` completed successfully.
+- Production smoke evidence for `0ccf32184acf530cb7c99e6d31c640745b32d1a5`:
+  `https://api.otdzen.app/health`, `https://otdzen.app/`, and
+  `https://otdzen.app/audit` returned healthy responses.
+
+The demo package commit itself should be verified by the step report after it
+is committed, pushed, deployed, and smoked.
+
+## Safety Proof
+
+- Policy middleware remains before outbound actions.
+- Buyer approval remains required for money, credit, title, trade, deposit,
+  contract, signature, identity-sensitive, or unsupported savings-claim actions.
+- Closing Shield audit payloads do not store raw document blobs.
+- Product events are privacy-safe and separate from audit events.
+- Channel runtime preservation is documented separately in
+  `docs/channel-runtime-preservation-map.md`.
+- Autopilot no-op and API-chain evaluations assert zero forbidden side effects
+  across conversations, messages, webforms, SMS bridge state, masked numbers,
+  voice attempts, contact discovery, webchat transcripts, and email delivery
+  events.
+
+## Intentionally Blocked Or Out Of Scope
+
+- No new Autopilot live-execution provider is added by this package.
+- No new billing checkout or payment collection is added.
+- No used-car workflow is added.
+- No dealer CRM is added.
+- No loan marketplace is added.
+- No human-negotiator fallback is added.
+- OIDC is not reworked.
+- Autonomous negotiation, signing, deposit/payment authorization, credit
+  submission, title commitment, trade transfer, contract acceptance, and
+  signature actions remain outside buyer approval-free operation.
+
+Existing live/proven channel surfaces should not be disabled or hidden. The
+current preservation boundary is `docs/channel-runtime-preservation-map.md`.
+
+## Demo Script
+
+1. Open `https://otdzen.app/` and state the promise: one car, one clear price,
+   with buyer approval for sensitive steps.
+2. Open `https://otdzen.app/audit` and run a quote teardown example.
+3. Show how the audit imports into a buyer workspace request without contacting
+   a dealer from the public audit.
+4. Open a request detail view and point to quote context, dealer-thread
+   visibility, approval cards, automation health, artifacts, and audit trail.
+5. Show Closing Shield on a final-paperwork example and identify drift,
+   approval gates, acknowledgement, and clarification behavior.
+6. Show the operator Autopilot queue as a pre-live review path: readiness,
+   draft, buyer authorization, preflight, staging, target reviews, final
+   readiness, and no-op rehearsal.
+7. Close on the boundary: current product value is evidence-backed deal
+   clarity and approval-safe workflow control; future live-provider expansion
+   should be separately approved and verified.
+
+## Next Milestone Options
+
+- Phase 2: public launch UX and conversion polish.
+- Phase 3: billing / checkout design gate only, with no payment collection.
+- Phase 4: live email provider design gate only, with no provider enablement.
+- Phase 5: live provider implementation only after explicit approval.
+
+Recommended next focus: review this package with ChatGPT Pro, then decide the
+smallest Phase 2 copy or UX polish step.
