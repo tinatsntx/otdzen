@@ -102,7 +102,12 @@ is committed, pushed, deployed, and smoked.
   copying an audit link, so buyers are not told a copied link saved the quote
   into the workspace.
 - Closing Shield audit payloads do not store raw document blobs.
-- Product events are privacy-safe and separate from audit events.
+- Product events are privacy-safe and separate from audit events; operator
+  funnel summaries exclude events linked to internal/demo/QA buyer or request
+  records and disclose the excluded count.
+- The operator subscriber API excludes internal/demo/QA buyer records before
+  applying the requested list limit, so demo accounts do not crowd out live
+  subscriber rows.
 - Channel runtime preservation is documented separately in
   `docs/channel-runtime-preservation-map.md`.
 - The live email provider design gate preserves SendGrid and PrivateEmail

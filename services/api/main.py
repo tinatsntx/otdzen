@@ -5312,10 +5312,22 @@ async def list_buyers(
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
     require_operator(request)
-    result = await db.execute(
-        select(Buyer).order_by(Buyer.created_at.desc(), Buyer.id.desc()).limit(limit)
-    )
-    return [await serialize_buyer_profile(db, buyer) for buyer in result.scalars().all()]
+    visible_buyers: list[Buyer] = []
+    offset = 0
+    batch_size = max(limit * 3, 24)
+    while len(visible_buyers) < limit:
+        result = await db.execute(
+            select(Buyer)
+            .order_by(Buyer.created_at.desc(), Buyer.id.desc())
+            .offset(offset)
+            .limit(batch_size)
+        )
+        batch = result.scalars().all()
+        if not batch:
+            break
+        visible_buyers.extend(buyer for buyer in batch if not is_internal_buyer_record(buyer))
+        offset += len(batch)
+    return [await serialize_buyer_profile(db, buyer) for buyer in visible_buyers[:limit]]
 
 
 @app.get("/api/dashboard/stats")

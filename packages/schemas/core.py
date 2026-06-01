@@ -2027,6 +2027,7 @@ class ProductEventSummaryOut(BaseModel):
     since: datetime
     until: datetime
     total_count: int
+    excluded_internal_count: int = 0
     counts_by_event: Dict[str, int] = Field(default_factory=dict)
     counts_by_day: List[ProductEventDayCount] = Field(default_factory=list)
 

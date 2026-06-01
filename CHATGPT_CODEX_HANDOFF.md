@@ -3819,6 +3819,7 @@ Safety confirmations:
 - No Phase 5 live-provider implementation was added.
 - Stripe remains recorded as the planned billing provider only; no checkout or
   payment collection runtime was added.
+
 - The new public smoke is GET-only, unauthenticated, and read-only.
 - ChatGPT Pro was not sent an outbound report during this turn because the UI
   message still needs action-time confirmation before Codex can send it.
@@ -3900,6 +3901,46 @@ Production Pre-Live Release Gate rerun:
 - Artifact `operator-smoke-report.json` showed authenticated protected operator
   smoke passed 6/6 probes with `read_only=true`, `non_executing=true`,
   `external_provider_called=false`, and `outbound_record_created=false`.
+
+Safety confirmations:
+
+- No production email, SMTP, IMAP, SendGrid call, provider call, webhook
+  delivery, outbound message record, dealer contact, approval write, live
+  outreach, checkout, payment, Stripe runtime, signing, deposit, credit
+  application, title commitment, trade transfer, or launch delivery behavior was
+  added.
+- No Phase 5 live-provider implementation was added.
+- Stripe remains recorded as the planned billing provider only; no checkout or
+  payment collection runtime was added.
+
+## Codex continuation notes 61
+
+Codex implemented the next safe production-readiness hardening step for
+launch/demo trust: internal/demo/QA records are now excluded at backend reporting
+boundaries instead of relying only on frontend hiding.
+
+Changes implemented:
+
+- `services.analytics.events.build_product_event_summary` now filters product
+  events linked to internal/demo/QA buyer or vehicle-request records before
+  calculating the operator product funnel summary.
+- Product event summaries now include `excluded_internal_count`, and the
+  operator analytics UI discloses that count when non-zero.
+- `GET /api/buyers` now excludes internal/demo/QA buyers before applying the
+  requested list limit, so QA accounts do not crowd out live subscriber rows.
+- Docs now record the analytics and subscriber-list exclusion boundaries.
+
+Verification:
+
+- `python -m pytest -q test_buyer_accounts.py test_product_analytics.py`: 17
+  passed.
+- `python -m pytest -q`: 463 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- `python -m services.evaluation.launch_readiness --compact`: passed.
+- `python -m services.evaluation.billing_checkout_boundary --compact`: passed.
+- `python -m services.evaluation.public_launch_conversion --compact`: passed.
+- `git diff --check`: passed with only Git CRLF warnings.
 
 Safety confirmations:
 

@@ -11,7 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.time import utc_now
-from packages.db.models import ProductEvent
+from packages.db.models import Buyer, ProductEvent, VehicleRequest
+from services.api.internal_records import is_internal_buyer_record
 
 
 logger = logging.getLogger(__name__)
@@ -144,6 +145,7 @@ async def build_product_event_summary(
         query = query.where(ProductEvent.event_name == event_name)
     result = await db.execute(query)
     events = result.scalars().all()
+    events, excluded_internal_count = await _exclude_internal_product_events(db, events)
 
     counts_by_event = Counter(event.event_name for event in events)
     counts_by_day = Counter(
@@ -154,9 +156,91 @@ async def build_product_event_summary(
         "since": since,
         "until": until,
         "total_count": len(events),
+        "excluded_internal_count": excluded_internal_count,
         "counts_by_event": dict(sorted(counts_by_event.items())),
         "counts_by_day": [
             {"day": day, "count": count}
             for day, count in sorted(counts_by_day.items())
         ],
     }
+
+
+async def _exclude_internal_product_events(
+    db: AsyncSession,
+    events: list[ProductEvent],
+) -> tuple[list[ProductEvent], int]:
+    if not events:
+        return events, 0
+
+    buyer_ids: set[int] = set()
+    request_ids: set[int] = set()
+    for event in events:
+        if event.buyer_id is not None:
+            buyer_ids.add(int(event.buyer_id))
+        if event.vehicle_request_id is not None:
+            request_ids.add(int(event.vehicle_request_id))
+        if event.entity_id is not None and event.entity_type:
+            entity_id = _parse_int_id(event.entity_id)
+            if entity_id is None:
+                continue
+            normalized_entity_type = event.entity_type.strip().lower()
+            if normalized_entity_type in {"buyer", "buyers"}:
+                buyer_ids.add(entity_id)
+            elif normalized_entity_type in {"vehicle_request", "vehicle_requests", "request", "requests"}:
+                request_ids.add(entity_id)
+
+    requests_by_id: dict[int, VehicleRequest] = {}
+    if request_ids:
+        request_result = await db.execute(select(VehicleRequest).where(VehicleRequest.id.in_(request_ids)))
+        requests_by_id = {int(request.id): request for request in request_result.scalars().all()}
+        buyer_ids.update(int(request.buyer_id) for request in requests_by_id.values() if request.buyer_id is not None)
+
+    buyers_by_id: dict[int, Buyer] = {}
+    if buyer_ids:
+        buyer_result = await db.execute(select(Buyer).where(Buyer.id.in_(buyer_ids)))
+        buyers_by_id = {int(buyer.id): buyer for buyer in buyer_result.scalars().all()}
+
+    filtered: list[ProductEvent] = []
+    excluded_count = 0
+    for event in events:
+        event_buyer = buyers_by_id.get(int(event.buyer_id)) if event.buyer_id is not None else None
+        event_request = requests_by_id.get(int(event.vehicle_request_id)) if event.vehicle_request_id is not None else None
+        request_buyer = (
+            buyers_by_id.get(int(event_request.buyer_id))
+            if event_request is not None and event_request.buyer_id is not None
+            else None
+        )
+        entity_buyer: Buyer | None = None
+        entity_request_buyer: Buyer | None = None
+        entity_id = _parse_int_id(event.entity_id)
+        normalized_entity_type = (event.entity_type or "").strip().lower()
+        if entity_id is not None and normalized_entity_type in {"buyer", "buyers"}:
+            entity_buyer = buyers_by_id.get(entity_id)
+        elif entity_id is not None and normalized_entity_type in {"vehicle_request", "vehicle_requests", "request", "requests"}:
+            entity_request = requests_by_id.get(entity_id)
+            entity_request_buyer = (
+                buyers_by_id.get(int(entity_request.buyer_id))
+                if entity_request is not None and entity_request.buyer_id is not None
+                else None
+            )
+
+        if (
+            is_internal_buyer_record(event_buyer)
+            or is_internal_buyer_record(request_buyer)
+            or is_internal_buyer_record(entity_buyer)
+            or is_internal_buyer_record(entity_request_buyer)
+        ):
+            excluded_count += 1
+            continue
+        filtered.append(event)
+
+    return filtered, excluded_count
+
+
+def _parse_int_id(value: str | int | None) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None

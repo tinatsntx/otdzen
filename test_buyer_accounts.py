@@ -1,10 +1,12 @@
 import asyncio
+from datetime import timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from packages.core.time import utc_now
 from packages.db.database import Base
 from packages.db.models import Buyer
 from services.api.buyer_accounts import create_buyer_account, reset_buyer_password
@@ -317,6 +319,90 @@ def test_register_buyer_notifies_ops_and_lists_new_buyers(monkeypatch):
             assert payload[0]["active_request_count"] == 0
             assert payload[0]["subscription_tier"] == "free"
             assert payload[0]["created_at"] is not None
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_operator_buyer_list_excludes_internal_buyers_before_limit(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                now = utc_now()
+                session.add_all(
+                    [
+                        Buyer(
+                            id=1,
+                            email="live-one@example.com",
+                            legal_name="Live One",
+                            home_state="TX",
+                            active=True,
+                            created_at=now - timedelta(minutes=4),
+                        ),
+                        Buyer(
+                            id=2,
+                            email="codex-check-demo@mock.com",
+                            legal_name="Codex Verification Buyer",
+                            home_state="TX",
+                            active=True,
+                            created_at=now - timedelta(minutes=3),
+                        ),
+                        Buyer(
+                            id=3,
+                            email="demo-account@example.com",
+                            legal_name="Demo Buyer",
+                            home_state="TX",
+                            active=True,
+                            created_at=now - timedelta(minutes=2),
+                        ),
+                        Buyer(
+                            id=4,
+                            email="live-two@example.com",
+                            legal_name="Live Two",
+                            home_state="CA",
+                            active=True,
+                            created_at=now - timedelta(minutes=1),
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            client = TestClient(app, base_url="https://api.otdzen.app")
+
+            response = client.get(
+                "/api/buyers?limit=2",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-operator-email": "admin@example.com",
+                    "x-otdzen-operator-name": "Admin",
+                    "x-otdzen-operator-role": "admin",
+                },
+            )
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert [buyer["email"] for buyer in payload] == [
+                "live-two@example.com",
+                "live-one@example.com",
+            ]
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

@@ -175,6 +175,140 @@ def test_admin_product_event_summary_is_protected_and_counts(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_admin_product_event_summary_excludes_internal_buyer_and_request_events(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with session_factory() as session:
+                live_buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer Example", home_state="TX", active=True)
+                internal_buyer = Buyer(
+                    id=2,
+                    email="codex-check-demo@mock.com",
+                    legal_name="Codex Verification Buyer",
+                    home_state="TX",
+                    active=True,
+                )
+                live_request = VehicleRequest(
+                    id=1,
+                    buyer_id=1,
+                    purchase_state="TX",
+                    make="Toyota",
+                    model="RAV4",
+                    trim="XLE",
+                    year_range="2026",
+                    drivetrain="AWD",
+                    msrp_cap=43000,
+                    target_otd=41000,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=125,
+                    status=RequestStatus.AWAITING_QUOTES,
+                )
+                internal_request = VehicleRequest(
+                    id=2,
+                    buyer_id=2,
+                    purchase_state="TX",
+                    make="Codex Verification",
+                    model="Synthetic",
+                    trim="QA",
+                    year_range="2026",
+                    drivetrain="AWD",
+                    msrp_cap=43000,
+                    target_otd=41000,
+                    finance_mode=FinanceMode.CASH,
+                    radius_miles=125,
+                    status=RequestStatus.AWAITING_QUOTES,
+                )
+                session.add_all(
+                    [
+                        live_buyer,
+                        internal_buyer,
+                        live_request,
+                        internal_request,
+                        ProductEvent(
+                            event_name="vehicle_request_created",
+                            buyer_id=1,
+                            vehicle_request_id=1,
+                            source="buyer_workspace",
+                            created_at=utc_now() - timedelta(hours=1),
+                            properties_json={},
+                        ),
+                        ProductEvent(
+                            event_name="public_quote_audit_started",
+                            source="public_quote_audit",
+                            anonymous_id="public-session",
+                            created_at=utc_now() - timedelta(hours=1),
+                            properties_json={},
+                        ),
+                        ProductEvent(
+                            event_name="buyer_account_created",
+                            buyer_id=2,
+                            entity_type="buyer",
+                            entity_id="2",
+                            source="buyer_auth",
+                            created_at=utc_now() - timedelta(hours=1),
+                            properties_json={},
+                        ),
+                        ProductEvent(
+                            event_name="quote_parsed",
+                            vehicle_request_id=2,
+                            source="buyer_workspace",
+                            created_at=utc_now() - timedelta(hours=1),
+                            properties_json={},
+                        ),
+                        ProductEvent(
+                            event_name="approval_gate_created",
+                            entity_type="buyer",
+                            entity_id="2",
+                            source="approval_gate",
+                            created_at=utc_now() - timedelta(hours=1),
+                            properties_json={},
+                        ),
+                        ProductEvent(
+                            event_name="closing_audit_created",
+                            entity_type="vehicle_request",
+                            entity_id="2",
+                            source="closing_shield",
+                            created_at=utc_now() - timedelta(hours=1),
+                            properties_json={},
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            client = _client()
+
+            response = client.get("/api/admin/product-events/summary?since_hours=24", headers=_admin_headers())
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["total_count"] == 2
+            assert payload["excluded_internal_count"] == 4
+            assert payload["counts_by_event"] == {
+                "public_quote_audit_started": 1,
+                "vehicle_request_created": 1,
+            }
+            assert sum(item["count"] for item in payload["counts_by_day"]) == 2
+
+            filtered = client.get(
+                "/api/admin/product-events/summary?since_hours=24&event_name=buyer_account_created",
+                headers=_admin_headers(),
+            )
+            assert filtered.status_code == 200
+            assert filtered.json()["total_count"] == 0
+            assert filtered.json()["excluded_internal_count"] == 1
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_admin_product_event_summary_returns_empty_shapes(monkeypatch):
     async def scenario():
         engine, session_factory = await _engine_session()

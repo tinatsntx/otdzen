@@ -248,12 +248,15 @@ Query parameters:
 - `since_hours`, default `168`, bounded to positive values
 - optional `event_name`
 
-The response includes `since`, `until`, `total_count`, `counts_by_event`, and
-`counts_by_day`. The protected operator dashboard renders this summary as KPI
-cards, 24-hour/7-day/30-day windowed views, funnel ratios, and a daily counts
-table. It is read-only and does not expose event properties, raw buyer evidence,
-or document/message contents. V1 deliberately has no public browser tracking
-endpoint and no external analytics provider.
+The response includes `since`, `until`, `total_count`,
+`excluded_internal_count`, `counts_by_event`, and `counts_by_day`. Product
+events linked to internal/demo/QA buyer or request records are excluded before
+the live funnel summary is calculated, and the operator dashboard discloses the
+excluded count when it is non-zero. The protected operator dashboard renders the
+summary as KPI cards, 24-hour/7-day/30-day windowed views, funnel ratios, and a
+daily counts table. It is read-only and does not expose event properties, raw
+buyer evidence, or document/message contents. V1 deliberately has no public
+browser tracking endpoint and no external analytics provider.
 
 `services.analytics.events.sanitize_product_event_properties` strips keys that
 contain contact-info, credential, raw-message, raw-document, file/blob,

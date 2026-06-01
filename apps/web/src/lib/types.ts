@@ -1251,6 +1251,7 @@ export interface ProductEventSummaryRecord {
   since: string;
   until: string;
   total_count: number;
+  excluded_internal_count: number;
   counts_by_event: Record<string, number>;
   counts_by_day: ProductEventDayCount[];
 }

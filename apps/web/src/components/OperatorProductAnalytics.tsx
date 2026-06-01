@@ -217,6 +217,11 @@ export default function OperatorProductAnalytics({
           <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1">
             {summary ? summary.total_count : 0} events
           </span>
+          {summary && summary.excluded_internal_count > 0 ? (
+            <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1">
+              {summary.excluded_internal_count} internal QA excluded
+            </span>
+          ) : null}
           <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1">
             Since <LocalTimestamp value={summary?.since ?? null} fallback="not loaded" />
           </span>

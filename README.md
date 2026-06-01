@@ -794,11 +794,14 @@ summary endpoint and renders KPI cards, 24-hour/7-day/30-day window switching,
 funnel ratios, and daily event counts. It does not display event properties or
 buyer-specific evidence.
 
-The endpoint returns total counts, counts by event, and counts by day. This pass
-does not add a public client-side tracking endpoint and does not send events to
-any external analytics provider. Event properties are sanitized before
-persistence; keys that look like contact info, credentials, raw messages, raw
-documents, files, blobs, transcripts, or webhook payloads are stripped.
+The endpoint returns total counts, counts by event, counts by day, and the
+number of internal/demo/QA-linked events excluded from the live funnel. Product
+events tied to internal buyer or request records are filtered out before the
+operator summary is calculated. This pass does not add a public client-side
+tracking endpoint and does not send events to any external analytics provider.
+Event properties are sanitized before persistence; keys that look like contact
+info, credentials, raw messages, raw documents, files, blobs, transcripts, or
+webhook payloads are stripped.
 
 ## Mail providers
 
