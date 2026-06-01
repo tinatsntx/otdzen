@@ -114,6 +114,9 @@ is committed, pushed, deployed, and smoked.
 - Operator direct request-detail access returns not found for requests owned by
   internal/demo/QA buyers, so hidden demo requests cannot be reopened by ID
   through shared detail, conversation, artifact, compare, or activity endpoints.
+- Operator approval lists, dashboard pending-approval counts, and audit timelines
+  resolve owner buyer/request links before display, hiding internal/demo/QA
+  records while preserving ownerless operational events.
 - Channel runtime preservation is documented separately in
   `docs/channel-runtime-preservation-map.md`.
 - The live email provider design gate preserves SendGrid and PrivateEmail

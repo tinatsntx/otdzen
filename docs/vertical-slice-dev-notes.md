@@ -265,7 +265,10 @@ internal/demo/QA buyers before serialization for operator sessions, and
 limit. Shared request-detail access also returns not found for operator
 sessions when the target request belongs to an internal/demo/QA buyer, covering
 direct request detail, conversation, artifact, compare, activity, and related
-request-scoped reads.
+request-scoped reads. Operator approval feeds, dashboard pending-approval
+counts, and audit timelines resolve owner buyer/request links before returning
+records, hiding internal/demo/QA records while preserving ownerless operational
+events.
 
 `services.analytics.events.sanitize_product_event_properties` strips keys that
 contain contact-info, credential, raw-message, raw-document, file/blob,

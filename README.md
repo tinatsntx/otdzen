@@ -811,6 +811,9 @@ Shared request-detail access also returns not found to operator sessions for
 requests owned by internal/demo/QA buyers, so hidden demo rows cannot be opened
 by direct ID through the request detail, conversation, artifact, compare, or
 activity APIs.
+Operator approval lists, dashboard pending-approval counts, and audit timelines
+resolve owner buyer/request links before returning rows, hiding internal/demo/QA
+records while preserving ownerless operational events.
 
 ## Mail providers
 

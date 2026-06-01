@@ -4,9 +4,18 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from packages.core.enums import ConversationChannel, ConversationState, FinanceMode, QuoteStatus, RequestStatus
+from packages.core.enums import (
+    ActorType,
+    ConversationChannel,
+    ConversationState,
+    FinanceMode,
+    GateStatus,
+    GateType,
+    QuoteStatus,
+    RequestStatus,
+)
 from packages.db.database import Base, get_db
-from packages.db.models import Buyer, Conversation, Dealer, Quote, VehicleRequest
+from packages.db.models import ApprovalGate, AuditEvent, Buyer, Conversation, Dealer, Quote, VehicleRequest
 from services.api.main import app
 from services.api.security import reset_rate_limit_store
 
@@ -181,6 +190,71 @@ def test_operator_dashboard_stats_and_compare_board_ignore_internal_requests(mon
                             parse_confidence=0.97,
                             status=QuoteStatus.VERIFIED,
                         ),
+                        ApprovalGate(
+                            id=1,
+                            buyer_id=1,
+                            vehicle_request_id=1,
+                            conversation_id=1,
+                            gate_type=GateType.OUTBOUND_MESSAGE,
+                            summary="Live buyer approval",
+                            status=GateStatus.PENDING,
+                        ),
+                        ApprovalGate(
+                            id=2,
+                            buyer_id=2,
+                            vehicle_request_id=2,
+                            conversation_id=2,
+                            gate_type=GateType.DEPOSIT,
+                            summary="Internal demo approval",
+                            status=GateStatus.PENDING,
+                        ),
+                        AuditEvent(
+                            id=1,
+                            actor_type=ActorType.BUYER,
+                            actor_id="1",
+                            buyer_id=1,
+                            event_type="vehicle_request.created",
+                            entity_type="vehicle_request",
+                            entity_id="1",
+                            payload_json={"buyer_id": 1, "vehicle_request_id": 1},
+                        ),
+                        AuditEvent(
+                            id=2,
+                            actor_type=ActorType.BUYER,
+                            actor_id="2",
+                            buyer_id=2,
+                            event_type="vehicle_request.created",
+                            entity_type="vehicle_request",
+                            entity_id="2",
+                            payload_json={"buyer_id": 2, "vehicle_request_id": 2},
+                        ),
+                        AuditEvent(
+                            id=3,
+                            actor_type=ActorType.OPERATOR,
+                            actor_id="operator@otdzen.app",
+                            event_type="operator.login",
+                            entity_type="operator_user",
+                            entity_id="1",
+                            payload_json={"actor_name": "Operator"},
+                        ),
+                        AuditEvent(
+                            id=4,
+                            actor_type=ActorType.OPERATOR,
+                            actor_id="operator@otdzen.app",
+                            event_type="approval_gate.resolved",
+                            entity_type="approval_gate",
+                            entity_id="2",
+                            payload_json={"conversation_id": 2},
+                        ),
+                        AuditEvent(
+                            id=5,
+                            actor_type=ActorType.SYSTEM,
+                            actor_id=None,
+                            event_type="operator_user.created",
+                            entity_type="operator_user",
+                            entity_id="1",
+                            payload_json={},
+                        ),
                     ]
                 )
                 await session.commit()
@@ -193,6 +267,7 @@ def test_operator_dashboard_stats_and_compare_board_ignore_internal_requests(mon
             stats_response = client.get("/api/dashboard/stats", headers=_operator_headers())
             assert stats_response.status_code == 200
             assert stats_response.json()["active_requests"] == 1
+            assert stats_response.json()["pending_approvals"] == 1
             assert stats_response.json()["quotes_received"] == 1
 
             requests_response = client.get("/api/vehicle-requests", headers=_operator_headers())
@@ -216,6 +291,35 @@ def test_operator_dashboard_stats_and_compare_board_ignore_internal_requests(mon
 
             internal_compare_response = client.get("/api/vehicle-requests/2/compare-table", headers=_operator_headers())
             assert internal_compare_response.status_code == 404
+
+            approvals_response = client.get("/api/approvals", headers=_operator_headers())
+            assert approvals_response.status_code == 200
+            approvals_payload = approvals_response.json()
+            assert [item["id"] for item in approvals_payload] == [1]
+
+            internal_approval_response = client.post("/api/approvals/2/approve", headers=_operator_headers())
+            assert internal_approval_response.status_code == 404
+            async with session_factory() as session:
+                internal_gate = await session.get(ApprovalGate, 2)
+                assert internal_gate is not None
+                assert internal_gate.status == GateStatus.PENDING
+
+            audit_response = client.get("/api/audit-events?limit=10", headers=_operator_headers())
+            assert audit_response.status_code == 200
+            audit_payload = audit_response.json()
+            assert {item["id"] for item in audit_payload} == {1, 3, 5}
+            assert all(item["payload_json"].get("buyer_id") != 2 for item in audit_payload)
+
+            buyer_audit_response = client.get("/api/audit-events?limit=10", headers=_buyer_headers())
+            assert buyer_audit_response.status_code == 200
+            buyer_audit_payload = buyer_audit_response.json()
+            assert {item["id"] for item in buyer_audit_payload} == {1}
+
+            unauthenticated_audit_response = client.get(
+                "/api/audit-events?limit=10",
+                headers={"x-otdzen-internal-key": "topsecret"},
+            )
+            assert unauthenticated_audit_response.status_code == 401
 
             compare_response = client.get("/api/compare-board", headers=_operator_headers())
             assert compare_response.status_code == 200

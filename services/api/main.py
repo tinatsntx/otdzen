@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from packages.core.enums import (
+    ActorType,
     ClosingAuditStatus,
     ClosingDocumentType,
     ClosingDriftSeverity,
@@ -1730,6 +1731,299 @@ async def load_artifacts_by_id(db: AsyncSession, artifact_ids: list[str]) -> dic
         return {}
     result = await db.execute(select(Artifact).where(Artifact.id.in_(unique_ids)))
     return {artifact.id: artifact for artifact in result.scalars().all()}
+
+
+def coerce_positive_int(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str):
+        normalized = value.strip()
+        if normalized.isdigit():
+            parsed = int(normalized)
+            return parsed if parsed > 0 else None
+    return None
+
+
+def payload_int_values(payload: dict[str, Any], *keys: str) -> set[int]:
+    values: set[int] = set()
+    for key in keys:
+        parsed = coerce_positive_int(payload.get(key))
+        if parsed is not None:
+            values.add(parsed)
+    return values
+
+
+def payload_text_values(payload: dict[str, Any], *keys: str) -> set[str]:
+    values: set[str] = set()
+    for key in keys:
+        raw = payload.get(key)
+        if isinstance(raw, str) and raw.strip():
+            values.add(raw.strip())
+    return values
+
+
+async def load_conversations_by_id(db: AsyncSession, conversation_ids: list[int]) -> dict[int, Conversation]:
+    unique_ids = list(dict.fromkeys(conversation_id for conversation_id in conversation_ids if conversation_id))
+    if not unique_ids:
+        return {}
+    result = await db.execute(select(Conversation).where(Conversation.id.in_(unique_ids)))
+    return {conversation.id: conversation for conversation in result.scalars().all()}
+
+
+async def load_approval_gates_by_id(db: AsyncSession, gate_ids: list[int]) -> dict[int, ApprovalGate]:
+    unique_ids = list(dict.fromkeys(gate_id for gate_id in gate_ids if gate_id))
+    if not unique_ids:
+        return {}
+    result = await db.execute(select(ApprovalGate).where(ApprovalGate.id.in_(unique_ids)))
+    return {gate.id: gate for gate in result.scalars().all()}
+
+
+async def load_messages_by_id(db: AsyncSession, message_ids: list[int]) -> dict[int, Message]:
+    unique_ids = list(dict.fromkeys(message_id for message_id in message_ids if message_id))
+    if not unique_ids:
+        return {}
+    result = await db.execute(select(Message).where(Message.id.in_(unique_ids)))
+    return {message.id: message for message in result.scalars().all()}
+
+
+async def load_quotes_by_id(db: AsyncSession, quote_ids: list[int]) -> dict[int, Quote]:
+    unique_ids = list(dict.fromkeys(quote_id for quote_id in quote_ids if quote_id))
+    if not unique_ids:
+        return {}
+    result = await db.execute(select(Quote).where(Quote.id.in_(unique_ids)))
+    return {quote.id: quote for quote in result.scalars().all()}
+
+
+@dataclass(frozen=True)
+class InternalRecordLookup:
+    buyer_ids: set[int]
+    request_ids: set[int]
+    conversation_ids: set[int]
+    gate_ids: set[int]
+    message_ids: set[int]
+    quote_ids: set[int]
+    artifact_ids: set[str]
+
+
+async def build_internal_record_lookup(
+    db: AsyncSession,
+    *,
+    buyer_ids: list[int] | None = None,
+    request_ids: list[int] | None = None,
+    conversation_ids: list[int] | None = None,
+    gate_ids: list[int] | None = None,
+    message_ids: list[int] | None = None,
+    quote_ids: list[int] | None = None,
+    artifact_ids: list[str] | None = None,
+) -> InternalRecordLookup:
+    candidate_buyer_ids = set(buyer_ids or [])
+    candidate_request_ids = set(request_ids or [])
+    candidate_conversation_ids = set(conversation_ids or [])
+    candidate_gate_ids = set(gate_ids or [])
+    candidate_message_ids = set(message_ids or [])
+    candidate_quote_ids = set(quote_ids or [])
+    candidate_artifact_ids = set(artifact_ids or [])
+
+    gates_by_id = await load_approval_gates_by_id(db, list(candidate_gate_ids))
+    for gate in gates_by_id.values():
+        if gate.buyer_id:
+            candidate_buyer_ids.add(gate.buyer_id)
+        if gate.vehicle_request_id:
+            candidate_request_ids.add(gate.vehicle_request_id)
+        if gate.conversation_id:
+            candidate_conversation_ids.add(gate.conversation_id)
+        if gate.message_id:
+            candidate_message_ids.add(gate.message_id)
+
+    messages_by_id = await load_messages_by_id(db, list(candidate_message_ids))
+    for message in messages_by_id.values():
+        if message.buyer_id:
+            candidate_buyer_ids.add(message.buyer_id)
+        if message.conversation_id:
+            candidate_conversation_ids.add(message.conversation_id)
+        if message.approval_gate_id:
+            candidate_gate_ids.add(message.approval_gate_id)
+
+    quotes_by_id = await load_quotes_by_id(db, list(candidate_quote_ids))
+    for quote in quotes_by_id.values():
+        if quote.buyer_id:
+            candidate_buyer_ids.add(quote.buyer_id)
+        if quote.vehicle_request_id:
+            candidate_request_ids.add(quote.vehicle_request_id)
+        if quote.conversation_id:
+            candidate_conversation_ids.add(quote.conversation_id)
+        if quote.source_artifact_id:
+            candidate_artifact_ids.add(quote.source_artifact_id)
+
+    artifacts_by_id = await load_artifacts_by_id(db, list(candidate_artifact_ids))
+    for artifact in artifacts_by_id.values():
+        if artifact.buyer_id:
+            candidate_buyer_ids.add(artifact.buyer_id)
+        if artifact.vehicle_request_id:
+            candidate_request_ids.add(artifact.vehicle_request_id)
+        if artifact.conversation_id:
+            candidate_conversation_ids.add(artifact.conversation_id)
+
+    conversations_by_id = await load_conversations_by_id(db, list(candidate_conversation_ids))
+    for conversation in conversations_by_id.values():
+        if conversation.buyer_id:
+            candidate_buyer_ids.add(conversation.buyer_id)
+        if conversation.vehicle_request_id:
+            candidate_request_ids.add(conversation.vehicle_request_id)
+
+    requests_by_id = await load_vehicle_requests_by_id(db, list(candidate_request_ids))
+    for vehicle_request in requests_by_id.values():
+        if vehicle_request.buyer_id:
+            candidate_buyer_ids.add(vehicle_request.buyer_id)
+
+    buyers_by_id = await load_buyers_by_id(db, list(candidate_buyer_ids))
+    internal_buyer_ids = {buyer_id for buyer_id, buyer in buyers_by_id.items() if is_internal_buyer_record(buyer)}
+    internal_request_ids = {
+        request_id
+        for request_id, vehicle_request in requests_by_id.items()
+        if vehicle_request.buyer_id in internal_buyer_ids
+    }
+    internal_conversation_ids = {
+        conversation_id
+        for conversation_id, conversation in conversations_by_id.items()
+        if conversation.buyer_id in internal_buyer_ids or conversation.vehicle_request_id in internal_request_ids
+    }
+    internal_gate_ids = {
+        gate_id
+        for gate_id, gate in gates_by_id.items()
+        if gate.buyer_id in internal_buyer_ids
+        or gate.vehicle_request_id in internal_request_ids
+        or gate.conversation_id in internal_conversation_ids
+    }
+    internal_message_ids = {
+        message_id
+        for message_id, message in messages_by_id.items()
+        if message.buyer_id in internal_buyer_ids
+        or message.conversation_id in internal_conversation_ids
+        or (message.approval_gate_id is not None and message.approval_gate_id in internal_gate_ids)
+    }
+    internal_quote_ids = {
+        quote_id
+        for quote_id, quote in quotes_by_id.items()
+        if quote.buyer_id in internal_buyer_ids
+        or quote.vehicle_request_id in internal_request_ids
+        or quote.conversation_id in internal_conversation_ids
+    }
+    internal_artifact_ids = {
+        artifact_id
+        for artifact_id, artifact in artifacts_by_id.items()
+        if artifact.buyer_id in internal_buyer_ids
+        or artifact.vehicle_request_id in internal_request_ids
+        or artifact.conversation_id in internal_conversation_ids
+    }
+
+    return InternalRecordLookup(
+        buyer_ids=internal_buyer_ids,
+        request_ids=internal_request_ids,
+        conversation_ids=internal_conversation_ids,
+        gate_ids=internal_gate_ids,
+        message_ids=internal_message_ids,
+        quote_ids=internal_quote_ids,
+        artifact_ids=internal_artifact_ids,
+    )
+
+
+async def filter_visible_operator_approval_gates(
+    db: AsyncSession,
+    gates: list[ApprovalGate],
+) -> list[ApprovalGate]:
+    lookup = await build_internal_record_lookup(
+        db,
+        buyer_ids=[gate.buyer_id for gate in gates if gate.buyer_id],
+        request_ids=[gate.vehicle_request_id for gate in gates if gate.vehicle_request_id],
+        conversation_ids=[gate.conversation_id for gate in gates if gate.conversation_id],
+        gate_ids=[gate.id for gate in gates if gate.id],
+        message_ids=[gate.message_id for gate in gates if gate.message_id],
+    )
+    return [gate for gate in gates if gate.id not in lookup.gate_ids]
+
+
+def audit_event_record_links(event: AuditEvent) -> tuple[set[int], set[int], set[int], set[int], set[int], set[int], set[str]]:
+    payload = event.payload_json if isinstance(event.payload_json, dict) else {}
+    buyer_ids: set[int] = set()
+    request_ids: set[int] = set()
+    conversation_ids: set[int] = set()
+    gate_ids: set[int] = set()
+    message_ids: set[int] = set()
+    quote_ids: set[int] = set()
+    artifact_ids: set[str] = set()
+
+    if event.buyer_id:
+        buyer_ids.add(event.buyer_id)
+    if enum_value(event.actor_type) == "buyer":
+        actor_buyer_id = coerce_positive_int(event.actor_id)
+        if actor_buyer_id is not None:
+            buyer_ids.add(actor_buyer_id)
+
+    entity_id = coerce_positive_int(event.entity_id)
+    if entity_id is not None:
+        if event.entity_type == "buyer":
+            buyer_ids.add(entity_id)
+        elif event.entity_type == "vehicle_request":
+            request_ids.add(entity_id)
+        elif event.entity_type == "conversation":
+            conversation_ids.add(entity_id)
+        elif event.entity_type == "approval_gate":
+            gate_ids.add(entity_id)
+        elif event.entity_type == "message":
+            message_ids.add(entity_id)
+        elif event.entity_type == "quote":
+            quote_ids.add(entity_id)
+    if event.entity_type in {"artifact", "upload_artifact"} and event.entity_id:
+        artifact_ids.add(event.entity_id)
+
+    buyer_ids.update(payload_int_values(payload, "buyer_id", "requested_by_buyer_id", "acknowledged_by_buyer_id"))
+    request_ids.update(payload_int_values(payload, "vehicle_request_id", "request_id"))
+    conversation_ids.update(payload_int_values(payload, "conversation_id"))
+    gate_ids.update(payload_int_values(payload, "approval_gate_id", "gate_id"))
+    message_ids.update(payload_int_values(payload, "message_id", "source_message_id"))
+    quote_ids.update(payload_int_values(payload, "quote_id"))
+    artifact_ids.update(payload_text_values(payload, "artifact_id", "upload_artifact_id", "source_artifact_id"))
+    return buyer_ids, request_ids, conversation_ids, gate_ids, message_ids, quote_ids, artifact_ids
+
+
+async def filter_visible_operator_audit_events(
+    db: AsyncSession,
+    events: list[AuditEvent],
+) -> list[AuditEvent]:
+    event_links = {event.id: audit_event_record_links(event) for event in events}
+    lookup = await build_internal_record_lookup(
+        db,
+        buyer_ids=[buyer_id for links in event_links.values() for buyer_id in links[0]],
+        request_ids=[request_id for links in event_links.values() for request_id in links[1]],
+        conversation_ids=[conversation_id for links in event_links.values() for conversation_id in links[2]],
+        gate_ids=[gate_id for links in event_links.values() for gate_id in links[3]],
+        message_ids=[message_id for links in event_links.values() for message_id in links[4]],
+        quote_ids=[quote_id for links in event_links.values() for quote_id in links[5]],
+        artifact_ids=[artifact_id for links in event_links.values() for artifact_id in links[6]],
+    )
+
+    visible_events: list[AuditEvent] = []
+    for event in events:
+        buyer_ids, request_ids, conversation_ids, gate_ids, message_ids, quote_ids, artifact_ids = event_links[event.id]
+        if buyer_ids & lookup.buyer_ids:
+            continue
+        if request_ids & lookup.request_ids:
+            continue
+        if conversation_ids & lookup.conversation_ids:
+            continue
+        if gate_ids & lookup.gate_ids:
+            continue
+        if message_ids & lookup.message_ids:
+            continue
+        if quote_ids & lookup.quote_ids:
+            continue
+        if artifact_ids & lookup.artifact_ids:
+            continue
+        visible_events.append(event)
+    return visible_events
 
 
 async def load_request_conversation_pairs(
@@ -5337,6 +5631,9 @@ async def list_buyers(
 @app.get("/api/dashboard/stats")
 async def get_dashboard_stats(request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     buyer = await current_buyer(request, db)
+    operator_session = buyer is None and has_operator_session(request)
+    if buyer is None and not operator_session:
+        raise HTTPException(status_code=401, detail="Buyer authentication required")
     approvals_query = select(func.count(ApprovalGate.id)).where(ApprovalGate.status == GateStatus.PENDING)
     active_request_query = select(VehicleRequest).where(
         VehicleRequest.status.notin_([RequestStatus.COMPLETED, RequestStatus.ABANDONED])
@@ -5348,7 +5645,7 @@ async def get_dashboard_stats(request: Request, db: AsyncSession = Depends(get_d
 
     active_request_result = await db.execute(active_request_query)
     active_requests_list = active_request_result.scalars().all()
-    if buyer is None and has_operator_session(request):
+    if operator_session:
         buyers_by_id = await load_buyers_by_id(
             db,
             [vehicle_request.buyer_id for vehicle_request in active_requests_list if vehicle_request.buyer_id],
@@ -5362,7 +5659,15 @@ async def get_dashboard_stats(request: Request, db: AsyncSession = Depends(get_d
         active_requests_list = filtered_requests
 
     active_requests = len(active_requests_list)
-    pending_approvals = int((await db.execute(approvals_query)).scalar_one() or 0)
+    if operator_session:
+        pending_gate_result = await db.execute(
+            select(ApprovalGate)
+            .where(ApprovalGate.status == GateStatus.PENDING)
+            .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
+        )
+        pending_approvals = len(await filter_visible_operator_approval_gates(db, pending_gate_result.scalars().all()))
+    else:
+        pending_approvals = int((await db.execute(approvals_query)).scalar_one() or 0)
     if active_requests_list:
         active_request_ids = [vehicle_request.id for vehicle_request in active_requests_list]
         quote_count_query = select(func.count(Quote.id)).where(
@@ -10024,13 +10329,32 @@ async def get_audit_events(
     db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
     buyer = await current_buyer(request, db)
-    query = select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(limit)
+    operator_session = buyer is None and has_operator_session(request)
+    if buyer is None and not operator_session:
+        raise HTTPException(status_code=401, detail="Buyer authentication required")
+    query = select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
     if buyer is not None:
         query = query.where(
-            (AuditEvent.actor_id == str(buyer.id)) | (AuditEvent.entity_id == str(buyer.id))
-        )
-    result = await db.execute(query)
-    return [serialize_audit_event(event) for event in result.scalars().all()]
+            or_(
+                AuditEvent.buyer_id == buyer.id,
+                and_(AuditEvent.actor_type == ActorType.BUYER, AuditEvent.actor_id == str(buyer.id)),
+                and_(AuditEvent.entity_type == "buyer", AuditEvent.entity_id == str(buyer.id)),
+            )
+        ).limit(limit)
+        result = await db.execute(query)
+        return [serialize_audit_event(event) for event in result.scalars().all()]
+
+    visible_events: list[AuditEvent] = []
+    offset = 0
+    batch_size = max(limit * 3, 50)
+    while len(visible_events) < limit:
+        result = await db.execute(query.offset(offset).limit(batch_size))
+        batch = result.scalars().all()
+        if not batch:
+            break
+        visible_events.extend(await filter_visible_operator_audit_events(db, batch))
+        offset += len(batch)
+    return [serialize_audit_event(event) for event in visible_events[:limit]]
 
 
 def legacy_inbound_secret_valid(request: Request) -> bool:
@@ -15965,7 +16289,10 @@ async def get_approvals(request: Request, db: AsyncSession = Depends(get_db)) ->
     if buyer is not None:
         query = query.where(ApprovalGate.buyer_id == buyer.id)
     result = await db.execute(query)
-    return [serialize_model(gate) for gate in result.scalars().all()]
+    gates = result.scalars().all()
+    if operator_session and buyer is None:
+        gates = await filter_visible_operator_approval_gates(db, gates)
+    return [serialize_model(gate) for gate in gates]
 
 
 @app.get("/api/vehicle-requests/{request_id}/approvals")
@@ -16005,6 +16332,10 @@ async def resolve_gate(
         raise HTTPException(status_code=401, detail="Buyer authentication required")
     if buyer is not None and gate.buyer_id != buyer.id:
         raise HTTPException(status_code=404, detail="Gate not found")
+    if buyer is None and operator_session:
+        visible_gates = await filter_visible_operator_approval_gates(db, [gate])
+        if not visible_gates:
+            raise HTTPException(status_code=404, detail="Gate not found")
 
     gate.status = GateStatus.APPROVED if req.action == "approve" else GateStatus.REJECTED
     gate.resolved_at = utc_now()

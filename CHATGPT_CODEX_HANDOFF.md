@@ -3820,6 +3820,57 @@ Safety confirmations:
 - Stripe remains recorded as the planned billing provider only; no checkout or
   payment collection runtime was added.
 
+## Codex continuation notes 63
+
+Codex implemented the next internal-record boundary hardening step for operator
+approval and audit feeds.
+
+Changes implemented:
+
+- `GET /api/audit-events` now requires a buyer or operator session; internal-key
+  only access receives 401 instead of a global audit feed.
+- Buyer audit feeds now use explicit ownership (`buyer_id`, buyer actor, or
+  `entity_type=buyer`) instead of raw `entity_id` equality, avoiding ID
+  collisions with operator users, quotes, gates, messages, or other entities.
+- Operator audit feeds overfetch and filter before the final limit, excluding
+  events resolved to internal/demo/QA buyers or requests while preserving
+  ownerless operational events.
+- `GET /api/approvals`, dashboard pending-approval counts, and direct approval
+  resolution now filter or deny gates resolved to internal/demo/QA buyers or
+  requests.
+- `test_operator_queue_visibility.py` now verifies live rows remain visible,
+  internal gates/events are hidden, ownerless operational audit events stay
+  visible to operators, buyer audit ID-collision rows stay hidden from the buyer,
+  and internal-key-only audit access returns 401.
+- README, demo readiness notes, and vertical-slice notes now document the
+  approval/audit feed boundary.
+
+Verification:
+
+- `.\.venv\Scripts\python.exe -m pytest -q test_operator_queue_visibility.py`:
+  2 passed.
+- `.\.venv\Scripts\python.exe -m pytest -q`: 463 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness
+  --compact`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary
+  --compact`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion
+  --compact`: passed.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No production email, SMTP, IMAP, SendGrid call, provider call, webhook
+  delivery, outbound message record, dealer contact, approval write, live
+  outreach, checkout, payment, Stripe runtime, signing, deposit, credit
+  application, title commitment, trade transfer, or launch delivery behavior was
+  added.
+- No Phase 5 live-provider implementation was added.
+- Stripe remains recorded as the planned billing provider only; no checkout or
+  payment collection runtime was added.
+
 ## Codex continuation notes 62
 
 Codex implemented the next internal-record boundary hardening step for operator
