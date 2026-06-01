@@ -1,0 +1,133 @@
+# Existing Channel Runtime Preservation Map + Smoke v1
+
+## Purpose
+
+This document records the current OTDZEN channel-runtime boundary so future
+work does not accidentally treat proven channel surfaces as forbidden or break
+them while preserving the pre-live no-outbound Autopilot baseline.
+
+No runtime behavior changes are introduced by this map. It is documentation and
+verification scaffolding only.
+
+## Baseline
+
+- Current milestone tag: `pre-live-no-outbound-autopilot-baseline`
+- Last pre-live proof commit recorded by the tag: `55a3648fb6ad983c7ab2407b292e3c645fbbbfd5`
+- Deployment source: `render.yaml` deploys `otdzen-api`, `otdzen-worker`, and
+  `otdzen-web` from `main` with auto-deploy enabled.
+
+The no-outbound Autopilot baseline is narrow: it blocks newly introduced
+Autopilot live-execution provider work unless that later milestone is explicitly
+approved. It is not a global ban on OTDZEN's existing channel runtime.
+
+## Preservation Rule
+
+Preserve the existing channel surfaces unless a later scoped task explicitly
+changes them:
+
+- dealer outreach and conversation records
+- production email behavior
+- dealer webforms
+- SMS surfaces
+- voice surfaces
+- live chat surfaces
+- contact discovery
+- `Conversation` records
+- `Message` records
+
+Do not disable, remove, weaken, or hide those surfaces as part of Autopilot
+readiness work. If a future task touches a channel, it must prove that the
+existing behavior still works or clearly document why the scoped change is
+intentional.
+
+## Runtime Surface Map
+
+| Surface | Current source of truth | Preservation requirement |
+| --- | --- | --- |
+| Dealer conversations and messages | `Conversation` and `Message` models in `packages/db/models.py`; conversation bootstrap and send endpoints in `services/api/main.py`; request UI dealer-thread surfaces in `apps/web/src/app/app/requests/[id]/page.tsx` | Keep buyer-scoped `Conversation` and `Message` persistence available. Do not bypass policy middleware before outbound sends. |
+| Production email | SendGrid and PrivateEmail providers in `services/messaging/adapter.py`; SendGrid event and inbound webhooks in `services/api/main.py`; `OTDZEN_COMMS_PROVIDER=sendgrid` in `render.yaml` and `.env.example` | Preserve provider-agnostic email sending, inbound parsing, event ingestion, Sent/archive continuity, and non-PII delivery metadata. |
+| Dealer webforms | Webform recipes and attempts in `services/messaging/webforms.py`, `WebformAttempt`, and `/api/conversations/{id}/webform/*` endpoints | Preserve prepared and executable webform attempts with evidence artifacts. Do not add an Autopilot webform execution path without explicit approval. |
+| SMS bridge | `MaskedNumberBinding` and `SmsBridgeState`; `/twilio/sms/*` webhook routes; `services/messaging/sms_bridge.py`; buyer SMS opt-in copy and evidence in `apps/web/src/lib/sms-consent.ts` and legal pages | Preserve inbound SMS, status handling, masked-number allocation, opt-out enforcement, and email handoff. Dealer SMS discovery remains outside the default route unless explicitly scoped. |
+| Voice | `VoiceCallAttempt`; `/api/admin/voice/calls`; `/twilio/voice/*`; `/voice/*`; ConversationRelay WebSocket; `services/messaging/twilio_gateway.py`; `services/messaging/voice_agent.py`; `services/orchestrator/voice_escalation.py` | Preserve voice contact-acquisition surfaces, disclosure, do-not-call suppression, business-hours/cooldown controls, and transcript logging defaults. Do not expand voice into autonomous negotiation. |
+| Live chat and contact discovery | `ContactDiscoveryAttempt`, `WebchatTranscript`, contact-discovery endpoints, worker loop controls, and `services/messaging/webchat_discovery/*` | Preserve bounded website chat/contact-discovery intake, transcript/artifact capture, trusted email extraction, and cooldown/kill-switch controls. |
+| Automation health and recovery | `/api/vehicle-requests/{id}/automation-health`, `/api/admin/automation-health`, `services/automation/health.py`, and operator recovery endpoints | Preserve observational health and narrow recovery controls. Recovery must remain idempotent, audited, and policy-respecting. |
+| Autopilot no-outbound baseline | `services/orchestrator/autopilot_*`, `services/evaluation/autopilot_*`, and operator Autopilot UI copy | Preserve record-only Autopilot readiness, staging, evidence, no-op execution, and side-effect counters until a live-provider milestone is explicitly approved. |
+| Billing and payment | Launch pricing data in `packages/core/launch_pricing.json`; no Stripe checkout/payment provider in this milestone | Keep billing/payment out of scope unless separately approved. |
+
+## Policy And Audit Invariants
+
+Channel work must preserve these invariants:
+
+- Policy middleware runs before outbound messages or channel actions.
+- Buyer approval gates remain required for money, credit, title, trade, deposit,
+  contract, signature, identity-sensitive, and unsupported savings-claim actions.
+- Audit events and product events remain privacy-safe and buyer-scoped.
+- SMS opt-out, do-not-call, business-hours, contact-discovery cooldown, route
+  selection, and provider configuration checks are not bypassed.
+- No raw document blobs, secrets, provider tokens, or full raw transcripts are
+  added to audit payloads.
+- OIDC remains authentication-only and is not reworked by channel changes.
+
+## Autopilot Boundary
+
+Existing channel surfaces may exist, be visible, and operate in their current
+scoped flows. Autopilot no-outbound work remains a separate pre-live track.
+
+For Autopilot specifically, do not add a new live execution provider, delivery
+button, send path, webform submission path, SMS-send path, voice-call path,
+live-chat path, contact-discovery launch path, billing path, or provider-call
+path without explicit approval for that later phase.
+
+This boundary prevents two regressions at once:
+
+- It protects the no-outbound Autopilot baseline from silent live execution.
+- It protects existing channel runtime from being deleted or hidden because it
+  was mistaken for prohibited Autopilot behavior.
+
+## Smoke v1 Checklist
+
+Local verification for this map should include:
+
+```powershell
+git status --short --branch
+git tag -n99 pre-live-no-outbound-autopilot-baseline
+python -m pytest -q
+pytest test_launch_pricing.py
+python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json
+python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json
+python -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
+python -m services.evaluation.autopilot_api_noop_simulation
+pnpm --dir apps/web lint
+pnpm --dir apps/web build
+git diff --check
+rg "send|submit|call|SMS|voice|webform|ConversationRelay|SendGrid|checkout|Stripe|payment" docs README.md apps services packages
+```
+
+Production smoke after the committed docs deploy:
+
+```powershell
+curl.exe https://api.otdzen.app/health
+curl.exe https://otdzen.app/
+curl.exe https://otdzen.app/audit
+```
+
+Do not use smoke verification to perform live dealer sends, webform submits,
+SMS sends, voice calls, live-chat prompts, contact-discovery runs, checkout
+creation, or payment collection.
+
+## Reporting Shape
+
+After each preservation-map pass, report:
+
+- completed step
+- files changed
+- verification performed
+- production smoke result
+- commit SHA
+- push status
+- deploy status
+- safety confirmations
+- current git status
+- recommended next focus
+
+Then stop for review before proceeding to a later phase.

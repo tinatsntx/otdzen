@@ -21,6 +21,9 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 - self-managed masked-number bindings plus Twilio-style SMS bridge ingestion and email bootstrap
 - bounded live-chat dealer contact discovery with page-scan-first email extraction, transcript capture, screenshots, and email handoff
 
+The current preservation boundary for those live/proven channel surfaces is in
+[`docs/channel-runtime-preservation-map.md`](docs/channel-runtime-preservation-map.md).
+
 ## Local setup
 
 1. Create and activate the Python virtualenv.
@@ -120,6 +123,11 @@ Request detail now includes an Autopilot readiness panel. It is a buyer-facing
 checklist and activation-intent recorder only; it does not start dealer
 outreach, send email, submit webforms, send SMS, place voice calls, start live
 chat, or run contact discovery.
+
+That no-outbound statement is scoped to Autopilot readiness and pre-live
+Autopilot execution work. It does not disable, hide, or globally prohibit the
+existing OTDZEN channel surfaces documented in the channel runtime preservation
+map.
 
 The API routes are:
 
