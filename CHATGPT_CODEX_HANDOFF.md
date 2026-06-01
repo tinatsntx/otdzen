@@ -1,4 +1,50 @@
-# ChatGPT / Codex Handoff
+# CHATGPT_CODEX_HANDOFF.md
+
+This file is the coordination ledger for the autonomous Codex ↔ ChatGPT Pro development loop.
+
+Codex should create or update this file at the root of the active project repository.
+
+---
+
+## Goal
+
+Complete the product app through an autonomous Codex ↔ ChatGPT Pro development loop.
+
+ChatGPT Pro acts as:
+- product lead
+- architect
+- planner
+- reviewer
+- QA strategist
+- release strategist
+- next-step decision maker
+
+Codex acts as:
+- implementation engineer
+- tester
+- debugger
+- reporter
+- repository maintainer
+- release executor
+
+Codex should repeatedly:
+1. Ask ChatGPT Pro for the next single highest-value implementation step.
+2. Implement that step.
+3. Verify the work.
+4. Commit verified work.
+5. Push safe commits to the configured remote.
+6. Report results to ChatGPT Pro.
+7. Receive the next step.
+8. Continue until the milestone is complete.
+9. Deploy or trigger production deployment when release gates pass.
+
+The user has authorized autonomous commits, pushes, and non-destructive production deployment. Codex should not ask the user to approve ordinary commits, ordinary pushes, or production deployment when the release path is clear and safety gates pass.
+
+---
+
+## Historical Session Ledger
+
+The entries below preserve prior implementation notes, evidence, and ChatGPT Pro instructions.
 
 ## Session started
 
