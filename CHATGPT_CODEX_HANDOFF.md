@@ -3864,3 +3864,50 @@ Safety confirmations:
   added.
 - No Phase 5 live-provider implementation was added.
 - The change only fixes release-smoke target selection.
+
+## Codex continuation notes 60
+
+Codex pushed commit `e78e6e1` (`Fix production public smoke target selection`)
+to `main` and verified the fix through CI, Render, live public probes, and the
+production Pre-Live Release Gate.
+
+Production deploy evidence for `e78e6e1`:
+
+- CI Verification run `26786306043`: passed.
+- Render API deploy `dep-d8f0jlbrjlhs73bpmjeg`: live.
+- Render web deploy `dep-d8f0jljrjlhs73bpmlf0`: live.
+- Render worker deploy `dep-d8f0jljrjlhs73bpmkjg`: live.
+
+Live production smoke after Render deployment:
+
+- `python -m services.evaluation.production_public_smoke --compact`: passed,
+  4/4 probes against `https://api.otdzen.app` and `https://otdzen.app`.
+- `pnpm smoke:production-public -- --compact`: passed, 4/4 probes against the
+  same production targets.
+
+Production Pre-Live Release Gate rerun:
+
+- GitHub Actions run `26786566227`: passed.
+- Artifact path downloaded locally for review:
+  `output/pre-live-gate-26786566227/pre-live-release-gate-production`.
+- Required checks: 15.
+- Passed checks: 15.
+- Missing required checks: 0.
+- Blockers: 0.
+- Included required production-only check: `production_public_smoke`.
+- Artifact `production_public_smoke.log` showed 4/4 passed probes against
+  `https://api.otdzen.app` and `https://otdzen.app`.
+- Artifact `operator-smoke-report.json` showed authenticated protected operator
+  smoke passed 6/6 probes with `read_only=true`, `non_executing=true`,
+  `external_provider_called=false`, and `outbound_record_created=false`.
+
+Safety confirmations:
+
+- No production email, SMTP, IMAP, SendGrid call, provider call, webhook
+  delivery, outbound message record, dealer contact, approval write, live
+  outreach, checkout, payment, Stripe runtime, signing, deposit, credit
+  application, title commitment, trade transfer, or launch delivery behavior was
+  added.
+- No Phase 5 live-provider implementation was added.
+- Stripe remains recorded as the planned billing provider only; no checkout or
+  payment collection runtime was added.
