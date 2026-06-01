@@ -99,7 +99,6 @@ def render_initial_quote_request(
     ]
     action_lines = [
         "If any discount depends on financing, trade, lease structure, or another condition, please call that out clearly in writing.",
-        dealer_sms_opt_in_instruction(),
     ]
     content = EmailTemplateContent(
         template_name="dealer_quote_request_initial",
@@ -128,7 +127,6 @@ def render_contact_discovery_request(request: VehicleRequest) -> RenderedTemplat
         f"OTDZEN is an automated purchase assistant authorized by a buyer interested in {request_label}.",
         "We prefer a clean written record for the client. If email is best, please share the direct sales or internet department email for the itemized out-the-door quote request.",
         "If you can help in chat right now, please send the stock or VIN, MSRP if available, selling price, dealer-installed items, fees, total out-the-door, and your direct email or extension.",
-        dealer_sms_opt_in_instruction(),
     ]
     content = EmailTemplateContent(
         template_name="dealer_contact_discovery_handoff",

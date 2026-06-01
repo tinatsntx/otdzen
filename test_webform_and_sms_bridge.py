@@ -25,7 +25,11 @@ from packages.db.models import (
     WebformRecipe,
 )
 from services.api.main import app, auto_send_bootstrapped_messages
-from services.messaging.templates import render_contact_discovery_request, render_initial_quote_request
+from services.messaging.templates import (
+    render_contact_discovery_request,
+    render_initial_quote_request,
+    render_sms_contact_request,
+)
 from services.messaging.sms_bridge import parse_sms_bridge_entities
 from services.messaging.twilio_gateway import send_outbound_sms
 from services.messaging.webforms import WebformExecutionResult
@@ -206,7 +210,7 @@ def test_sms_bridge_parses_dealer_opt_in_keywords():
     assert parsed["opt_in_keyword"] == "quote"
 
 
-def test_contact_templates_include_dealer_sms_opt_in_instruction(monkeypatch):
+def test_contact_templates_do_not_advertise_sms_opt_in_without_binding(monkeypatch):
     monkeypatch.setenv("TWILIO_PHONE_NUMBER", "+14695574929")
     vehicle_request = VehicleRequest(
         buyer_id=1,
@@ -221,10 +225,14 @@ def test_contact_templates_include_dealer_sms_opt_in_instruction(monkeypatch):
 
     initial = render_initial_quote_request(vehicle_request)
     discovery = render_contact_discovery_request(vehicle_request)
+    sms_bridge = render_sms_contact_request(vehicle_request)
 
-    assert "text QUOTE to +1 469 557 4929" in initial.body_text
-    assert "request-specific OTDZEN SMS dialogue" in initial.body_text
-    assert "text QUOTE to +1 469 557 4929" in discovery.body_text
+    assert "text QUOTE to +1 469 557 4929" not in initial.body_text
+    assert "request-specific OTDZEN SMS dialogue" not in initial.body_text
+    assert "text QUOTE to +1 469 557 4929" not in discovery.body_text
+    assert "request-specific OTDZEN SMS dialogue" not in discovery.body_text
+    assert "Thanks for opting in to OTDZEN texts" in sms_bridge.body_text
+    assert "Reply STOP to opt out." in sms_bridge.body_text
 
 
 def test_sms_bridge_parses_quote_dialogue_pricing():

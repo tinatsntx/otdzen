@@ -647,6 +647,12 @@ Autopilot API-chain no-op simulation evaluation:
 .\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation
 ```
 
+Launch readiness guardrail audit:
+
+```bash
+.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness
+```
+
 Operator-authenticated post-deploy smoke harness:
 
 ```bash

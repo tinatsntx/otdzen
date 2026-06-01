@@ -63,6 +63,9 @@ jobs:
       - name: Run Autopilot API-chain no-op evaluation
         run: python -m services.evaluation.autopilot_api_noop_simulation
 
+      - name: Run launch readiness audit
+        run: python -m services.evaluation.launch_readiness --compact
+
   web:
     name: Web lint and build
     runs-on: ubuntu-latest
