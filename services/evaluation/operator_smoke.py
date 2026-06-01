@@ -24,6 +24,11 @@ UNSAFE_TRUE_KEYS = {
     "outbound_record_created",
     "outreach_triggered",
 }
+UNSAFE_FALSE_KEYS = {
+    "non_executing",
+    "read_only",
+    "validation_only",
+}
 
 
 class OperatorSmokeHttpResponse(BaseModel):
@@ -243,6 +248,8 @@ def _unsafe_flags(payload: Any, *, prefix: str = "$") -> list[str]:
         for key, value in payload.items():
             path = f"{prefix}.{key}"
             if key in UNSAFE_TRUE_KEYS and value is True:
+                flags.append(path)
+            if key in UNSAFE_FALSE_KEYS and value is False:
                 flags.append(path)
             flags.extend(_unsafe_flags(value, prefix=path))
     elif isinstance(payload, list):

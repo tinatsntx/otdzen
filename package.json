@@ -18,6 +18,7 @@
     "audit:billing-boundary": "node tools/run-python.cjs -m services.evaluation.billing_checkout_boundary",
     "audit:public-launch-conversion": "node tools/run-python.cjs -m services.evaluation.public_launch_conversion",
     "audit:launch-readiness": "node tools/run-python.cjs -m services.evaluation.launch_readiness",
+    "smoke:production-public": "node tools/run-python.cjs -m services.evaluation.production_public_smoke",
     "web:lint": "pnpm --dir apps/web lint",
     "web:build": "pnpm --dir apps/web build"
   },

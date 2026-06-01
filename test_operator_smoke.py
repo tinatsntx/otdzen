@@ -194,6 +194,49 @@ def test_operator_smoke_fails_on_unsafe_side_effect_flags() -> None:
     assert unsafe_endpoint.unsafe_flags == ["$.live_outbound_enabled"]
 
 
+def test_operator_smoke_fails_on_false_read_only_contract_flags() -> None:
+    transport = FakeTransport(
+        {
+            "/health": OperatorSmokeHttpResponse(status_code=200, payload={"status": "ok"}),
+            "/api/admin/autopilot-execution-providers": OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "validation_only": False,
+                    "live_outbound_enabled": False,
+                    "external_provider_enabled": False,
+                    "creates_outbound_records": False,
+                    "providers": [],
+                },
+            ),
+            "/api/admin/autopilot-execution-providers/approval-packets": OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "read_only": False,
+                    "non_executing": False,
+                    "live_outbound_enabled": False,
+                    "external_provider_enabled": False,
+                    "creates_outbound_records": False,
+                    "packets": [],
+                },
+            ),
+        }
+    )
+    report = run_operator_smoke(
+        OperatorSmokeConfig(
+            base_url="https://api.example.test",
+            internal_key="test-key",
+            operator_email="operator@example.test",
+        ),
+        transport=transport,
+    )
+
+    assert report.status == "failed"
+    registry_endpoint = next(endpoint for endpoint in report.endpoints if endpoint.name == "execution_provider_registry")
+    packet_endpoint = next(endpoint for endpoint in report.endpoints if endpoint.name == "approval_packets")
+    assert registry_endpoint.unsafe_flags == ["$.validation_only"]
+    assert packet_endpoint.unsafe_flags == ["$.read_only", "$.non_executing"]
+
+
 def test_operator_smoke_workflow_is_manual_read_only_and_secret_backed() -> None:
     workflow_path = Path(".github/workflows/operator-smoke.yml")
     workflow = workflow_path.read_text(encoding="utf-8")

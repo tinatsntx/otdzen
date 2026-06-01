@@ -449,7 +449,8 @@ checks. Missing base URL or operator credentials produces a structured skipped
 report instead of attempting protected calls. The harness never posts, approves
 providers, contacts dealers, creates channel records, or launches delivery, and
 it fails if a read-only response reports live provider or outbound side-effect
-flags as enabled.
+flags as enabled or explicitly marks `read_only`, `non_executing`, or
+`validation_only` as false.
 
 The manual GitHub workflow `.github/workflows/operator-smoke.yml` runs the same
 GET-only harness on demand from Actions > Operator Smoke > Run workflow. It does
@@ -470,11 +471,26 @@ Missing secrets skip safely by default. Configured runs emit
 `operator-smoke-secret-check.json` and `operator-smoke-report.json` in the job
 summary and artifact. The secret check is redacted: it reports only required
 secret names and present/missing booleans, never secret values. Configured runs
-fail on HTTP errors or unsafe live-provider/outbound side-effect flags. The
-workflow does not post, approve providers, write approval evidence, create
-snapshots, create conversations or messages, create outbound channel records,
-contact dealers, call providers, send email, submit webforms, send SMS, place
-calls, start contact discovery, bill, or launch delivery.
+fail on HTTP errors, unsafe live-provider/outbound side-effect flags, or false
+read-only/non-executing contract markers. The workflow does not post, approve
+providers, write approval evidence, create snapshots, create conversations or
+messages, create outbound channel records, contact dealers, call providers,
+send email, submit webforms, send SMS, place calls, start contact discovery,
+bill, or launch delivery.
+
+The public production smoke harness in
+`services/evaluation/production_public_smoke.py` is unauthenticated and GET-only.
+It checks `https://api.otdzen.app/health`, `https://otdzen.app/`,
+`https://otdzen.app/audit`, and confirms a protected admin registry URL returns
+HTTP 403 without credentials. It verifies canonical public launch CTAs and the
+quote-audit route copy without posting forms, creating sessions, calling
+providers, sending messages, collecting payment, or touching operator state.
+Run it with:
+
+```powershell
+.\.venv\Scripts\python.exe -m services.evaluation.production_public_smoke --compact
+pnpm smoke:production-public -- --compact
+```
 
 Set production smoke secrets with placeholder-safe commands like:
 
@@ -498,12 +514,16 @@ tests, Alembic upgrade against a disposable SQLite database, quote and Closing
 Shield golden evaluations, Autopilot no-op fixture/API-chain evaluations,
 channel runtime smoke, live email provider design gate, billing/checkout
 boundary gate, public launch conversion audit, launch-readiness audit, web
-lint/build, and the same GET-only operator smoke harness. It never runs on PRs
-or pushes. `tools/pre_live_release_gate.py`
+lint/build, production public smoke for production targets, and the same
+GET-only operator smoke harness. It never runs on PRs or pushes.
+`tools/pre_live_release_gate.py`
 records each check result and writes
 `release-gate/pre-live-release-gate-report.json` with the commit, ref, target,
 check pass/fail/skip counts, operator-smoke summary, blockers, warnings, and
-safety confirmations. The artifact also includes
+safety confirmations. The report is manifest-driven and fails closed if a
+required check artifact is missing; production targets require the public
+production smoke check while staging targets do not treat production URLs as
+staging evidence. The artifact also includes
 `operator-smoke-secret-check.json`, which identifies missing smoke secret names
 without printing values. Production gates enforce authenticated operator smoke:
 missing production smoke base URL or operator credentials are blockers even if

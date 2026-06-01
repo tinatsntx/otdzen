@@ -976,7 +976,9 @@ structured pass/fail ledger of status codes, response summaries, and unsafe
 side-effect flags. The harness fails if any read-only response reports
 `live_outbound_enabled`, `external_provider_enabled`,
 `creates_outbound_records`, `external_provider_called`,
-`outbound_record_created`, or `outreach_triggered` as `true`.
+`outbound_record_created`, or `outreach_triggered` as `true`. It also fails if
+an endpoint explicitly marks its safety contract as `read_only=false`,
+`non_executing=false`, or `validation_only=false`.
 
 Run it after deploy with:
 
@@ -992,6 +994,16 @@ approval evidence, creates snapshots, creates conversations or messages, creates
 outbound channel records, contacts dealers, calls providers, sends email,
 submits webforms, sends SMS, places calls, starts contact discovery, bills, or
 launches delivery.
+
+`services/evaluation/production_public_smoke.py` is the unauthenticated public
+production smoke layer. It performs GET-only probes against production API
+health, the public homepage, the public quote-audit page, and a protected admin
+registry URL without credentials. It expects the admin URL to return HTTP 403,
+checks canonical public launch CTA and quote-audit copy, and emits a structured
+read-only/non-executing report. It does not create sessions, submit forms, call
+providers, send messages, collect payment, or touch operator state. The manual
+pre-live release gate requires this check only for `production` targets so a
+staging artifact never treats production public URLs as staging evidence.
 
 The manual workflow `.github/workflows/operator-smoke.yml` exposes the same
 harness through `workflow_dispatch` only. It intentionally has no `pull_request`
@@ -1047,8 +1059,14 @@ dependencies, then records pass/fail results for:
 - Closing Shield golden evaluation
 - Autopilot no-op fixture evaluation
 - Autopilot API-chain no-op evaluation
+- channel runtime preservation smoke
+- live email provider design gate
+- billing checkout boundary gate
+- public launch conversion audit
+- launch readiness audit
 - web lint
 - web build
+- production public smoke for production targets
 - GET-only operator smoke
 
 `tools/pre_live_release_gate.py` writes one JSON result per check and builds
@@ -1056,6 +1074,10 @@ dependencies, then records pass/fail results for:
 ref, target, check counts, per-check commands/statuses/log paths, operator-smoke
 status, blockers, warnings, artifact fields, and safety confirmations. Operator
 smoke uses the same production/staging secrets as the standalone smoke workflow.
+The report is manifest-driven and fails closed if a required check JSON artifact
+is missing. Production required checks include `production_public_smoke`; staging
+required checks omit it so staging gates do not accidentally prove production
+public URLs.
 The artifact also includes `operator-smoke-secret-check.json`, which identifies
 missing smoke secret names without printing secret values. Production release
 gates always treat skipped authenticated smoke as a blocker, so missing

@@ -172,6 +172,9 @@ jobs:
           run_check "launch_readiness_audit" "python -m services.evaluation.launch_readiness --compact"
           run_check "web_lint" "pnpm --dir apps/web lint"
           run_check "web_build" "pnpm --dir apps/web build"
+          if [[ "${{ inputs.target }}" == "production" ]]; then
+            run_check "production_public_smoke" "python -m services.evaluation.production_public_smoke --compact"
+          fi
           run_check "operator_smoke" "env -u OTDZEN_API_BASE_URL -u OTDZEN_API_URL -u OTDZEN_API_INTERNAL_KEY python -m services.evaluation.operator_smoke ${smoke_args[*]} > release-gate/operator-smoke-report.json"
 
       - name: Build release-readiness artifact

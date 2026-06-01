@@ -3746,3 +3746,79 @@ Safety confirmations:
 - The new gate is read-only and deterministic.
 - ChatGPT Pro was not sent an outbound report during this turn because the UI
   message still needs action-time confirmation before Codex can send it.
+
+## Codex continuation notes 58
+
+Codex implemented a release-verification hardening pass after Phase 4 without
+enabling Phase 5 live providers or any payment/outbound behavior.
+
+Implemented locally:
+
+- Added `python -m services.evaluation.production_public_smoke`.
+- Added `pnpm smoke:production-public`.
+- Added a production-only `production_public_smoke` check to the manual
+  pre-live release gate.
+- Made `tools/pre_live_release_gate.py` manifest-driven so required check
+  artifacts fail closed when missing.
+- Kept `production_public_smoke` required only for `production` targets; staging
+  gates do not treat production public URLs as staging evidence.
+- Expanded pre-live release safety confirmations for no Phase 5 provider
+  enablement, no email/SMS/webform/voice/live-chat sends, no checkout/payment
+  billing, read-only contract enforcement, and required-check fail-closed
+  behavior.
+- Hardened operator smoke to fail when protected GET responses explicitly mark
+  `read_only=false`, `non_executing=false`, or `validation_only=false`.
+- Documented the public production smoke and fail-closed release manifest in
+  README, demo readiness, channel preservation, and vertical-slice notes.
+
+Gate coverage:
+
+- API health at `https://api.otdzen.app/health`.
+- Public homepage at `https://otdzen.app/` with canonical launch CTAs.
+- Public quote audit at `https://otdzen.app/audit` with quote-audit copy.
+- Unauthenticated admin registry denial at
+  `https://api.otdzen.app/api/admin/autopilot-execution-providers` expecting
+  HTTP 403.
+- Release-gate report includes `required_check_names` and
+  `missing_required_checks` and fails if a required JSON check artifact is
+  absent.
+- Operator smoke still uses GET-only probes and now treats false read-only /
+  non-executing markers as unsafe flags.
+
+Local and live verification:
+
+- `pytest -q test_production_public_smoke.py test_operator_smoke.py
+  test_pre_live_release_gate.py`: 16 passed.
+- `python -m services.evaluation.production_public_smoke --compact`: passed,
+  4/4 live probes.
+- `pnpm smoke:production-public -- --compact`: passed, 4/4 live probes.
+- `python -m services.evaluation.operator_smoke --base-url
+  https://api.otdzen.app --compact`: health passed and protected probes skipped
+  because no operator smoke credentials were provided locally.
+- `pytest -q test_production_public_smoke.py test_operator_smoke.py
+  test_pre_live_release_gate.py test_live_email_provider_design_gate.py
+  test_billing_checkout_boundary.py test_public_launch_conversion.py
+  test_launch_readiness.py test_channel_runtime_preservation.py`: 28 passed.
+- `pytest -q`: 460 passed.
+- `pytest -q test_launch_pricing.py`: 1 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- Quote parser, Closing Shield, Autopilot no-op, Autopilot API-chain no-op,
+  channel runtime preservation, live email provider design gate, billing
+  checkout boundary, public launch conversion, and launch readiness evals:
+  passed.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No production email, SMTP, IMAP, SendGrid call, provider call, webhook
+  delivery, outbound message record, dealer contact, approval write, live
+  outreach, checkout, payment, Stripe runtime, signing, deposit, credit
+  application, title commitment, trade transfer, or launch delivery behavior was
+  added.
+- No Phase 5 live-provider implementation was added.
+- Stripe remains recorded as the planned billing provider only; no checkout or
+  payment collection runtime was added.
+- The new public smoke is GET-only, unauthenticated, and read-only.
+- ChatGPT Pro was not sent an outbound report during this turn because the UI
+  message still needs action-time confirmation before Codex can send it.

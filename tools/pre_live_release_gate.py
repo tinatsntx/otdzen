@@ -9,14 +9,39 @@ from typing import Any
 
 
 REPORT_VERSION = "pre-live-release-gate-v1"
+BASE_REQUIRED_CHECK_NAMES = [
+    "alembic_upgrade",
+    "backend_pytest",
+    "quote_parser_eval",
+    "closing_audit_eval",
+    "autopilot_noop_eval",
+    "autopilot_api_noop_eval",
+    "channel_runtime_preservation_smoke",
+    "live_email_provider_design_gate",
+    "billing_checkout_boundary_gate",
+    "public_launch_conversion_audit",
+    "launch_readiness_audit",
+    "web_lint",
+    "web_build",
+    "operator_smoke",
+]
+PRODUCTION_ONLY_REQUIRED_CHECK_NAMES = [
+    "production_public_smoke",
+]
+REQUIRED_CHECK_NAMES = BASE_REQUIRED_CHECK_NAMES + PRODUCTION_ONLY_REQUIRED_CHECK_NAMES
 SAFETY_CONFIRMATIONS = [
     "manual_workflow_dispatch_only",
     "no_provider_approval",
+    "no_phase_5_provider_enablement",
     "live_email_provider_design_only",
     "no_outbound_records",
     "no_external_provider_calls",
     "no_dealer_contact",
+    "no_email_sms_webform_voice_or_live_chat_send",
+    "no_checkout_payment_or_billing",
     "operator_smoke_get_only",
+    "operator_smoke_read_only_contract_enforced",
+    "required_checks_fail_closed",
 ]
 
 
@@ -63,6 +88,12 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
     with path.open("w", encoding="utf-8", newline="\n") as handle:
         json.dump(payload, handle, indent=2, sort_keys=True)
         handle.write("\n")
+
+
+def required_check_names_for_target(target: str) -> list[str]:
+    if str(target).lower() == "production":
+        return REQUIRED_CHECK_NAMES
+    return BASE_REQUIRED_CHECK_NAMES
 
 
 def record_check(args: argparse.Namespace) -> int:
@@ -136,11 +167,20 @@ def _summarize_operator_smoke(path: Path) -> OperatorSmokeSummary:
 
 def build_report(args: argparse.Namespace) -> int:
     checks = _load_checks(Path(args.checks_dir))
+    checks_by_name = {check.name: check for check in checks}
+    required_check_names = required_check_names_for_target(str(args.target))
+    missing_required_checks = [
+        check_name
+        for check_name in required_check_names
+        if check_name not in checks_by_name
+    ]
     smoke = _summarize_operator_smoke(Path(args.smoke_report))
     blockers: list[str] = []
     warnings: list[str] = []
     is_production = str(args.target).lower() == "production"
 
+    for check_name in missing_required_checks:
+        blockers.append(f"Required release gate check '{check_name}' did not produce a result artifact.")
     for check in checks:
         if check.required and check.status == "failed":
             blockers.append(f"{check.name} failed with exit code {check.exit_code}.")
@@ -155,7 +195,7 @@ def build_report(args: argparse.Namespace) -> int:
         else:
             warnings.append(message)
     if smoke.unsafe_flags:
-        blockers.append("Operator smoke reported unsafe live-provider or outbound side-effect flags.")
+        blockers.append("Operator smoke reported unsafe live-provider, outbound side-effect, or read-only contract flags.")
 
     status_counts = {
         "passed": sum(1 for check in checks if check.status == "passed"),
@@ -183,6 +223,8 @@ def build_report(args: argparse.Namespace) -> int:
         "passed": status != "failed",
         "checks": [asdict(check) for check in checks],
         "check_counts": status_counts,
+        "required_check_names": required_check_names,
+        "missing_required_checks": missing_required_checks,
         "operator_smoke": asdict(smoke),
         "blockers": blockers,
         "warnings": warnings,
@@ -191,6 +233,8 @@ def build_report(args: argparse.Namespace) -> int:
             "ref",
             "target",
             "checks",
+            "required_check_names",
+            "missing_required_checks",
             "operator_smoke",
             "blockers",
             "warnings",

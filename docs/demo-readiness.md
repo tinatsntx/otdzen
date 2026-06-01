@@ -108,6 +108,10 @@ is committed, pushed, deployed, and smoked.
 - The live email provider design gate preserves SendGrid and PrivateEmail
   runtime surfaces while keeping them blocked for Autopilot execution-provider
   registration.
+- Production public smoke is structured in
+  `services.evaluation.production_public_smoke`; it checks API health, public
+  launch CTAs, quote-audit copy, and unauthenticated admin denial with GET-only
+  probes.
 - Autopilot no-op and API-chain evaluations assert zero forbidden side effects
   across conversations, messages, webforms, SMS bridge state, masked numbers,
   voice attempts, contact discovery, webchat transcripts, and email delivery

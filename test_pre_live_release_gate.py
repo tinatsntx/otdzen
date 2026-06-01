@@ -4,7 +4,12 @@ import json
 from argparse import Namespace
 from pathlib import Path
 
-from tools.pre_live_release_gate import build_report, record_check
+from tools.pre_live_release_gate import (
+    REQUIRED_CHECK_NAMES,
+    build_report,
+    record_check,
+    required_check_names_for_target,
+)
 
 
 def _record(tmp_path: Path, name: str, exit_code: int) -> None:
@@ -19,6 +24,13 @@ def _record(tmp_path: Path, name: str, exit_code: int) -> None:
             optional=False,
         )
     )
+
+
+def _record_all_required_successes(tmp_path: Path, *, target: str = "production", skip: set[str] | None = None) -> None:
+    skipped = skip or set()
+    for name in required_check_names_for_target(target):
+        if name not in skipped:
+            _record(tmp_path, name, 0)
 
 
 def _write_smoke(tmp_path: Path, payload: dict[str, object]) -> Path:
@@ -46,8 +58,7 @@ def _build(tmp_path: Path, smoke_path: Path, *, target: str = "production") -> d
 
 
 def test_pre_live_release_gate_fails_production_with_structured_smoke_skip(tmp_path: Path) -> None:
-    _record(tmp_path, "backend_pytest", 0)
-    _record(tmp_path, "web_build", 0)
+    _record_all_required_successes(tmp_path)
     smoke = _write_smoke(
         tmp_path,
         {
@@ -68,7 +79,8 @@ def test_pre_live_release_gate_fails_production_with_structured_smoke_skip(tmp_p
 
     assert report["status"] == "failed"
     assert report["passed"] is False
-    assert report["check_counts"] == {"failed": 0, "passed": 2, "skipped": 0, "total": 2}
+    assert report["check_counts"] == {"failed": 0, "passed": len(REQUIRED_CHECK_NAMES), "skipped": 0, "total": len(REQUIRED_CHECK_NAMES)}
+    assert report["missing_required_checks"] == []
     assert report["operator_smoke"]["status"] == "skipped"
     assert report["blockers"] == [
         "Production operator smoke skipped protected probes because base URL or credentials were missing."
@@ -77,13 +89,17 @@ def test_pre_live_release_gate_fails_production_with_structured_smoke_skip(tmp_p
     assert "commit" in report["artifact_fields"]
     assert "checks" in report["artifact_fields"]
     assert "operator_smoke" in report["artifact_fields"]
+    assert "required_check_names" in report["artifact_fields"]
+    assert "missing_required_checks" in report["artifact_fields"]
     assert "blockers" in report["artifact_fields"]
     assert "live_email_provider_design_only" in report["safety_confirmations"]
+    assert "no_phase_5_provider_enablement" in report["safety_confirmations"]
+    assert "operator_smoke_read_only_contract_enforced" in report["safety_confirmations"]
+    assert "required_checks_fail_closed" in report["safety_confirmations"]
 
 
 def test_pre_live_release_gate_allows_staging_structured_smoke_skip(tmp_path: Path) -> None:
-    _record(tmp_path, "backend_pytest", 0)
-    _record(tmp_path, "web_build", 0)
+    _record_all_required_successes(tmp_path, target="staging")
     smoke = _write_smoke(
         tmp_path,
         {
@@ -104,11 +120,14 @@ def test_pre_live_release_gate_allows_staging_structured_smoke_skip(tmp_path: Pa
 
     assert report["status"] == "passed_with_skips"
     assert report["passed"] is True
+    assert "production_public_smoke" not in report["required_check_names"]
+    assert report["missing_required_checks"] == []
     assert report["blockers"] == []
     assert "Operator smoke skipped protected probes" in report["warnings"][0]
 
 
 def test_pre_live_release_gate_fails_on_required_check_failure(tmp_path: Path) -> None:
+    _record_all_required_successes(tmp_path)
     _record(tmp_path, "backend_pytest", 1)
     smoke = _write_smoke(
         tmp_path,
@@ -131,10 +150,39 @@ def test_pre_live_release_gate_fails_on_required_check_failure(tmp_path: Path) -
     assert report["status"] == "failed"
     assert report["passed"] is False
     assert report["blockers"] == ["backend_pytest failed with exit code 1."]
+    assert report["missing_required_checks"] == []
+
+
+def test_pre_live_release_gate_fails_when_required_check_artifact_is_missing(tmp_path: Path) -> None:
+    _record_all_required_successes(tmp_path, skip={"live_email_provider_design_gate"})
+    smoke = _write_smoke(
+        tmp_path,
+        {
+            "status": "passed",
+            "passed": True,
+            "skipped": False,
+            "protected_credentials_present": True,
+            "endpoint_count": 2,
+            "passed_count": 2,
+            "failed_count": 0,
+            "skipped_count": 0,
+            "failures": [],
+            "endpoints": [],
+        },
+    )
+
+    report = _build(tmp_path, smoke)
+
+    assert report["status"] == "failed"
+    assert report["passed"] is False
+    assert report["missing_required_checks"] == ["live_email_provider_design_gate"]
+    assert report["blockers"] == [
+        "Required release gate check 'live_email_provider_design_gate' did not produce a result artifact."
+    ]
 
 
 def test_pre_live_release_gate_fails_on_unsafe_operator_smoke(tmp_path: Path) -> None:
-    _record(tmp_path, "backend_pytest", 0)
+    _record_all_required_successes(tmp_path)
     smoke = _write_smoke(
         tmp_path,
         {
@@ -147,7 +195,12 @@ def test_pre_live_release_gate_fails_on_unsafe_operator_smoke(tmp_path: Path) ->
             "failed_count": 1,
             "skipped_count": 0,
             "failures": ["execution_provider_registry: Unsafe side-effect flags were true in the response."],
-            "endpoints": [{"name": "execution_provider_registry", "unsafe_flags": ["$.live_outbound_enabled"]}],
+            "endpoints": [
+                {
+                    "name": "execution_provider_registry",
+                    "unsafe_flags": ["$.live_outbound_enabled", "$.validation_only"],
+                }
+            ],
         },
     )
 
@@ -155,8 +208,8 @@ def test_pre_live_release_gate_fails_on_unsafe_operator_smoke(tmp_path: Path) ->
 
     assert report["status"] == "failed"
     assert "execution_provider_registry" in report["blockers"][0]
-    assert "unsafe live-provider or outbound side-effect flags" in report["blockers"][1]
-    assert report["operator_smoke"]["unsafe_flags"] == ["$.live_outbound_enabled"]
+    assert "unsafe live-provider, outbound side-effect, or read-only contract flags" in report["blockers"][1]
+    assert report["operator_smoke"]["unsafe_flags"] == ["$.live_outbound_enabled", "$.validation_only"]
 
 
 def test_pre_live_release_gate_workflow_is_manual_artifact_backed_and_read_only() -> None:
@@ -175,6 +228,8 @@ def test_pre_live_release_gate_workflow_is_manual_artifact_backed_and_read_only(
     assert "python -m services.evaluation.autopilot_noop_simulation" in workflow
     assert "python -m services.evaluation.autopilot_api_noop_simulation" in workflow
     assert "python -m services.evaluation.live_email_provider_design_gate --compact" in workflow
+    assert "python -m services.evaluation.production_public_smoke --compact" in workflow
+    assert 'run_check "production_public_smoke"' in workflow
     assert "python -m services.evaluation.operator_smoke" in workflow
     assert "env -u OTDZEN_API_BASE_URL -u OTDZEN_API_URL -u OTDZEN_API_INTERNAL_KEY" in workflow
     assert "smoke_fail_on_skip=\"${{ inputs.fail_on_skip }}\"" in workflow

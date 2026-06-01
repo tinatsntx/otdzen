@@ -101,6 +101,8 @@ python -m services.evaluation.autopilot_api_noop_simulation
 python -m services.evaluation.channel_runtime_preservation
 python -m services.evaluation.live_email_provider_design_gate
 python -m services.evaluation.billing_checkout_boundary
+python -m services.evaluation.public_launch_conversion
+python -m services.evaluation.production_public_smoke --compact
 pnpm --dir apps/web lint
 pnpm --dir apps/web build
 git diff --check
@@ -110,10 +112,12 @@ rg "send|submit|call|SMS|voice|webform|ConversationRelay|SendGrid|checkout|Strip
 Production smoke after the committed docs deploy:
 
 ```powershell
-curl.exe https://api.otdzen.app/health
-curl.exe https://otdzen.app/
-curl.exe https://otdzen.app/audit
+python -m services.evaluation.production_public_smoke --compact
 ```
+
+Optional manual curl probes can still check `https://api.otdzen.app/health`,
+`https://otdzen.app/`, and `https://otdzen.app/audit`, but the structured smoke
+also verifies canonical launch copy and unauthenticated admin denial.
 
 Do not use smoke verification to perform live dealer sends, webform submits,
 SMS sends, voice calls, live-chat prompts, contact-discovery runs, checkout
