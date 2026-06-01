@@ -105,6 +105,9 @@ is committed, pushed, deployed, and smoked.
 - Product events are privacy-safe and separate from audit events.
 - Channel runtime preservation is documented separately in
   `docs/channel-runtime-preservation-map.md`.
+- The live email provider design gate preserves SendGrid and PrivateEmail
+  runtime surfaces while keeping them blocked for Autopilot execution-provider
+  registration.
 - Autopilot no-op and API-chain evaluations assert zero forbidden side effects
   across conversations, messages, webforms, SMS bridge state, masked numbers,
   voice attempts, contact discovery, webchat transcripts, and email delivery
@@ -146,10 +149,13 @@ current preservation boundary is `docs/channel-runtime-preservation-map.md`.
 
 ## Next Milestone Options
 
-- Phase 2: public launch UX and conversion polish.
+- Phase 2: public launch UX and conversion polish. Covered by
+  `services.evaluation.public_launch_conversion`.
 - Phase 3: billing / checkout design gate only, with no payment collection.
+  Covered by `services.evaluation.billing_checkout_boundary`.
 - Phase 4: live email provider design gate only, with no provider enablement.
+  Covered by `services.evaluation.live_email_provider_design_gate`.
 - Phase 5: live provider implementation only after explicit approval.
 
-Recommended next focus: review this package with ChatGPT Pro, then decide the
-smallest Phase 2 copy or UX polish step.
+Recommended next focus: review Phase 4 with ChatGPT Pro, then require explicit
+approval before any Phase 5 live-provider implementation.

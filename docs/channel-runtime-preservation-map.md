@@ -53,6 +53,7 @@ intentional.
 | Automation health and recovery | `/api/vehicle-requests/{id}/automation-health`, `/api/admin/automation-health`, `services/automation/health.py`, and operator recovery endpoints | Preserve observational health and narrow recovery controls. Recovery must remain idempotent, audited, and policy-respecting. |
 | Autopilot no-outbound baseline | `services/orchestrator/autopilot_*`, `services/evaluation/autopilot_*`, and operator Autopilot UI copy | Preserve record-only Autopilot readiness, staging, evidence, no-op execution, and side-effect counters until a live-provider milestone is explicitly approved. |
 | Billing and payment | Launch pricing data in `packages/core/launch_pricing.json`; Stripe is the planned billing provider; no Stripe checkout/payment runtime in this milestone | Keep billing/payment collection out of scope unless separately approved. |
+| Live email provider design gate | `docs/live-email-provider-design-gate.md`; `services/evaluation/live_email_provider_design_gate.py`; SendGrid and PrivateEmail approval packets | Preserve live email runtime surfaces while keeping `sendgrid` and `private_email` blocked from Autopilot execution-provider registration. |
 
 ## Policy And Audit Invariants
 
@@ -98,6 +99,7 @@ python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/go
 python -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
 python -m services.evaluation.autopilot_api_noop_simulation
 python -m services.evaluation.channel_runtime_preservation
+python -m services.evaluation.live_email_provider_design_gate
 python -m services.evaluation.billing_checkout_boundary
 pnpm --dir apps/web lint
 pnpm --dir apps/web build

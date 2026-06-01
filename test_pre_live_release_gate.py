@@ -78,6 +78,7 @@ def test_pre_live_release_gate_fails_production_with_structured_smoke_skip(tmp_p
     assert "checks" in report["artifact_fields"]
     assert "operator_smoke" in report["artifact_fields"]
     assert "blockers" in report["artifact_fields"]
+    assert "live_email_provider_design_only" in report["safety_confirmations"]
 
 
 def test_pre_live_release_gate_allows_staging_structured_smoke_skip(tmp_path: Path) -> None:
@@ -173,6 +174,7 @@ def test_pre_live_release_gate_workflow_is_manual_artifact_backed_and_read_only(
     assert "python -m services.evaluation.closing_audit" in workflow
     assert "python -m services.evaluation.autopilot_noop_simulation" in workflow
     assert "python -m services.evaluation.autopilot_api_noop_simulation" in workflow
+    assert "python -m services.evaluation.live_email_provider_design_gate --compact" in workflow
     assert "python -m services.evaluation.operator_smoke" in workflow
     assert "env -u OTDZEN_API_BASE_URL -u OTDZEN_API_URL -u OTDZEN_API_INTERNAL_KEY" in workflow
     assert "smoke_fail_on_skip=\"${{ inputs.fail_on_skip }}\"" in workflow

@@ -12,6 +12,7 @@ REPORT_VERSION = "pre-live-release-gate-v1"
 SAFETY_CONFIRMATIONS = [
     "manual_workflow_dispatch_only",
     "no_provider_approval",
+    "live_email_provider_design_only",
     "no_outbound_records",
     "no_external_provider_calls",
     "no_dealer_contact",

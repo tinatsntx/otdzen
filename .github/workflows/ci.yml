@@ -66,6 +66,9 @@ jobs:
       - name: Run channel runtime preservation smoke
         run: python -m services.evaluation.channel_runtime_preservation --compact
 
+      - name: Run live email provider design gate
+        run: python -m services.evaluation.live_email_provider_design_gate --compact
+
       - name: Run billing checkout boundary gate
         run: python -m services.evaluation.billing_checkout_boundary --compact
 

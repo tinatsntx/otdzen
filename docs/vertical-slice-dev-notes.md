@@ -674,6 +674,15 @@ but it never changes provider approval status: `sendgrid`, `private_email`,
 approval implementation exists. Evidence writes are operator-only audit events
 and must not call providers or create outbound channel records.
 
+The Phase 4 live email provider design gate lives at
+`services.evaluation.live_email_provider_design_gate`. It preserves the
+SendGrid and PrivateEmail runtime surfaces, signed webhook routes, worker email
+loops, policy-before-delivery ordering, config/secret boundaries, and email
+approval-packet evidence requirements while confirming `sendgrid` and
+`private_email` are still blocked from Autopilot execution-provider
+registration. It is read-only and does not send email, call SendGrid, connect
+to SMTP/IMAP, approve providers, or create outbound records.
+
 Reports record `autopilot_noop_execution_completed` or
 `autopilot_noop_execution_blocked` product events and matching
 `autopilot.noop_execution_completed` or `autopilot.noop_execution_blocked`

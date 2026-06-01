@@ -3677,3 +3677,72 @@ Safety confirmations:
   launch delivery behavior was added.
 - Public VDP ingestion remains disabled by default.
 - The new conversion audit is read-only and deterministic.
+
+## Codex continuation notes 57
+
+Codex implemented the Phase 4 live email provider design gate while preserving
+the current product boundary: SendGrid and PrivateEmail runtime surfaces are
+kept visible for later review, but they are not approved for Autopilot execution
+and no live email provider behavior is enabled.
+
+Implemented locally:
+
+- Added `python -m services.evaluation.live_email_provider_design_gate`.
+- Added `pnpm audit:live-email-provider`.
+- Added the live email provider design gate to CI and the strict pre-live
+  release gate.
+- Added focused regression coverage in `test_live_email_provider_design_gate.py`.
+- Added `docs/live-email-provider-design-gate.md`.
+- Updated README, the channel runtime preservation map, demo readiness notes,
+  and vertical-slice notes so the Phase 4 boundary is explicit.
+- Added a pre-live safety confirmation named `live_email_provider_design_only`.
+
+Gate coverage:
+
+- SendGrid, PrivateEmail, stub email, messaging adapter, signed webhook helpers,
+  archive/threading config, and worker email loops remain present.
+- Email routes for message sending, send-next, SendGrid events, SendGrid
+  inbound parse, generic inbound email, and admin messaging health remain
+  registered.
+- Policy-before-delivery sequencing remains intact.
+- `.env.example`, `render.yaml`, CI, and pre-live gates preserve the config
+  surface without requiring live email secrets.
+- Autopilot still registers only the deterministic `noop` execution provider.
+- `sendgrid` and `private_email` remain governance-only manifest providers and
+  both execute through the blocked provider path with no provider calls or
+  outbound records.
+
+Local verification:
+
+- `python -m services.evaluation.live_email_provider_design_gate --compact`:
+  passed, 5/5 checks.
+- `pnpm audit:live-email-provider -- --compact`: passed, 5/5 checks.
+- `pytest -q test_live_email_provider_design_gate.py test_pre_live_release_gate.py`:
+  8 passed.
+- `pytest -q test_live_email_provider_design_gate.py test_pre_live_release_gate.py
+  test_channel_runtime_preservation.py test_launch_readiness.py
+  test_autopilot_execution_provider.py test_messaging_stack.py`: 64 passed.
+- `pytest -q`: 455 passed.
+- `pytest -q test_launch_pricing.py`: 1 passed.
+- `python -m services.evaluation.closing_audit --fixtures
+  tests/fixtures/closing/golden_closing_audits.json`: passed, 15 fixtures.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- Quote parser, Closing Shield, Autopilot no-op, Autopilot API-chain no-op,
+  channel runtime preservation, live email provider design gate, billing
+  checkout boundary, public launch conversion, and launch readiness evals:
+  passed.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No production email, SMTP, IMAP, SendGrid call, provider call, webhook
+  delivery, outbound message record, dealer contact, approval write, live
+  outreach, checkout, payment, Stripe runtime, signing, deposit, credit
+  application, title commitment, trade transfer, or launch delivery behavior was
+  added.
+- Stripe remains recorded as the planned billing provider only; no checkout or
+  payment collection runtime was added.
+- The new gate is read-only and deterministic.
+- ChatGPT Pro was not sent an outbound report during this turn because the UI
+  message still needs action-time confirmation before Codex can send it.

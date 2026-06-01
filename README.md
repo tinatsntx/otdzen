@@ -25,6 +25,8 @@ The current preservation boundary for those live/proven channel surfaces is in
 [`docs/channel-runtime-preservation-map.md`](docs/channel-runtime-preservation-map.md).
 The billing and checkout boundary gate is in
 [`docs/billing-checkout-boundary.md`](docs/billing-checkout-boundary.md).
+The live email provider design gate is in
+[`docs/live-email-provider-design-gate.md`](docs/live-email-provider-design-gate.md).
 The investor/demo readiness package is in
 [`docs/demo-readiness.md`](docs/demo-readiness.md).
 
@@ -494,9 +496,10 @@ The manual GitHub workflow `.github/workflows/pre-live-release-gate.yml` builds
 a broader pre-live release-readiness artifact on demand. It runs the backend
 tests, Alembic upgrade against a disposable SQLite database, quote and Closing
 Shield golden evaluations, Autopilot no-op fixture/API-chain evaluations,
-channel runtime smoke, billing/checkout boundary gate, public launch conversion
-audit, launch-readiness audit, web lint/build, and the same GET-only operator
-smoke harness. It never runs on PRs or pushes. `tools/pre_live_release_gate.py`
+channel runtime smoke, live email provider design gate, billing/checkout
+boundary gate, public launch conversion audit, launch-readiness audit, web
+lint/build, and the same GET-only operator smoke harness. It never runs on PRs
+or pushes. `tools/pre_live_release_gate.py`
 records each check result and writes
 `release-gate/pre-live-release-gate-report.json` with the commit, ref, target,
 check pass/fail/skip counts, operator-smoke summary, blockers, warnings, and
@@ -627,6 +630,25 @@ python -m services.evaluation.public_launch_conversion
 pnpm audit:public-launch-conversion
 ```
 
+## Live email provider design gate
+
+Phase 4 is a design gate only. Existing SendGrid and PrivateEmail runtime
+surfaces stay visible and preserved, but `sendgrid` and `private_email` remain
+blocked from Autopilot execution-provider registration until a later explicit
+approval milestone.
+
+Run the read-only gate with:
+
+```powershell
+python -m services.evaluation.live_email_provider_design_gate
+pnpm audit:live-email-provider
+```
+
+It verifies that email runtime symbols, signed webhook routes,
+policy-before-delivery ordering, provider config surfaces, secret boundaries,
+blocked provider manifests, and email approval-packet evidence keys remain
+aligned without sending email or requiring provider credentials.
+
 ## Closing shield
 
 OTDZEN can now audit closing paperwork against the negotiated quote on the request detail page.
@@ -694,6 +716,12 @@ Channel runtime preservation smoke:
 
 ```bash
 .\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation
+```
+
+Live email provider design gate:
+
+```bash
+.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate
 ```
 
 Operator-authenticated post-deploy smoke harness:
