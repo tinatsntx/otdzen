@@ -1,0 +1,267 @@
+from __future__ import annotations
+
+import argparse
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+@dataclass
+class PublicLaunchConversionCheck:
+    name: str
+    passed: bool
+    summary: str
+    failures: list[str] = field(default_factory=list)
+    details: dict[str, Any] = field(default_factory=dict)
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "passed": self.passed,
+            "summary": self.summary,
+            "failures": self.failures,
+            "details": self.details,
+        }
+
+
+@dataclass
+class PublicLaunchConversionReport:
+    passed: bool
+    check_count: int
+    checks: list[PublicLaunchConversionCheck]
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "passed": self.passed,
+            "check_count": self.check_count,
+            "checks": [check.to_payload() for check in self.checks],
+        }
+
+
+def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLaunchConversionReport:
+    root = repo_root or REPO_ROOT
+    checks = [
+        _run_check("public_audit_first_value", _check_public_audit_first_value, root),
+        _run_check("post_audit_conversion_path", _check_post_audit_conversion_path, root),
+        _run_check("public_marketing_entrypoints", _check_public_marketing_entrypoints, root),
+        _run_check("conversion_documentation", _check_conversion_documentation, root),
+    ]
+    return PublicLaunchConversionReport(
+        passed=all(check.passed for check in checks),
+        check_count=len(checks),
+        checks=checks,
+    )
+
+
+def _run_check(
+    name: str,
+    check_fn: Callable[[Path], PublicLaunchConversionCheck],
+    repo_root: Path,
+) -> PublicLaunchConversionCheck:
+    try:
+        return check_fn(repo_root)
+    except Exception as exc:  # pragma: no cover - report boundary
+        return PublicLaunchConversionCheck(
+            name=name,
+            passed=False,
+            summary=f"{name} raised {exc.__class__.__name__}",
+            failures=[str(exc)],
+        )
+
+
+def _check_public_audit_first_value(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "audit" / "page.tsx", failures)
+    workbench = _read_text(repo_root / "apps" / "web" / "src" / "components" / "PublicQuoteAuditWorkbench.tsx", failures)
+
+    for required in (
+        "Free Dealer Quote Audit: Clean OTD, Fees, and Add-Ons | OTDZEN",
+        "No buyer login required for the first teardown.",
+        "buildServiceJsonLd()",
+        "buildBreadcrumbJsonLd",
+    ):
+        _expect(required in page, failures, f"public audit page missing first-value marker: {required}")
+
+    for required in (
+        "Audit this quote",
+        "Extracting quote economics...",
+        "Recommended reply",
+        "Copy reply",
+        "Clarification before trusting the total",
+        "Clean OTD",
+        "Delta from clean",
+    ):
+        _expect(required in workbench, failures, f"public audit workbench missing buyer-value marker: {required}")
+
+    for forbidden in ("Operator access", "Admin", "Run dealer outreach", "Send to dealer"):
+        _expect(forbidden not in page, failures, f"public audit page leaks operator/outreach language: {forbidden}")
+        _expect(forbidden not in workbench, failures, f"public audit workbench leaks operator/outreach language: {forbidden}")
+
+    return PublicLaunchConversionCheck(
+        name="public_audit_first_value",
+        passed=not failures,
+        summary="The public audit route still presents a no-login first-value quote teardown with buyer-safe result actions.",
+        failures=failures,
+    )
+
+
+def _check_post_audit_conversion_path(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    workbench = _read_text(repo_root / "apps" / "web" / "src" / "components" / "PublicQuoteAuditWorkbench.tsx", failures)
+
+    for required in (
+        "const workspaceImportPath = audit?.import_path ?? \"/app/requests/new\";",
+        "`/auth?mode=create&next=${encodeURIComponent(workspaceImportPath)}`",
+        "Create buyer workspace from this audit",
+        "Create workspace from this audit",
+        "Copy audit link",
+        "Nothing has been sent to a dealer yet.",
+        "Compare another quote",
+        "Read trust center",
+    ):
+        _expect(required in workbench, failures, f"post-audit conversion path missing: {required}")
+
+    for forbidden in (
+        "Save this audit",
+        "Create my buyer workspace",
+        "Track this quote against dealers",
+        "href={workspaceImportPath}",
+    ):
+        _expect(forbidden not in workbench, failures, f"post-audit conversion path has misleading/duplicate CTA: {forbidden}")
+
+    copy_link_count = workbench.count("Copy audit link")
+    _expect(copy_link_count >= 2, failures, "saved audit link copy action must be available near result and workspace conversion panels")
+
+    return PublicLaunchConversionCheck(
+        name="post_audit_conversion_path",
+        passed=not failures,
+        summary="Post-audit CTAs clearly separate workspace creation from copying a saved audit link.",
+        failures=failures,
+        details={"copy_audit_link_label_count": copy_link_count},
+    )
+
+
+def _check_public_marketing_entrypoints(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    home = _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures)
+    header = _read_text(repo_root / "apps" / "web" / "src" / "components" / "MarketingHeader.tsx", failures)
+    footer = _read_text(repo_root / "apps" / "web" / "src" / "components" / "MarketingFooter.tsx", failures)
+    mobile_menu = _read_text(repo_root / "apps" / "web" / "src" / "components" / "MarketingMobileMenu.tsx", failures)
+
+    for required in (
+        "Upload my quote",
+        'href="/audit"',
+        "launchPricing",
+        "publicLaunchPricingPackages",
+        "href={tier.href}",
+        "{tier.cta_label}",
+    ):
+        _expect(required in home, failures, f"homepage missing public launch conversion marker: {required}")
+
+    pricing = _read_json(repo_root / "packages" / "core" / "launch_pricing.json", failures)
+    pricing_ctas: dict[str, dict[str, Any]] = {}
+    for pricing_package in (pricing or {}).get("packages", []):
+        if not isinstance(pricing_package, dict) or pricing_package.get("availability") != "available":
+            continue
+        package_id = str(pricing_package.get("id") or "")
+        cta_label = str(pricing_package.get("cta_label") or "")
+        href = str(pricing_package.get("href") or "")
+        pricing_ctas[package_id] = {"cta_label": cta_label, "href": href}
+        _expect(bool(cta_label), failures, f"{package_id} missing canonical cta_label")
+        _expect(bool(href), failures, f"{package_id} missing canonical href")
+        _expect("/checkout" not in href, failures, f"{package_id} CTA must not point at checkout in public launch phase")
+        _expect("/payments" not in href, failures, f"{package_id} CTA must not point at payments in public launch phase")
+
+    for label, source in {
+        "MarketingHeader.tsx": header,
+        "MarketingFooter.tsx": footer,
+        "MarketingMobileMenu.tsx": mobile_menu,
+    }.items():
+        _expect('href="/audit"' in source, failures, f"{label} must link to the public quote audit")
+
+    _expect("Free quote audit" in footer, failures, "footer must keep public quote audit entrypoint")
+    _expect("Sign in" in header, failures, "header must keep buyer sign-in access")
+
+    return PublicLaunchConversionCheck(
+        name="public_marketing_entrypoints",
+        passed=not failures,
+        summary="Homepage, header, mobile menu, and footer keep visible paths into the public audit and buyer workspace.",
+        failures=failures,
+        details={"pricing_ctas": pricing_ctas},
+    )
+
+
+def _check_conversion_documentation(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    demo = _read_text(repo_root / "docs" / "demo-readiness.md", failures)
+    vertical_notes = _read_text(repo_root / "docs" / "vertical-slice-dev-notes.md", failures)
+    handoff = _read_text(repo_root / "CHATGPT_CODEX_HANDOFF.md", failures)
+
+    for required in (
+        "Show how the audit imports into a buyer workspace request without contacting",
+        "Phase 2: public launch UX and conversion polish.",
+    ):
+        _expect(required in demo, failures, f"demo readiness missing public conversion marker: {required}")
+
+    for required in (
+        "public_quote_audit_conversion_started",
+        "public_quote_audit_converted_to_request",
+        "public_quote_audit_conversion_failed",
+    ):
+        _expect(required in vertical_notes, failures, f"vertical notes missing conversion event marker: {required}")
+
+    _expect("Codex continuation notes" in handoff, failures, "handoff ledger must exist for autonomous loop reporting")
+
+    return PublicLaunchConversionCheck(
+        name="conversion_documentation",
+        passed=not failures,
+        summary="Docs still identify the public audit-to-workspace conversion flow and related product events.",
+        failures=failures,
+    )
+
+
+def _read_text(path: Path, failures: list[str]) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        failures.append(f"missing file: {path}")
+        return ""
+
+
+def _read_json(path: Path, failures: list[str]) -> dict[str, Any] | None:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        failures.append(f"missing file: {path}")
+        return None
+    except json.JSONDecodeError as exc:
+        failures.append(f"invalid JSON in {path}: {exc}")
+        return None
+    if not isinstance(payload, dict):
+        failures.append(f"expected JSON object in {path}")
+        return None
+    return payload
+
+
+def _expect(condition: bool, failures: list[str], message: str) -> None:
+    if not condition:
+        failures.append(message)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run OTDZEN public launch conversion audit.")
+    parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
+    parser.add_argument("--compact", action="store_true")
+    args = parser.parse_args()
+    report = evaluate_public_launch_conversion(args.repo_root)
+    print(json.dumps(report.to_payload(), indent=None if args.compact else 2, sort_keys=True))
+    return 0 if report.passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

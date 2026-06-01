@@ -494,9 +494,10 @@ The manual GitHub workflow `.github/workflows/pre-live-release-gate.yml` builds
 a broader pre-live release-readiness artifact on demand. It runs the backend
 tests, Alembic upgrade against a disposable SQLite database, quote and Closing
 Shield golden evaluations, Autopilot no-op fixture/API-chain evaluations,
-channel runtime smoke, billing/checkout boundary gate, launch-readiness audit,
-web lint/build, and the same GET-only operator smoke harness. It never runs on
-PRs or pushes. `tools/pre_live_release_gate.py` records each check result and writes
+channel runtime smoke, billing/checkout boundary gate, public launch conversion
+audit, launch-readiness audit, web lint/build, and the same GET-only operator
+smoke harness. It never runs on PRs or pushes. `tools/pre_live_release_gate.py`
+records each check result and writes
 `release-gate/pre-live-release-gate-report.json` with the commit, ref, target,
 check pass/fail/skip counts, operator-smoke summary, blockers, warnings, and
 safety confirmations. The artifact also includes
@@ -606,6 +607,25 @@ remains the only planned billing provider, public pricing consumers use the
 canonical JSON bridge, no active checkout/payment provider dependency or runtime
 surface exists yet, payment-provider env/routes remain absent, and money movement
 still requires explicit buyer approval.
+
+## Public launch conversion
+
+The public `/audit` route is the first-value conversion path. After a quote
+teardown, the primary action is `Create workspace from this audit`, which sends
+the buyer through account creation with the saved public audit import path. The
+audit-link action is labeled `Copy audit link` so it does not imply that copying
+a URL has saved the quote into a buyer workspace.
+
+Homepage pricing cards render the canonical `cta_label` and `href` values from
+`packages/core/launch_pricing.json`, so the visible package actions stay aligned
+with the launch pricing catalog and structured-data URLs.
+
+Run the read-only public conversion audit with:
+
+```powershell
+python -m services.evaluation.public_launch_conversion
+pnpm audit:public-launch-conversion
+```
 
 ## Closing shield
 

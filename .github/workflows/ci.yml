@@ -69,6 +69,9 @@ jobs:
       - name: Run billing checkout boundary gate
         run: python -m services.evaluation.billing_checkout_boundary --compact
 
+      - name: Run public launch conversion audit
+        run: python -m services.evaluation.public_launch_conversion --compact
+
       - name: Run launch readiness audit
         run: python -m services.evaluation.launch_readiness --compact
 

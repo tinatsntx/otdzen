@@ -167,6 +167,7 @@ jobs:
           run_check "autopilot_api_noop_eval" "python -m services.evaluation.autopilot_api_noop_simulation"
           run_check "channel_runtime_preservation_smoke" "python -m services.evaluation.channel_runtime_preservation --compact"
           run_check "billing_checkout_boundary_gate" "python -m services.evaluation.billing_checkout_boundary --compact"
+          run_check "public_launch_conversion_audit" "python -m services.evaluation.public_launch_conversion --compact"
           run_check "launch_readiness_audit" "python -m services.evaluation.launch_readiness --compact"
           run_check "web_lint" "pnpm --dir apps/web lint"
           run_check "web_build" "pnpm --dir apps/web build"

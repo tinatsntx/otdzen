@@ -400,6 +400,11 @@ export default async function LandingPage() {
                     </li>
                   ))}
                 </ul>
+                <div className="mt-6">
+                  <ButtonLink href={tier.href} tone={tier.is_primary ? "primary" : "secondary"} fullWidth>
+                    {tier.cta_label}
+                  </ButtonLink>
+                </div>
               </Surface>
             ))}
           </div>

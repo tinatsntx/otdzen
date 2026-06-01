@@ -427,11 +427,11 @@ export default function PublicQuoteAuditWorkbench() {
             </div>
 
             <div className="grid gap-4 lg:grid-cols-[0.95fr_1.05fr]">
-              <Panel title="Import into workspace">
+              <Panel title="Create buyer workspace from this audit">
                 <p className="text-sm leading-7 text-[var(--brand-slate)]">
-                  Save this audit into a buyer workspace when the quote is worth tracking. OTDZEN
-                  carries over the safe economics, flags, clarification state, and evidence trail.
-                  Nothing has been sent to a dealer yet.
+                  Create a buyer workspace to save this quote teardown and compare it against
+                  dealers. OTDZEN carries over the safe economics, flags, clarification state, and
+                  evidence trail. Nothing has been sent to a dealer yet.
                 </p>
                 <div className="mt-4 grid gap-2 text-sm leading-7 text-[var(--brand-slate)] sm:grid-cols-2">
                   <div className="rounded-[1rem] border border-[var(--border-soft)] bg-white/70 px-3 py-3">
@@ -449,6 +449,13 @@ export default function PublicQuoteAuditWorkbench() {
                   <li>Buyer approval stays in OTDZEN.</li>
                 </ul>
                 <div className="mt-4 flex flex-wrap gap-3">
+                  <Link
+                    href={createWorkspaceHref}
+                    className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-navy)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102d63]"
+                  >
+                    Create workspace from this audit
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
                   {audit.audit_session_id ? (
                     <button
                       type="button"
@@ -456,22 +463,9 @@ export default function PublicQuoteAuditWorkbench() {
                       className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] hover:text-[var(--brand-teal)]"
                     >
                       <Copy className="h-4 w-4" />
-                      {copyLinkState === "copied" ? "Audit link copied" : "Save this audit"}
+                      {copyLinkState === "copied" ? "Audit link copied" : "Copy audit link"}
                     </button>
                   ) : null}
-                  <Link
-                    href={createWorkspaceHref}
-                    className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-navy)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102d63]"
-                  >
-                    Create my buyer workspace
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                  <Link
-                    href={workspaceImportPath}
-                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] hover:text-[var(--brand-teal)]"
-                  >
-                    Track this quote against dealers
-                  </Link>
                   <button
                     type="button"
                     onClick={() => {

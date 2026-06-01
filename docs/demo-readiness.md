@@ -98,6 +98,9 @@ is committed, pushed, deployed, and smoked.
 - Policy middleware remains before outbound actions.
 - Buyer approval remains required for money, credit, title, trade, deposit,
   contract, signature, identity-sensitive, or unsupported savings-claim actions.
+- Public audit conversion copy distinguishes creating a buyer workspace from
+  copying an audit link, so buyers are not told a copied link saved the quote
+  into the workspace.
 - Closing Shield audit payloads do not store raw document blobs.
 - Product events are privacy-safe and separate from audit events.
 - Channel runtime preservation is documented separately in

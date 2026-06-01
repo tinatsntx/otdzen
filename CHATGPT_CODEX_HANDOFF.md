@@ -3614,3 +3614,66 @@ Safety confirmations:
   signing, deposit, credit application, title commitment, trade transfer,
   dealer contact, or launch delivery behavior was added.
 - The new gate is read-only and deterministic.
+
+## Codex continuation notes 56
+
+Codex implemented the Phase 2 public launch UX / conversion polish step by
+tightening the free quote audit handoff and making homepage package CTAs use the
+canonical launch pricing catalog.
+
+Implemented locally:
+
+- Changed the post-audit conversion panel from misleading save/copy language to
+  a clear primary `Create workspace from this audit` action.
+- Renamed the saved-link action to `Copy audit link` so copying a URL is not
+  confused with creating a buyer workspace.
+- Removed the duplicate direct workspace import CTA from the public audit result
+  panel.
+- Added canonical launch-pricing CTAs to homepage pricing cards using each
+  package `cta_label` and `href`.
+- Added `python -m services.evaluation.public_launch_conversion`.
+- Added `pnpm audit:public-launch-conversion`.
+- Added the public conversion audit to CI and the strict pre-live release gate.
+- Added focused regression coverage in `test_public_launch_conversion.py`.
+- Documented the public audit-to-workspace conversion path in README and demo
+  readiness notes.
+
+Gate coverage:
+
+- Public `/audit` remains the no-login first-value quote teardown.
+- Post-audit CTAs clearly separate creating a buyer workspace from copying an
+  audit link.
+- Homepage, header, mobile menu, and footer retain public audit entrypoints.
+- Homepage pricing cards consume the canonical launch-pricing CTA labels and
+  hrefs without checkout/payment links.
+- Documentation still names the public audit-to-workspace conversion events.
+
+Local verification:
+
+- `python -m services.evaluation.public_launch_conversion --compact`: passed,
+  4/4 checks.
+- `pnpm audit:public-launch-conversion -- --compact`: passed, 4/4 checks.
+- `pytest -q test_public_launch_conversion.py test_launch_pricing.py
+  test_billing_checkout_boundary.py test_launch_readiness.py`: 8 passed.
+- `pytest -q test_inventory_hook_vertical_slice.py::test_inventory_hook_api_vertical_slice`:
+  1 passed after isolating the earlier transient full-suite mismatch.
+- `pytest -q`: 452 passed.
+- `pytest -q test_launch_pricing.py`: 1 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- Quote parser, Closing Shield, Autopilot no-op, Autopilot API-chain no-op,
+  channel runtime preservation, billing checkout boundary, public launch
+  conversion, and launch readiness evals: passed.
+- Local built Next server served `/` and `/audit` with HTTP 200; homepage HTML
+  contained all four canonical package CTA labels.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No checkout, payment, Stripe runtime, provider call, webhook, card collection,
+  or payment collection behavior was added.
+- No production email, SMS, webform, voice, approval write, signing, deposit,
+  credit application, title commitment, trade transfer, dealer contact, or
+  launch delivery behavior was added.
+- Public VDP ingestion remains disabled by default.
+- The new conversion audit is read-only and deterministic.
