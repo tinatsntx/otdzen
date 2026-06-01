@@ -165,6 +165,7 @@ jobs:
           run_check "closing_audit_eval" "python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json"
           run_check "autopilot_noop_eval" "python -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json"
           run_check "autopilot_api_noop_eval" "python -m services.evaluation.autopilot_api_noop_simulation"
+          run_check "channel_runtime_preservation_smoke" "python -m services.evaluation.channel_runtime_preservation --compact"
           run_check "launch_readiness_audit" "python -m services.evaluation.launch_readiness --compact"
           run_check "web_lint" "pnpm --dir apps/web lint"
           run_check "web_build" "pnpm --dir apps/web build"

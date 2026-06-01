@@ -97,6 +97,7 @@ python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/gold
 python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json
 python -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
 python -m services.evaluation.autopilot_api_noop_simulation
+python -m services.evaluation.channel_runtime_preservation
 pnpm --dir apps/web lint
 pnpm --dir apps/web build
 git diff --check

@@ -653,6 +653,12 @@ Launch readiness guardrail audit:
 .\.venv\Scripts\python.exe -m services.evaluation.launch_readiness
 ```
 
+Channel runtime preservation smoke:
+
+```bash
+.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation
+```
+
 Operator-authenticated post-deploy smoke harness:
 
 ```bash

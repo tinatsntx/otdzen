@@ -3506,3 +3506,55 @@ Safety confirmations:
   transfer, dealer contact, or launch delivery behavior was added.
 - Public VDP ingestion remains disabled by default.
 - Live outreach provider registration remains blocked pending review.
+
+## Codex continuation notes 54
+
+After navigating to the actual OTDZEN ChatGPT project thread, the bottom
+continuation was the earlier channel-runtime preservation milestone. The map
+already existed, but Smoke v1 was still mostly a checklist, so Codex converted
+that project-thread instruction into executable coverage.
+
+Implemented locally:
+
+- Added `python -m services.evaluation.channel_runtime_preservation`.
+- Added `pnpm audit:channel-runtime`.
+- Added the smoke to CI and the strict pre-live release gate.
+- Added a focused regression test for the smoke and live-provider blocked
+  results.
+- Added the missing `.env.example` `OTDZEN_SMS_OUTBOUND_ENABLED=false` default
+  to match Render's disabled-by-default SMS outbound setting.
+
+Smoke coverage:
+
+- Channel persistence models and columns for email, webforms, SMS bridge,
+  voice, contact discovery, webchat transcripts, contact evidence, and
+  automation recovery.
+- Implementation symbols behind those surfaces.
+- API route registration for SendGrid/inbound email, webforms, SMS, voice,
+  contact discovery, automation health/recovery, and provider governance.
+- Render and example env controls for current channel behavior.
+- Autopilot live providers `sendgrid`, `private_email`, `webform`,
+  `twilio_sms`, and `voice` remain represented but blocked for execution with
+  no provider calls and no outbound records.
+
+Local verification:
+
+- `pnpm audit:channel-runtime`: passed, 6/6 checks.
+- `pytest -q test_channel_runtime_preservation.py test_launch_readiness.py`:
+  4 passed.
+- `pytest -q`: 447 passed.
+- `pytest -q test_launch_pricing.py`: 1 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- Quote parser, Closing Shield, Autopilot no-op, Autopilot API-chain no-op,
+  channel runtime preservation, and launch readiness evals: passed.
+- `pnpm audit:launch-readiness`: passed, 5/5 checks.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No secret values were printed, written, committed, or pasted into ChatGPT.
+- No production email, SMS, webform, voice, provider call, approval write,
+  billing, signing, deposit, credit application, title commitment, trade
+  transfer, dealer contact, or launch delivery behavior was added.
+- The new smoke is read-only and deterministic.
