@@ -3822,3 +3822,45 @@ Safety confirmations:
 - The new public smoke is GET-only, unauthenticated, and read-only.
 - ChatGPT Pro was not sent an outbound report during this turn because the UI
   message still needs action-time confirmation before Codex can send it.
+
+## Codex continuation notes 59
+
+Codex triggered the production Pre-Live Release Gate for commit `29be849` as
+run `26785769013`. The gate correctly produced an artifact and all existing
+checks plus protected operator smoke passed, but the new
+`production_public_smoke` check failed because the GitHub workflow's build-time
+`NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3000` environment variable overrode the
+public smoke web URL and pointed the smoke at an unstarted local web server.
+
+Fix implemented locally:
+
+- `services.evaluation.production_public_smoke` now only honors explicit
+  `OTDZEN_PUBLIC_SMOKE_API_URL` and `OTDZEN_PUBLIC_SMOKE_WEB_URL` overrides.
+- Generic build/runtime variables such as `NEXT_PUBLIC_SITE_URL` and
+  `OTDZEN_API_BASE_URL` no longer change the production public smoke target.
+- Added a regression test that sets those generic localhost env vars and proves
+  the smoke still defaults to `https://api.otdzen.app` and `https://otdzen.app`.
+
+Verification after the fix:
+
+- `pytest -q test_production_public_smoke.py test_operator_smoke.py
+  test_pre_live_release_gate.py`: 17 passed.
+- Reproduced the workflow env collision locally with `NEXT_PUBLIC_SITE_URL` and
+  `OTDZEN_API_BASE_URL` set to localhost; `python -m
+  services.evaluation.production_public_smoke --compact` still passed against
+  production defaults.
+- `pnpm smoke:production-public -- --compact`: passed, 4/4 live probes.
+- `pytest -q`: 461 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No production email, SMTP, IMAP, SendGrid call, provider call, webhook
+  delivery, outbound message record, dealer contact, approval write, live
+  outreach, checkout, payment, Stripe runtime, signing, deposit, credit
+  application, title commitment, trade transfer, or launch delivery behavior was
+  added.
+- No Phase 5 live-provider implementation was added.
+- The change only fixes release-smoke target selection.

@@ -101,8 +101,8 @@ def _env_first(*names: str) -> str | None:
 
 def config_from_env() -> ProductionPublicSmokeConfig:
     return ProductionPublicSmokeConfig(
-        api_base_url=_env_first("OTDZEN_PUBLIC_SMOKE_API_URL", "OTDZEN_API_BASE_URL") or DEFAULT_API_BASE_URL,
-        web_base_url=_env_first("OTDZEN_PUBLIC_SMOKE_WEB_URL", "NEXT_PUBLIC_SITE_URL") or DEFAULT_WEB_BASE_URL,
+        api_base_url=_env_first("OTDZEN_PUBLIC_SMOKE_API_URL") or DEFAULT_API_BASE_URL,
+        web_base_url=_env_first("OTDZEN_PUBLIC_SMOKE_WEB_URL") or DEFAULT_WEB_BASE_URL,
         timeout_seconds=float(_env_first("OTDZEN_PUBLIC_SMOKE_TIMEOUT_SECONDS") or DEFAULT_TIMEOUT_SECONDS),
     )
 

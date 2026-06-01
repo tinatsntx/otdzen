@@ -3,8 +3,11 @@ from __future__ import annotations
 from urllib.parse import urlparse
 
 from services.evaluation.production_public_smoke import (
+    DEFAULT_API_BASE_URL,
+    DEFAULT_WEB_BASE_URL,
     ProductionPublicSmokeConfig,
     PublicSmokeHttpResponse,
+    config_from_env,
     run_production_public_smoke,
 )
 
@@ -124,3 +127,15 @@ def test_production_public_smoke_fails_when_admin_endpoint_is_public() -> None:
     assert report.passed is False
     denial = next(endpoint for endpoint in report.endpoints if endpoint.name == "admin_registry_without_credentials")
     assert denial.reason == "Expected HTTP 403, got HTTP 200."
+
+
+def test_public_smoke_ignores_generic_build_time_base_url_env(monkeypatch) -> None:
+    monkeypatch.setenv("NEXT_PUBLIC_SITE_URL", "http://127.0.0.1:3000")
+    monkeypatch.setenv("OTDZEN_API_BASE_URL", "http://127.0.0.1:8000")
+    monkeypatch.delenv("OTDZEN_PUBLIC_SMOKE_WEB_URL", raising=False)
+    monkeypatch.delenv("OTDZEN_PUBLIC_SMOKE_API_URL", raising=False)
+
+    config = config_from_env()
+
+    assert config.web_base_url == DEFAULT_WEB_BASE_URL
+    assert config.api_base_url == DEFAULT_API_BASE_URL
