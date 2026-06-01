@@ -1,6 +1,7 @@
 {
   "version": "founding-pricing-v0-2026-05-28",
   "model": "one_time_per_vehicle",
+  "planned_billing_provider": "stripe",
   "headline": "No subscription required.",
   "subheadline": "One car, one clear price.",
   "assurances": [
@@ -107,5 +108,5 @@
       "is_primary": false
     }
   ],
-  "compatibility_note": "Existing subscription_tier values remain operational entitlement buckets for buyer records. Launch packages are founding one-time offers and do not add a billing provider in pricing v0."
+  "compatibility_note": "Existing subscription_tier values remain operational entitlement buckets for buyer records. Launch packages are founding one-time offers. Stripe is the planned billing provider for a later checkout milestone, but pricing v0 does not add Stripe runtime, checkout, or payment collection."
 }

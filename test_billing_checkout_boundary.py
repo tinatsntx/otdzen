@@ -1,0 +1,40 @@
+from pathlib import Path
+
+from services.evaluation.billing_checkout_boundary import (
+    EXPECTED_PLANNED_BILLING_PROVIDER,
+    EXPECTED_PRICING_PACKAGES,
+    evaluate_billing_checkout_boundary,
+)
+
+
+REPO_ROOT = Path(__file__).resolve().parent
+
+
+def test_billing_checkout_boundary_gate_passes_current_repo():
+    report = evaluate_billing_checkout_boundary(REPO_ROOT)
+
+    assert report.passed, {
+        check.name: check.failures
+        for check in report.checks
+        if not check.passed
+    }
+
+
+def test_billing_checkout_boundary_records_stripe_plan_without_active_checkout():
+    report = evaluate_billing_checkout_boundary(REPO_ROOT)
+    checks = {check.name: check for check in report.checks}
+
+    pricing_check = checks["launch_pricing_catalog"]
+    assert pricing_check.details["planned_billing_provider"] == EXPECTED_PLANNED_BILLING_PROVIDER
+    assert {
+        package_id: details["price_cents"]
+        for package_id, details in pricing_check.details["packages"].items()
+    } == EXPECTED_PRICING_PACKAGES
+
+    dependency_check = checks["current_phase_provider_dependencies"]
+    assert not dependency_check.failures
+
+    runtime_check = checks["current_phase_runtime_surface"]
+    assert runtime_check.details["api_route_hits"] == []
+    assert runtime_check.details["next_route_hits"] == []
+    assert runtime_check.details["runtime_hits"] == {}

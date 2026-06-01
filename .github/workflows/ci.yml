@@ -66,6 +66,9 @@ jobs:
       - name: Run channel runtime preservation smoke
         run: python -m services.evaluation.channel_runtime_preservation --compact
 
+      - name: Run billing checkout boundary gate
+        run: python -m services.evaluation.billing_checkout_boundary --compact
+
       - name: Run launch readiness audit
         run: python -m services.evaluation.launch_readiness --compact
 

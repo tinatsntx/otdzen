@@ -52,7 +52,7 @@ intentional.
 | Live chat and contact discovery | `ContactDiscoveryAttempt`, `WebchatTranscript`, contact-discovery endpoints, worker loop controls, and `services/messaging/webchat_discovery/*` | Preserve bounded website chat/contact-discovery intake, transcript/artifact capture, trusted email extraction, and cooldown/kill-switch controls. |
 | Automation health and recovery | `/api/vehicle-requests/{id}/automation-health`, `/api/admin/automation-health`, `services/automation/health.py`, and operator recovery endpoints | Preserve observational health and narrow recovery controls. Recovery must remain idempotent, audited, and policy-respecting. |
 | Autopilot no-outbound baseline | `services/orchestrator/autopilot_*`, `services/evaluation/autopilot_*`, and operator Autopilot UI copy | Preserve record-only Autopilot readiness, staging, evidence, no-op execution, and side-effect counters until a live-provider milestone is explicitly approved. |
-| Billing and payment | Launch pricing data in `packages/core/launch_pricing.json`; no Stripe checkout/payment provider in this milestone | Keep billing/payment out of scope unless separately approved. |
+| Billing and payment | Launch pricing data in `packages/core/launch_pricing.json`; Stripe is the planned billing provider; no Stripe checkout/payment runtime in this milestone | Keep billing/payment collection out of scope unless separately approved. |
 
 ## Policy And Audit Invariants
 
@@ -98,6 +98,7 @@ python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/go
 python -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
 python -m services.evaluation.autopilot_api_noop_simulation
 python -m services.evaluation.channel_runtime_preservation
+python -m services.evaluation.billing_checkout_boundary
 pnpm --dir apps/web lint
 pnpm --dir apps/web build
 git diff --check

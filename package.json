@@ -14,6 +14,7 @@
     "eval:autopilot-noop": "node tools/run-python.cjs -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json",
     "eval:autopilot-api-noop": "node tools/run-python.cjs -m services.evaluation.autopilot_api_noop_simulation",
     "audit:channel-runtime": "node tools/run-python.cjs -m services.evaluation.channel_runtime_preservation",
+    "audit:billing-boundary": "node tools/run-python.cjs -m services.evaluation.billing_checkout_boundary",
     "audit:launch-readiness": "node tools/run-python.cjs -m services.evaluation.launch_readiness",
     "web:lint": "pnpm --dir apps/web lint",
     "web:build": "pnpm --dir apps/web build"

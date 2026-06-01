@@ -165,8 +165,9 @@ language.
 Current public packages are Free Quote Audit (`$0`), Deal Check Pass (`$19`
 one-time), Closing Shield Only (`$29` one-time), and Autopilot Buy (`$99`
 founding price, one-time per vehicle). The later Complex Deal Add-On (`$49`) is
-documented as optional future scope only. Pricing v0 does not add a billing
-provider or checkout flow.
+documented as optional future scope only. Stripe is the planned billing provider
+for a later checkout milestone, but pricing v0 does not add Stripe runtime,
+checkout, or payment collection.
 
 Existing `subscription_tier` values remain compatibility fields for buyer records
 and operational entitlement limits. They are not OIDC claims and they do not move

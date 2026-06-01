@@ -17,6 +17,7 @@ export type LaunchPricingPackage = {
 export type LaunchPricingConfig = {
   version: string;
   model: "one_time_per_vehicle";
+  planned_billing_provider: "stripe";
   headline: string;
   subheadline: string;
   assurances: string[];

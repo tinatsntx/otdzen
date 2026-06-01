@@ -23,6 +23,8 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 
 The current preservation boundary for those live/proven channel surfaces is in
 [`docs/channel-runtime-preservation-map.md`](docs/channel-runtime-preservation-map.md).
+The billing and checkout boundary gate is in
+[`docs/billing-checkout-boundary.md`](docs/billing-checkout-boundary.md).
 The investor/demo readiness package is in
 [`docs/demo-readiness.md`](docs/demo-readiness.md).
 
@@ -491,9 +493,10 @@ gh secret set OTDZEN_OPERATOR_SMOKE_STAGING_EMAIL --body "operator@example.com"
 The manual GitHub workflow `.github/workflows/pre-live-release-gate.yml` builds
 a broader pre-live release-readiness artifact on demand. It runs the backend
 tests, Alembic upgrade against a disposable SQLite database, quote and Closing
-Shield golden evaluations, Autopilot no-op fixture/API-chain evaluations, web
-lint/build, and the same GET-only operator smoke harness. It never runs on PRs
-or pushes. `tools/pre_live_release_gate.py` records each check result and writes
+Shield golden evaluations, Autopilot no-op fixture/API-chain evaluations,
+channel runtime smoke, billing/checkout boundary gate, launch-readiness audit,
+web lint/build, and the same GET-only operator smoke harness. It never runs on
+PRs or pushes. `tools/pre_live_release_gate.py` records each check result and writes
 `release-gate/pre-live-release-gate-report.json` with the commit, ref, target,
 check pass/fail/skip counts, operator-smoke summary, blockers, warnings, and
 safety confirmations. The artifact also includes
@@ -585,10 +588,24 @@ by the public homepage and structured data.
   review, extra paperwork, or a larger dealer set. Do not overbuild this yet.
 
 No subscription is required at launch. OTDZEN remains buyer-paid and
-dealer-independent, with no dealer kickbacks and no savings-share fee. Pricing v0
-does not add Stripe or any other payment provider. Existing `subscription_tier`
-values remain operational entitlement buckets for buyer records; do not infer
-public package copy from those legacy fields.
+dealer-independent, with no dealer kickbacks and no savings-share fee. Stripe is
+the intended provider for the later checkout milestone, but pricing v0 does not
+add Stripe runtime, checkout, or payment collection. Existing
+`subscription_tier` values remain operational entitlement buckets for buyer
+records; do not infer public package copy from those legacy fields.
+
+The billing/checkout boundary gate is read-only and can be run locally with:
+
+```powershell
+python -m services.evaluation.billing_checkout_boundary
+pnpm audit:billing-boundary
+```
+
+It verifies that the launch pricing catalog stays one-time/package-driven, Stripe
+remains the only planned billing provider, public pricing consumers use the
+canonical JSON bridge, no active checkout/payment provider dependency or runtime
+surface exists yet, payment-provider env/routes remain absent, and money movement
+still requires explicit buyer approval.
 
 ## Closing shield
 

@@ -3558,3 +3558,59 @@ Safety confirmations:
   billing, signing, deposit, credit application, title commitment, trade
   transfer, dealer contact, or launch delivery behavior was added.
 - The new smoke is read-only and deterministic.
+
+## Codex continuation notes 55
+
+Codex converted the Phase 3 billing / checkout design-gate milestone into an
+executable release guardrail while preserving the product decision that Stripe
+is the intended later billing provider.
+
+Implemented locally:
+
+- Added `python -m services.evaluation.billing_checkout_boundary`.
+- Added `pnpm audit:billing-boundary`.
+- Added the boundary gate to CI and the strict pre-live release gate.
+- Added focused regression coverage in `test_billing_checkout_boundary.py`.
+- Added `docs/billing-checkout-boundary.md`.
+- Updated launch pricing metadata with `planned_billing_provider: "stripe"`.
+- Updated README, channel preservation map, and vertical-slice notes so they
+  consistently say Stripe is planned later, while pricing v0 adds no Stripe
+  runtime, checkout, or payment collection.
+
+Gate coverage:
+
+- Canonical one-time launch package prices and availability.
+- Public homepage and structured-data pricing consumers.
+- Absence of current-phase Stripe runtime packages, payment-provider env vars,
+  checkout/payment/Stripe API routes, Next routes, webhooks, payment-intent
+  symbols, and non-Stripe provider signatures.
+- Execution-provider forbidden side effects still include
+  `billing_provider_call`, `checkout_session`, and `payment_authorization`.
+- Money movement remains buyer-approval gated in policy middleware, Closing
+  Shield, and messaging templates.
+
+Local verification:
+
+- `python -m services.evaluation.billing_checkout_boundary --compact`: passed,
+  6/6 checks.
+- `pnpm audit:billing-boundary -- --compact`: passed, 6/6 checks.
+- `pytest -q test_billing_checkout_boundary.py test_launch_pricing.py`: 3
+  passed.
+- `pytest -q`: 449 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- Quote parser, Closing Shield, Autopilot no-op, Autopilot API-chain no-op,
+  channel runtime preservation, billing checkout boundary, and launch readiness
+  evals: passed.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- Stripe is recorded as the planned provider only; no Stripe dependency, env
+  key, route, webhook, checkout session, payment intent, card collection, or
+  payment collection was added.
+- No non-Stripe payment provider was added.
+- No production email, SMS, webform, voice, provider call, approval write,
+  signing, deposit, credit application, title commitment, trade transfer,
+  dealer contact, or launch delivery behavior was added.
+- The new gate is read-only and deterministic.
