@@ -49,6 +49,11 @@ from moving without explicit buyer approval.
   `PATCH /api/admin/launch-interest/{id}`, letting operators set review status
   and internal notes without sending email, collecting payment, starting
   checkout, or contacting dealers.
+- Launch Invite Readiness Queue v1 at `/app/admin/analytics`, exposing
+  derived `launch_ready`, `launch_readiness_score`, and
+  `launch_readiness_reasons` fields for operator prioritization only. It does
+  not add automation, notifications, email generation, queue execution,
+  checkout, payment collection, entitlement changes, or dealer outreach.
 
 This package documents the current runtime boundaries and the latest verified
 launch-readiness surfaces.

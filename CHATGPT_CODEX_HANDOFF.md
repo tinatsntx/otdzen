@@ -205,6 +205,66 @@ Requested acceptance:
   Stripe checkout/payment runtime, review automation, outbound email blast,
   drip/sequence workflow, or dealer lead/resale behavior was added.
 
+## ChatGPT Pro current-loop instruction 10
+
+Goal: implement Launch Invite Readiness Queue v1.
+
+Requested acceptance:
+
+- Public user behavior should not change.
+- Add operator-only derived readiness signals to the founding access queue:
+  `launch_ready`, `launch_readiness_score`, and
+  `launch_readiness_reasons`.
+- Prioritize queue rows by launch readiness without sending anything.
+- Compute readiness from safe existing signals such as package selected, state
+  supplied, vehicle supplied, timing supplied, and manual review status.
+- Treat readiness as informational only.
+- Do not add automation, notifications, email generation, queue execution,
+  outbound email, dealer outreach, Stripe runtime, checkout, payment
+  collection, subscription starts, or entitlement changes.
+
+## Codex implementation notes current-loop 10
+
+- Added derived launch readiness evaluation in `services/api/main.py` without
+  changing database models or adding a migration.
+- Added queue-only schema/type fields for `launch_ready`,
+  `launch_readiness_score`, and `launch_readiness_reasons`.
+- Added priority sorting for `GET /api/admin/launch-interest` so reviewed
+  complete submissions sort ahead of incomplete or already-actioned rows.
+- Status-gated launch readiness: only `reviewed` rows can become
+  launch-ready; `invited`, `waitlisted`, and `archived` rows explicitly remain
+  not launch-ready.
+- Updated `/app/admin/analytics` founding access queue UI with a Launch Ready
+  badge, Launch Readiness Score, Readiness Reasons, Priority Queue wording, and
+  no-automation/no-notification/no-email-generation/no-queue-execution safety
+  copy.
+- Updated README, demo readiness notes, vertical-slice notes, public conversion
+  evaluator, and focused launch-interest tests.
+- Local verification passed:
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_launch_interest.py test_product_analytics.py` -> 19 passed
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> 483 passed
+  - `pnpm --dir apps/web lint` -> passed
+  - `pnpm --dir apps/web build` -> passed
+  - `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion --compact` -> passed, 8/8 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary --compact` -> passed, 8/8 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness --compact` -> passed, 5/5 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation --compact` -> passed, 7/7 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate --compact` -> passed, 5/5 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios with zero forbidden side-effect deltas
+  - Authenticated local SSR UI smoke for `/app/admin/analytics` -> 200 with
+    Priority Queue, Launch Ready, Launch Readiness Score `100 / 100`,
+    readiness reasons, and safety copy present
+  - `git diff --check` -> passed with only Git LF-to-CRLF warnings
+- Safety searches found only existing governance/evaluator/channel-runtime
+  references for webhook/payment terms and automation/campaign terms; no active
+  Stripe checkout/payment runtime, notification/email generation, queue
+  execution, outbound email blast, drip/sequence workflow, or dealer
+  lead/resale behavior was added.
+
 ## Session started
 
 - Date: 2026-05-28

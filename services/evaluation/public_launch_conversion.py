@@ -430,6 +430,11 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "launch_interest.status_changed",
         "launch_interest.note_changed",
         "launch_interest_operator_updated",
+        "evaluate_launch_interest_readiness",
+        "launch_interest_priority_key",
+        "launch_ready",
+        "launch_readiness_score",
+        "launch_readiness_reasons",
     ):
         _expect(required in api, failures, f"launch interest operator API missing marker: {required}")
 
@@ -443,6 +448,9 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "masked_email",
         "internal_note",
         "reviewed_at",
+        "launch_ready",
+        "launch_readiness_score",
+        "launch_readiness_reasons",
         "no_checkout_session_created",
         "no_outbound_email_campaign_started",
     ):
@@ -473,6 +481,14 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "Launch interest",
         "No outbound email",
         "No dealer outreach",
+        "Launch Readiness Score",
+        "Readiness Reasons",
+        "Launch Ready",
+        "Priority Queue",
+        "No automation",
+        "No notifications",
+        "No email generation",
+        "No queue execution",
         "method: \"PATCH\"",
         "/api/admin/launch-interest/",
     ):
@@ -496,6 +512,10 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "launch_interest.status_changed",
         "launch_interest.note_changed",
         "launch_interest_operator_updated",
+        "launch_readiness_score",
+        "Already invited",
+        "Manually waitlisted",
+        "Archived submissions are not launch ready",
     ):
         _expect(required in tests, failures, f"launch interest operator tests missing marker: {required}")
 

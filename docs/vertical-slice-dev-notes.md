@@ -213,6 +213,15 @@ event. These routes do not send email, run review automation, start dealer
 outreach, create checkout sessions, collect payment, start subscriptions, or
 change entitlements.
 
+Launch Invite Readiness Queue v1 is derived from existing launch-interest
+fields and is only returned on protected queue rows. `launch_ready`,
+`launch_readiness_score`, and `launch_readiness_reasons` are computed from
+package selection, state availability, vehicle context, timing, and manual
+review status. Invited, waitlisted, and archived rows stay out of the launch
+ready bucket. The signal only prioritizes operator review; it does not write to
+metadata, send notifications, generate email, execute queue work, create
+checkout sessions, collect payment, change entitlements, or contact dealers.
+
 Existing `subscription_tier` values remain compatibility fields for buyer records
 and operational entitlement limits. They are not OIDC claims and they do not move
 approval, consent, policy, quote, request, conversation, closing, or audit state

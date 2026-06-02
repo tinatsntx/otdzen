@@ -2084,6 +2084,9 @@ class LaunchInterestRecentSubmissionOut(BaseModel):
 
 
 class LaunchInterestQueueItemOut(LaunchInterestRecentSubmissionOut):
+    launch_ready: bool = False
+    launch_readiness_score: int = 0
+    launch_readiness_reasons: List[str] = Field(default_factory=list)
     internal_note: str | None = None
     reviewed_at: datetime | None = None
 

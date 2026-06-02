@@ -515,6 +515,34 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
                             created_at=now - timedelta(hours=1),
                             updated_at=now - timedelta(hours=1),
                         ),
+                        LaunchInterest(
+                            email="waitlisted@example.com",
+                            normalized_email="waitlisted@example.com",
+                            package_id="autopilot_buy",
+                            zip_or_state="TX",
+                            vehicle_year_make_model="2026 Toyota Camry",
+                            timing="30 days",
+                            source="homepage",
+                            status="waitlisted",
+                            reviewed_at=now - timedelta(minutes=45),
+                            metadata_json={"form_version": "founding-access-v1"},
+                            created_at=now - timedelta(minutes=45),
+                            updated_at=now - timedelta(minutes=45),
+                        ),
+                        LaunchInterest(
+                            email="archived@example.com",
+                            normalized_email="archived@example.com",
+                            package_id="autopilot_buy",
+                            zip_or_state="TX",
+                            vehicle_year_make_model="2026 Toyota Camry",
+                            timing="30 days",
+                            source="homepage",
+                            status="archived",
+                            reviewed_at=now - timedelta(minutes=30),
+                            metadata_json={"form_version": "founding-access-v1"},
+                            created_at=now - timedelta(minutes=30),
+                            updated_at=now - timedelta(minutes=30),
+                        ),
                     ]
                 )
                 await session.commit()
@@ -549,6 +577,15 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
             assert item["location_label"] == "TX"
             assert item["internal_note"] is None
             assert item["reviewed_at"] is None
+            assert item["launch_ready"] is False
+            assert item["launch_readiness_score"] == 80
+            assert item["launch_readiness_reasons"] == [
+                "Package selected",
+                "State supplied",
+                "Vehicle supplied",
+                "Timing supplied",
+                "Review status still new",
+            ]
             assert "queue@example.com" not in str(payload)
             assert "75201" not in str(payload)
 
@@ -564,8 +601,38 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
             assert updated_payload["internal_note"] == note
             assert updated_payload["reviewed_at"] is not None
             assert updated_payload["masked_email"] == "q***@example.com"
+            assert updated_payload["launch_ready"] is True
+            assert updated_payload["launch_readiness_score"] == 100
+            assert updated_payload["launch_readiness_reasons"] == [
+                "Package selected",
+                "State supplied",
+                "Vehicle supplied",
+                "Timing supplied",
+                "Review status is reviewed",
+            ]
             assert "queue@example.com" not in str(updated_payload)
             assert "75201" not in str(updated_payload)
+
+            prioritized = client.get("/api/admin/launch-interest", headers=_operator_headers())
+            assert prioritized.status_code == 200
+            prioritized_payload = prioritized.json()
+            assert prioritized_payload["submissions"][0]["id"] == item["id"]
+            assert prioritized_payload["submissions"][0]["launch_ready"] is True
+            invited_item = next(
+                submission for submission in prioritized_payload["submissions"] if submission["status"] == "invited"
+            )
+            assert invited_item["launch_ready"] is False
+            assert "Already invited" in invited_item["launch_readiness_reasons"]
+            waitlisted_item = next(
+                submission for submission in prioritized_payload["submissions"] if submission["status"] == "waitlisted"
+            )
+            archived_item = next(
+                submission for submission in prioritized_payload["submissions"] if submission["status"] == "archived"
+            )
+            assert waitlisted_item["launch_ready"] is False
+            assert archived_item["launch_ready"] is False
+            assert "Manually waitlisted" in waitlisted_item["launch_readiness_reasons"]
+            assert "Archived submissions are not launch ready" in archived_item["launch_readiness_reasons"]
 
             bad_status = client.patch(
                 f"/api/admin/launch-interest/{item['id']}",

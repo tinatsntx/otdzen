@@ -541,6 +541,8 @@ LAUNCH_INTEREST_OPERATOR_PHONE_RE = re.compile(
 LAUNCH_INTEREST_OPERATOR_ZIP_RE = re.compile(r"\b\d{5}(?:-\d{4})?\b")
 LAUNCH_INTEREST_ALLOWED_STATUSES = {"new", "reviewed", "invited", "waitlisted", "archived"}
 LAUNCH_INTEREST_INTERNAL_NOTE_MAX_LENGTH = 2000
+LAUNCH_INTEREST_READINESS_SIGNAL_SCORE = 20
+LAUNCH_INTEREST_READINESS_READY_SCORE = 100
 
 
 def background_workers_enabled() -> bool:
@@ -724,6 +726,51 @@ def parse_launch_interest_vehicle(value: str | None) -> dict[str, Any]:
     }
 
 
+def evaluate_launch_interest_readiness(interest: LaunchInterest) -> dict[str, Any]:
+    location = launch_interest_location_summary(interest.zip_or_state)
+    vehicle = parse_launch_interest_vehicle(interest.vehicle_year_make_model)
+    timing_bucket = launch_interest_timing_bucket(interest.timing)
+    status = launch_interest_status(interest.status)
+    score = 0
+    reasons: list[str] = []
+
+    def score_signal(passed: bool, ready_reason: str, missing_reason: str) -> None:
+        nonlocal score
+        if passed:
+            score += LAUNCH_INTEREST_READINESS_SIGNAL_SCORE
+            reasons.append(ready_reason)
+        else:
+            reasons.append(missing_reason)
+
+    score_signal(bool(interest.package_id), "Package selected", "Package missing")
+    score_signal(bool(location["state"]), "State supplied", "State missing")
+    score_signal(
+        bool(vehicle["vehicle_context_provided"]),
+        "Vehicle supplied",
+        "Vehicle missing",
+    )
+    score_signal(timing_bucket != "Not specified", "Timing supplied", "Timing missing")
+
+    if status == "archived":
+        reasons.append("Archived submissions are not launch ready")
+    elif status == "invited":
+        reasons.append("Already invited")
+    elif status == "waitlisted":
+        reasons.append("Manually waitlisted")
+    else:
+        score_signal(
+            status == "reviewed",
+            "Review status is reviewed",
+            "Review status still new",
+        )
+
+    return {
+        "launch_ready": status == "reviewed" and score >= LAUNCH_INTEREST_READINESS_READY_SCORE,
+        "launch_readiness_score": min(score, LAUNCH_INTEREST_READINESS_READY_SCORE),
+        "launch_readiness_reasons": reasons,
+    }
+
+
 def launch_interest_duplicate_update_count(interest: LaunchInterest) -> int:
     metadata = interest.metadata_json if isinstance(interest.metadata_json, dict) else {}
     raw_count = metadata.get("duplicate_submission_count")
@@ -773,6 +820,7 @@ def serialize_launch_interest_recent_submission(interest: LaunchInterest) -> dic
 def serialize_launch_interest_queue_item(interest: LaunchInterest) -> dict[str, Any]:
     return {
         **serialize_launch_interest_recent_submission(interest),
+        **evaluate_launch_interest_readiness(interest),
         "internal_note": interest.internal_note,
         "reviewed_at": interest.reviewed_at,
     }
@@ -798,6 +846,16 @@ def launch_interest_matches_timing_filter(interest: LaunchInterest, timing_filte
     if not timing_filter:
         return True
     return launch_interest_timing_bucket(interest.timing).lower() == timing_filter.strip().lower()
+
+
+def launch_interest_priority_key(interest: LaunchInterest) -> tuple[bool, int, datetime, int]:
+    readiness = evaluate_launch_interest_readiness(interest)
+    return (
+        bool(readiness["launch_ready"]),
+        int(readiness["launch_readiness_score"]),
+        interest.updated_at or interest.created_at or datetime.min,
+        interest.id or 0,
+    )
 
 
 async def build_launch_interest_summary(db: AsyncSession, *, recent_limit: int = 10) -> dict[str, Any]:
@@ -874,6 +932,7 @@ async def build_launch_interest_queue(
         if launch_interest_matches_state_filter(interest, normalized_state)
         and launch_interest_matches_timing_filter(interest, normalized_timing)
     ]
+    prioritized_interests = sorted(filtered_interests, key=launch_interest_priority_key, reverse=True)
 
     return {
         "generated_at": utc_now(),
@@ -885,7 +944,7 @@ async def build_launch_interest_queue(
             "timing": normalized_timing,
             "limit": limit,
         },
-        "submissions": [serialize_launch_interest_queue_item(interest) for interest in filtered_interests[:limit]],
+        "submissions": [serialize_launch_interest_queue_item(interest) for interest in prioritized_interests[:limit]],
         "no_payment_collected": True,
         "no_subscription_started": True,
         "no_checkout_session_created": True,

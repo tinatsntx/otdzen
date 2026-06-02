@@ -651,6 +651,16 @@ safe `AuditEvent` rows and a privacy-safe `launch_interest_operator_updated`
 product event without note text, full email, raw ZIP, checkout, payment,
 subscription, or dealer-outreach side effects.
 
+Queue rows also expose a derived Launch Invite Readiness Queue signal:
+`launch_ready`, `launch_readiness_score`, and
+`launch_readiness_reasons`. The score is computed from safe existing fields:
+package selected, state supplied, vehicle context supplied, timing supplied,
+and manual review status. `invited`, `waitlisted`, and `archived` rows are not
+launch-ready because they have already left the next-invite decision path. This
+priority signal is informational only and does not run automation, send
+notifications, generate email, execute a queue, start checkout, collect
+payment, start subscriptions, change entitlements, or contact dealers.
+
 The billing/checkout boundary gate is read-only and can be run locally with:
 
 ```powershell

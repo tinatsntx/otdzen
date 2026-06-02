@@ -1293,6 +1293,9 @@ export interface LaunchInterestSummaryRecord {
 }
 
 export interface LaunchInterestQueueItemRecord extends LaunchInterestRecentSubmissionRecord {
+  launch_ready: boolean;
+  launch_readiness_score: number;
+  launch_readiness_reasons: string[];
   internal_note: string | null;
   reviewed_at: string | null;
 }

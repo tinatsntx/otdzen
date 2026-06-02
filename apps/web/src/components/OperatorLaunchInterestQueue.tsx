@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { FileText, Filter, RefreshCw, Save, ShieldCheck } from "lucide-react";
+import { FileText, Filter, Gauge, ListChecks, RefreshCw, Save, ShieldCheck } from "lucide-react";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import { getApiUrl } from "@/lib/api";
 import type {
@@ -180,7 +180,7 @@ export default function OperatorLaunchInterestQueue({
             Founding access queue
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--brand-slate)]">
-            Review status and internal notes for founding access submissions. This queue organizes interest only; it does not send email, collect payment, start checkout, or contact dealers.
+            Review status, Launch Readiness Score, and Readiness Reasons for founding access submissions. Readiness is informational only; this Priority Queue has No automation, No notifications, No email generation, No queue execution, no payment collection, no checkout, and no dealer outreach.
           </p>
         </div>
         <button
@@ -261,7 +261,7 @@ export default function OperatorLaunchInterestQueue({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-soft)] bg-white px-5 py-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
-            Queue size
+            Priority Queue
           </p>
           <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--brand-navy)]">
             {formatNumber(queue?.total_count ?? 0)}
@@ -316,6 +316,9 @@ function QueueItem({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <span className={statusBadgeClassName(item.status)}>{formatStatus(item.status)}</span>
+            <span className={readinessBadgeClassName(item.launch_ready)}>
+              {item.launch_ready ? "Launch Ready" : "Not Launch Ready"}
+            </span>
             {item.duplicate_update_recorded ? (
               <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
                 Idempotent update
@@ -331,6 +334,7 @@ function QueueItem({
             <Metric label="Vehicle" value={formatVehicle(item)} />
             <Metric label="Timing" value={item.timing || "Not specified"} />
           </dl>
+          <ReadinessPanel item={item} />
         </div>
 
         <div className="space-y-3">
@@ -384,6 +388,44 @@ function QueueItem({
         </div>
       </div>
     </article>
+  );
+}
+
+function ReadinessPanel({ item }: { item: LaunchInterestQueueItemRecord }) {
+  const score = clampReadinessScore(item.launch_readiness_score);
+
+  return (
+    <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+          <Gauge className="h-3.5 w-3.5 text-[var(--brand-teal)]" />
+          Launch Readiness Score
+        </div>
+        <span className="text-sm font-semibold tabular-nums text-[var(--brand-navy)]">
+          {formatNumber(score)} / 100
+        </span>
+      </div>
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-white">
+        <div
+          className={`h-full rounded-full ${item.launch_ready ? "bg-emerald-600" : "bg-[var(--brand-teal)]"}`}
+          style={{ width: `${score}%` }}
+        />
+      </div>
+      <div className="mt-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+        <ListChecks className="h-3.5 w-3.5 text-[var(--brand-teal)]" />
+        Readiness Reasons
+      </div>
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {item.launch_readiness_reasons.map((reason) => (
+          <li
+            key={reason}
+            className="rounded-full border border-[var(--border-soft)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--brand-navy)]"
+          >
+            {reason}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -487,6 +529,17 @@ function statusBadgeClassName(value: LaunchInterestStatus) {
     default:
       return `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
   }
+}
+
+function readinessBadgeClassName(ready: boolean) {
+  const base = "rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em]";
+  return ready
+    ? `${base} border-emerald-200 bg-emerald-50 text-emerald-800`
+    : `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
+}
+
+function clampReadinessScore(value: number) {
+  return Math.min(Math.max(value, 0), 100);
 }
 
 function formatNumber(value: number) {
