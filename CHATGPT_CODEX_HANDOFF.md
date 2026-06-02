@@ -4102,3 +4102,35 @@ Safety confirmations:
 - No Phase 5 live-provider implementation was added.
 - Stripe remains recorded as the planned billing provider only; no checkout or
   payment collection runtime was added.
+
+## Codex continuation notes 65
+
+Codex pushed commit `c5dfffa` (`Hide internal activations from operator
+Autopilot`) to `main` and verified it through CI, Render, and live production
+public smoke.
+
+Production deploy evidence for `c5dfffa`:
+
+- CI Verification run `26790148895`: passed.
+- Render API deploy `dep-d8f20m3rjlhs739sg8r0`: live.
+- Render web deploy `dep-d8f20m3rjlhs739sgarg`: live.
+- Render worker deploy `dep-d8f20m3rjlhs739sga00`: live.
+
+Live production smoke after Render deployment:
+
+- `.\.venv\Scripts\python.exe -m services.evaluation.production_public_smoke
+  --compact`: passed, 4/4 probes against `https://api.otdzen.app` and
+  `https://otdzen.app`.
+- `pnpm smoke:production-public -- --compact`: passed, 4/4 probes against the
+  same production targets.
+
+Safety confirmations:
+
+- No production email, SMTP, IMAP, SendGrid call, provider call, webhook
+  delivery, outbound message record, dealer contact, approval write, live
+  outreach, checkout, payment, Stripe runtime, signing, deposit, credit
+  application, title commitment, trade transfer, or launch delivery behavior was
+  added.
+- No Phase 5 live-provider implementation was added.
+- Stripe remains recorded as the planned billing provider only; no checkout or
+  payment collection runtime was added.
