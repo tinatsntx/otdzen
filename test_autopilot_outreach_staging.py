@@ -1,12 +1,19 @@
 import asyncio
+from datetime import timedelta
 
 from sqlalchemy import select
 
 import services.api.main as api_main
+from packages.core.enums import FinanceMode, RequestStatus
+from packages.core.time import utc_now
 from packages.db.models import (
     AuditEvent,
+    AutopilotActivationRequest,
     AutopilotOutreachRun,
+    AutopilotPreflightReport,
+    Buyer,
     ProductEvent,
+    VehicleRequest,
 )
 from packages.schemas.core import PolicyEvalResponse
 from services.messaging.template_registry import AUTOPILOT_KICKOFF_TEMPLATE_ID, AUTOPILOT_KICKOFF_TEMPLATE_VERSION
@@ -122,6 +129,140 @@ def test_stage_outreach_run_is_operator_protected_and_missing_activation_404(mon
         assert missing.status_code == 404
         assert list_blocked.status_code == 403
         assert detail_blocked.status_code == 403
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_operator_outreach_run_surfaces_hide_internal_runs_before_limit_and_direct_actions(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        activation_id, _gate_id = _prepare_approved_activation(client)
+        preflight_report = _run_preflight(client, activation_id)
+        assert preflight_report["status"] == "passed"
+        live_response = client.post(
+            f"/api/admin/autopilot-activations/{activation_id}/stage-outreach-run",
+            headers=_admin_headers(),
+        )
+        assert live_response.status_code == 200
+        live_run_id = live_response.json()["run"]["id"]
+
+        async with session_factory() as session:
+            requested_at = utc_now() + timedelta(minutes=1)
+            session.add_all(
+                [
+                    Buyer(
+                        id=3,
+                        email="qa-run@internal.example",
+                        legal_name="QA Internal Buyer",
+                        home_state="TX",
+                        active=True,
+                    ),
+                    VehicleRequest(
+                        id=3,
+                        buyer_id=3,
+                        purchase_state="TX",
+                        search_city="Dallas",
+                        make="Toyota",
+                        model="Sienna",
+                        trim="Limited",
+                        year_range="2026",
+                        drivetrain="AWD",
+                        msrp_cap=56000,
+                        target_otd=54000,
+                        walk_away_otd=55500,
+                        finance_mode=FinanceMode.CASH,
+                        radius_miles=100,
+                        status=RequestStatus.AWAITING_QUOTES,
+                    ),
+                    AutopilotActivationRequest(
+                        id=99,
+                        buyer_id=3,
+                        vehicle_request_id=3,
+                        requested_by_buyer_id=3,
+                        status="ready_for_operator_review",
+                        requested_at=requested_at,
+                        readiness_snapshot_json={
+                            "ready": True,
+                            "blocking_reasons": [],
+                            "warnings": [],
+                            "outreach_triggered": False,
+                        },
+                    ),
+                    AutopilotPreflightReport(
+                        id=99,
+                        buyer_id=3,
+                        vehicle_request_id=3,
+                        activation_request_id=99,
+                        status="passed",
+                        recommended_first_channel="email_draft_review",
+                        readiness_snapshot_json={"ready": True},
+                        kickoff_draft_snapshot_json={"draft_status": "prepared"},
+                        authorization_snapshot_json={"authorization_status": "approved_no_outreach_started"},
+                        channel_health_snapshot_json={"channel_count": 1},
+                        policy_decision_json={"allowed": True},
+                        forbidden_side_effects_confirmed=True,
+                        side_effect_counts_json={"all_zero": True, "delta": {}},
+                        created_at=requested_at,
+                    ),
+                    AutopilotOutreachRun(
+                        id=99,
+                        buyer_id=3,
+                        vehicle_request_id=3,
+                        activation_request_id=99,
+                        preflight_report_id=99,
+                        status="staged",
+                        idempotency_key="autopilot-outreach-run:99:99:staged",
+                        recommended_first_channel="email_draft_review",
+                        kickoff_draft_snapshot_json={"draft_status": "prepared"},
+                        preflight_snapshot_json={"status": "passed"},
+                        authorization_snapshot_json={"authorization_status": "approved_no_outreach_started"},
+                        dealer_channel_plan_json={"execution_enabled": False},
+                        policy_decision_json={"allowed": True},
+                        forbidden_side_effects_confirmed=True,
+                        side_effect_counts_json={"all_zero": True, "delta": {}},
+                        staged_at=requested_at,
+                        created_at=requested_at,
+                    ),
+                ]
+            )
+            await session.commit()
+            before_counts = await _channel_record_counts(session)
+
+        listed = client.get("/api/admin/autopilot-outreach-runs?limit=1", headers=_admin_headers())
+        assert listed.status_code == 200
+        assert [run["id"] for run in listed.json()] == [live_run_id]
+
+        direct_detail = client.get("/api/admin/autopilot-outreach-runs/99", headers=_admin_headers())
+        direct_readiness = client.get("/api/admin/autopilot-outreach-runs/99/execution-readiness", headers=_admin_headers())
+        direct_final_readiness = client.get(
+            "/api/admin/autopilot-outreach-runs/99/final-outreach-readiness",
+            headers=_admin_headers(),
+        )
+        direct_cancel = client.post(
+            "/api/admin/autopilot-outreach-runs/99/cancel",
+            headers=_admin_headers(),
+            json={"cancel_reason": "hidden run should not change"},
+        )
+        direct_target_set = client.post(
+            "/api/admin/autopilot-outreach-runs/99/dealer-target-set/build",
+            headers=_admin_headers(),
+        )
+        direct_noop = client.post("/api/admin/autopilot-outreach-runs/99/noop-execution/run", headers=_admin_headers())
+
+        assert direct_detail.status_code == 404
+        assert direct_readiness.status_code == 404
+        assert direct_final_readiness.status_code == 404
+        assert direct_cancel.status_code == 404
+        assert direct_target_set.status_code == 404
+        assert direct_noop.status_code == 404
+
+        async with session_factory() as session:
+            hidden_run = await session.get(AutopilotOutreachRun, 99)
+            after_counts = await _channel_record_counts(session)
+            assert hidden_run is not None
+            assert hidden_run.status == "staged"
+            assert hidden_run.cancel_reason is None
+            assert after_counts == before_counts
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 

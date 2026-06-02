@@ -13687,6 +13687,202 @@ async def latest_autopilot_outreach_run(
     return result.scalar_one_or_none()
 
 
+async def filter_visible_operator_autopilot_outreach_runs(
+    db: AsyncSession,
+    runs: list[AutopilotOutreachRun],
+) -> list[AutopilotOutreachRun]:
+    lookup = await build_internal_record_lookup(
+        db,
+        buyer_ids=[run.buyer_id for run in runs if run.buyer_id],
+        request_ids=[run.vehicle_request_id for run in runs if run.vehicle_request_id],
+    )
+    activation_ids = list(dict.fromkeys(run.activation_request_id for run in runs if run.activation_request_id))
+    activations_by_id: dict[int, AutopilotActivationRequest] = {}
+    if activation_ids:
+        result = await db.execute(select(AutopilotActivationRequest).where(AutopilotActivationRequest.id.in_(activation_ids)))
+        activations_by_id = {activation.id: activation for activation in result.scalars().all()}
+    visible_activation_ids = {
+        activation.id
+        for activation in await filter_visible_operator_autopilot_activations(db, list(activations_by_id.values()))
+    }
+    return [
+        run
+        for run in runs
+        if run.buyer_id not in lookup.buyer_ids
+        and run.vehicle_request_id not in lookup.request_ids
+        and run.activation_request_id in visible_activation_ids
+        and (
+            activations_by_id[run.activation_request_id].buyer_id == run.buyer_id
+            and activations_by_id[run.activation_request_id].vehicle_request_id == run.vehicle_request_id
+        )
+    ]
+
+
+async def ensure_visible_operator_autopilot_outreach_run(
+    db: AsyncSession,
+    run_id: int,
+) -> tuple[AutopilotOutreachRun, AutopilotActivationRequest]:
+    run = await db.get(AutopilotOutreachRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    visible_runs = await filter_visible_operator_autopilot_outreach_runs(db, [run])
+    if not visible_runs:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    activation = await ensure_visible_operator_autopilot_activation(db, run.activation_request_id)
+    if activation.buyer_id != run.buyer_id or activation.vehicle_request_id != run.vehicle_request_id:
+        raise HTTPException(status_code=400, detail="Autopilot outreach run is not attached to its activation context")
+    return run, activation
+
+
+async def ensure_visible_operator_autopilot_dealer_target_set(
+    db: AsyncSession,
+    target_set_id: int,
+) -> tuple[AutopilotDealerTargetSet, AutopilotOutreachRun, AutopilotActivationRequest]:
+    target_set = await db.get(AutopilotDealerTargetSet, target_set_id)
+    if target_set is None:
+        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
+    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, target_set.outreach_run_id)
+    if (
+        run.activation_request_id != target_set.activation_request_id
+        or run.vehicle_request_id != target_set.vehicle_request_id
+        or run.buyer_id != target_set.buyer_id
+        or activation.id != target_set.activation_request_id
+    ):
+        raise HTTPException(status_code=400, detail="Dealer target set is not attached to its staged run context")
+    return target_set, run, activation
+
+
+async def ensure_visible_operator_autopilot_target_envelope_set(
+    db: AsyncSession,
+    envelope_set_id: int,
+) -> tuple[AutopilotTargetEnvelopeSet, AutopilotDealerTargetSet, AutopilotOutreachRun, AutopilotActivationRequest]:
+    envelope_set = await db.get(AutopilotTargetEnvelopeSet, envelope_set_id)
+    if envelope_set is None:
+        raise HTTPException(status_code=404, detail="Autopilot target envelope set not found")
+    target_set, run, activation = await ensure_visible_operator_autopilot_dealer_target_set(db, envelope_set.target_set_id)
+    if (
+        target_set.id != envelope_set.target_set_id
+        or target_set.activation_request_id != envelope_set.activation_request_id
+        or target_set.outreach_run_id != envelope_set.outreach_run_id
+        or target_set.vehicle_request_id != envelope_set.vehicle_request_id
+        or target_set.buyer_id != envelope_set.buyer_id
+    ):
+        raise HTTPException(status_code=400, detail="Autopilot target envelope set is not attached to its staged context")
+    return envelope_set, target_set, run, activation
+
+
+async def ensure_visible_operator_autopilot_noop_execution_report(
+    db: AsyncSession,
+    report_id: int,
+) -> tuple[AutopilotNoopExecutionReport, AutopilotOutreachRun, AutopilotActivationRequest]:
+    report = await db.get(AutopilotNoopExecutionReport, report_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Autopilot no-op execution report not found")
+    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, report.outreach_run_id)
+    if (
+        run.activation_request_id != report.activation_request_id
+        or run.vehicle_request_id != report.vehicle_request_id
+        or run.buyer_id != report.buyer_id
+    ):
+        raise HTTPException(status_code=400, detail="Autopilot no-op execution report is not attached to its staged run context")
+    return report, run, activation
+
+
+async def latest_visible_operator_autopilot_outreach_run(
+    db: AsyncSession,
+    *,
+    activation_id: int | None = None,
+) -> AutopilotOutreachRun | None:
+    query = select(AutopilotOutreachRun).order_by(
+        AutopilotOutreachRun.created_at.desc(),
+        AutopilotOutreachRun.id.desc(),
+    )
+    if activation_id is not None:
+        query = query.where(AutopilotOutreachRun.activation_request_id == activation_id)
+    offset = 0
+    batch_size = 50
+    while True:
+        result = await db.execute(query.offset(offset).limit(batch_size))
+        batch = result.scalars().all()
+        if not batch:
+            return None
+        visible_runs = await filter_visible_operator_autopilot_outreach_runs(db, batch)
+        if visible_runs:
+            return visible_runs[0]
+        offset += len(batch)
+
+
+async def resolve_visible_operator_pre_live_context(
+    db: AsyncSession,
+    *,
+    activation_id: int | None,
+    outreach_run_id: int | None,
+) -> tuple[int | None, int | None]:
+    if outreach_run_id is not None:
+        run, activation = await ensure_visible_operator_autopilot_outreach_run(db, outreach_run_id)
+        if activation_id is not None and activation.id != activation_id:
+            raise HTTPException(status_code=404, detail="Pre-live Autopilot context not found")
+        return activation.id, run.id
+    if activation_id is not None:
+        activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
+        run = await latest_visible_operator_autopilot_outreach_run(db, activation_id=activation.id)
+        return activation.id, run.id if run is not None else None
+    run = await latest_visible_operator_autopilot_outreach_run(db)
+    if run is None:
+        return 0, None
+    return run.activation_request_id, run.id
+
+
+async def ensure_visible_operator_pre_live_snapshot(
+    db: AsyncSession,
+    snapshot_id: int,
+) -> AutopilotPreLiveReleaseCandidateSnapshot:
+    snapshot = await db.get(AutopilotPreLiveReleaseCandidateSnapshot, snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Pre-live release candidate snapshot not found")
+    if snapshot.outreach_run_id is not None:
+        run, activation = await ensure_visible_operator_autopilot_outreach_run(db, snapshot.outreach_run_id)
+        if (
+            snapshot.activation_request_id is not None
+            and snapshot.activation_request_id != activation.id
+        ) or (
+            snapshot.vehicle_request_id is not None
+            and snapshot.vehicle_request_id != run.vehicle_request_id
+        ):
+            raise HTTPException(status_code=400, detail="Pre-live release candidate snapshot context is inconsistent")
+        return snapshot
+    if snapshot.activation_request_id is not None:
+        activation = await ensure_visible_operator_autopilot_activation(db, snapshot.activation_request_id)
+        if snapshot.vehicle_request_id is not None and snapshot.vehicle_request_id != activation.vehicle_request_id:
+            raise HTTPException(status_code=400, detail="Pre-live release candidate snapshot context is inconsistent")
+        return snapshot
+    if snapshot.vehicle_request_id is not None:
+        lookup = await build_internal_record_lookup(db, request_ids=[snapshot.vehicle_request_id])
+        if snapshot.vehicle_request_id in lookup.request_ids:
+            raise HTTPException(status_code=404, detail="Pre-live release candidate snapshot not found")
+    return snapshot
+
+
+async def filter_visible_operator_pre_live_snapshot_payloads(
+    db: AsyncSession,
+    snapshots: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    visible_snapshots: list[dict[str, Any]] = []
+    for snapshot in snapshots:
+        snapshot_id = snapshot.get("id")
+        if not isinstance(snapshot_id, int):
+            visible_snapshots.append(snapshot)
+            continue
+        try:
+            await ensure_visible_operator_pre_live_snapshot(db, snapshot_id)
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                continue
+            raise
+        visible_snapshots.append(snapshot)
+    return visible_snapshots
+
+
 def outreach_run_plan_snapshot(run: AutopilotOutreachRun) -> dict[str, Any]:
     dealer_plan = run.dealer_channel_plan_json if isinstance(run.dealer_channel_plan_json, dict) else {}
     return {
@@ -14517,10 +14713,18 @@ async def list_admin_autopilot_outreach_runs(
         query = query.where(AutopilotOutreachRun.status == status)
     if activation_id is not None:
         query = query.where(AutopilotOutreachRun.activation_request_id == activation_id)
-    result = await db.execute(
-        query.order_by(AutopilotOutreachRun.created_at.desc(), AutopilotOutreachRun.id.desc()).limit(limit)
-    )
-    return [serialize_autopilot_outreach_run(run) for run in result.scalars().all()]
+    query = query.order_by(AutopilotOutreachRun.created_at.desc(), AutopilotOutreachRun.id.desc())
+    visible_runs: list[AutopilotOutreachRun] = []
+    offset = 0
+    batch_size = max(limit * 3, 50)
+    while len(visible_runs) < limit:
+        result = await db.execute(query.offset(offset).limit(batch_size))
+        batch = result.scalars().all()
+        if not batch:
+            break
+        visible_runs.extend(await filter_visible_operator_autopilot_outreach_runs(db, batch))
+        offset += len(batch)
+    return [serialize_autopilot_outreach_run(run) for run in visible_runs[:limit]]
 
 
 @app.get("/api/admin/autopilot-outreach-runs/{run_id}", response_model=AutopilotOutreachRunOut)
@@ -14530,9 +14734,7 @@ async def get_admin_autopilot_outreach_run(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotOutreachRunOut:
     require_operator(request)
-    run = await db.get(AutopilotOutreachRun, run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    run, _activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     return serialize_autopilot_outreach_run(run)
 
 
@@ -14543,12 +14745,7 @@ async def get_admin_autopilot_outreach_run_evidence_pack(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotEvidencePackOut:
     operator_email, _, _ = require_operator(request)
-    run = await db.get(AutopilotOutreachRun, run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
-    activation = await db.get(AutopilotActivationRequest, run.activation_request_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     pack = await build_autopilot_evidence_pack(db, activation=activation, staged_run=run)
     await record_autopilot_evidence_pack_viewed(
         db,
@@ -14573,12 +14770,7 @@ async def get_admin_autopilot_outreach_run_execution_readiness(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotExecutionReadinessOut:
     require_operator(request)
-    run = await db.get(AutopilotOutreachRun, run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
-    activation = await db.get(AutopilotActivationRequest, run.activation_request_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     payload = await build_autopilot_execution_readiness(db, activation=activation, staged_run=run)
     return AutopilotExecutionReadinessOut.model_validate(payload)
 
@@ -14593,6 +14785,7 @@ async def get_admin_autopilot_outreach_run_final_outreach_readiness(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotFinalOutreachReadinessOut:
     require_operator(request)
+    await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     payload = await evaluate_autopilot_final_outreach_readiness(db, outreach_run_id=run_id)
     if payload is None:
         raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
@@ -14610,6 +14803,11 @@ async def get_admin_autopilot_pre_live_runbook(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotPreLiveRunbookOut:
     require_operator(request)
+    activation_id, outreach_run_id = await resolve_visible_operator_pre_live_context(
+        db,
+        activation_id=activation_id,
+        outreach_run_id=outreach_run_id,
+    )
     payload = await build_autopilot_pre_live_runbook(
         db,
         activation_id=activation_id,
@@ -14629,11 +14827,21 @@ async def list_admin_autopilot_pre_live_release_candidate_snapshots(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotPreLiveReleaseCandidateSnapshotListOut:
     require_operator(request)
+    if outreach_run_id is not None:
+        activation_id, outreach_run_id = await resolve_visible_operator_pre_live_context(
+            db,
+            activation_id=activation_id,
+            outreach_run_id=outreach_run_id,
+        )
+    elif activation_id is not None:
+        activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
+        activation_id = activation.id
     snapshots = await list_pre_live_release_candidate_snapshots(
         db,
         activation_id=activation_id,
         outreach_run_id=outreach_run_id,
     )
+    snapshots = await filter_visible_operator_pre_live_snapshot_payloads(db, snapshots)
     return AutopilotPreLiveReleaseCandidateSnapshotListOut.model_validate(
         {
             "snapshots": snapshots,
@@ -14658,6 +14866,11 @@ async def create_admin_autopilot_pre_live_release_candidate_snapshot(
 ) -> AutopilotPreLiveReleaseCandidateSnapshotOut:
     operator_email, _operator_name, _operator_role = require_operator(request)
     operator_user_id = await operator_user_id_for_email(db, operator_email)
+    activation_id, outreach_run_id = await resolve_visible_operator_pre_live_context(
+        db,
+        activation_id=activation_id,
+        outreach_run_id=outreach_run_id,
+    )
     async with db.begin_nested():
         payload = await create_pre_live_release_candidate_snapshot(
             db,
@@ -14702,6 +14915,14 @@ async def get_admin_autopilot_pre_live_release_candidate_snapshot_drift(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotPreLiveReleaseCandidateSnapshotDriftOut:
     require_operator(request)
+    if snapshot_id is not None:
+        await ensure_visible_operator_pre_live_snapshot(db, snapshot_id)
+    else:
+        activation_id, outreach_run_id = await resolve_visible_operator_pre_live_context(
+            db,
+            activation_id=activation_id,
+            outreach_run_id=outreach_run_id,
+        )
     payload = await build_pre_live_release_candidate_snapshot_drift(
         db,
         snapshot_id=snapshot_id,
@@ -14721,9 +14942,7 @@ async def get_admin_autopilot_pre_live_release_candidate_snapshot(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotPreLiveReleaseCandidateSnapshotOut:
     require_operator(request)
-    snapshot = await db.get(AutopilotPreLiveReleaseCandidateSnapshot, snapshot_id)
-    if snapshot is None:
-        raise HTTPException(status_code=404, detail="Pre-live release candidate snapshot not found")
+    snapshot = await ensure_visible_operator_pre_live_snapshot(db, snapshot_id)
     return AutopilotPreLiveReleaseCandidateSnapshotOut.model_validate(
         serialize_pre_live_release_candidate_snapshot(snapshot)
     )
@@ -15021,6 +15240,7 @@ async def run_admin_autopilot_noop_execution(
 ) -> AutopilotNoopExecutionReportOut:
     operator_email, _, _ = require_operator(request)
     operator_user_id = await operator_user_id_for_email(db, operator_email)
+    await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     try:
         report, created = await run_autopilot_noop_execution(
             db,
@@ -15053,9 +15273,7 @@ async def get_admin_autopilot_noop_execution_for_run(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotNoopExecutionReportOut:
     require_operator(request)
-    run = await db.get(AutopilotOutreachRun, run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    run, _activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     report = await latest_autopilot_noop_execution_report_for_run(db, outreach_run_id=run.id)
     if report is None:
         raise HTTPException(status_code=404, detail="Autopilot no-op execution report not found")
@@ -15072,9 +15290,7 @@ async def get_admin_autopilot_noop_execution_report(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotNoopExecutionReportOut:
     require_operator(request)
-    report = await db.get(AutopilotNoopExecutionReport, report_id)
-    if report is None:
-        raise HTTPException(status_code=404, detail="Autopilot no-op execution report not found")
+    report, _run, _activation = await ensure_visible_operator_autopilot_noop_execution_report(db, report_id)
     return await serialize_autopilot_noop_execution_report(db, report)
 
 
@@ -15089,12 +15305,7 @@ async def build_admin_autopilot_dealer_target_set(
 ) -> AutopilotDealerTargetSetOut:
     operator_email, _, _ = require_operator(request)
     operator_user_id = await operator_user_id_for_email(db, operator_email)
-    run = await db.get(AutopilotOutreachRun, run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
-    activation = await db.get(AutopilotActivationRequest, run.activation_request_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     vehicle_request = await db.get(VehicleRequest, run.vehicle_request_id)
     if vehicle_request is None:
         raise HTTPException(status_code=404, detail="Request not found")
@@ -15132,9 +15343,7 @@ async def get_admin_autopilot_outreach_run_dealer_target_set(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotDealerTargetSetOut:
     require_operator(request)
-    run = await db.get(AutopilotOutreachRun, run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    run, _activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     target_set = await latest_autopilot_dealer_target_set_for_run(db, outreach_run_id=run.id)
     if target_set is None:
         raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
@@ -15151,9 +15360,7 @@ async def get_admin_autopilot_dealer_target_set(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotDealerTargetSetOut:
     require_operator(request)
-    target_set = await db.get(AutopilotDealerTargetSet, target_set_id)
-    if target_set is None:
-        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
+    target_set, _run, _activation = await ensure_visible_operator_autopilot_dealer_target_set(db, target_set_id)
     return await serialize_autopilot_dealer_target_set(db, target_set)
 
 
@@ -15167,17 +15374,9 @@ async def request_admin_autopilot_dealer_target_set_buyer_review(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotDealerTargetSetOut:
     operator_email, _, _ = require_operator(request)
-    target_set = await db.get(AutopilotDealerTargetSet, target_set_id)
-    if target_set is None:
-        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
-    run = await db.get(AutopilotOutreachRun, target_set.outreach_run_id)
-    if run is None or run.id != target_set.outreach_run_id:
-        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
-    if run.activation_request_id != target_set.activation_request_id or run.vehicle_request_id != target_set.vehicle_request_id:
-        raise HTTPException(status_code=400, detail="Dealer target set is not attached to its staged run context")
-    activation = await db.get(AutopilotActivationRequest, target_set.activation_request_id)
+    target_set, run, activation = await ensure_visible_operator_autopilot_dealer_target_set(db, target_set_id)
     vehicle_request = await db.get(VehicleRequest, target_set.vehicle_request_id)
-    if activation is None or vehicle_request is None:
+    if vehicle_request is None:
         raise HTTPException(status_code=404, detail="Dealer target set context not found")
     if activation.vehicle_request_id != target_set.vehicle_request_id or activation.buyer_id != target_set.buyer_id:
         raise HTTPException(status_code=400, detail="Dealer target set is not attached to its activation context")
@@ -15209,9 +15408,7 @@ async def prepare_admin_autopilot_target_envelopes(
 ) -> AutopilotTargetEnvelopeSetOut:
     operator_email, _, _ = require_operator(request)
     operator_user_id = await operator_user_id_for_email(db, operator_email)
-    target_set = await db.get(AutopilotDealerTargetSet, target_set_id)
-    if target_set is None:
-        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
+    target_set, _run, _activation = await ensure_visible_operator_autopilot_dealer_target_set(db, target_set_id)
     try:
         envelope_set, created = await build_autopilot_target_envelope_set(
             db,
@@ -15242,9 +15439,7 @@ async def get_admin_autopilot_target_envelopes_for_target_set(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotTargetEnvelopeSetOut:
     require_operator(request)
-    target_set = await db.get(AutopilotDealerTargetSet, target_set_id)
-    if target_set is None:
-        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
+    target_set, _run, _activation = await ensure_visible_operator_autopilot_dealer_target_set(db, target_set_id)
     envelope_set = await latest_autopilot_target_envelope_set_for_target_set(db, target_set_id=target_set.id)
     if envelope_set is None:
         raise HTTPException(status_code=404, detail="Autopilot target envelope set not found")
@@ -15261,9 +15456,7 @@ async def request_admin_autopilot_target_envelope_buyer_review(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotTargetEnvelopeSetOut:
     operator_email, _, _ = require_operator(request)
-    envelope_set = await db.get(AutopilotTargetEnvelopeSet, envelope_set_id)
-    if envelope_set is None:
-        raise HTTPException(status_code=404, detail="Autopilot target envelope set not found")
+    envelope_set, _target_set, _run, _activation = await ensure_visible_operator_autopilot_target_envelope_set(db, envelope_set_id)
     await validate_autopilot_target_envelope_set_for_review(db, envelope_set=envelope_set)
     gate, created = await create_or_reuse_autopilot_target_envelope_review_gate(db, envelope_set=envelope_set)
     if created:
@@ -15291,9 +15484,7 @@ async def get_admin_autopilot_target_envelope_set(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotTargetEnvelopeSetOut:
     require_operator(request)
-    envelope_set = await db.get(AutopilotTargetEnvelopeSet, envelope_set_id)
-    if envelope_set is None:
-        raise HTTPException(status_code=404, detail="Autopilot target envelope set not found")
+    envelope_set, _target_set, _run, _activation = await ensure_visible_operator_autopilot_target_envelope_set(db, envelope_set_id)
     return await serialize_autopilot_target_envelope_set(db, envelope_set)
 
 
@@ -15465,12 +15656,7 @@ async def cancel_admin_autopilot_outreach_run(
 ) -> AutopilotOutreachRunLifecycleOut:
     operator_email, _, _ = require_operator(request)
     before_counts = await autopilot_side_effect_counts(db)
-    run = await db.get(AutopilotOutreachRun, run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
-    activation = await db.get(AutopilotActivationRequest, run.activation_request_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     if run.status not in AUTOPILOT_OUTREACH_RUN_MUTABLE_STATUSES:
         raise HTTPException(status_code=400, detail="Only staged or blocked outreach runs can be cancelled")
 
@@ -15530,12 +15716,7 @@ async def expire_admin_autopilot_outreach_run(
 ) -> AutopilotOutreachRunLifecycleOut:
     operator_email, _, _ = require_operator(request)
     before_counts = await autopilot_side_effect_counts(db)
-    run = await db.get(AutopilotOutreachRun, run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
-    activation = await db.get(AutopilotActivationRequest, run.activation_request_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     if run.status not in AUTOPILOT_OUTREACH_RUN_MUTABLE_STATUSES:
         raise HTTPException(status_code=400, detail="Only staged or blocked outreach runs can be expired")
 
@@ -15594,14 +15775,9 @@ async def revalidate_admin_autopilot_outreach_run(
 ) -> AutopilotOutreachRunLifecycleOut:
     operator_email, _, _ = require_operator(request)
     before_counts = await autopilot_side_effect_counts(db)
-    run = await db.get(AutopilotOutreachRun, run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     if run.status != "staged":
         raise HTTPException(status_code=400, detail="Only staged outreach runs can be revalidated")
-    activation = await db.get(AutopilotActivationRequest, run.activation_request_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
     vehicle_request = await db.get(VehicleRequest, run.vehicle_request_id)
     if vehicle_request is None:
         raise HTTPException(status_code=404, detail="Request not found")

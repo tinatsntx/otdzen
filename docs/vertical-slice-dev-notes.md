@@ -271,7 +271,11 @@ records, hiding internal/demo/QA records while preserving ownerless operational
 events. Operator Autopilot activation queues, activation detail reads,
 evidence/readiness reads, and activation-scoped actions also resolve activation
 buyer/request ownership first, hiding internal/demo/QA activations before
-returning rows or mutating state.
+returning rows or mutating state. Operator Autopilot outreach-run lists, run
+detail/readiness/lifecycle actions, no-op rehearsal surfaces, dealer target
+sets, and target-envelope sets reuse that activation/run ownership boundary,
+hiding internal/demo/QA staged runs, pre-live runbooks, release-candidate
+snapshots, and run-derived artifacts before display or mutation.
 
 `services.analytics.events.sanitize_product_event_properties` strips keys that
 contain contact-info, credential, raw-message, raw-document, file/blob,

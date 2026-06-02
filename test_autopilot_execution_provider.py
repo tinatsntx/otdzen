@@ -1,19 +1,27 @@
 import asyncio
+from datetime import timedelta
 
 from sqlalchemy import select
 
 import pytest
 
+from packages.core.enums import FinanceMode, RequestStatus
+from packages.core.time import utc_now
 from packages.db.models import (
     AuditEvent,
+    AutopilotActivationRequest,
     AutopilotExecutionProviderApprovalEvidence,
+    AutopilotOutreachRun,
+    AutopilotPreflightReport,
     AutopilotPreLiveReleaseCandidateSnapshot,
+    Buyer,
     ContactDiscoveryAttempt,
     Conversation,
     EmailDeliveryEvent,
     MaskedNumberBinding,
     Message,
     SmsBridgeState,
+    VehicleRequest,
     VoiceCallAttempt,
     WebchatTranscript,
     WebformAttempt,
@@ -862,6 +870,170 @@ def test_pre_live_runbook_blocks_missing_noop_rehearsal(monkeypatch):
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
         assert before_counts == after_counts
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_pre_live_surfaces_hide_internal_context_and_snapshots(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        _activation_id, live_run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+
+        async with session_factory() as session:
+            requested_at = utc_now() + timedelta(minutes=1)
+            session.add_all(
+                [
+                    Buyer(
+                        id=3,
+                        email="qa-pre-live@internal.example",
+                        legal_name="QA Internal Buyer",
+                        home_state="TX",
+                        active=True,
+                    ),
+                    VehicleRequest(
+                        id=3,
+                        buyer_id=3,
+                        purchase_state="TX",
+                        search_city="Dallas",
+                        make="Toyota",
+                        model="Sienna",
+                        trim="Limited",
+                        year_range="2026",
+                        drivetrain="AWD",
+                        msrp_cap=56000,
+                        target_otd=54000,
+                        walk_away_otd=55500,
+                        finance_mode=FinanceMode.CASH,
+                        radius_miles=100,
+                        status=RequestStatus.AWAITING_QUOTES,
+                    ),
+                    AutopilotActivationRequest(
+                        id=99,
+                        buyer_id=3,
+                        vehicle_request_id=3,
+                        requested_by_buyer_id=3,
+                        status="ready_for_operator_review",
+                        requested_at=requested_at,
+                        readiness_snapshot_json={
+                            "ready": True,
+                            "blocking_reasons": [],
+                            "warnings": [],
+                            "outreach_triggered": False,
+                        },
+                    ),
+                    AutopilotPreflightReport(
+                        id=99,
+                        buyer_id=3,
+                        vehicle_request_id=3,
+                        activation_request_id=99,
+                        status="passed",
+                        recommended_first_channel="email_draft_review",
+                        readiness_snapshot_json={"ready": True},
+                        kickoff_draft_snapshot_json={"draft_status": "prepared"},
+                        authorization_snapshot_json={"authorization_status": "approved_no_outreach_started"},
+                        channel_health_snapshot_json={"channel_count": 1},
+                        policy_decision_json={"allowed": True},
+                        forbidden_side_effects_confirmed=True,
+                        side_effect_counts_json={"all_zero": True, "delta": {}},
+                        created_at=requested_at,
+                    ),
+                    AutopilotOutreachRun(
+                        id=99,
+                        buyer_id=3,
+                        vehicle_request_id=3,
+                        activation_request_id=99,
+                        preflight_report_id=99,
+                        status="staged",
+                        idempotency_key="autopilot-outreach-run:99:99:staged",
+                        recommended_first_channel="email_draft_review",
+                        kickoff_draft_snapshot_json={"draft_status": "prepared"},
+                        preflight_snapshot_json={"status": "passed"},
+                        authorization_snapshot_json={"authorization_status": "approved_no_outreach_started"},
+                        dealer_channel_plan_json={"execution_enabled": False},
+                        policy_decision_json={"allowed": True},
+                        forbidden_side_effects_confirmed=True,
+                        side_effect_counts_json={"all_zero": True, "delta": {}},
+                        staged_at=requested_at,
+                        created_at=requested_at,
+                    ),
+                    AutopilotPreLiveReleaseCandidateSnapshot(
+                        id=99,
+                        snapshot_key="pre-live-rc-hidden-internal",
+                        status="blocked",
+                        ready_for_go_review=False,
+                        activation_request_id=99,
+                        outreach_run_id=99,
+                        vehicle_request_id=3,
+                        runbook_generated_at=requested_at,
+                        snapshot_payload_json={
+                            "status": "blocked",
+                            "ready_for_go_review": False,
+                            "activation_request_id": 99,
+                            "staged_run_id": 99,
+                            "vehicle_request_id": 3,
+                        },
+                        provider_registry_json={},
+                        approval_evidence_summary_json={},
+                        ci_eval_gate_summary_json={},
+                        final_readiness_snapshot_json={},
+                        noop_rehearsal_snapshot_json={},
+                        no_outbound_proof_json={},
+                        launch_eligibility_snapshot_json={},
+                        blockers_json=["hidden internal snapshot"],
+                        warnings_json=[],
+                        fingerprint="0" * 64,
+                        read_only=True,
+                        immutable=True,
+                        live_outbound_enabled=False,
+                        external_provider_called=False,
+                        outbound_record_created=False,
+                        outreach_triggered=False,
+                        forbidden_side_effects_confirmed=True,
+                        created_at=requested_at,
+                    ),
+                ]
+            )
+            await session.commit()
+            before_snapshot_count = len(
+                (await session.execute(select(AutopilotPreLiveReleaseCandidateSnapshot))).scalars().all()
+            )
+
+        default_runbook = client.get("/api/admin/autopilot-pre-live-runbook", headers=_admin_headers())
+        explicit_hidden_runbook = client.get(
+            "/api/admin/autopilot-pre-live-runbook?outreach_run_id=99",
+            headers=_admin_headers(),
+        )
+        listed = client.get("/api/admin/autopilot-pre-live-release-candidate-snapshots", headers=_admin_headers())
+        hidden_detail = client.get(
+            "/api/admin/autopilot-pre-live-release-candidate-snapshots/99",
+            headers=_admin_headers(),
+        )
+        hidden_drift = client.get(
+            "/api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check?snapshot_id=99",
+            headers=_admin_headers(),
+        )
+        hidden_create = client.post(
+            "/api/admin/autopilot-pre-live-release-candidate-snapshots?outreach_run_id=99",
+            headers=_admin_headers(),
+            json={},
+        )
+
+        assert default_runbook.status_code == 200, default_runbook.text
+        default_payload = AutopilotPreLiveRunbookOut.model_validate(default_runbook.json())
+        assert default_payload.staged_run_id == live_run_id
+        assert explicit_hidden_runbook.status_code == 404
+        assert listed.status_code == 200, listed.text
+        listed_payload = AutopilotPreLiveReleaseCandidateSnapshotListOut.model_validate(listed.json())
+        assert 99 not in [snapshot.id for snapshot in listed_payload.snapshots]
+        assert hidden_detail.status_code == 404
+        assert hidden_drift.status_code == 404
+        assert hidden_create.status_code == 404
+
+        async with session_factory() as session:
+            after_snapshot_count = len(
+                (await session.execute(select(AutopilotPreLiveReleaseCandidateSnapshot))).scalars().all()
+            )
+        assert after_snapshot_count == before_snapshot_count
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 

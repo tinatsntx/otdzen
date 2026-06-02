@@ -4134,3 +4134,62 @@ Safety confirmations:
 - No Phase 5 live-provider implementation was added.
 - Stripe remains recorded as the planned billing provider only; no checkout or
   payment collection runtime was added.
+
+## Codex continuation notes 66
+
+Codex implemented the next downstream internal-record boundary hardening step
+for Autopilot outreach. Operator run-derived surfaces now resolve their owning
+buyer/request/activation context before list display, detail reads, lifecycle
+actions, target/no-op/envelope workflows, and pre-live release checks.
+
+Changes implemented:
+
+- Outreach-run lists now overfetch and filter internal/demo/QA runs before
+  applying the requested limit, so hidden seeded records cannot crowd out live
+  rows.
+- Outreach-run detail, evidence, readiness, final readiness, lifecycle,
+  dealer target set, target-envelope, and no-op execution/report routes now use
+  shared visibility guards.
+- Pre-live runbook and release-candidate snapshot routes now resolve explicit
+  and default run/snapshot context through the same operator visibility boundary.
+- Added focused regressions for hidden QA/internal runs and hidden pre-live
+  snapshots, including direct-action denial and no side-effect assertions.
+- Updated README and demo/dev notes to document the downstream Autopilot
+  boundary.
+
+Verification:
+
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_outreach_staging.py`:
+  5 passed.
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_execution_provider.py`:
+  35 passed.
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_outreach_staging.py
+  test_autopilot_outreach_lifecycle.py test_autopilot_execution_readiness.py
+  test_autopilot_final_outreach_readiness.py`: 26 passed.
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_dealer_target_set.py
+  test_autopilot_target_envelopes.py test_autopilot_noop_execution.py
+  test_autopilot_execution_provider.py`: 48 passed.
+- `.\.venv\Scripts\python.exe -m pytest -q`: 466 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py`: 1 passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures
+  tests/fixtures/closing/golden_closing_audits.json`: passed, 15/15 fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness
+  --compact`: passed, 5/5 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary
+  --compact`: passed, 6/6 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion
+  --compact`: passed, 4/4 checks.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No production email, SMTP, IMAP, SendGrid call, provider call, webhook
+  delivery, outbound message record, dealer contact, approval write, live
+  outreach, checkout, payment, Stripe runtime, signing, deposit, credit
+  application, title commitment, trade transfer, or launch delivery behavior was
+  added.
+- No Phase 5 live-provider implementation was added.
+- Stripe remains recorded as the planned billing provider only; no checkout or
+  payment collection runtime was added.

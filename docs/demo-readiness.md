@@ -121,6 +121,11 @@ is committed, pushed, deployed, and smoked.
   evidence/readiness reads, and activation-scoped actions resolve owner
   buyer/request links before display or mutation, hiding internal/demo/QA
   activations from live operator workflows.
+- Operator Autopilot outreach-run lists, run detail/readiness/lifecycle actions,
+  no-op rehearsal surfaces, dealer target sets, and target-envelope sets reuse
+  that owner boundary through their activation/run context, hiding
+  internal/demo/QA staged runs, pre-live runbooks, release-candidate snapshots,
+  and run-derived artifacts before display or mutation.
 - Channel runtime preservation is documented separately in
   `docs/channel-runtime-preservation-map.md`.
 - The live email provider design gate preserves SendGrid and PrivateEmail

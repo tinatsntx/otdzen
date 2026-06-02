@@ -818,6 +818,11 @@ Operator Autopilot activation queues, activation detail reads, evidence/readines
 reads, and activation-scoped actions resolve owner buyer/request links first, so
 internal/demo/QA activations are hidden from live operator workflows and direct
 ID probes.
+Operator Autopilot outreach-run lists, run detail/readiness/lifecycle actions,
+no-op rehearsal reads/writes, dealer target sets, and target-envelope sets reuse
+the same owner boundary through their activation/run context, hiding
+internal/demo/QA staged runs, pre-live runbooks, release-candidate snapshots,
+and run-derived artifacts before display or mutation.
 
 ## Mail providers
 
