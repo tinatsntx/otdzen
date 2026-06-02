@@ -144,6 +144,67 @@ Requested acceptance:
   checkout, payment, outbound email campaign, lead resale, dealer lead, or live
   provider runtime was added.
 
+## ChatGPT Pro instruction 9
+
+Goal: implement Founding Access CRM Lite v1.
+
+Requested acceptance:
+
+- Public user behavior should not change.
+- Add operator-only lightweight status management for launch-interest
+  submissions: `new`, `reviewed`, `invited`, `waitlisted`, and `archived`.
+- Operators can update status, add internal notes, and filter by
+  status/package/state/timing.
+- Persist `status`, `internal_note`, and `reviewed_at`.
+- Add `GET /api/admin/launch-interest` and
+  `PATCH /api/admin/launch-interest/{id}`.
+- Record audit events for status changes and note changes.
+- Record privacy-safe product events.
+- Do not add outbound email, review automation, dealer outreach, Stripe runtime,
+  checkout, payment collection, or entitlement changes.
+
+## Codex implementation notes 9
+
+- Added launch-interest CRM Lite fields and Alembic migration
+  `a9c8f7e6d5b4_add_launch_interest_crm_lite.py`.
+- Added typed list/update schemas for launch-interest queue rows and update
+  requests.
+- Added protected operator `GET /api/admin/launch-interest` with filters for
+  status, package, state, timing, and limit.
+- Added protected operator `PATCH /api/admin/launch-interest/{id}` for durable
+  status and internal-note updates.
+- Added `launch_interest.status_changed` and `launch_interest.note_changed`
+  audit events with safe metadata only.
+- Added privacy-safe `launch_interest_operator_updated` product events without
+  note text, full email, raw ZIP, checkout, payment, subscription, or
+  dealer-outreach side effects.
+- Added `/app/admin/analytics` Founding access queue UI with status filters,
+  package/state/timing filters, row-level status controls, internal notes, and
+  no-payment/no-checkout/no-outbound safety copy.
+- Updated the Next.js API proxy, shared TypeScript types, README, demo
+  readiness, vertical-slice notes, public conversion evaluator, and focused
+  launch/product analytics tests.
+- Local verification passed:
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_launch_interest.py test_product_analytics.py` -> 19 passed
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> 483 passed
+  - `pnpm --dir apps/web lint` -> passed
+  - `pnpm --dir apps/web build` -> passed
+  - `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion --compact` -> passed, 8/8 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary --compact` -> passed, 8/8 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness --compact` -> passed, 5/5 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation --compact` -> passed, 7/7 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate --compact` -> passed, 5/5 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios with zero forbidden side-effect deltas
+  - `git diff --check` -> passed with only Git LF-to-CRLF warnings
+- Safety searches found only existing governance/evaluator/channel-runtime
+  references for webhook/payment terms and automation/campaign terms; no active
+  Stripe checkout/payment runtime, review automation, outbound email blast,
+  drip/sequence workflow, or dealer lead/resale behavior was added.
+
 ## Session started
 
 - Date: 2026-05-28

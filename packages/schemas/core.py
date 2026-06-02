@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -53,6 +53,14 @@ class LaunchInterestOut(BaseModel):
     no_checkout_started: bool = True
     created_at: datetime | None = None
     updated_at: datetime | None = None
+
+
+LaunchInterestStatus = Literal["new", "reviewed", "invited", "waitlisted", "archived"]
+
+
+class LaunchInterestUpdateRequest(BaseModel):
+    status: LaunchInterestStatus | None = None
+    internal_note: str | None = Field(default=None, max_length=2000)
 
 
 class OidcAuthorizeRequest(BaseModel):
@@ -2059,6 +2067,7 @@ class ProductEventSummaryOut(BaseModel):
 class LaunchInterestRecentSubmissionOut(BaseModel):
     id: int
     package_id: str
+    status: LaunchInterestStatus = "new"
     masked_email: str
     state: str | None = None
     zip_prefix: str | None = None
@@ -2072,6 +2081,23 @@ class LaunchInterestRecentSubmissionOut(BaseModel):
     duplicate_update_recorded: bool = False
     created_at: datetime | None = None
     updated_at: datetime | None = None
+
+
+class LaunchInterestQueueItemOut(LaunchInterestRecentSubmissionOut):
+    internal_note: str | None = None
+    reviewed_at: datetime | None = None
+
+
+class LaunchInterestListOut(BaseModel):
+    generated_at: datetime
+    total_count: int
+    filters: Dict[str, Any] = Field(default_factory=dict)
+    submissions: List[LaunchInterestQueueItemOut] = Field(default_factory=list)
+    no_payment_collected: bool = True
+    no_subscription_started: bool = True
+    no_checkout_session_created: bool = True
+    no_outbound_email_started: bool = True
+    no_dealer_outreach_started: bool = True
 
 
 class LaunchInterestSummaryOut(BaseModel):

@@ -21,6 +21,7 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 - self-managed masked-number bindings plus Twilio-style SMS bridge ingestion and email bootstrap
 - bounded live-chat dealer contact discovery with page-scan-first email extraction, transcript capture, screenshots, and email handoff
 - public founding access interest capture backed by durable, idempotent `LaunchInterest` rows
+- operator founding access queue management with review status and internal notes, without outbound communication or payment runtime
 
 The current preservation boundary for those live/proven channel surfaces is in
 [`docs/channel-runtime-preservation-map.md`](docs/channel-runtime-preservation-map.md).
@@ -642,6 +643,14 @@ submissions with masked emails and redacted ZIPs. It does not expose full email
 addresses by default and does not create outreach, checkout, payment,
 subscription, entitlement, or outbound campaign behavior.
 
+Operators can organize submissions through `GET /api/admin/launch-interest` and
+`PATCH /api/admin/launch-interest/{id}`. The queue supports manual statuses
+`new`, `reviewed`, `invited`, `waitlisted`, and `archived`, plus durable
+internal notes and a `reviewed_at` timestamp. Status and note changes create
+safe `AuditEvent` rows and a privacy-safe `launch_interest_operator_updated`
+product event without note text, full email, raw ZIP, checkout, payment,
+subscription, or dealer-outreach side effects.
+
 The billing/checkout boundary gate is read-only and can be run locally with:
 
 ```powershell
@@ -828,13 +837,15 @@ The protected operator summary endpoint is:
 
 - `GET /api/admin/product-events/summary?since_hours=168&event_name=quote_verified`
 - `GET /api/admin/launch-interest/summary`
+- `GET /api/admin/launch-interest`
+- `PATCH /api/admin/launch-interest/{id}`
 
 The protected operator dashboard lives at `/app/admin/analytics`. It reads this
-summary data and renders founding access interest, KPI cards, 24-hour/7-day/
-30-day window switching, funnel ratios, and daily event counts. Product event
-analytics do not display event properties or buyer-specific evidence. Founding
-interest analytics mask email addresses, redact ZIPs to prefixes, and show only
-operator-safe demand signals.
+summary and queue data and renders founding access interest, founding access
+queue status controls, KPI cards, 24-hour/7-day/30-day window switching, funnel
+ratios, and daily event counts. Product event analytics do not display event
+properties or buyer-specific evidence. Founding interest analytics mask email
+addresses, redact ZIPs to prefixes, and show only operator-safe demand signals.
 
 The endpoint returns total counts, counts by event, counts by day, and the
 number of internal/demo/QA-linked events excluded from the live funnel. Product

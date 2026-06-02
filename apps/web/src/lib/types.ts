@@ -1256,9 +1256,12 @@ export interface ProductEventSummaryRecord {
   counts_by_day: ProductEventDayCount[];
 }
 
+export type LaunchInterestStatus = "new" | "reviewed" | "invited" | "waitlisted" | "archived";
+
 export interface LaunchInterestRecentSubmissionRecord {
   id: number;
   package_id: string;
+  status: LaunchInterestStatus;
   masked_email: string;
   state: string | null;
   zip_prefix: string | null;
@@ -1287,6 +1290,23 @@ export interface LaunchInterestSummaryRecord {
   no_subscription_started: boolean;
   no_checkout_session_created: boolean;
   no_outbound_email_campaign_started: boolean;
+}
+
+export interface LaunchInterestQueueItemRecord extends LaunchInterestRecentSubmissionRecord {
+  internal_note: string | null;
+  reviewed_at: string | null;
+}
+
+export interface LaunchInterestListRecord {
+  generated_at: string;
+  total_count: number;
+  filters: Record<string, unknown>;
+  submissions: LaunchInterestQueueItemRecord[];
+  no_payment_collected: boolean;
+  no_subscription_started: boolean;
+  no_checkout_session_created: boolean;
+  no_outbound_email_started: boolean;
+  no_dealer_outreach_started: boolean;
 }
 
 export interface OperatorUserRecord {

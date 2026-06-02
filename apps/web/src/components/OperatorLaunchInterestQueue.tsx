@@ -1,0 +1,494 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { FileText, Filter, RefreshCw, Save, ShieldCheck } from "lucide-react";
+import LocalTimestamp from "@/components/LocalTimestamp";
+import { getApiUrl } from "@/lib/api";
+import type {
+  LaunchInterestListRecord,
+  LaunchInterestQueueItemRecord,
+  LaunchInterestStatus,
+} from "@/lib/types";
+
+type OperatorLaunchInterestQueueProps = {
+  initialQueue: LaunchInterestListRecord | null;
+};
+
+type FilterState = {
+  status: LaunchInterestStatus | "all";
+  packageId: string;
+  state: string;
+  timing: string;
+};
+
+type DraftState = {
+  status: LaunchInterestStatus;
+  internal_note: string;
+};
+
+const statusOptions: Array<{ value: LaunchInterestStatus | "all"; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "new", label: "New" },
+  { value: "reviewed", label: "Reviewed" },
+  { value: "invited", label: "Invited" },
+  { value: "waitlisted", label: "Waitlisted" },
+  { value: "archived", label: "Archived" },
+];
+
+const editableStatusOptions = statusOptions.filter(
+  (option): option is { value: LaunchInterestStatus; label: string } => option.value !== "all",
+);
+
+export default function OperatorLaunchInterestQueue({
+  initialQueue,
+}: OperatorLaunchInterestQueueProps) {
+  const [queue, setQueue] = useState(initialQueue);
+  const [filters, setFilters] = useState<FilterState>({
+    status: "all",
+    packageId: "",
+    state: "",
+    timing: "",
+  });
+  const [drafts, setDrafts] = useState<Record<number, DraftState>>({});
+  const [busy, setBusy] = useState(false);
+  const [savingId, setSavingId] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(
+    initialQueue ? null : "Founding access queue could not be loaded.",
+  );
+
+  const submissions = useMemo(() => queue?.submissions ?? [], [queue]);
+  const hasRows = submissions.length > 0;
+  const packageLabels = useMemo(
+    () => Array.from(new Set(submissions.map((item) => formatPackage(item.package_id)))).sort(),
+    [submissions],
+  );
+
+  async function loadQueue(nextFilters: FilterState = filters) {
+    setBusy(true);
+    setNotice(null);
+
+    const params = new URLSearchParams();
+    if (nextFilters.status !== "all") {
+      params.set("status", nextFilters.status);
+    }
+    if (nextFilters.packageId.trim()) {
+      params.set("package_id", nextFilters.packageId.trim());
+    }
+    if (nextFilters.state.trim()) {
+      params.set("state", nextFilters.state.trim());
+    }
+    if (nextFilters.timing.trim()) {
+      params.set("timing", nextFilters.timing.trim());
+    }
+    params.set("limit", "50");
+
+    try {
+      const response = await fetch(getApiUrl(`/api/admin/launch-interest?${params.toString()}`), {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+
+      if (!response.ok) {
+        throw new Error(`Launch interest queue returned ${response.status}`);
+      }
+
+      const nextQueue = (await response.json()) as LaunchInterestListRecord;
+      setQueue(nextQueue);
+      setDrafts((current) => pruneDrafts(current, nextQueue.submissions));
+    } catch {
+      setNotice("Launch interest queue could not be refreshed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function updateFilters(patch: Partial<FilterState>) {
+    setFilters((current) => ({ ...current, ...patch }));
+  }
+
+  function getDraft(item: LaunchInterestQueueItemRecord): DraftState {
+    return drafts[item.id] ?? {
+      status: item.status,
+      internal_note: item.internal_note ?? "",
+    };
+  }
+
+  function updateDraft(item: LaunchInterestQueueItemRecord, patch: Partial<DraftState>) {
+    setDrafts((current) => ({
+      ...current,
+      [item.id]: {
+        ...getDraft(item),
+        ...patch,
+      },
+    }));
+  }
+
+  async function saveItem(item: LaunchInterestQueueItemRecord) {
+    const draft = getDraft(item);
+    setSavingId(item.id);
+    setNotice(null);
+
+    try {
+      const response = await fetch(getApiUrl(`/api/admin/launch-interest/${item.id}`), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          status: draft.status,
+          internal_note: draft.internal_note.trim() ? draft.internal_note : null,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Launch interest update returned ${response.status}`);
+      }
+
+      const updated = (await response.json()) as LaunchInterestQueueItemRecord;
+      setQueue((current) =>
+        current
+          ? {
+              ...current,
+              submissions: current.submissions.map((submission) =>
+                submission.id === updated.id ? updated : submission,
+              ),
+            }
+          : current,
+      );
+      setDrafts((current) => ({
+        ...current,
+        [updated.id]: {
+          status: updated.status,
+          internal_note: updated.internal_note ?? "",
+        },
+      }));
+      setNotice("Launch interest review status saved.");
+    } catch {
+      setNotice("Launch interest review status could not be saved.");
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  return (
+    <section className="space-y-5 rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem]">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+            Launch interest
+          </p>
+          <h2 className="mt-2 text-2xl font-semibold text-[var(--brand-navy)]">
+            Founding access queue
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--brand-slate)]">
+            Review status and internal notes for founding access submissions. This queue organizes interest only; it does not send email, collect payment, start checkout, or contact dealers.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => loadQueue()}
+          disabled={busy}
+          className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+        >
+          <RefreshCw className="h-4 w-4" />
+          Refresh
+        </button>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+        <SafetyChip label="No payment collection" enabled={queue?.no_payment_collected ?? true} />
+        <SafetyChip label="No subscription started" enabled={queue?.no_subscription_started ?? true} />
+        <SafetyChip label="No checkout session" enabled={queue?.no_checkout_session_created ?? true} />
+        <SafetyChip label="No outbound email" enabled={queue?.no_outbound_email_started ?? true} />
+        <SafetyChip label="No dealer outreach" enabled={queue?.no_dealer_outreach_started ?? true} />
+      </div>
+
+      <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+        <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--brand-navy)]">
+          <Filter className="h-4 w-4 text-[var(--brand-teal)]" />
+          Filters
+        </div>
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[0.9fr_1fr_0.8fr_1fr_auto]">
+          <label className="text-sm font-medium text-[var(--brand-navy)]">
+            Review status
+            <select
+              value={filters.status}
+              onChange={(event) => updateFilters({ status: event.target.value as FilterState["status"] })}
+              className="mt-2 w-full rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm text-[var(--brand-navy)] outline-none focus:border-[var(--brand-teal)]"
+            >
+              {statusOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <TextFilter
+            label="Package"
+            value={filters.packageId}
+            placeholder="autopilot_buy"
+            onChange={(value) => updateFilters({ packageId: value })}
+          />
+          <TextFilter
+            label="State"
+            value={filters.state}
+            placeholder="TX"
+            onChange={(value) => updateFilters({ state: value })}
+          />
+          <TextFilter
+            label="Timing"
+            value={filters.timing}
+            placeholder="This month"
+            onChange={(value) => updateFilters({ timing: value })}
+          />
+          <button
+            type="button"
+            onClick={() => loadQueue()}
+            disabled={busy}
+            className="mt-6 inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50 xl:mt-7"
+          >
+            Apply
+          </button>
+        </div>
+        {packageLabels.length > 0 ? (
+          <p className="mt-3 text-xs leading-5 text-[var(--brand-slate)]">
+            Visible packages: {packageLabels.join(", ")}
+          </p>
+        ) : null}
+      </div>
+
+      {notice ? <InlineNote>{notice}</InlineNote> : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-soft)] bg-white px-5 py-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            Queue size
+          </p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--brand-navy)]">
+            {formatNumber(queue?.total_count ?? 0)}
+          </p>
+        </div>
+        <div className="text-right text-sm leading-6 text-[var(--brand-slate)]">
+          <p>Generated</p>
+          <p className="font-semibold text-[var(--brand-navy)]">
+            <LocalTimestamp value={queue?.generated_at ?? null} fallback="Not loaded" />
+          </p>
+        </div>
+      </div>
+
+      {!hasRows ? (
+        <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-5 py-8 text-sm leading-6 text-[var(--brand-slate)]">
+          No founding access submissions match the current filters.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {submissions.map((submission) => (
+            <QueueItem
+              key={submission.id}
+              item={submission}
+              draft={getDraft(submission)}
+              saving={savingId === submission.id}
+              onDraftChange={(patch) => updateDraft(submission, patch)}
+              onSave={() => saveItem(submission)}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function QueueItem({
+  item,
+  draft,
+  saving,
+  onDraftChange,
+  onSave,
+}: {
+  item: LaunchInterestQueueItemRecord;
+  draft: DraftState;
+  saving: boolean;
+  onDraftChange: (patch: Partial<DraftState>) => void;
+  onSave: () => void;
+}) {
+  return (
+    <article className="rounded-xl border border-[var(--border-soft)] bg-white p-5">
+      <div className="grid gap-4 xl:grid-cols-[1.2fr_1fr_1.1fr]">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={statusBadgeClassName(item.status)}>{formatStatus(item.status)}</span>
+            {item.duplicate_update_recorded ? (
+              <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+                Idempotent update
+              </span>
+            ) : null}
+          </div>
+          <h3 className="mt-3 text-lg font-semibold text-[var(--brand-navy)]">
+            {formatPackage(item.package_id)}
+          </h3>
+          <dl className="mt-3 grid gap-2 text-sm leading-6 text-[var(--brand-slate)] sm:grid-cols-2">
+            <Metric label="Contact" value={item.masked_email} />
+            <Metric label="Location" value={item.location_label} />
+            <Metric label="Vehicle" value={formatVehicle(item)} />
+            <Metric label="Timing" value={item.timing || "Not specified"} />
+          </dl>
+        </div>
+
+        <div className="space-y-3">
+          <label className="block text-sm font-medium text-[var(--brand-navy)]">
+            Review status
+            <select
+              value={draft.status}
+              onChange={(event) => onDraftChange({ status: event.target.value as LaunchInterestStatus })}
+              className="mt-2 w-full rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm text-[var(--brand-navy)] outline-none focus:border-[var(--brand-teal)]"
+            >
+              {editableStatusOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="rounded-lg bg-[#f8fafc] px-3 py-2 text-xs leading-5 text-[var(--brand-slate)]">
+            Reviewed: <LocalTimestamp value={item.reviewed_at} fallback="Not recorded" />
+          </div>
+          <div className="rounded-lg bg-[#f8fafc] px-3 py-2 text-xs leading-5 text-[var(--brand-slate)]">
+            Updated: <LocalTimestamp value={item.updated_at || item.created_at} fallback="Unknown" />
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <label className="block text-sm font-medium text-[var(--brand-navy)]">
+            Internal notes
+            <textarea
+              value={draft.internal_note}
+              maxLength={2000}
+              onChange={(event) => onDraftChange({ internal_note: event.target.value })}
+              className="mt-2 min-h-28 w-full resize-y rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm leading-6 text-[var(--brand-navy)] outline-none focus:border-[var(--brand-teal)]"
+              placeholder="Operator note for manual review"
+            />
+          </label>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs text-[var(--brand-slate)]">
+              {formatNumber(draft.internal_note.length)} / 2,000
+            </span>
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={saving}
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+            >
+              <Save className="h-4 w-4" />
+              Save
+            </button>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function TextFilter({
+  label,
+  value,
+  placeholder,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="text-sm font-medium text-[var(--brand-navy)]">
+      {label}
+      <input
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-2 w-full rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm text-[var(--brand-navy)] outline-none focus:border-[var(--brand-teal)]"
+      />
+    </label>
+  );
+}
+
+function SafetyChip({ label, enabled }: { label: string; enabled: boolean }) {
+  return (
+    <div className="flex items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm font-semibold text-[var(--brand-navy)]">
+      <ShieldCheck className={`h-4 w-4 ${enabled ? "text-emerald-700" : "text-rose-700"}`} />
+      {label}
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+        <FileText className="h-3.5 w-3.5" />
+        {label}
+      </dt>
+      <dd className="mt-1 font-medium text-[var(--brand-navy)]">{value}</dd>
+    </div>
+  );
+}
+
+function InlineNote({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
+      {children}
+    </div>
+  );
+}
+
+function pruneDrafts(
+  current: Record<number, DraftState>,
+  submissions: LaunchInterestQueueItemRecord[],
+): Record<number, DraftState> {
+  const ids = new Set(submissions.map((submission) => submission.id));
+  return Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(Number(id))));
+}
+
+function formatPackage(value: string) {
+  return value
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function formatVehicle(submission: LaunchInterestQueueItemRecord) {
+  if (!submission.vehicle_context_provided) {
+    return "Not provided";
+  }
+  return [submission.vehicle_year, submission.vehicle_make, submission.vehicle_model]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function formatStatus(value: LaunchInterestStatus) {
+  return value
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function statusBadgeClassName(value: LaunchInterestStatus) {
+  const base = "rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em]";
+  switch (value) {
+    case "invited":
+      return `${base} border-emerald-200 bg-emerald-50 text-emerald-800`;
+    case "waitlisted":
+      return `${base} border-amber-200 bg-amber-50 text-amber-900`;
+    case "archived":
+      return `${base} border-slate-200 bg-slate-50 text-slate-700`;
+    case "reviewed":
+      return `${base} border-cyan-200 bg-cyan-50 text-cyan-900`;
+    default:
+      return `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
+  }
+}
+
+function formatNumber(value: number) {
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(value);
+}

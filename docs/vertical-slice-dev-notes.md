@@ -203,6 +203,16 @@ ZIPs to prefixes by default. The route and `/app/admin/analytics` panel do not
 start outreach, create buyer accounts, send email campaigns, create checkout
 sessions, collect payment, or change entitlements.
 
+The protected operator queue routes are `GET /api/admin/launch-interest` and
+`PATCH /api/admin/launch-interest/{id}`. They let operators manually assign
+review status (`new`, `reviewed`, `invited`, `waitlisted`, `archived`) and
+store internal notes with `reviewed_at` evidence. Status and note changes
+record `launch_interest.status_changed` or `launch_interest.note_changed`
+audit events plus a privacy-safe `launch_interest_operator_updated` product
+event. These routes do not send email, run review automation, start dealer
+outreach, create checkout sessions, collect payment, start subscriptions, or
+change entitlements.
+
 Existing `subscription_tier` values remain compatibility fields for buyer records
 and operational entitlement limits. They are not OIDC claims and they do not move
 approval, consent, policy, quote, request, conversation, closing, or audit state

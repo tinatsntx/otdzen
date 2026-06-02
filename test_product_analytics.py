@@ -112,6 +112,64 @@ def test_record_product_event_persists_sanitized_payload():
     asyncio.run(scenario())
 
 
+def test_launch_interest_operator_product_event_keeps_only_safe_update_flags():
+    async def scenario():
+        engine, session_factory = await _engine_session()
+        try:
+            async with session_factory() as session:
+                event = await record_product_event(
+                    session,
+                    event_name="launch_interest_operator_updated",
+                    actor_type="operator",
+                    entity_type="launch_interest",
+                    entity_id=7,
+                    source="operator_launch_interest_queue",
+                    route="/api/admin/launch-interest/7",
+                    properties={
+                        "package_id": "autopilot_buy",
+                        "previous_status": "new",
+                        "status": "reviewed",
+                        "status_changed": True,
+                        "note_changed": True,
+                        "note_present": True,
+                        "reviewed_at_recorded": True,
+                        "payment_collected": False,
+                        "checkout_session_created": False,
+                        "subscription_started": False,
+                        "dealer_outreach_started": False,
+                        "email": "buyer@example.com",
+                        "phone": "214-555-0199",
+                        "raw_text": "internal note body",
+                    },
+                    suppress_errors=False,
+                )
+                await session.commit()
+                assert event is not None
+
+            async with session_factory() as session:
+                stored = (await session.execute(select(ProductEvent))).scalar_one()
+                assert stored.event_name == "launch_interest_operator_updated"
+                assert stored.entity_type == "launch_interest"
+                assert stored.entity_id == "7"
+                assert stored.properties_json == {
+                    "package_id": "autopilot_buy",
+                    "previous_status": "new",
+                    "status": "reviewed",
+                    "status_changed": True,
+                    "note_changed": True,
+                    "note_present": True,
+                    "reviewed_at_recorded": True,
+                    "payment_collected": False,
+                    "checkout_session_created": False,
+                    "subscription_started": False,
+                    "dealer_outreach_started": False,
+                }
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_admin_product_event_summary_is_protected_and_counts(monkeypatch):
     async def scenario():
         engine, session_factory = await _engine_session()

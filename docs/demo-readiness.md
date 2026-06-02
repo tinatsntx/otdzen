@@ -44,8 +44,14 @@ from moving without explicit buyer approval.
   backed by `GET /api/admin/launch-interest/summary`, showing package demand,
   state or ZIP-prefix demand, timing, vehicle-context coverage, idempotent
   update count, and recent masked submissions without full emails or raw ZIPs.
+- Protected founding access queue management at `/app/admin/analytics`, backed
+  by `GET /api/admin/launch-interest` and
+  `PATCH /api/admin/launch-interest/{id}`, letting operators set review status
+  and internal notes without sending email, collecting payment, starting
+  checkout, or contacting dealers.
 
-This package does not add or change runtime behavior.
+This package documents the current runtime boundaries and the latest verified
+launch-readiness surfaces.
 
 ## Demo Flow
 
@@ -114,6 +120,10 @@ is committed, pushed, deployed, and smoked.
 - Product events are privacy-safe and separate from audit events; operator
   funnel summaries exclude events linked to internal/demo/QA buyer or request
   records and disclose the excluded count.
+- Founding access queue status and note changes create audit evidence and a
+  privacy-safe `launch_interest_operator_updated` product event. Event payloads
+  do not include note text, full email addresses, raw ZIP codes, checkout,
+  payment, subscription, or dealer-outreach side effects.
 - The operator subscriber API excludes internal/demo/QA buyer records before
   applying the requested list limit, so demo accounts do not crowd out live
   subscriber rows.
@@ -157,6 +167,9 @@ is committed, pushed, deployed, and smoked.
 - Founding access interest capture is waitlist signal only; it does not create a
   checkout session, collect payment, start a subscription, change entitlements,
   create a buyer account, or start dealer outreach.
+- Founding access queue management is internal organization only; it does not
+  add outbound email, review automation, dealer outreach, Stripe runtime,
+  checkout, payment collection, or entitlement changes.
 - No used-car workflow is added.
 - No dealer CRM is added.
 - No loan marketplace is added.
@@ -176,17 +189,20 @@ with route/model/source-file proof in the channel runtime smoke.
    with buyer approval for sensitive steps.
 2. Show `Request founding access` as package-interest capture only: no checkout,
    no payment, no subscription, and no dealer outreach.
-3. Open `https://otdzen.app/audit` and run a quote teardown example.
-4. Show how the audit imports into a buyer workspace request without contacting
+3. Open `/app/admin/analytics` and show the founding access queue as manual
+   review only: New, Reviewed, Invited, Waitlisted, Archived, and Internal
+   notes.
+4. Open `https://otdzen.app/audit` and run a quote teardown example.
+5. Show how the audit imports into a buyer workspace request without contacting
    a dealer from the public audit.
-5. Open a request detail view and point to quote context, dealer-thread
+6. Open a request detail view and point to quote context, dealer-thread
    visibility, approval cards, automation health, artifacts, and audit trail.
-6. Show Closing Shield on a final-paperwork example and identify drift,
+7. Show Closing Shield on a final-paperwork example and identify drift,
    approval gates, acknowledgement, and clarification behavior.
-7. Show the operator Autopilot queue as a pre-live review path: readiness,
+8. Show the operator Autopilot queue as a pre-live review path: readiness,
    draft, buyer authorization, preflight, staging, target reviews, final
    readiness, and no-op rehearsal.
-8. Close on the boundary: current product value is evidence-backed deal
+9. Close on the boundary: current product value is evidence-backed deal
    clarity and approval-safe workflow control; future live-provider expansion
    should be separately approved and verified.
 

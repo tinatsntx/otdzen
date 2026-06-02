@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 import services.api.main as api_main
 from packages.core.time import utc_now
 from packages.db.database import Base, get_db
-from packages.db.models import LaunchInterest, ProductEvent
+from packages.db.models import AuditEvent, LaunchInterest, ProductEvent
 from services.api.main import app
 
 
@@ -453,6 +453,175 @@ def test_admin_launch_interest_summary_returns_empty_shape(monkeypatch):
             assert payload["with_vehicle_count"] == 0
             assert payload["idempotent_update_count"] == 0
             assert payload["recent_submissions"] == []
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        now = utc_now()
+
+        try:
+            async with session_factory() as session:
+                session.add_all(
+                    [
+                        LaunchInterest(
+                            email="queue@example.com",
+                            normalized_email="queue@example.com",
+                            package_id="autopilot_buy",
+                            zip_or_state="TX",
+                            vehicle_year_make_model="2026 Toyota Camry",
+                            timing="This month",
+                            source="homepage",
+                            metadata_json={"form_version": "founding-access-v1"},
+                            created_at=now - timedelta(hours=3),
+                            updated_at=now - timedelta(hours=3),
+                        ),
+                        LaunchInterest(
+                            email="reviewed@example.com",
+                            normalized_email="reviewed@example.com",
+                            package_id="deal_check_pass",
+                            zip_or_state="CA",
+                            vehicle_year_make_model=None,
+                            timing="60 days",
+                            source="homepage",
+                            status="reviewed",
+                            internal_note="Already reviewed",
+                            reviewed_at=now - timedelta(hours=2),
+                            metadata_json={"form_version": "founding-access-v1"},
+                            created_at=now - timedelta(hours=2),
+                            updated_at=now - timedelta(hours=2),
+                        ),
+                        LaunchInterest(
+                            email="invited@example.com",
+                            normalized_email="invited@example.com",
+                            package_id="autopilot_buy",
+                            zip_or_state="TX",
+                            vehicle_year_make_model="Honda CR-V",
+                            timing="90 days",
+                            source="homepage",
+                            status="invited",
+                            reviewed_at=now - timedelta(hours=1),
+                            metadata_json={"form_version": "founding-access-v1"},
+                            created_at=now - timedelta(hours=1),
+                            updated_at=now - timedelta(hours=1),
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+
+            blocked_without_operator = client.get(
+                "/api/admin/launch-interest",
+                headers={"x-otdzen-internal-key": "topsecret"},
+            )
+            blocked_buyer = client.get("/api/admin/launch-interest", headers=_buyer_headers())
+            assert blocked_without_operator.status_code == 403
+            assert blocked_buyer.status_code == 403
+
+            filtered = client.get(
+                "/api/admin/launch-interest?status=new&package_id=autopilot_buy&state=TX&timing=This%20month",
+                headers=_operator_headers(),
+            )
+            assert filtered.status_code == 200
+            payload = filtered.json()
+            assert payload["total_count"] == 1
+            assert payload["no_payment_collected"] is True
+            assert payload["no_subscription_started"] is True
+            assert payload["no_checkout_session_created"] is True
+            assert payload["no_outbound_email_started"] is True
+            assert payload["no_dealer_outreach_started"] is True
+            item = payload["submissions"][0]
+            assert item["status"] == "new"
+            assert item["masked_email"] == "q***@example.com"
+            assert item["location_label"] == "TX"
+            assert item["internal_note"] is None
+            assert item["reviewed_at"] is None
+            assert "queue@example.com" not in str(payload)
+            assert "75201" not in str(payload)
+
+            note = "Manual invite candidate. No outbound email sent."
+            updated = client.patch(
+                f"/api/admin/launch-interest/{item['id']}",
+                headers=_operator_headers(),
+                json={"status": "reviewed", "internal_note": note},
+            )
+            assert updated.status_code == 200
+            updated_payload = updated.json()
+            assert updated_payload["status"] == "reviewed"
+            assert updated_payload["internal_note"] == note
+            assert updated_payload["reviewed_at"] is not None
+            assert updated_payload["masked_email"] == "q***@example.com"
+            assert "queue@example.com" not in str(updated_payload)
+            assert "75201" not in str(updated_payload)
+
+            bad_status = client.patch(
+                f"/api/admin/launch-interest/{item['id']}",
+                headers=_operator_headers(),
+                json={"status": "prospect"},
+            )
+            assert bad_status.status_code == 422
+
+            large_note = client.patch(
+                f"/api/admin/launch-interest/{item['id']}",
+                headers=_operator_headers(),
+                json={"internal_note": "x" * 2001},
+            )
+            assert large_note.status_code == 422
+
+            async with session_factory() as session:
+                interest = await session.get(LaunchInterest, item["id"])
+                assert interest is not None
+                assert interest.status == "reviewed"
+                assert interest.internal_note == note
+                assert interest.reviewed_at is not None
+
+                audits = (await session.execute(select(AuditEvent).order_by(AuditEvent.id))).scalars().all()
+                assert [audit.event_type for audit in audits] == [
+                    "launch_interest.status_changed",
+                    "launch_interest.note_changed",
+                ]
+                audit_payload_text = str([audit.payload_json for audit in audits])
+                assert "queue@example.com" not in audit_payload_text
+                assert "75201" not in audit_payload_text
+                assert note not in audit_payload_text
+                assert "next_note_length" in audit_payload_text
+
+                events = (await session.execute(select(ProductEvent))).scalars().all()
+                assert len(events) == 1
+                event = events[0]
+                assert event.event_name == "launch_interest_operator_updated"
+                assert event.entity_type == "launch_interest"
+                assert event.entity_id == str(item["id"])
+                assert event.properties_json == {
+                    "package_id": "autopilot_buy",
+                    "previous_status": "new",
+                    "status": "reviewed",
+                    "status_changed": True,
+                    "note_changed": True,
+                    "note_present": True,
+                    "reviewed_at_recorded": True,
+                    "payment_collected": False,
+                    "checkout_session_created": False,
+                    "subscription_started": False,
+                    "dealer_outreach_started": False,
+                }
+                event_text = str(event.properties_json)
+                assert "queue@example.com" not in event_text
+                assert "75201" not in event_text
+                assert note not in event_text
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

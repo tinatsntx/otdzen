@@ -413,29 +413,46 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
     proxy = _read_text(repo_root / "apps" / "web" / "src" / "app" / "api" / "[...path]" / "route.ts", failures)
     page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "admin" / "analytics" / "page.tsx", failures)
     component = _read_text(repo_root / "apps" / "web" / "src" / "components" / "OperatorLaunchInterestSummary.tsx", failures)
+    queue_component = _read_text(repo_root / "apps" / "web" / "src" / "components" / "OperatorLaunchInterestQueue.tsx", failures)
     tests = _read_text(repo_root / "test_launch_interest.py", failures)
 
     for required in (
         "/api/admin/launch-interest/summary",
+        "/api/admin/launch-interest",
+        "/api/admin/launch-interest/{interest_id}",
         "response_model=LaunchInterestSummaryOut",
+        "response_model=LaunchInterestListOut",
+        "response_model=LaunchInterestQueueItemOut",
         "require_operator(request)",
         "mask_launch_interest_email",
         "zip_prefix",
         "idempotent_update_count",
+        "launch_interest.status_changed",
+        "launch_interest.note_changed",
+        "launch_interest_operator_updated",
     ):
         _expect(required in api, failures, f"launch interest operator API missing marker: {required}")
 
     for required in (
         "class LaunchInterestSummaryOut",
         "class LaunchInterestRecentSubmissionOut",
+        "class LaunchInterestListOut",
+        "class LaunchInterestQueueItemOut",
+        "class LaunchInterestUpdateRequest",
+        "LaunchInterestStatus",
         "masked_email",
+        "internal_note",
+        "reviewed_at",
         "no_checkout_session_created",
         "no_outbound_email_campaign_started",
     ):
         _expect(required in schemas, failures, f"launch interest operator schema missing marker: {required}")
 
     _expect("/^admin\\/launch-interest\\/summary$/" in proxy, failures, "Next API proxy must allow GET /api/admin/launch-interest/summary")
+    _expect("/^admin\\/launch-interest$/" in proxy, failures, "Next API proxy must allow GET /api/admin/launch-interest")
+    _expect("/^admin\\/launch-interest\\/\\d+$/" in proxy, failures, "Next API proxy must allow PATCH /api/admin/launch-interest/:id")
     _expect("OperatorLaunchInterestSummary" in page, failures, "operator analytics page must render launch interest summary")
+    _expect("OperatorLaunchInterestQueue" in page, failures, "operator analytics page must render launch interest queue")
 
     for required in (
         "Founding access interest",
@@ -449,6 +466,18 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
     ):
         _expect(required in component, failures, f"launch interest operator component missing marker: {required}")
 
+    for required in (
+        "Founding access queue",
+        "Review status",
+        "Internal notes",
+        "Launch interest",
+        "No outbound email",
+        "No dealer outreach",
+        "method: \"PATCH\"",
+        "/api/admin/launch-interest/",
+    ):
+        _expect(required in queue_component, failures, f"launch interest queue component missing marker: {required}")
+
     for forbidden in (
         "email blast",
         "lead resale",
@@ -460,9 +489,13 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
 
     for required in (
         "test_admin_launch_interest_summary_is_operator_only_and_privacy_safe",
+        "test_admin_launch_interest_queue_filters_and_updates_with_safe_events",
         "blocked_buyer.status_code == 403",
         "\"third@example.com\" not in str(payload)",
         "idempotent_update_count",
+        "launch_interest.status_changed",
+        "launch_interest.note_changed",
+        "launch_interest_operator_updated",
     ):
         _expect(required in tests, failures, f"launch interest operator tests missing marker: {required}")
 

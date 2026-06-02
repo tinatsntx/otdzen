@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { BarChart3 } from "lucide-react";
+import OperatorLaunchInterestQueue from "@/components/OperatorLaunchInterestQueue";
 import OperatorLaunchInterestSummary from "@/components/OperatorLaunchInterestSummary";
 import OperatorProductAnalytics from "@/components/OperatorProductAnalytics";
 import { OPERATOR_ACCESS_PATH, OPERATOR_SESSION_COOKIE, getOperatorSession } from "@/lib/operator-auth";
 import { fetchApiJson } from "@/lib/server-api";
-import type { LaunchInterestSummaryRecord, ProductEventSummaryRecord } from "@/lib/types";
+import type { LaunchInterestListRecord, LaunchInterestSummaryRecord, ProductEventSummaryRecord } from "@/lib/types";
 import { SectionHeader, Surface } from "@otdzen/ui";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,15 @@ async function getInitialLaunchInterestSummary() {
   }
 }
 
+async function getInitialLaunchInterestQueue() {
+  try {
+    return await fetchApiJson<LaunchInterestListRecord>("/api/admin/launch-interest?limit=50");
+  } catch (error) {
+    console.error("Failed to fetch launch interest queue:", error);
+    return null;
+  }
+}
+
 export default async function OperatorAnalyticsPage() {
   const cookieStore = await cookies();
   const operatorSession = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
@@ -40,9 +50,10 @@ export default async function OperatorAnalyticsPage() {
     redirect(`${OPERATOR_ACCESS_PATH}?next=/app/admin/analytics`);
   }
 
-  const [initialSummary, initialLaunchInterestSummary] = await Promise.all([
+  const [initialSummary, initialLaunchInterestSummary, initialLaunchInterestQueue] = await Promise.all([
     getInitialSummary(),
     getInitialLaunchInterestSummary(),
+    getInitialLaunchInterestQueue(),
   ]);
 
   return (
@@ -61,6 +72,8 @@ export default async function OperatorAnalyticsPage() {
       </Surface>
 
       <OperatorLaunchInterestSummary initialSummary={initialLaunchInterestSummary} />
+
+      <OperatorLaunchInterestQueue initialQueue={initialLaunchInterestQueue} />
 
       <OperatorProductAnalytics
         initialSummary={initialSummary}

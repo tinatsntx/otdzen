@@ -170,8 +170,11 @@ from packages.schemas.core import (
     NormalizedQuoteOut,
     LeaderboardRowOut,
     LaunchInterestCreate,
+    LaunchInterestListOut,
     LaunchInterestOut,
+    LaunchInterestQueueItemOut,
     LaunchInterestSummaryOut,
+    LaunchInterestUpdateRequest,
     ResolveMsrpRequest,
     ResolveMsrpResponse,
     ResolveVehicleRequest,
@@ -536,6 +539,8 @@ LAUNCH_INTEREST_OPERATOR_PHONE_RE = re.compile(
     r"(?<!\w)(?:\+?1[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}(?!\w)"
 )
 LAUNCH_INTEREST_OPERATOR_ZIP_RE = re.compile(r"\b\d{5}(?:-\d{4})?\b")
+LAUNCH_INTEREST_ALLOWED_STATUSES = {"new", "reviewed", "invited", "waitlisted", "archived"}
+LAUNCH_INTEREST_INTERNAL_NOTE_MAX_LENGTH = 2000
 
 
 def background_workers_enabled() -> bool:
@@ -580,6 +585,31 @@ def normalize_launch_interest_text(value: str | None, *, max_length: int) -> str
 
 def valid_launch_interest_email(value: str) -> bool:
     return bool(LAUNCH_INTEREST_EMAIL_RE.match(value))
+
+
+def launch_interest_status(value: str | None) -> str:
+    normalized = str(value or "").strip().lower()
+    if normalized in LAUNCH_INTEREST_ALLOWED_STATUSES:
+        return normalized
+    return "new"
+
+
+def require_launch_interest_status(value: str | None) -> str:
+    normalized = str(value or "").strip().lower()
+    if normalized not in LAUNCH_INTEREST_ALLOWED_STATUSES:
+        raise HTTPException(status_code=422, detail="Unknown launch interest status")
+    return normalized
+
+
+def normalize_launch_interest_internal_note(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not normalized:
+        return None
+    if len(normalized) > LAUNCH_INTEREST_INTERNAL_NOTE_MAX_LENGTH:
+        raise HTTPException(status_code=422, detail="Internal note is too long")
+    return normalized
 
 
 def redact_launch_interest_operator_text(value: str | None, *, max_length: int) -> str | None:
@@ -726,6 +756,7 @@ def serialize_launch_interest_recent_submission(interest: LaunchInterest) -> dic
     return {
         "id": interest.id,
         "package_id": interest.package_id,
+        "status": launch_interest_status(interest.status),
         "masked_email": mask_launch_interest_email(interest.email),
         "state": location["state"],
         "zip_prefix": location["zip_prefix"],
@@ -737,6 +768,36 @@ def serialize_launch_interest_recent_submission(interest: LaunchInterest) -> dic
         "created_at": interest.created_at,
         "updated_at": interest.updated_at,
     }
+
+
+def serialize_launch_interest_queue_item(interest: LaunchInterest) -> dict[str, Any]:
+    return {
+        **serialize_launch_interest_recent_submission(interest),
+        "internal_note": interest.internal_note,
+        "reviewed_at": interest.reviewed_at,
+    }
+
+
+def launch_interest_matches_state_filter(interest: LaunchInterest, state_filter: str | None) -> bool:
+    if not state_filter:
+        return True
+    location = launch_interest_location_summary(interest.zip_or_state)
+    normalized_state = normalize_us_state_code(state_filter)
+    if normalized_state:
+        return location["state"] == normalized_state
+    normalized_filter = state_filter.strip().lower()
+    return normalized_filter in {
+        str(location["state"] or "").lower(),
+        str(location["zip_prefix"] or "").lower(),
+        str(location["location_label"] or "").lower(),
+        str(location["bucket"] or "").lower(),
+    }
+
+
+def launch_interest_matches_timing_filter(interest: LaunchInterest, timing_filter: str | None) -> bool:
+    if not timing_filter:
+        return True
+    return launch_interest_timing_bucket(interest.timing).lower() == timing_filter.strip().lower()
 
 
 async def build_launch_interest_summary(db: AsyncSession, *, recent_limit: int = 10) -> dict[str, Any]:
@@ -776,6 +837,60 @@ async def build_launch_interest_summary(db: AsyncSession, *, recent_limit: int =
         "no_subscription_started": True,
         "no_checkout_session_created": True,
         "no_outbound_email_campaign_started": True,
+    }
+
+
+async def build_launch_interest_queue(
+    db: AsyncSession,
+    *,
+    status: str | None = None,
+    package_id: str | None = None,
+    state: str | None = None,
+    timing: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    normalized_status = require_launch_interest_status(status) if status else None
+    normalized_package = normalize_launch_interest_text(package_id, max_length=80)
+    normalized_state = normalize_launch_interest_text(state, max_length=32)
+    normalized_timing = normalize_launch_interest_text(timing, max_length=80)
+
+    query = select(LaunchInterest).order_by(
+        LaunchInterest.updated_at.desc(),
+        LaunchInterest.created_at.desc(),
+        LaunchInterest.id.desc(),
+    )
+    if normalized_package:
+        query = query.where(LaunchInterest.package_id == normalized_package)
+    if normalized_status:
+        if normalized_status == "new":
+            query = query.where(or_(LaunchInterest.status == "new", LaunchInterest.status.is_(None), LaunchInterest.status == ""))
+        else:
+            query = query.where(LaunchInterest.status == normalized_status)
+
+    result = await db.execute(query)
+    filtered_interests = [
+        interest
+        for interest in result.scalars().all()
+        if launch_interest_matches_state_filter(interest, normalized_state)
+        and launch_interest_matches_timing_filter(interest, normalized_timing)
+    ]
+
+    return {
+        "generated_at": utc_now(),
+        "total_count": len(filtered_interests),
+        "filters": {
+            "status": normalized_status,
+            "package_id": normalized_package,
+            "state": normalized_state,
+            "timing": normalized_timing,
+            "limit": limit,
+        },
+        "submissions": [serialize_launch_interest_queue_item(interest) for interest in filtered_interests[:limit]],
+        "no_payment_collected": True,
+        "no_subscription_started": True,
+        "no_checkout_session_created": True,
+        "no_outbound_email_started": True,
+        "no_dealer_outreach_started": True,
     }
 
 
@@ -12299,6 +12414,133 @@ async def get_admin_launch_interest_summary(
     require_operator(request)
     summary = await build_launch_interest_summary(db, recent_limit=recent_limit)
     return LaunchInterestSummaryOut.model_validate(summary)
+
+
+@app.get("/api/admin/launch-interest", response_model=LaunchInterestListOut)
+async def list_admin_launch_interest(
+    request: Request,
+    status: str | None = Query(default=None, min_length=1, max_length=32),
+    package_id: str | None = Query(default=None, min_length=1, max_length=80),
+    state: str | None = Query(default=None, min_length=1, max_length=32),
+    timing: str | None = Query(default=None, min_length=1, max_length=80),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+) -> LaunchInterestListOut:
+    require_operator(request)
+    payload = await build_launch_interest_queue(
+        db,
+        status=status,
+        package_id=package_id,
+        state=state,
+        timing=timing,
+        limit=limit,
+    )
+    return LaunchInterestListOut.model_validate(payload)
+
+
+@app.patch("/api/admin/launch-interest/{interest_id}", response_model=LaunchInterestQueueItemOut)
+async def update_admin_launch_interest(
+    interest_id: int,
+    req: LaunchInterestUpdateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> LaunchInterestQueueItemOut:
+    operator_email, _, _ = require_operator(request)
+    interest = await db.get(LaunchInterest, interest_id)
+    if interest is None:
+        raise HTTPException(status_code=404, detail="Launch interest not found")
+
+    updates = req.model_dump(exclude_unset=True)
+    if not updates:
+        return LaunchInterestQueueItemOut.model_validate(serialize_launch_interest_queue_item(interest))
+
+    now = utc_now()
+    previous_status = launch_interest_status(interest.status)
+    previous_note = interest.internal_note
+    status_changed = False
+    note_changed = False
+
+    if "status" in updates:
+        next_status = require_launch_interest_status(updates.get("status"))
+        status_changed = next_status != previous_status
+        interest.status = next_status
+        if next_status != "new" and interest.reviewed_at is None:
+            interest.reviewed_at = now
+
+    if "internal_note" in updates:
+        next_note = normalize_launch_interest_internal_note(updates.get("internal_note"))
+        note_changed = next_note != previous_note
+        interest.internal_note = next_note
+        if note_changed and interest.reviewed_at is None:
+            interest.reviewed_at = now
+
+    if status_changed or note_changed:
+        interest.updated_at = now
+        safe_base_payload = {
+            "launch_interest_id": interest.id,
+            "package_id": interest.package_id,
+            "status": launch_interest_status(interest.status),
+            "reviewed_at_recorded": interest.reviewed_at is not None,
+            "payment_collected": False,
+            "checkout_session_created": False,
+            "subscription_started": False,
+            "dealer_outreach_started": False,
+        }
+        if status_changed:
+            await record_audit_event(
+                db,
+                actor_type="operator",
+                actor_id=operator_email,
+                event_type="launch_interest.status_changed",
+                entity_type="launch_interest",
+                entity_id=str(interest.id),
+                payload={
+                    **safe_base_payload,
+                    "previous_status": previous_status,
+                    "next_status": launch_interest_status(interest.status),
+                },
+            )
+        if note_changed:
+            await record_audit_event(
+                db,
+                actor_type="operator",
+                actor_id=operator_email,
+                event_type="launch_interest.note_changed",
+                entity_type="launch_interest",
+                entity_id=str(interest.id),
+                payload={
+                    **safe_base_payload,
+                    "previous_note_present": bool(previous_note),
+                    "next_note_present": bool(interest.internal_note),
+                    "next_note_length": len(interest.internal_note or ""),
+                },
+            )
+        await record_product_event(
+            db,
+            event_name="launch_interest_operator_updated",
+            actor_type="operator",
+            entity_type="launch_interest",
+            entity_id=interest.id,
+            source="operator_launch_interest_queue",
+            route=request.url.path,
+            properties={
+                "package_id": interest.package_id,
+                "previous_status": previous_status,
+                "status": launch_interest_status(interest.status),
+                "status_changed": status_changed,
+                "note_changed": note_changed,
+                "note_present": bool(interest.internal_note),
+                "reviewed_at_recorded": interest.reviewed_at is not None,
+                "payment_collected": False,
+                "checkout_session_created": False,
+                "subscription_started": False,
+                "dealer_outreach_started": False,
+            },
+        )
+
+    await db.commit()
+    await db.refresh(interest)
+    return LaunchInterestQueueItemOut.model_validate(serialize_launch_interest_queue_item(interest))
 
 
 async def operator_user_id_for_email(db: AsyncSession, email: str) -> int | None:
