@@ -634,6 +634,14 @@ email and package ID. The `launch_interest_submitted` product event stores only
 safe signals such as package ID, duplicate status, location kind, and whether
 vehicle or timing context was provided.
 
+Operators can review the captured demand through the protected read-only
+`GET /api/admin/launch-interest/summary` endpoint and `/app/admin/analytics`
+panel. The summary exposes counts by package, state or ZIP prefix, timing,
+vehicle-context coverage, idempotent update count, and recent privacy-safe
+submissions with masked emails and redacted ZIPs. It does not expose full email
+addresses by default and does not create outreach, checkout, payment,
+subscription, entitlement, or outbound campaign behavior.
+
 The billing/checkout boundary gate is read-only and can be run locally with:
 
 ```powershell
@@ -819,11 +827,14 @@ Current server-side product events:
 The protected operator summary endpoint is:
 
 - `GET /api/admin/product-events/summary?since_hours=168&event_name=quote_verified`
+- `GET /api/admin/launch-interest/summary`
 
 The protected operator dashboard lives at `/app/admin/analytics`. It reads this
-summary endpoint and renders KPI cards, 24-hour/7-day/30-day window switching,
-funnel ratios, and daily event counts. It does not display event properties or
-buyer-specific evidence.
+summary data and renders founding access interest, KPI cards, 24-hour/7-day/
+30-day window switching, funnel ratios, and daily event counts. Product event
+analytics do not display event properties or buyer-specific evidence. Founding
+interest analytics mask email addresses, redact ZIPs to prefixes, and show only
+operator-safe demand signals.
 
 The endpoint returns total counts, counts by event, counts by day, and the
 number of internal/demo/QA-linked events excluded from the live funnel. Product

@@ -52,6 +52,7 @@ def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLa
         _run_check("public_marketing_entrypoints", _check_public_marketing_entrypoints, root),
         _run_check("public_launch_copy_guardrails", _check_public_launch_copy_guardrails, root),
         _run_check("founding_interest_capture", _check_founding_interest_capture, root),
+        _run_check("founding_interest_operator_visibility", _check_founding_interest_operator_visibility, root),
         _run_check("conversion_documentation", _check_conversion_documentation, root),
     ]
     return PublicLaunchConversionReport(
@@ -402,6 +403,75 @@ def _check_founding_interest_capture(repo_root: Path) -> PublicLaunchConversionC
         summary="Homepage exposes a non-checkout founding package interest form backed by durable, idempotent API capture.",
         failures=failures,
         details={"route": "/api/launch-interest", "event_name": "launch_interest_submitted"},
+    )
+
+
+def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    api = _read_text(repo_root / "services" / "api" / "main.py", failures)
+    schemas = _read_text(repo_root / "packages" / "schemas" / "core.py", failures)
+    proxy = _read_text(repo_root / "apps" / "web" / "src" / "app" / "api" / "[...path]" / "route.ts", failures)
+    page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "admin" / "analytics" / "page.tsx", failures)
+    component = _read_text(repo_root / "apps" / "web" / "src" / "components" / "OperatorLaunchInterestSummary.tsx", failures)
+    tests = _read_text(repo_root / "test_launch_interest.py", failures)
+
+    for required in (
+        "/api/admin/launch-interest/summary",
+        "response_model=LaunchInterestSummaryOut",
+        "require_operator(request)",
+        "mask_launch_interest_email",
+        "zip_prefix",
+        "idempotent_update_count",
+    ):
+        _expect(required in api, failures, f"launch interest operator API missing marker: {required}")
+
+    for required in (
+        "class LaunchInterestSummaryOut",
+        "class LaunchInterestRecentSubmissionOut",
+        "masked_email",
+        "no_checkout_session_created",
+        "no_outbound_email_campaign_started",
+    ):
+        _expect(required in schemas, failures, f"launch interest operator schema missing marker: {required}")
+
+    _expect("/^admin\\/launch-interest\\/summary$/" in proxy, failures, "Next API proxy must allow GET /api/admin/launch-interest/summary")
+    _expect("OperatorLaunchInterestSummary" in page, failures, "operator analytics page must render launch interest summary")
+
+    for required in (
+        "Founding access interest",
+        "Package demand",
+        "early buyer signals",
+        "Interest only - no payment collected",
+        "No checkout session created",
+        "No outbound email campaign started",
+        "Masked contact and redacted location only",
+        "not an outreach list",
+    ):
+        _expect(required in component, failures, f"launch interest operator component missing marker: {required}")
+
+    for forbidden in (
+        "email blast",
+        "lead resale",
+        "dealer lead",
+        "Pay now",
+        "Checkout now",
+    ):
+        _expect(forbidden.lower() not in component.lower(), failures, f"launch interest operator component contains forbidden copy: {forbidden}")
+
+    for required in (
+        "test_admin_launch_interest_summary_is_operator_only_and_privacy_safe",
+        "blocked_buyer.status_code == 403",
+        "\"third@example.com\" not in str(payload)",
+        "idempotent_update_count",
+    ):
+        _expect(required in tests, failures, f"launch interest operator tests missing marker: {required}")
+
+    return PublicLaunchConversionCheck(
+        name="founding_interest_operator_visibility",
+        passed=not failures,
+        summary="Operator analytics exposes privacy-safe founding interest demand without adding outreach, billing, or checkout behavior.",
+        failures=failures,
+        details={"route": "/api/admin/launch-interest/summary", "privacy": "masked-email-redacted-location"},
     )
 
 

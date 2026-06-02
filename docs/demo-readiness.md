@@ -40,6 +40,10 @@ from moving without explicit buyer approval.
   `LaunchInterest` records and privacy-safe `launch_interest_submitted` product
   events. The form confirms that no payment was collected and no subscription
   was started.
+- Protected operator founding-interest analytics at `/app/admin/analytics`,
+  backed by `GET /api/admin/launch-interest/summary`, showing package demand,
+  state or ZIP-prefix demand, timing, vehicle-context coverage, idempotent
+  update count, and recent masked submissions without full emails or raw ZIPs.
 
 This package does not add or change runtime behavior.
 

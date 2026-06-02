@@ -1256,6 +1256,39 @@ export interface ProductEventSummaryRecord {
   counts_by_day: ProductEventDayCount[];
 }
 
+export interface LaunchInterestRecentSubmissionRecord {
+  id: number;
+  package_id: string;
+  masked_email: string;
+  state: string | null;
+  zip_prefix: string | null;
+  location_label: string;
+  vehicle_context_provided: boolean;
+  vehicle_year: number | null;
+  vehicle_make: string | null;
+  vehicle_model: string | null;
+  timing: string | null;
+  source: string | null;
+  duplicate_update_recorded: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface LaunchInterestSummaryRecord {
+  generated_at: string;
+  total_count: number;
+  by_package: Record<string, number>;
+  by_state: Record<string, number>;
+  by_timing: Record<string, number>;
+  with_vehicle_count: number;
+  idempotent_update_count: number;
+  recent_submissions: LaunchInterestRecentSubmissionRecord[];
+  no_payment_collected: boolean;
+  no_subscription_started: boolean;
+  no_checkout_session_created: boolean;
+  no_outbound_email_campaign_started: boolean;
+}
+
 export interface OperatorUserRecord {
   id: number;
   email: string;

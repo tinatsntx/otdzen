@@ -195,6 +195,14 @@ row. `package_id` is validated against the available packages in
 from the buyer confirmation, so waitlist capture remains durable even if the
 analytics ledger is temporarily unavailable.
 
+The protected operator summary route is `GET /api/admin/launch-interest/summary`.
+It is read-only and returns founding-interest totals, package counts, state or
+ZIP-prefix counts, timing counts, vehicle-context coverage, idempotent update
+count, and recent privacy-safe rows. Recent rows mask email addresses and redact
+ZIPs to prefixes by default. The route and `/app/admin/analytics` panel do not
+start outreach, create buyer accounts, send email campaigns, create checkout
+sessions, collect payment, or change entitlements.
+
 Existing `subscription_tier` values remain compatibility fields for buyer records
 and operational entitlement limits. They are not OIDC claims and they do not move
 approval, consent, policy, quote, request, conversation, closing, or audit state

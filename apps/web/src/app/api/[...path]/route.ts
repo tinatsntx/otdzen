@@ -116,6 +116,7 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^admin\/autopilot-dealer-target-sets\/\d+$/,
   /^admin\/autopilot-dealer-target-sets\/\d+\/target-envelopes$/,
   /^admin\/autopilot-target-envelope-sets\/\d+$/,
+  /^admin\/launch-interest\/summary$/,
   /^admin\/product-events\/summary$/,
   /^admin\/voice\/calls$/,
   /^admin\/voice\/calls\/\d+$/,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -18,6 +19,7 @@ from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPExc
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -169,6 +171,7 @@ from packages.schemas.core import (
     LeaderboardRowOut,
     LaunchInterestCreate,
     LaunchInterestOut,
+    LaunchInterestSummaryOut,
     ResolveMsrpRequest,
     ResolveMsrpResponse,
     ResolveVehicleRequest,
@@ -528,6 +531,11 @@ LAUNCH_INTEREST_CONFIRMATION_MESSAGE = (
     "No subscription was started. We'll email you when this package is ready."
 )
 LAUNCH_INTEREST_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+LAUNCH_INTEREST_OPERATOR_EMAIL_RE = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
+LAUNCH_INTEREST_OPERATOR_PHONE_RE = re.compile(
+    r"(?<!\w)(?:\+?1[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}(?!\w)"
+)
+LAUNCH_INTEREST_OPERATOR_ZIP_RE = re.compile(r"\b\d{5}(?:-\d{4})?\b")
 
 
 def background_workers_enabled() -> bool:
@@ -574,6 +582,28 @@ def valid_launch_interest_email(value: str) -> bool:
     return bool(LAUNCH_INTEREST_EMAIL_RE.match(value))
 
 
+def redact_launch_interest_operator_text(value: str | None, *, max_length: int) -> str | None:
+    normalized = normalize_launch_interest_text(value, max_length=max_length * 2)
+    if not normalized:
+        return None
+    redacted = LAUNCH_INTEREST_OPERATOR_EMAIL_RE.sub("[redacted email]", normalized)
+    redacted = LAUNCH_INTEREST_OPERATOR_PHONE_RE.sub("[redacted phone]", redacted)
+    redacted = LAUNCH_INTEREST_OPERATOR_ZIP_RE.sub("[redacted ZIP]", redacted)
+    redacted = " ".join(redacted.split())
+    return redacted[:max_length] if redacted else None
+
+
+def strip_launch_interest_sensitive_text(value: str | None, *, max_length: int) -> str | None:
+    normalized = normalize_launch_interest_text(value, max_length=max_length * 2)
+    if not normalized:
+        return None
+    stripped = LAUNCH_INTEREST_OPERATOR_EMAIL_RE.sub("", normalized)
+    stripped = LAUNCH_INTEREST_OPERATOR_PHONE_RE.sub("", stripped)
+    stripped = LAUNCH_INTEREST_OPERATOR_ZIP_RE.sub("", stripped)
+    stripped = " ".join(stripped.split())
+    return stripped[:max_length] if stripped else None
+
+
 def launch_interest_location_kind(value: str) -> str:
     normalized = value.strip()
     digits = "".join(char for char in normalized if char.isdigit())
@@ -582,6 +612,171 @@ def launch_interest_location_kind(value: str) -> str:
     if len(normalized) == 2 and normalized.isalpha():
         return "state"
     return "region"
+
+
+def mask_launch_interest_email(value: str | None) -> str:
+    normalized = normalize_buyer_email(value or "")
+    local_part, separator, domain = normalized.partition("@")
+    if not separator or not local_part or not domain:
+        return "redacted"
+    return f"{local_part[0]}***@{domain}"
+
+
+def launch_interest_location_summary(value: str | None) -> dict[str, str | None]:
+    normalized = " ".join((value or "").strip().split())
+    if not normalized:
+        return {"state": None, "zip_prefix": None, "location_label": "Unknown", "bucket": "Unknown"}
+
+    state = normalize_us_state_code(normalized)
+    if state:
+        return {"state": state, "zip_prefix": None, "location_label": state, "bucket": state}
+
+    digits = "".join(char for char in normalized if char.isdigit())
+    if len(digits) >= 3:
+        zip_prefix = f"{digits[:3]}**"
+        return {
+            "state": None,
+            "zip_prefix": zip_prefix,
+            "location_label": f"ZIP {zip_prefix}",
+            "bucket": f"ZIP {zip_prefix}",
+        }
+
+    return {"state": None, "zip_prefix": None, "location_label": "Provided", "bucket": "Provided"}
+
+
+def launch_interest_timing_bucket(value: str | None) -> str:
+    normalized = normalize_launch_interest_text(value, max_length=80)
+    if not normalized:
+        return "Not specified"
+
+    lower = normalized.lower()
+    if any(token in lower for token in ("this month", "asap", "immediate", "right now", "today", "this week", "next week")):
+        return "This month"
+    if re.search(r"\b(?:30|thirty)\s*(?:day|days)?\b", lower) or "1 month" in lower or "one month" in lower:
+        return "30 days"
+    if re.search(r"\b(?:60|sixty)\s*(?:day|days)?\b", lower) or "2 months" in lower or "two months" in lower:
+        return "60 days"
+    if (
+        re.search(r"\b(?:90|ninety)\s*(?:day|days)?\b", lower)
+        or "3 months" in lower
+        or "three months" in lower
+        or "later" in lower
+    ):
+        return "90+ days"
+    if "brows" in lower or "research" in lower or "not sure" in lower:
+        return "Browsing"
+    return "Provided"
+
+
+def parse_launch_interest_vehicle(value: str | None) -> dict[str, Any]:
+    normalized = strip_launch_interest_sensitive_text(value, max_length=160)
+    if not normalized:
+        return {
+            "vehicle_context_provided": False,
+            "vehicle_year": None,
+            "vehicle_make": None,
+            "vehicle_model": None,
+        }
+
+    tokens = [re.sub(r"[^A-Za-z0-9-]", "", token) for token in normalized.split()]
+    tokens = [token for token in tokens if token]
+    vehicle_year: int | None = None
+    if tokens and re.fullmatch(r"(?:19|20)\d{2}", tokens[0]):
+        vehicle_year = int(tokens.pop(0))
+
+    vehicle_make = tokens[0] if tokens else None
+    vehicle_model = " ".join(tokens[1:]) if len(tokens) > 1 else None
+    return {
+        "vehicle_context_provided": True,
+        "vehicle_year": vehicle_year,
+        "vehicle_make": vehicle_make,
+        "vehicle_model": vehicle_model,
+    }
+
+
+def launch_interest_duplicate_update_count(interest: LaunchInterest) -> int:
+    metadata = interest.metadata_json if isinstance(interest.metadata_json, dict) else {}
+    raw_count = metadata.get("duplicate_submission_count")
+    if raw_count is None and metadata.get("last_duplicate_submission_at"):
+        return 1
+    try:
+        return max(int(raw_count or 0), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def launch_interest_has_duplicate_update(interest: LaunchInterest) -> bool:
+    return launch_interest_duplicate_update_count(interest) > 0
+
+
+def launch_interest_duplicate_metadata(interest: LaunchInterest) -> dict[str, Any]:
+    metadata = interest.metadata_json if isinstance(interest.metadata_json, dict) else {}
+    duplicate_count = launch_interest_duplicate_update_count(interest) + 1
+    return {
+        **metadata,
+        "form_version": "founding-access-v1",
+        "duplicate_submission_count": duplicate_count,
+        "last_duplicate_submission_at": utc_now().isoformat(),
+    }
+
+
+def serialize_launch_interest_recent_submission(interest: LaunchInterest) -> dict[str, Any]:
+    location = launch_interest_location_summary(interest.zip_or_state)
+    vehicle = parse_launch_interest_vehicle(interest.vehicle_year_make_model)
+    return {
+        "id": interest.id,
+        "package_id": interest.package_id,
+        "masked_email": mask_launch_interest_email(interest.email),
+        "state": location["state"],
+        "zip_prefix": location["zip_prefix"],
+        "location_label": location["location_label"],
+        **vehicle,
+        "timing": launch_interest_timing_bucket(interest.timing),
+        "source": redact_launch_interest_operator_text(interest.source, max_length=80),
+        "duplicate_update_recorded": launch_interest_has_duplicate_update(interest),
+        "created_at": interest.created_at,
+        "updated_at": interest.updated_at,
+    }
+
+
+async def build_launch_interest_summary(db: AsyncSession, *, recent_limit: int = 10) -> dict[str, Any]:
+    result = await db.execute(select(LaunchInterest))
+    interests = result.scalars().all()
+
+    by_package = Counter(interest.package_id or "unknown" for interest in interests)
+    by_state = Counter(
+        str(launch_interest_location_summary(interest.zip_or_state)["bucket"])
+        for interest in interests
+    )
+    by_timing = Counter(launch_interest_timing_bucket(interest.timing) for interest in interests)
+    with_vehicle_count = sum(
+        1 for interest in interests if parse_launch_interest_vehicle(interest.vehicle_year_make_model)["vehicle_context_provided"]
+    )
+    idempotent_update_count = sum(launch_interest_duplicate_update_count(interest) for interest in interests)
+
+    recent = sorted(
+        interests,
+        key=lambda interest: (
+            interest.updated_at or interest.created_at or datetime.min,
+            interest.id or 0,
+        ),
+        reverse=True,
+    )[:recent_limit]
+
+    return {
+        "generated_at": utc_now(),
+        "total_count": len(interests),
+        "by_package": dict(sorted(by_package.items())),
+        "by_state": dict(sorted(by_state.items())),
+        "by_timing": dict(sorted(by_timing.items())),
+        "with_vehicle_count": with_vehicle_count,
+        "idempotent_update_count": idempotent_update_count,
+        "recent_submissions": [serialize_launch_interest_recent_submission(interest) for interest in recent],
+        "no_payment_collected": True,
+        "no_subscription_started": True,
+        "no_checkout_session_created": True,
+        "no_outbound_email_campaign_started": True,
+    }
 
 
 async def imap_polling_loop() -> None:
@@ -5518,6 +5713,15 @@ async def create_launch_interest(
     interest = result.scalar_one_or_none()
     duplicate = interest is not None
 
+    def apply_duplicate_update(existing_interest: LaunchInterest) -> None:
+        existing_interest.email = normalized_email
+        existing_interest.zip_or_state = zip_or_state
+        existing_interest.vehicle_year_make_model = vehicle_year_make_model
+        existing_interest.timing = timing
+        existing_interest.source = source
+        existing_interest.metadata_json = launch_interest_duplicate_metadata(existing_interest)
+        existing_interest.updated_at = utc_now()
+
     if interest is None:
         interest = LaunchInterest(
             email=normalized_email,
@@ -5531,19 +5735,25 @@ async def create_launch_interest(
         )
         db.add(interest)
     else:
-        interest.email = normalized_email
-        interest.zip_or_state = zip_or_state
-        interest.vehicle_year_make_model = vehicle_year_make_model
-        interest.timing = timing
-        interest.source = source
-        interest.metadata_json = {
-            **(interest.metadata_json if isinstance(interest.metadata_json, dict) else {}),
-            "form_version": "founding-access-v1",
-            "last_duplicate_submission_at": utc_now().isoformat(),
-        }
-        interest.updated_at = utc_now()
+        apply_duplicate_update(interest)
 
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        result = await db.execute(
+            select(LaunchInterest).where(
+                LaunchInterest.normalized_email == normalized_email,
+                LaunchInterest.package_id == package_id,
+            )
+        )
+        interest = result.scalar_one_or_none()
+        if interest is None:
+            logger.exception("Launch interest unique conflict could not be reconciled")
+            raise HTTPException(status_code=409, detail="Launch interest could not be reconciled")
+        duplicate = True
+        apply_duplicate_update(interest)
+        await db.flush()
 
     try:
         await record_product_event(
@@ -12078,6 +12288,17 @@ async def get_admin_product_event_summary(
     require_admin_operator(request)
     summary = await build_product_event_summary(db, since_hours=since_hours, event_name=event_name)
     return ProductEventSummaryOut.model_validate(summary)
+
+
+@app.get("/api/admin/launch-interest/summary", response_model=LaunchInterestSummaryOut)
+async def get_admin_launch_interest_summary(
+    request: Request,
+    recent_limit: int = Query(default=10, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+) -> LaunchInterestSummaryOut:
+    require_operator(request)
+    summary = await build_launch_interest_summary(db, recent_limit=recent_limit)
+    return LaunchInterestSummaryOut.model_validate(summary)
 
 
 async def operator_user_id_for_email(db: AsyncSession, email: str) -> int | None:

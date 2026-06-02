@@ -87,6 +87,63 @@ Requested acceptance:
 - Safety scan found no added Stripe checkout/payment runtime, checkout session, payment intent, webhook, entitlement, provider call, external email send, live outreach, dealer contact, SMS, voice, webform submit, signing, deposit, credit, title, or trade-transfer behavior.
 - Production deploy evidence for this instruction should be reported to ChatGPT Pro after commit, push, CI, Render deploy, and production smoke.
 
+## ChatGPT Pro instruction 8
+
+Goal: implement Launch Interest Operator Dashboard v1.
+
+Requested acceptance:
+
+- Public user behavior should not change.
+- Add protected operator-only visibility for founding package interest.
+- Expose read-only summary data for total interest submissions, interest by
+  package, state or ZIP prefix, timing, vehicle-intent coverage, recent
+  privacy-safe submissions, and duplicate/idempotent update count if available.
+- Recent submissions must avoid full email addresses and raw ZIPs by default.
+- UI copy must reinforce: interest only, no payment collected, no subscription
+  started, no checkout session created, and no outbound email campaign started.
+- Do not add outbound follow-up automation, outreach, billing, checkout,
+  payment collection, entitlement changes, or live-provider behavior.
+
+## Codex implementation notes 8
+
+- Added protected read-only `GET /api/admin/launch-interest/summary`, requiring
+  operator access and returning typed launch-interest demand metrics.
+- Added privacy-safe launch-interest serialization with masked email, redacted
+  ZIP prefix/state labels, parsed vehicle hints, timing buckets, and idempotent
+  update count.
+- Hardened operator-visible free text so timing/source/vehicle fields cannot
+  leak raw emails, phone numbers, or full ZIPs into the summary payload.
+- Hardened public launch-interest idempotency by counting repeated duplicate
+  submissions and retrying through the unique email/package constraint path.
+- Added a founding access interest panel to `/app/admin/analytics` with package
+  demand, location demand, timing, vehicle coverage, recent masked submissions,
+  and explicit no-payment/no-subscription/no-checkout/no-campaign copy.
+- Updated the Next.js API proxy, shared TypeScript types, README, demo
+  readiness, vertical-slice notes, and public conversion evaluator.
+- Added focused tests for operator-only access, buyer/public denial, summary
+  counts, masked email behavior, free-text privacy redaction, duplicate update
+  counts, empty state, and no product-event side effects.
+- Local verification passed:
+  - `.\.venv\Scripts\python.exe -m pytest -q test_launch_interest.py test_product_analytics.py test_public_launch_conversion.py` -> 25 passed
+  - `.\.venv\Scripts\python.exe -m pytest -q test_billing_checkout_boundary.py test_launch_pricing.py` -> 3 passed
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> 481 passed
+  - `pnpm --dir apps/web lint` -> passed
+  - `pnpm --dir apps/web build` -> passed
+  - `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion --compact` -> passed, 8/8 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary --compact` -> passed, 8/8 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness --compact` -> passed, 5/5 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation --compact` -> passed, 7/7 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate --compact` -> passed, 5/5 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios with zero forbidden side-effect deltas
+  - `git diff --check` -> passed with only Git LF-to-CRLF warnings
+- Safety searches found only existing governance/evaluator references for
+  webhook/payment terms and forbidden outreach phrases; no active Stripe,
+  checkout, payment, outbound email campaign, lead resale, dealer lead, or live
+  provider runtime was added.
+
 ## Session started
 
 - Date: 2026-05-28

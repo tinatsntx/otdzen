@@ -2056,6 +2056,39 @@ class ProductEventSummaryOut(BaseModel):
     counts_by_day: List[ProductEventDayCount] = Field(default_factory=list)
 
 
+class LaunchInterestRecentSubmissionOut(BaseModel):
+    id: int
+    package_id: str
+    masked_email: str
+    state: str | None = None
+    zip_prefix: str | None = None
+    location_label: str
+    vehicle_context_provided: bool
+    vehicle_year: int | None = None
+    vehicle_make: str | None = None
+    vehicle_model: str | None = None
+    timing: str | None = None
+    source: str | None = None
+    duplicate_update_recorded: bool = False
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class LaunchInterestSummaryOut(BaseModel):
+    generated_at: datetime
+    total_count: int
+    by_package: Dict[str, int] = Field(default_factory=dict)
+    by_state: Dict[str, int] = Field(default_factory=dict)
+    by_timing: Dict[str, int] = Field(default_factory=dict)
+    with_vehicle_count: int = 0
+    idempotent_update_count: int = 0
+    recent_submissions: List[LaunchInterestRecentSubmissionOut] = Field(default_factory=list)
+    no_payment_collected: bool = True
+    no_subscription_started: bool = True
+    no_checkout_session_created: bool = True
+    no_outbound_email_campaign_started: bool = True
+
+
 class ClosingDriftItemOut(BaseModel):
     id: int | None = None
     closing_audit_id: int | None = None

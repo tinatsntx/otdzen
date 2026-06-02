@@ -90,3 +90,14 @@ def test_public_launch_conversion_covers_founding_interest_capture():
         "route": "/api/launch-interest",
         "event_name": "launch_interest_submitted",
     }
+
+
+def test_public_launch_conversion_covers_founding_interest_operator_visibility():
+    report = evaluate_public_launch_conversion(REPO_ROOT)
+    visibility_check = next(check for check in report.checks if check.name == "founding_interest_operator_visibility")
+
+    assert visibility_check.passed
+    assert visibility_check.details == {
+        "route": "/api/admin/launch-interest/summary",
+        "privacy": "masked-email-redacted-location",
+    }

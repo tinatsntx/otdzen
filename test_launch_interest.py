@@ -1,4 +1,5 @@
 import asyncio
+from datetime import timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -6,6 +7,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 import services.api.main as api_main
+from packages.core.time import utc_now
 from packages.db.database import Base, get_db
 from packages.db.models import LaunchInterest, ProductEvent
 from services.api.main import app
@@ -13,6 +15,24 @@ from services.api.main import app
 
 def _client() -> TestClient:
     return TestClient(app, base_url="https://api.otdzen.app")
+
+
+def _operator_headers(role: str = "operator") -> dict[str, str]:
+    return {
+        "x-otdzen-internal-key": "topsecret",
+        "x-otdzen-operator-email": "operator@otdzen.app",
+        "x-otdzen-operator-name": "Operator",
+        "x-otdzen-operator-role": role,
+    }
+
+
+def _buyer_headers() -> dict[str, str]:
+    return {
+        "x-otdzen-internal-key": "topsecret",
+        "x-otdzen-buyer-id": "1",
+        "x-otdzen-buyer-email": "buyer@example.com",
+        "x-otdzen-buyer-name": "Buyer Example",
+    }
 
 
 async def _engine_session():
@@ -115,12 +135,25 @@ def test_launch_interest_is_idempotent_by_email_and_package(monkeypatch):
                     timing="60 days",
                 ),
             )
+            third = client.post(
+                "/api/launch-interest",
+                json=_payload(
+                    email="buyer@example.com",
+                    zip_or_state="TX",
+                    vehicle_year_make_model="2026 Honda CR-V",
+                    timing="60 days",
+                ),
+            )
 
             assert first.status_code == 200
             assert second.status_code == 200
+            assert third.status_code == 200
             assert first.json()["id"] == second.json()["id"]
+            assert first.json()["id"] == third.json()["id"]
             assert second.json()["status"] == "already_recorded"
+            assert third.json()["status"] == "already_recorded"
             assert second.json()["duplicate"] is True
+            assert third.json()["duplicate"] is True
 
             async with session_factory() as session:
                 interests = (await session.execute(select(LaunchInterest))).scalars().all()
@@ -128,6 +161,8 @@ def test_launch_interest_is_idempotent_by_email_and_package(monkeypatch):
                 assert interests[0].zip_or_state == "TX"
                 assert interests[0].vehicle_year_make_model == "2026 Honda CR-V"
                 assert interests[0].timing == "60 days"
+                assert interests[0].metadata_json["duplicate_submission_count"] == 2
+                assert interests[0].metadata_json["last_duplicate_submission_at"]
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
@@ -222,6 +257,202 @@ def test_launch_interest_product_event_failure_does_not_block_confirmation(monke
                 assert interest.package_id == "autopilot_buy"
                 events = (await session.execute(select(ProductEvent))).scalars().all()
                 assert events == []
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_admin_launch_interest_summary_is_operator_only_and_privacy_safe(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        now = utc_now()
+
+        try:
+            async with session_factory() as session:
+                session.add_all(
+                    [
+                        LaunchInterest(
+                            email="buyer@example.com",
+                            normalized_email="buyer@example.com",
+                            package_id="autopilot_buy",
+                            zip_or_state="75201",
+                            vehicle_year_make_model="2026 Toyota Camry XSE",
+                            timing="This month",
+                            source="homepage",
+                            metadata_json={"form_version": "founding-access-v1"},
+                            created_at=now - timedelta(hours=3),
+                            updated_at=now - timedelta(hours=3),
+                        ),
+                        LaunchInterest(
+                            email="second@example.com",
+                            normalized_email="second@example.com",
+                            package_id="deal_check_pass",
+                            zip_or_state="TX",
+                            vehicle_year_make_model=None,
+                            timing=None,
+                            source="homepage",
+                            metadata_json={"form_version": "founding-access-v1"},
+                            created_at=now - timedelta(hours=2),
+                            updated_at=now - timedelta(hours=2),
+                        ),
+                        LaunchInterest(
+                            email="third@example.com",
+                            normalized_email="third@example.com",
+                            package_id="autopilot_buy",
+                            zip_or_state="ca",
+                            vehicle_year_make_model="Honda CR-V",
+                            timing="60 days",
+                            source="homepage",
+                            metadata_json={
+                                "form_version": "founding-access-v1",
+                                "last_duplicate_submission_at": now.isoformat(),
+                            },
+                            created_at=now - timedelta(hours=1),
+                            updated_at=now,
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+
+            blocked_without_operator = client.get(
+                "/api/admin/launch-interest/summary",
+                headers={"x-otdzen-internal-key": "topsecret"},
+            )
+            blocked_buyer = client.get("/api/admin/launch-interest/summary", headers=_buyer_headers())
+            assert blocked_without_operator.status_code == 403
+            assert blocked_buyer.status_code == 403
+
+            response = client.get("/api/admin/launch-interest/summary", headers=_operator_headers())
+            assert response.status_code == 200
+            payload = response.json()
+
+            assert payload["total_count"] == 3
+            assert payload["by_package"] == {"autopilot_buy": 2, "deal_check_pass": 1}
+            assert payload["by_state"] == {"CA": 1, "TX": 1, "ZIP 752**": 1}
+            assert payload["by_timing"] == {"60 days": 1, "Not specified": 1, "This month": 1}
+            assert payload["with_vehicle_count"] == 2
+            assert payload["idempotent_update_count"] == 1
+            assert payload["no_payment_collected"] is True
+            assert payload["no_subscription_started"] is True
+            assert payload["no_checkout_session_created"] is True
+            assert payload["no_outbound_email_campaign_started"] is True
+
+            recent = payload["recent_submissions"]
+            assert [item["masked_email"] for item in recent] == [
+                "t***@example.com",
+                "s***@example.com",
+                "b***@example.com",
+            ]
+            assert "third@example.com" not in str(payload)
+            assert "buyer@example.com" not in str(payload)
+            assert recent[0]["state"] == "CA"
+            assert recent[0]["zip_prefix"] is None
+            assert recent[0]["vehicle_year"] is None
+            assert recent[0]["vehicle_make"] == "Honda"
+            assert recent[0]["vehicle_model"] == "CR-V"
+            assert recent[0]["duplicate_update_recorded"] is True
+            assert recent[2]["state"] is None
+            assert recent[2]["zip_prefix"] == "752**"
+            assert recent[2]["vehicle_year"] == 2026
+            assert recent[2]["vehicle_make"] == "Toyota"
+            assert recent[2]["vehicle_model"] == "Camry XSE"
+
+            async with session_factory() as session:
+                events = (await session.execute(select(ProductEvent))).scalars().all()
+                assert events == []
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_admin_launch_interest_summary_redacts_operator_free_text(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with session_factory() as session:
+                session.add(
+                    LaunchInterest(
+                        email="privacy@example.com",
+                        normalized_email="privacy@example.com",
+                        package_id="autopilot_buy",
+                        zip_or_state="75201",
+                        vehicle_year_make_model=(
+                            "2026 Toyota Camry privacy@example.com 214-555-0199 75201"
+                        ),
+                        timing="Call privacy@example.com at 214-555-0199 in 75201",
+                        source="homepage privacy@example.com 214-555-0199 75201",
+                        metadata_json={"form_version": "founding-access-v1"},
+                    )
+                )
+                await session.commit()
+
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            app.dependency_overrides[get_db] = override_db
+            response = _client().get("/api/admin/launch-interest/summary", headers=_operator_headers())
+
+            assert response.status_code == 200
+            payload = response.json()
+            payload_text = str(payload)
+            assert "privacy@example.com" not in payload_text
+            assert "214-555-0199" not in payload_text
+            assert "75201" not in payload_text
+            assert payload["by_timing"] == {"Provided": 1}
+            assert payload["by_state"] == {"ZIP 752**": 1}
+            assert payload["with_vehicle_count"] == 1
+            recent = payload["recent_submissions"][0]
+            assert recent["masked_email"] == "p***@example.com"
+            assert recent["timing"] == "Provided"
+            assert recent["source"] == "homepage [redacted email] [redacted phone] [redacted ZIP]"
+            assert recent["vehicle_year"] == 2026
+            assert recent["vehicle_make"] == "Toyota"
+            assert recent["vehicle_model"] == "Camry"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_admin_launch_interest_summary_returns_empty_shape(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            app.dependency_overrides[get_db] = override_db
+            response = _client().get("/api/admin/launch-interest/summary", headers=_operator_headers("admin"))
+
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["total_count"] == 0
+            assert payload["by_package"] == {}
+            assert payload["by_state"] == {}
+            assert payload["by_timing"] == {}
+            assert payload["with_vehicle_count"] == 0
+            assert payload["idempotent_update_count"] == 0
+            assert payload["recent_submissions"] == []
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { BarChart3 } from "lucide-react";
+import OperatorLaunchInterestSummary from "@/components/OperatorLaunchInterestSummary";
 import OperatorProductAnalytics from "@/components/OperatorProductAnalytics";
 import { OPERATOR_ACCESS_PATH, OPERATOR_SESSION_COOKIE, getOperatorSession } from "@/lib/operator-auth";
 import { fetchApiJson } from "@/lib/server-api";
-import type { ProductEventSummaryRecord } from "@/lib/types";
+import type { LaunchInterestSummaryRecord, ProductEventSummaryRecord } from "@/lib/types";
 import { SectionHeader, Surface } from "@otdzen/ui";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,15 @@ async function getInitialSummary() {
   }
 }
 
+async function getInitialLaunchInterestSummary() {
+  try {
+    return await fetchApiJson<LaunchInterestSummaryRecord>("/api/admin/launch-interest/summary");
+  } catch (error) {
+    console.error("Failed to fetch launch interest summary:", error);
+    return null;
+  }
+}
+
 export default async function OperatorAnalyticsPage() {
   const cookieStore = await cookies();
   const operatorSession = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
@@ -30,7 +40,10 @@ export default async function OperatorAnalyticsPage() {
     redirect(`${OPERATOR_ACCESS_PATH}?next=/app/admin/analytics`);
   }
 
-  const initialSummary = await getInitialSummary();
+  const [initialSummary, initialLaunchInterestSummary] = await Promise.all([
+    getInitialSummary(),
+    getInitialLaunchInterestSummary(),
+  ]);
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000">
@@ -43,9 +56,11 @@ export default async function OperatorAnalyticsPage() {
               Product analytics dashboard
             </span>
           }
-          description="Monitor public quote audit activation, buyer workspace conversion, quote verification, Closing Shield review, and approval-gate decisions without exposing raw buyer evidence."
+          description="Monitor public quote audit activation, founding package interest, buyer workspace conversion, quote verification, Closing Shield review, and approval-gate decisions without exposing raw buyer evidence."
         />
       </Surface>
+
+      <OperatorLaunchInterestSummary initialSummary={initialLaunchInterestSummary} />
 
       <OperatorProductAnalytics
         initialSummary={initialSummary}

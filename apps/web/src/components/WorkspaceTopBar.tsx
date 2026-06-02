@@ -102,7 +102,7 @@ function resolveTopBarCopy(pathname: string, mode: "buyer" | "operator") {
   if (pathname.startsWith("/app/admin/analytics")) {
     return {
       title: "Analytics",
-      subtitle: "Monitor product funnel and workflow health without exposing buyer evidence.",
+      subtitle: "Monitor founding access interest, product funnel, and workflow health without exposing buyer evidence.",
     };
   }
 
