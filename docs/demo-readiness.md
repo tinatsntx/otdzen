@@ -185,7 +185,8 @@ with route/model/source-file proof in the channel runtime smoke.
   Autopilot readiness entry, current pricing copy, and channel-runtime boundary
   language.
 - Phase 3: billing / checkout design gate only, with no payment collection.
-  Covered by `services.evaluation.billing_checkout_boundary`.
+  Covered by `services.evaluation.billing_checkout_boundary`. It records the
+  Stripe future-path contract without checkout sessions, payment collection, webhooks, or entitlement enforcement.
 - Phase 4: live email provider design gate only, with no provider enablement.
   Covered by `services.evaluation.live_email_provider_design_gate`.
 - Phase 5: live provider implementation only after explicit approval.

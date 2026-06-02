@@ -4337,3 +4337,65 @@ Safety confirmations:
   `services.evaluation.channel_runtime_preservation`.
 - Stripe remains the planned billing provider only; no checkout or payment
   collection runtime was added.
+
+## Codex continuation notes 69
+
+Codex completed the ChatGPT Pro recommended step: Stripe Billing Design Gate v2.
+The ChatGPT Pro window was used through Computer Use to submit the verified
+Public Launch Conversion Path report, and Pro returned the next bounded step:
+Stripe billing design gate only, documenting and testing the future payment path
+without checkout sessions, payments, or entitlement enforcement.
+
+Changes implemented:
+
+- Added a non-executing `future_checkout_contract` to
+  `packages/core/launch_pricing.json` naming Stripe, API version
+  `2026-02-25.clover`, future Checkout Sessions, one-time `payment` mode, paid
+  package ids, current-phase blocked surfaces, and the no-checkout/no-payment/
+  no-entitlement approval invariant.
+- Extended `apps/web/src/lib/launch-pricing.ts` typing so the canonical pricing
+  bridge exposes the future checkout contract without adding runtime code.
+- Expanded `services.evaluation.billing_checkout_boundary` from 6 to 8 checks:
+  it now verifies the future Stripe checkout contract and public legal-page
+  billing language in addition to dependencies, env/routes, runtime signatures,
+  money approval gates, docs, and public pricing consumers.
+- Updated public legal copy to state that no in-product checkout or payment
+  collection is currently implemented, and to qualify checkout/payment language
+  as future explicitly approved scope.
+- Updated billing boundary, demo readiness, channel preservation, vertical-slice
+  notes, README, and pricing tests to lock the design-gate boundary.
+- Normalized billing documentation phrase checks so Markdown wrapping does not
+  create false negatives while the semantic phrases remain strict.
+
+Verification:
+
+- `.\.venv\Scripts\python.exe -m pytest -q test_billing_checkout_boundary.py
+  test_launch_pricing.py`: 3 passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary
+  --compact`: passed, 8/8 checks.
+- `pnpm audit:billing-boundary -- --compact`: passed, 8/8 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion
+  --compact`: passed, 6/6 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness --compact`:
+  passed, 5/5 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation
+  --compact`: passed, 7/7 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate
+  --compact`: passed, 5/5 checks.
+- `.\.venv\Scripts\python.exe -m pytest -q`: 470 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No Stripe dependency, Stripe env var, checkout route, webhook route, checkout
+  session creation, payment intent creation, card collection, payment
+  collection, entitlement enforcement, billing-provider call, or payment
+  authorization runtime was added.
+- No live provider, production email send, dealer outreach execution, webform
+  submit, SMS send, voice call, live chat start, contact-discovery run,
+  outbound Autopilot provider call, OIDC rework, used-car workflow, dealer CRM,
+  loan marketplace, or human-negotiator fallback was added.
+- Existing channel runtime preservation remains guarded by
+  `services.evaluation.channel_runtime_preservation`.

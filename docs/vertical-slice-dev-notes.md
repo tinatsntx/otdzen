@@ -174,8 +174,10 @@ Current public packages are Free Quote Audit (`$0`), Deal Check Pass (`$19`
 one-time), Closing Shield Only (`$29` one-time), and Autopilot Buy (`$99`
 founding price, one-time per vehicle). The later Complex Deal Add-On (`$49`) is
 documented as optional future scope only. Stripe is the planned billing provider
-for a later checkout milestone, but pricing v0 does not add Stripe runtime,
-checkout, or payment collection.
+for a later checkout milestone. The intended future surface is Stripe Checkout
+Sessions on API version `2026-02-25.clover` for on-session, one-time package
+payments, but pricing v0 does not add Stripe runtime, checkout, or payment
+collection. It also does not add checkout-driven entitlement enforcement.
 
 Existing `subscription_tier` values remain compatibility fields for buyer records
 and operational entitlement limits. They are not OIDC claims and they do not move

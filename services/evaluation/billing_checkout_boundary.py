@@ -24,6 +24,24 @@ EXPECTED_PRICING_PACKAGES: dict[str, int] = {
 EXPECTED_ADD_ONS: dict[str, int] = {
     "complex_deal_add_on": 4900,
 }
+EXPECTED_STRIPE_API_VERSION = "2026-02-25.clover"
+EXPECTED_FUTURE_CHECKOUT_PACKAGE_IDS = (
+    "deal_check_pass",
+    "closing_shield_only",
+    "autopilot_buy",
+    "complex_deal_add_on",
+)
+EXPECTED_CURRENT_PHASE_CHECKOUT_BLOCKS = (
+    "stripe dependency installation",
+    "Stripe environment variables",
+    "checkout route creation",
+    "webhook route creation",
+    "checkout session creation",
+    "payment intent creation",
+    "card collection",
+    "payment collection",
+    "entitlement enforcement",
+)
 
 PACKAGE_MANIFESTS = (
     "package.json",
@@ -126,7 +144,9 @@ def evaluate_billing_checkout_boundary(repo_root: Path | None = None) -> Billing
     root = repo_root or REPO_ROOT
     checks = [
         _run_check("launch_pricing_catalog", _check_launch_pricing_catalog, root),
+        _run_check("future_stripe_checkout_contract", _check_future_stripe_checkout_contract, root),
         _run_check("public_pricing_consumers", _check_public_pricing_consumers, root),
+        _run_check("public_legal_billing_boundary", _check_public_legal_billing_boundary, root),
         _run_check("current_phase_provider_dependencies", _check_current_phase_provider_dependencies, root),
         _run_check("current_phase_runtime_surface", _check_current_phase_runtime_surface, root),
         _run_check("sensitive_money_approval_boundary", _check_sensitive_money_approval_boundary, root),
@@ -136,6 +156,94 @@ def evaluate_billing_checkout_boundary(repo_root: Path | None = None) -> Billing
         passed=all(check.passed for check in checks),
         check_count=len(checks),
         checks=checks,
+    )
+
+
+def _check_public_legal_billing_boundary(repo_root: Path) -> BillingBoundaryCheck:
+    failures: list[str] = []
+    legal_source = _read_text(repo_root / "apps" / "web" / "src" / "lib" / "legal-pages.ts", failures)
+    normalized_legal = _normalize_text(legal_source)
+
+    for required in (
+        "No in-product checkout or payment collection is currently implemented.",
+        "Stripe is the planned billing provider for a later explicitly approved checkout milestone.",
+        "future billing details you provide only through an explicitly launched checkout or account management interface",
+        "If a paid checkout milestone is explicitly approved and launched",
+        "If you later purchase paid features through an approved checkout",
+    ):
+        _expect(required in normalized_legal, failures, f"legal pages missing current-phase billing boundary phrase: {required}")
+
+    active_checkout_phrases = (
+        "billing details you provide through checkout or account management interfaces",
+        "Pricing, billing cadence, and any service-specific terms will be disclosed at checkout, on the order page, or in the product interface at the time of purchase.",
+        "By purchasing paid features, you authorize OTDZEN and its payment processors to charge",
+    )
+    for phrase in active_checkout_phrases:
+        _expect(phrase not in normalized_legal, failures, f"legal pages contain active checkout/payment wording: {phrase}")
+
+    return BillingBoundaryCheck(
+        name="public_legal_billing_boundary",
+        passed=not failures,
+        summary="Public legal copy now qualifies checkout/payment terms as future-approved while stating no current in-product checkout collection.",
+        failures=failures,
+        details={"legal_sources": ["apps/web/src/lib/legal-pages.ts"]},
+    )
+
+
+def _check_future_stripe_checkout_contract(repo_root: Path) -> BillingBoundaryCheck:
+    failures: list[str] = []
+    pricing = _read_json(repo_root / "packages" / "core" / "launch_pricing.json", failures)
+    contract = (pricing or {}).get("future_checkout_contract")
+    if not isinstance(contract, dict):
+        contract = {}
+        failures.append("launch pricing must define future_checkout_contract")
+
+    _expect(contract.get("phase") == "design_gate_only", failures, "future checkout contract must stay design_gate_only")
+    _expect(contract.get("provider") == EXPECTED_PLANNED_BILLING_PROVIDER, failures, "future checkout provider must be Stripe")
+    _expect(
+        contract.get("stripe_api_version") == EXPECTED_STRIPE_API_VERSION,
+        failures,
+        f"future Stripe API version must be {EXPECTED_STRIPE_API_VERSION}",
+    )
+    _expect(
+        contract.get("recommended_surface") == "checkout_sessions",
+        failures,
+        "future checkout surface must be Stripe Checkout Sessions",
+    )
+    _expect(contract.get("mode") == "payment", failures, "future checkout mode must stay one-time payment")
+    _expect(
+        tuple(contract.get("supported_package_ids") or ()) == EXPECTED_FUTURE_CHECKOUT_PACKAGE_IDS,
+        failures,
+        "future checkout contract must enumerate the paid launch packages and later add-on",
+    )
+
+    current_phase_blocks = set(contract.get("blocked_current_phase") or [])
+    for blocked in EXPECTED_CURRENT_PHASE_CHECKOUT_BLOCKS:
+        _expect(blocked in current_phase_blocks, failures, f"future checkout contract missing current-phase block: {blocked}")
+
+    approval_invariant = str(contract.get("approval_invariant") or "")
+    for required in (
+        "No checkout session is created",
+        "no payment is collected",
+        "no entitlement changes",
+        "explicitly approved",
+    ):
+        _expect(required in approval_invariant, failures, f"future checkout approval invariant missing: {required}")
+
+    return BillingBoundaryCheck(
+        name="future_stripe_checkout_contract",
+        passed=not failures,
+        summary="Stripe is documented as a future Checkout Sessions path while checkout, payment, and entitlement runtime stay blocked.",
+        failures=failures,
+        details={
+            "phase": contract.get("phase"),
+            "provider": contract.get("provider"),
+            "stripe_api_version": contract.get("stripe_api_version"),
+            "recommended_surface": contract.get("recommended_surface"),
+            "mode": contract.get("mode"),
+            "supported_package_ids": contract.get("supported_package_ids"),
+            "blocked_current_phase": sorted(current_phase_blocks),
+        },
     )
 
 
@@ -233,6 +341,17 @@ def _check_public_pricing_consumers(repo_root: Path) -> BillingBoundaryCheck:
     failures: list[str] = []
     bridge = _read_text(repo_root / "apps" / "web" / "src" / "lib" / "launch-pricing.ts", failures)
     _expect("planned_billing_provider: \"stripe\"" in bridge, failures, "launch-pricing type must record Stripe as planned provider")
+    _expect(
+        "future_checkout_contract: LaunchPricingCheckoutContract" in bridge,
+        failures,
+        "launch-pricing type must expose the future checkout contract",
+    )
+    _expect("phase: \"design_gate_only\"" in bridge, failures, "future checkout contract type must stay design-gate-only")
+    _expect(
+        "recommended_surface: \"checkout_sessions\"" in bridge,
+        failures,
+        "future checkout contract type must name Checkout Sessions without runtime code",
+    )
     _expect("packages/core/launch_pricing.json" in bridge, failures, "launch-pricing bridge must import canonical JSON")
     _expect("availability === \"available\"" in bridge, failures, "public launch packages must filter by availability")
     _expect("publicLaunchPricingPackages" in bridge, failures, "launch-pricing bridge must expose publicLaunchPricingPackages")
@@ -405,51 +524,70 @@ def _check_sensitive_money_approval_boundary(repo_root: Path) -> BillingBoundary
 def _check_boundary_documentation(repo_root: Path) -> BillingBoundaryCheck:
     failures: list[str] = []
     boundary_doc = _read_text(repo_root / "docs" / "billing-checkout-boundary.md", failures)
+    normalized_boundary_doc = _normalize_text(boundary_doc)
     for required in (
-        "# Billing / Checkout Boundary Gate v1",
+        "# Billing / Checkout Boundary Gate v2",
         "Planned billing provider: Stripe.",
+        "Stripe API version to use when implementation is approved:",
+        "2026-02-25.clover",
+        "Recommended future surface: Checkout Sessions",
+        "Future mode: `payment`, not recurring subscription billing.",
         "No checkout or payment",
         "collection is implemented by this gate.",
+        "No checkout session is created, no payment is collected, and no entitlement",
         "packages/core/launch_pricing.json",
         "services.evaluation.billing_checkout_boundary",
         "No active Stripe checkout runtime",
+        "No entitlement enforcement is implemented from checkout state.",
         "No non-Stripe payment provider",
         "Money movement still requires explicit buyer approval",
     ):
-        _expect(required in boundary_doc, failures, f"billing boundary doc missing: {required}")
+        _expect(required in normalized_boundary_doc, failures, f"billing boundary doc missing: {required}")
 
     readme = _read_text(repo_root / "README.md", failures)
+    normalized_readme = _normalize_text(readme)
     for required in (
         "docs/billing-checkout-boundary.md",
         "python -m services.evaluation.billing_checkout_boundary",
         "pnpm audit:billing-boundary",
         "Stripe is",
         "the intended provider for the later checkout milestone",
+        "future Checkout Sessions path",
+        "without checkout sessions, payment collection, webhooks, or entitlement enforcement",
     ):
-        _expect(required in readme, failures, f"README missing billing boundary reference: {required}")
+        _expect(required in normalized_readme, failures, f"README missing billing boundary reference: {required}")
 
     demo = _read_text(repo_root / "docs" / "demo-readiness.md", failures)
+    normalized_demo = _normalize_text(demo)
     for required in (
         "No new billing checkout or payment collection is added.",
         "Phase 3: billing / checkout design gate only, with no payment collection.",
+        "Stripe future-path contract without checkout sessions, payment collection, webhooks, or entitlement enforcement.",
     ):
-        _expect(required in demo, failures, f"demo readiness doc missing billing boundary phrase: {required}")
+        _expect(required in normalized_demo, failures, f"demo readiness doc missing billing boundary phrase: {required}")
 
     channel_map = _read_text(repo_root / "docs" / "channel-runtime-preservation-map.md", failures)
+    normalized_channel_map = _normalize_text(channel_map)
     for required in (
         "Stripe is the planned billing provider",
-        "no Stripe checkout/payment runtime in this milestone",
+        "no Stripe checkout/payment runtime",
+        "no checkout-driven entitlement enforcement",
         "python -m services.evaluation.billing_checkout_boundary",
     ):
-        _expect(required in channel_map, failures, f"channel runtime map missing billing boundary phrase: {required}")
+        _expect(required in normalized_channel_map, failures, f"channel runtime map missing billing boundary phrase: {required}")
 
     vertical_notes = _read_text(repo_root / "docs" / "vertical-slice-dev-notes.md", failures)
+    normalized_vertical_notes = _normalize_text(vertical_notes)
     for required in (
         "Stripe is the planned billing provider",
+        "Stripe Checkout",
+        "Sessions on API version `2026-02-25.clover`",
+        "2026-02-25.clover",
         "pricing v0 does not add Stripe runtime",
-        "checkout, or payment collection",
+        "checkout, or payment",
+        "checkout-driven entitlement enforcement",
     ):
-        _expect(required in vertical_notes, failures, f"vertical-slice notes missing billing boundary phrase: {required}")
+        _expect(required in normalized_vertical_notes, failures, f"vertical-slice notes missing billing boundary phrase: {required}")
 
     return BillingBoundaryCheck(
         name="boundary_documentation",
@@ -555,6 +693,10 @@ def _read_text(path: Path, failures: list[str]) -> str:
     except FileNotFoundError:
         failures.append(f"missing file: {path}")
         return ""
+
+
+def _normalize_text(source: str) -> str:
+    return re.sub(r"\s+", " ", source)
 
 
 def _expect(condition: bool, failures: list[str], message: str) -> None:

@@ -2,6 +2,7 @@ from pathlib import Path
 
 from services.evaluation.billing_checkout_boundary import (
     EXPECTED_PLANNED_BILLING_PROVIDER,
+    EXPECTED_STRIPE_API_VERSION,
     EXPECTED_PRICING_PACKAGES,
     evaluate_billing_checkout_boundary,
 )
@@ -30,6 +31,15 @@ def test_billing_checkout_boundary_records_stripe_plan_without_active_checkout()
         package_id: details["price_cents"]
         for package_id, details in pricing_check.details["packages"].items()
     } == EXPECTED_PRICING_PACKAGES
+
+    future_contract_check = checks["future_stripe_checkout_contract"]
+    assert future_contract_check.details["phase"] == "design_gate_only"
+    assert future_contract_check.details["provider"] == EXPECTED_PLANNED_BILLING_PROVIDER
+    assert future_contract_check.details["stripe_api_version"] == EXPECTED_STRIPE_API_VERSION
+    assert future_contract_check.details["recommended_surface"] == "checkout_sessions"
+    assert future_contract_check.details["mode"] == "payment"
+    assert "checkout session creation" in future_contract_check.details["blocked_current_phase"]
+    assert "entitlement enforcement" in future_contract_check.details["blocked_current_phase"]
 
     dependency_check = checks["current_phase_provider_dependencies"]
     assert not dependency_check.failures

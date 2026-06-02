@@ -14,10 +14,22 @@ export type LaunchPricingPackage = {
   is_primary: boolean;
 };
 
+export type LaunchPricingCheckoutContract = {
+  phase: "design_gate_only";
+  provider: "stripe";
+  stripe_api_version: string;
+  recommended_surface: "checkout_sessions";
+  mode: "payment";
+  supported_package_ids: string[];
+  blocked_current_phase: string[];
+  approval_invariant: string;
+};
+
 export type LaunchPricingConfig = {
   version: string;
   model: "one_time_per_vehicle";
   planned_billing_provider: "stripe";
+  future_checkout_contract: LaunchPricingCheckoutContract;
   headline: string;
   subheadline: string;
   assurances: string[];

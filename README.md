@@ -621,6 +621,10 @@ add Stripe runtime, checkout, or payment collection. Existing
 `subscription_tier` values remain operational entitlement buckets for buyer
 records; do not infer public package copy from those legacy fields.
 
+The canonical pricing file also records a non-executing future Checkout Sessions
+path for Stripe API version `2026-02-25.clover`. That contract exists only to
+keep the later implementation bounded: this phase ships without checkout sessions, payment collection, webhooks, or entitlement enforcement.
+
 The billing/checkout boundary gate is read-only and can be run locally with:
 
 ```powershell
@@ -629,10 +633,11 @@ pnpm audit:billing-boundary
 ```
 
 It verifies that the launch pricing catalog stays one-time/package-driven, Stripe
-remains the only planned billing provider, public pricing consumers use the
-canonical JSON bridge, no active checkout/payment provider dependency or runtime
-surface exists yet, payment-provider env/routes remain absent, and money movement
-still requires explicit buyer approval.
+remains the only planned billing provider, the future Checkout Sessions path is
+documented but inert, public pricing consumers use the canonical JSON bridge, no
+active checkout/payment provider dependency or runtime surface exists yet,
+payment-provider env/routes remain absent, checkout-driven entitlement
+enforcement is absent, and money movement still requires explicit buyer approval.
 
 ## Public launch conversion
 

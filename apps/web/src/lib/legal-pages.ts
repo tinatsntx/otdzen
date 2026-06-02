@@ -52,8 +52,10 @@ This may include:
 - vehicle preferences, target out-the-door price, financing mode, trade-in details you choose to provide, deal-breakers, and other request information;
 - communications you send to us or through the service;
 - support inquiries, survey responses, or feedback;
-- billing details you provide through checkout or account management interfaces; and
+- future billing details you provide only through an explicitly launched checkout or account management interface; and
 - any other information you choose to submit.
+
+No in-product checkout or payment collection is currently implemented. Stripe is the planned billing provider for a later explicitly approved checkout milestone.
 
 B. Uploaded documents and files
 
@@ -108,7 +110,7 @@ We use information for the following purposes:
 - to manage, log, route, and document communications related to active vehicle quote requests;
 - to enforce buyer approval gates around deposits, financing applications, identity release, title actions, contract steps, and signatures;
 - to provide support, respond to questions, and communicate with you;
-- to process billing, one-time purchases, cancellations, and refunds;
+- if a checkout milestone is explicitly launched, to process billing, one-time purchases, cancellations, and refunds;
 - to monitor security, detect abuse, prevent fraud, and enforce our Terms and Conditions;
 - to perform analytics, debugging, quality assurance, and product improvement;
 - to create audit trails, maintain business records, and support compliance obligations; and
@@ -327,9 +329,11 @@ If you authorize OTDZEN to assist with an active request, OTDZEN may facilitate 
 
 6. Fees, Billing, Cancellations, and Refunds
 
-Certain OTDZEN features may require payment, one-time workflow fees, per-vehicle fees, or other charges. Current founding launch packages are intended to be one-time offers for a specific vehicle workflow, and no subscription is required unless a separate offer clearly says otherwise. Pricing, billing cadence, and any service-specific terms will be disclosed at checkout, on the order page, or in the product interface at the time of purchase.
+No in-product checkout or payment collection is currently implemented. Stripe is the planned billing provider for a later explicitly approved checkout milestone.
 
-By purchasing paid features, you authorize OTDZEN and its payment processors to charge the amounts you agree to pay, plus applicable taxes and fees.
+Certain OTDZEN features may later require payment, one-time workflow fees, per-vehicle fees, or other charges. Current founding launch packages are intended to be one-time offers for a specific vehicle workflow, and no subscription is required unless a separate offer clearly says otherwise. If a paid checkout milestone is explicitly approved and launched, pricing, billing cadence, and any service-specific terms will be disclosed on the order page, checkout page, or product interface before purchase.
+
+If you later purchase paid features through an approved checkout, you authorize OTDZEN and its payment processors to charge the amounts you agree to pay, plus applicable taxes and fees.
 
 Unless otherwise required by law or expressly stated on the order page:
 - per-vehicle or one-time workflow fees are refundable before OTDZEN materially begins work on the specific paid request;

@@ -13,6 +13,17 @@ def test_launch_pricing_defines_founding_one_time_packages():
     assert payload["subheadline"] == "One car, one clear price."
     assert "No dealer kickbacks." in payload["assurances"]
     assert "subscription_tier" in payload["compatibility_note"]
+    assert payload["planned_billing_provider"] == "stripe"
+
+    checkout_contract = payload["future_checkout_contract"]
+    assert checkout_contract["phase"] == "design_gate_only"
+    assert checkout_contract["provider"] == "stripe"
+    assert checkout_contract["stripe_api_version"] == "2026-02-25.clover"
+    assert checkout_contract["recommended_surface"] == "checkout_sessions"
+    assert checkout_contract["mode"] == "payment"
+    assert "payment collection" in checkout_contract["blocked_current_phase"]
+    assert "entitlement enforcement" in checkout_contract["blocked_current_phase"]
+    assert "no entitlement changes" in checkout_contract["approval_invariant"]
 
     packages = {pricing_package["id"]: pricing_package for pricing_package in payload["packages"]}
 
@@ -30,3 +41,10 @@ def test_launch_pricing_defines_founding_one_time_packages():
     add_ons = {add_on["id"]: add_on for add_on in payload["optional_add_ons"]}
     assert add_ons["complex_deal_add_on"]["price_cents"] == 4900
     assert add_ons["complex_deal_add_on"]["availability"] == "later"
+
+    assert checkout_contract["supported_package_ids"] == [
+        "deal_check_pass",
+        "closing_shield_only",
+        "autopilot_buy",
+        "complex_deal_add_on",
+    ]
