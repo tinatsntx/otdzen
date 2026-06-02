@@ -792,6 +792,10 @@ def format_launch_interest_vehicle_label(vehicle: dict[str, Any]) -> str:
     return " ".join(str(part) for part in parts if part) or "Vehicle context provided"
 
 
+def lower_first_character(value: str) -> str:
+    return value[:1].lower() + value[1:] if value else value
+
+
 def build_launch_interest_prep_pack(
     interest: LaunchInterest,
     readiness: dict[str, Any] | None = None,
@@ -861,6 +865,115 @@ def build_launch_interest_prep_pack(
     }
 
 
+def build_launch_interest_invite_template(
+    interest: LaunchInterest,
+    readiness: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    readiness = readiness or evaluate_launch_interest_readiness(interest)
+    location = launch_interest_location_summary(interest.zip_or_state)
+    vehicle = parse_launch_interest_vehicle(interest.vehicle_year_make_model)
+    timing_bucket = launch_interest_timing_bucket(interest.timing)
+    status = launch_interest_status(interest.status)
+    package_label = format_launch_interest_package_label(interest.package_id)
+    score = int(readiness["launch_readiness_score"])
+    ready = bool(readiness["launch_ready"])
+
+    state_signal = location["state"] or "State missing"
+    location_signal = str(location["location_label"] or "Unknown")
+    vehicle_signal = (
+        f"Vehicle supplied: {format_launch_interest_vehicle_label(vehicle)}"
+        if vehicle["vehicle_context_provided"]
+        else "Vehicle missing"
+    )
+    timing_signal = f"Timing supplied: {timing_bucket}" if timing_bucket != "Not specified" else "Timing missing"
+    status_label = format_launch_interest_status_label(status)
+    state_summary = f"state {state_signal}" if location["state"] else "state missing"
+
+    template_inputs = [
+        f"Package: {package_label}",
+        f"State: {state_signal}",
+        f"Location: {location_signal}",
+        timing_signal,
+        vehicle_signal,
+        f"Review status: {status_label}",
+        f"Launch readiness score: {score}/100",
+    ]
+    package_summary = (
+        f"{package_label}; {state_summary}; location {location_signal}; "
+        f"{lower_first_character(timing_signal)}; {lower_first_character(vehicle_signal)}; "
+        f"review status {status_label}; launch readiness score {score}/100."
+    )
+
+    if status == "invited":
+        invite_subject = "OTDZEN founding access: already invited"
+        invite_preview = (
+            "This record is already marked invited. Keep this invite template as read-only reference only. "
+            "No payment has been collected, no subscription has started, and no dealer outreach has started."
+        )
+        what_happens_next = "Already invited; do not resend or execute an invite from OTDZEN automation."
+    elif status == "waitlisted":
+        invite_subject = "OTDZEN founding access: waitlist review"
+        invite_preview = (
+            "This record is waitlisted. Keep the buyer in control and revisit the launch-access decision "
+            "after manual operator review."
+        )
+        what_happens_next = "Keep waitlisted until an operator changes status after manual review."
+    elif status == "archived":
+        invite_subject = "OTDZEN founding access: archived"
+        invite_preview = (
+            "This record is archived. Do not use invite content for launch access follow-up from this queue row."
+        )
+        what_happens_next = "Archived; no launch access follow-up."
+    elif ready:
+        invite_subject = f"OTDZEN founding access: {package_label} next step"
+        invite_preview = (
+            f"Hi, this is OTDZEN. Your {package_label} interest is ready for a manual launch-access review. "
+            f"We have {lower_first_character(vehicle_signal)}, {lower_first_character(timing_signal)}, and state {state_signal}. "
+            "No payment has been collected, no subscription has started, and no dealer outreach has started."
+        )
+        what_happens_next = (
+            "Operator may manually decide whether to grant launch access. The buyer stays in control of any "
+            "future workspace, checkout, or Autopilot step."
+        )
+    else:
+        invite_subject = "OTDZEN founding access: manual review needed"
+        invite_preview = (
+            "This record is not ready for an invite preview. Review the readiness reasons before using invite "
+            "content. No payment has been collected, no subscription has started, and no dealer outreach has started."
+        )
+        what_happens_next = "Complete the missing readiness context before any manual launch-access decision."
+
+    return {
+        "invite_subject": invite_subject,
+        "invite_preview": invite_preview,
+        "package_summary": package_summary,
+        "what_happens_next": what_happens_next,
+        "safety_boundary": (
+            "Design-gated preview only. No send capability exists, no email provider integration exists, "
+            "no email draft exists, no email generation job exists, no notification record exists, no queue execution occurs, "
+            "no Stripe runtime is used, no checkout starts, no payment is collected, no subscription starts, and no dealer outreach starts."
+        ),
+        "template_inputs": template_inputs,
+        "read_only": True,
+        "preview_only": True,
+        "non_editing": True,
+        "non_sending": True,
+        "non_executing": True,
+        "no_send_capability_exists": True,
+        "no_email_draft_created": True,
+        "no_email_provider_integration": True,
+        "no_email_generation_job_created": True,
+        "no_notification_record_created": True,
+        "no_queue_execution": True,
+        "no_invite_sent": True,
+        "no_checkout_started": True,
+        "no_payment_collected": True,
+        "no_subscription_started": True,
+        "no_dealer_outreach_started": True,
+        "no_stripe_runtime_used": True,
+    }
+
+
 def launch_interest_duplicate_update_count(interest: LaunchInterest) -> int:
     metadata = interest.metadata_json if isinstance(interest.metadata_json, dict) else {}
     raw_count = metadata.get("duplicate_submission_count")
@@ -913,6 +1026,7 @@ def serialize_launch_interest_queue_item(interest: LaunchInterest) -> dict[str, 
         **serialize_launch_interest_recent_submission(interest),
         **readiness,
         "launch_prep_pack": build_launch_interest_prep_pack(interest, readiness),
+        "launch_invite_template": build_launch_interest_invite_template(interest, readiness),
         "internal_note": interest.internal_note,
         "reviewed_at": interest.reviewed_at,
     }

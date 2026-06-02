@@ -327,6 +327,74 @@ Requested acceptance:
   email draft generation, invite sending, queue execution, outbound campaign,
   or dealer outreach behavior was added.
 
+## ChatGPT Pro current-loop instruction 12
+
+Goal: implement Founding Access Invite Templates v1 (Design-Gated, No-Send).
+
+Requested acceptance:
+
+- Public user behavior should not change.
+- Operator queue rows should expose read-only invite template preview fields:
+  Invite Subject, Invite Preview, Package Summary, What Happens Next, and
+  Safety Boundary.
+- Invite template generation must be deterministic and derived from package,
+  state/location, timing bucket, vehicle supplied/not supplied, review status,
+  and launch readiness score.
+- Templates must remain read-only, preview-only, non-editing, non-sending, and
+  non-executing.
+- Missing vehicle, missing timing, missing state, unknown package, archived,
+  waitlisted, invited, not-ready, and ready records must render safely.
+- Do not add email provider integration, email draft creation, queue execution,
+  notification creation, Stripe runtime, checkout, payment collection,
+  subscriptions, or dealer outreach.
+
+## Codex implementation notes current-loop 12
+
+- Added `launch_invite_template` to protected launch-interest queue rows without
+  changing database models, adding a migration, adding a route, or changing
+  public behavior.
+- Added `LaunchInterestInviteTemplateOut` and matching TypeScript types for the
+  derived preview object, including explicit safety booleans for read-only,
+  preview-only, non-editing, non-sending, non-executing, no send capability, no
+  email draft, no email provider, no email generation job, no notification
+  record, no queue execution, no invite sent, no checkout, no payment, no
+  subscription, no dealer outreach, and no Stripe runtime.
+- Built deterministic backend invite-template generation from existing safe
+  launch-interest helpers: package label, redacted location/state, parsed
+  vehicle signal, timing bucket, CRM review status, and launch readiness score.
+- Added operator UI sections for Founding Access Invite Template, Invite
+  Subject, Invite Preview, Package Summary, What Happens Next, Safety Boundary,
+  Template inputs, and safety pills including No email draft created, No email
+  provider integration, No notification record, No queue execution, and No
+  Stripe runtime used.
+- Extended launch-interest tests for not-ready, ready/reviewed, invited,
+  waitlisted, archived, unknown package, missing state, missing vehicle, and
+  missing timing invite-template cases, including no internal-note leakage into
+  the template payload.
+- Updated README, demo readiness notes, vertical-slice notes, and public launch
+  conversion smoke markers so the design-gated/no-send boundary is durable.
+- Local verification passed:
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_launch_interest.py test_product_analytics.py` -> 19 passed
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> 483 passed
+  - `pnpm --dir apps/web lint` -> passed
+  - `pnpm --dir apps/web build` -> passed
+  - `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion --compact` -> passed, 8/8 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary --compact` -> passed, 8/8 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness --compact` -> passed, 5/5 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation --compact` -> passed, 7/7 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate --compact` -> passed, 5/5 checks
+  - `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py` -> 1 passed
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios with zero forbidden side-effect deltas
+- Safety search found only existing runtime/governance references and the new
+  invite-template no-send safety copy; no active Stripe checkout/payment
+  runtime, email draft creation, email provider integration, notification
+  creation, invite sending, queue execution, outbound campaign, subscription,
+  or dealer outreach behavior was added.
+
 ## Session started
 
 - Date: 2026-05-28

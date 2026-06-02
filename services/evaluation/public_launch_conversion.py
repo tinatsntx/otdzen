@@ -432,11 +432,13 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "launch_interest_operator_updated",
         "evaluate_launch_interest_readiness",
         "build_launch_interest_prep_pack",
+        "build_launch_interest_invite_template",
         "launch_interest_priority_key",
         "launch_ready",
         "launch_readiness_score",
         "launch_readiness_reasons",
         "launch_prep_pack",
+        "launch_invite_template",
     ):
         _expect(required in api, failures, f"launch interest operator API missing marker: {required}")
 
@@ -444,6 +446,7 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "class LaunchInterestSummaryOut",
         "class LaunchInterestRecentSubmissionOut",
         "class LaunchInterestPrepPackOut",
+        "class LaunchInterestInviteTemplateOut",
         "class LaunchInterestListOut",
         "class LaunchInterestQueueItemOut",
         "class LaunchInterestUpdateRequest",
@@ -455,10 +458,23 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "launch_readiness_score",
         "launch_readiness_reasons",
         "launch_prep_pack",
+        "launch_invite_template",
+        "invite_subject",
+        "invite_preview",
+        "safety_boundary",
         "no_email_draft_generated",
         "no_invite_sent",
+        "no_send_capability_exists",
+        "no_email_draft_created",
+        "no_email_provider_integration",
+        "no_email_generation_job_created",
+        "no_notification_record_created",
+        "no_queue_execution",
         "no_checkout_started",
+        "no_payment_collected",
+        "no_subscription_started",
         "no_dealer_outreach_started",
+        "no_stripe_runtime_used",
         "no_checkout_session_created",
         "no_outbound_email_campaign_started",
     ):
@@ -507,6 +523,22 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "No invite sent",
         "No checkout started",
         "No dealer outreach started",
+        "Founding Access Invite Template",
+        "Design-gated preview only",
+        "Invite Subject",
+        "Invite Preview",
+        "Package Summary",
+        "What Happens Next",
+        "Safety Boundary",
+        "Template inputs",
+        "No email draft created",
+        "No email provider integration",
+        "No email generation job",
+        "No notification record",
+        "No queue execution",
+        "No payment collected",
+        "No subscription started",
+        "No Stripe runtime used",
         "method: \"PATCH\"",
         "/api/admin/launch-interest/",
     ):
@@ -520,6 +552,7 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "Checkout now",
     ):
         _expect(forbidden.lower() not in component.lower(), failures, f"launch interest operator component contains forbidden copy: {forbidden}")
+        _expect(forbidden.lower() not in queue_component.lower(), failures, f"launch interest queue component contains forbidden copy: {forbidden}")
 
     for required in (
         "test_admin_launch_interest_summary_is_operator_only_and_privacy_safe",
@@ -535,8 +568,16 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "Manually waitlisted",
         "Archived submissions are not launch ready",
         "launch_prep_pack",
+        "launch_invite_template",
         "no_email_draft_generated",
+        "no_email_draft_created",
+        "no_email_provider_integration",
+        "no_email_generation_job_created",
+        "no_notification_record_created",
+        "no_queue_execution",
+        "no_stripe_runtime_used",
         "Already invited; do not re-enter the launch invite queue.",
+        "Already invited; do not resend or execute an invite from OTDZEN automation.",
         "Unknown package",
     ):
         _expect(required in tests, failures, f"launch interest operator tests missing marker: {required}")

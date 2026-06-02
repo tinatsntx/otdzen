@@ -233,6 +233,17 @@ response-only: it does not add a route, write metadata, create email drafts,
 send invites, run notifications, execute queue work, start checkout, collect
 payment, change entitlements, or contact dealers.
 
+Founding Access Invite Templates v1 is returned on the same protected queue rows
+through `launch_invite_template`. It is derived from safe package, state or
+location label, timing bucket, vehicle-supplied signal, review status, and
+launch readiness score. The template includes invite subject, invite preview,
+package summary, what happens next, safety boundary, and template inputs. It is
+design-gated and response-only: it does not add a route, write metadata, expose
+editing controls, create email drafts, create email generation jobs, create
+notification records, integrate with an email provider, send invites, execute
+queue work, start Stripe runtime, create checkout sessions, collect payment,
+start subscriptions, change entitlements, run automation, or contact dealers.
+
 Existing `subscription_tier` values remain compatibility fields for buyer records
 and operational entitlement limits. They are not OIDC claims and they do not move
 approval, consent, policy, quote, request, conversation, closing, or audit state

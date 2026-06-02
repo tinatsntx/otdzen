@@ -621,6 +621,49 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
             assert prep_pack["no_invite_sent"] is True
             assert prep_pack["no_checkout_started"] is True
             assert prep_pack["no_dealer_outreach_started"] is True
+            invite_template = item["launch_invite_template"]
+            assert invite_template["invite_subject"] == "OTDZEN founding access: manual review needed"
+            assert invite_template["invite_preview"] == (
+                "This record is not ready for an invite preview. Review the readiness reasons before using invite "
+                "content. No payment has been collected, no subscription has started, and no dealer outreach has started."
+            )
+            assert "Autopilot Buy" in invite_template["package_summary"]
+            assert "launch readiness score 80/100" in invite_template["package_summary"]
+            assert invite_template["what_happens_next"] == (
+                "Complete the missing readiness context before any manual launch-access decision."
+            )
+            assert "No send capability exists" in invite_template["safety_boundary"]
+            assert "no email draft exists" in invite_template["safety_boundary"]
+            assert "no email provider integration exists" in invite_template["safety_boundary"]
+            assert "no notification record exists" in invite_template["safety_boundary"]
+            assert "no queue execution occurs" in invite_template["safety_boundary"]
+            assert "no Stripe runtime is used" in invite_template["safety_boundary"]
+            assert invite_template["template_inputs"] == [
+                "Package: Autopilot Buy",
+                "State: TX",
+                "Location: TX",
+                "Timing supplied: This month",
+                "Vehicle supplied: 2026 Toyota Camry",
+                "Review status: New",
+                "Launch readiness score: 80/100",
+            ]
+            assert invite_template["read_only"] is True
+            assert invite_template["preview_only"] is True
+            assert invite_template["non_editing"] is True
+            assert invite_template["non_sending"] is True
+            assert invite_template["non_executing"] is True
+            assert invite_template["no_send_capability_exists"] is True
+            assert invite_template["no_email_draft_created"] is True
+            assert invite_template["no_email_provider_integration"] is True
+            assert invite_template["no_email_generation_job_created"] is True
+            assert invite_template["no_notification_record_created"] is True
+            assert invite_template["no_queue_execution"] is True
+            assert invite_template["no_invite_sent"] is True
+            assert invite_template["no_checkout_started"] is True
+            assert invite_template["no_payment_collected"] is True
+            assert invite_template["no_subscription_started"] is True
+            assert invite_template["no_dealer_outreach_started"] is True
+            assert invite_template["no_stripe_runtime_used"] is True
             assert "queue@example.com" not in str(payload)
             assert "75201" not in str(payload)
 
@@ -659,6 +702,35 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
             assert updated_prep_pack["no_checkout_started"] is True
             assert updated_prep_pack["no_dealer_outreach_started"] is True
             assert note not in str(updated_prep_pack)
+            updated_invite_template = updated_payload["launch_invite_template"]
+            assert updated_invite_template["invite_subject"] == "OTDZEN founding access: Autopilot Buy next step"
+            assert updated_invite_template["invite_preview"] == (
+                "Hi, this is OTDZEN. Your Autopilot Buy interest is ready for a manual launch-access review. "
+                "We have vehicle supplied: 2026 Toyota Camry, timing supplied: This month, and state TX. "
+                "No payment has been collected, no subscription has started, and no dealer outreach has started."
+            )
+            assert "launch readiness score 100/100" in updated_invite_template["package_summary"]
+            assert updated_invite_template["what_happens_next"] == (
+                "Operator may manually decide whether to grant launch access. The buyer stays in control of any "
+                "future workspace, checkout, or Autopilot step."
+            )
+            assert updated_invite_template["read_only"] is True
+            assert updated_invite_template["preview_only"] is True
+            assert updated_invite_template["non_editing"] is True
+            assert updated_invite_template["non_sending"] is True
+            assert updated_invite_template["non_executing"] is True
+            assert updated_invite_template["no_email_draft_created"] is True
+            assert updated_invite_template["no_email_provider_integration"] is True
+            assert updated_invite_template["no_email_generation_job_created"] is True
+            assert updated_invite_template["no_notification_record_created"] is True
+            assert updated_invite_template["no_queue_execution"] is True
+            assert updated_invite_template["no_invite_sent"] is True
+            assert updated_invite_template["no_checkout_started"] is True
+            assert updated_invite_template["no_payment_collected"] is True
+            assert updated_invite_template["no_subscription_started"] is True
+            assert updated_invite_template["no_dealer_outreach_started"] is True
+            assert updated_invite_template["no_stripe_runtime_used"] is True
+            assert note not in str(updated_invite_template)
             assert "queue@example.com" not in str(updated_payload)
             assert "75201" not in str(updated_payload)
 
@@ -674,6 +746,10 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
             assert "Already invited" in invited_item["launch_readiness_reasons"]
             assert invited_item["launch_prep_pack"]["recommended_manual_next_step"] == (
                 "Already invited; do not re-enter the launch invite queue."
+            )
+            assert invited_item["launch_invite_template"]["invite_subject"] == "OTDZEN founding access: already invited"
+            assert invited_item["launch_invite_template"]["what_happens_next"] == (
+                "Already invited; do not resend or execute an invite from OTDZEN automation."
             )
             waitlisted_item = next(
                 submission for submission in prioritized_payload["submissions"] if submission["status"] == "waitlisted"
@@ -694,6 +770,8 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
             assert archived_item["launch_prep_pack"]["recommended_manual_next_step"] == (
                 "Archived; no launch access follow-up."
             )
+            assert waitlisted_item["launch_invite_template"]["invite_subject"] == "OTDZEN founding access: waitlist review"
+            assert archived_item["launch_invite_template"]["invite_subject"] == "OTDZEN founding access: archived"
             assert edge_item["launch_prep_pack"]["package_interest"] == "Unknown package"
             assert edge_item["launch_prep_pack"]["vehicle_timing_signals"] == [
                 "Vehicle missing",
@@ -705,6 +783,17 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
                 "Vehicle missing",
                 "Timing missing",
                 "Review status still new",
+            ]
+            assert edge_item["launch_invite_template"]["invite_subject"] == "OTDZEN founding access: manual review needed"
+            assert "Unknown package" in edge_item["launch_invite_template"]["package_summary"]
+            assert edge_item["launch_invite_template"]["template_inputs"] == [
+                "Package: Unknown package",
+                "State: State missing",
+                "Location: Provided",
+                "Timing missing",
+                "Vehicle missing",
+                "Review status: New",
+                "Launch readiness score: 0/100",
             ]
 
             bad_status = client.patch(

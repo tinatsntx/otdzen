@@ -1306,11 +1306,38 @@ export interface LaunchInterestPrepPackRecord {
   no_dealer_outreach_started: boolean;
 }
 
+export interface LaunchInterestInviteTemplateRecord {
+  invite_subject: string;
+  invite_preview: string;
+  package_summary: string;
+  what_happens_next: string;
+  safety_boundary: string;
+  template_inputs: string[];
+  read_only: boolean;
+  preview_only: boolean;
+  non_editing: boolean;
+  non_sending: boolean;
+  non_executing: boolean;
+  no_send_capability_exists: boolean;
+  no_email_draft_created: boolean;
+  no_email_provider_integration: boolean;
+  no_email_generation_job_created: boolean;
+  no_notification_record_created: boolean;
+  no_queue_execution: boolean;
+  no_invite_sent: boolean;
+  no_checkout_started: boolean;
+  no_payment_collected: boolean;
+  no_subscription_started: boolean;
+  no_dealer_outreach_started: boolean;
+  no_stripe_runtime_used: boolean;
+}
+
 export interface LaunchInterestQueueItemRecord extends LaunchInterestRecentSubmissionRecord {
   launch_ready: boolean;
   launch_readiness_score: number;
   launch_readiness_reasons: string[];
   launch_prep_pack: LaunchInterestPrepPackRecord;
+  launch_invite_template: LaunchInterestInviteTemplateRecord;
   internal_note: string | null;
   reviewed_at: string | null;
 }

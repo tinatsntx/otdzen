@@ -2097,11 +2097,38 @@ class LaunchInterestPrepPackOut(BaseModel):
     no_dealer_outreach_started: bool = True
 
 
+class LaunchInterestInviteTemplateOut(BaseModel):
+    invite_subject: str
+    invite_preview: str
+    package_summary: str
+    what_happens_next: str
+    safety_boundary: str
+    template_inputs: List[str] = Field(default_factory=list)
+    read_only: bool = True
+    preview_only: bool = True
+    non_editing: bool = True
+    non_sending: bool = True
+    non_executing: bool = True
+    no_send_capability_exists: bool = True
+    no_email_draft_created: bool = True
+    no_email_provider_integration: bool = True
+    no_email_generation_job_created: bool = True
+    no_notification_record_created: bool = True
+    no_queue_execution: bool = True
+    no_invite_sent: bool = True
+    no_checkout_started: bool = True
+    no_payment_collected: bool = True
+    no_subscription_started: bool = True
+    no_dealer_outreach_started: bool = True
+    no_stripe_runtime_used: bool = True
+
+
 class LaunchInterestQueueItemOut(LaunchInterestRecentSubmissionOut):
     launch_ready: bool = False
     launch_readiness_score: int = 0
     launch_readiness_reasons: List[str] = Field(default_factory=list)
     launch_prep_pack: LaunchInterestPrepPackOut
+    launch_invite_template: LaunchInterestInviteTemplateOut
     internal_note: str | None = None
     reviewed_at: datetime | None = None
 

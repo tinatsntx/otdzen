@@ -388,7 +388,68 @@ function QueueItem({
         </div>
       </div>
       <PrepPackPanel item={item} />
+      <InviteTemplatePanel item={item} />
     </article>
+  );
+}
+
+function InviteTemplatePanel({ item }: { item: LaunchInterestQueueItemRecord }) {
+  const template = item.launch_invite_template;
+
+  return (
+    <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-white p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            <FileText className="h-3.5 w-3.5 text-[var(--brand-teal)]" />
+            Founding Access Invite Template
+          </div>
+          <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--brand-slate)]">
+            Design-gated preview only. Not an email draft. No sending capability exists.
+          </p>
+        </div>
+        <span className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-cyan-900">
+          Preview only
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 lg:grid-cols-2">
+        <PrepMetric label="Invite Subject" value={template.invite_subject} />
+        <PrepMetric label="Package Summary" value={template.package_summary} />
+        <PrepMetric label="What Happens Next" value={template.what_happens_next} />
+        <PrepMetric label="Safety Boundary" value={template.safety_boundary} />
+      </div>
+
+      <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2">
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+          Invite Preview
+        </p>
+        <p className="mt-1 text-sm leading-6 text-[var(--brand-navy)]">{template.invite_preview}</p>
+      </div>
+
+      <div className="mt-4">
+        <PrepList label="Template inputs" items={template.template_inputs} />
+      </div>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        <SafetyStatusPill label="Read only" enabled={template.read_only} />
+        <SafetyStatusPill label="Preview only" enabled={template.preview_only} />
+        <SafetyStatusPill label="Non editing" enabled={template.non_editing} />
+        <SafetyStatusPill label="Non sending" enabled={template.non_sending} />
+        <SafetyStatusPill label="Non executing" enabled={template.non_executing} />
+        <SafetyStatusPill label="No email draft created" enabled={template.no_email_draft_created} />
+        <SafetyStatusPill label="No email provider integration" enabled={template.no_email_provider_integration} />
+        <SafetyStatusPill label="No email generation job" enabled={template.no_email_generation_job_created} />
+        <SafetyStatusPill label="No notification record" enabled={template.no_notification_record_created} />
+        <SafetyStatusPill label="No queue execution" enabled={template.no_queue_execution} />
+        <SafetyStatusPill label="No invite sent" enabled={template.no_invite_sent} />
+        <SafetyStatusPill label="No checkout started" enabled={template.no_checkout_started} />
+        <SafetyStatusPill label="No payment collected" enabled={template.no_payment_collected} />
+        <SafetyStatusPill label="No subscription started" enabled={template.no_subscription_started} />
+        <SafetyStatusPill label="No dealer outreach started" enabled={template.no_dealer_outreach_started} />
+        <SafetyStatusPill label="No Stripe runtime used" enabled={template.no_stripe_runtime_used} />
+      </div>
+    </div>
   );
 }
 

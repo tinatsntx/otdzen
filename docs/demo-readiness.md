@@ -60,6 +60,12 @@ from moving without explicit buyer approval.
   status from existing privacy-safe fields only. It does not create email
   drafts, send invites, start checkout, collect payment, run automation,
   execute a queue, or contact dealers.
+- Founding Access Invite Templates v1 on founding access queue rows, rendering
+  deterministic invite subject, invite preview, package summary, next step,
+  template inputs, and safety boundary as design-gated previews only. It does
+  not create editable email drafts, send invites, create notifications,
+  integrate with an email provider, execute queues, start Stripe runtime,
+  start checkout, collect payment, start subscriptions, or contact dealers.
 
 This package documents the current runtime boundaries and the latest verified
 launch-readiness surfaces.
@@ -138,6 +144,11 @@ is committed, pushed, deployed, and smoked.
 - Operator launch outreach prep packs are read-only response fields. They do
   not write metadata, create a draft, send an invite, start checkout, collect
   payment, run automation, or contact dealers.
+- Founding access invite templates are design-gated preview response fields.
+  They are not email drafts and they do not write metadata, create notification
+  records, call an email provider, send an invite, execute queues, start Stripe
+  runtime, start checkout, collect payment, start subscriptions, run automation,
+  or contact dealers.
 - The operator subscriber API excludes internal/demo/QA buyer records before
   applying the requested list limit, so demo accounts do not crowd out live
   subscriber rows.
@@ -187,6 +198,10 @@ is committed, pushed, deployed, and smoked.
 - Launch outreach prep packs are operator review artifacts only; they are not
   email copy, invite drafts, campaigns, lead resale, payment prompts, or dealer
   outreach instructions.
+- Founding access invite templates are preview artifacts only; they are not a
+  send surface, editable email composer, notification job, provider integration,
+  campaign, drip sequence, urgency tactic, payment prompt, or dealer outreach
+  instruction.
 - No used-car workflow is added.
 - No dealer CRM is added.
 - No loan marketplace is added.
@@ -208,7 +223,8 @@ with route/model/source-file proof in the channel runtime smoke.
    no payment, no subscription, and no dealer outreach.
 3. Open `/app/admin/analytics` and show the founding access queue as manual
    review only: New, Reviewed, Invited, Waitlisted, Archived, Internal notes,
-   Launch Readiness Score, and the read-only Launch Outreach Prep Pack.
+   Launch Readiness Score, the read-only Launch Outreach Prep Pack, and the
+   design-gated Founding Access Invite Template preview.
 4. Open `https://otdzen.app/audit` and run a quote teardown example.
 5. Show how the audit imports into a buyer workspace request without contacting
    a dealer from the public audit.

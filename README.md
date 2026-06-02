@@ -23,6 +23,7 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 - public founding access interest capture backed by durable, idempotent `LaunchInterest` rows
 - operator founding access queue management with review status and internal notes, without outbound communication or payment runtime
 - operator launch outreach prep packs derived from launch-interest rows for manual review only, without invite sending, email drafts, checkout, payment, or dealer outreach
+- founding access invite templates rendered as design-gated previews only, without editing, sending, notification records, provider integration, Stripe runtime, checkout, payment, subscription, or dealer outreach
 
 The current preservation boundary for those live/proven channel surfaces is in
 [`docs/channel-runtime-preservation-map.md`](docs/channel-runtime-preservation-map.md).
@@ -669,6 +670,17 @@ the recommended manual next step, and no-send safety status for operator review.
 It is response-only: it does not write metadata, create email drafts, send
 invites, execute a queue, start checkout, collect payment, start subscriptions,
 change entitlements, run automation, or contact dealers.
+
+Queue rows also include a design-gated Founding Access Invite Template preview.
+The template is deterministic and derived from package, safe location/state,
+timing bucket, vehicle-supplied signal, review status, and launch readiness
+score. It shows an invite subject, invite preview, package summary, next step,
+template inputs, and safety boundary so operators can review future invite
+content before any sending layer exists. It is read-only, preview-only,
+non-editing, non-sending, and non-executing: it does not create email drafts,
+send invites, create notification records, integrate with an email provider,
+execute queues, start Stripe runtime, start checkout, collect payment, start
+subscriptions, change entitlements, run automation, or contact dealers.
 
 The billing/checkout boundary gate is read-only and can be run locally with:
 
