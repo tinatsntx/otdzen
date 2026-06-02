@@ -3820,6 +3820,60 @@ Safety confirmations:
 - Stripe remains recorded as the planned billing provider only; no checkout or
   payment collection runtime was added.
 
+## Codex continuation notes 64
+
+Codex implemented the next internal-record boundary hardening step for operator
+Autopilot activation admin surfaces.
+
+Changes implemented:
+
+- `GET /api/admin/autopilot-activations` now overfetches and filters before the
+  requested limit, so internal/demo/QA activations cannot crowd out live rows.
+- Activation detail, evidence-pack, execution-readiness, kickoff-plan,
+  kickoff-draft, buyer-authorization, final-preflight, preflight-report, and
+  stage-outreach-run admin routes now resolve activation buyer/request ownership
+  before returning rows or mutating state.
+- Hidden activation direct ID probes return 404 to avoid existence leaks.
+- Shared internal-record marker detection now recognizes delimited
+  `test`, `demo`, `mock`, `qa`, and `internal` markers, while preserving the
+  existing codex/synthetic detection.
+- `test_autopilot_activation_queue.py` now verifies a newer QA/internal
+  activation is filtered before `limit=1`, hidden detail/readiness routes return
+  404, and a hidden kickoff-plan action does not mutate the activation.
+- README, demo readiness notes, and vertical-slice notes now document the
+  operator Autopilot activation boundary.
+
+Verification:
+
+- `.\.venv\Scripts\python.exe -m pytest -q test_autopilot_activation_queue.py`:
+  6 passed.
+- `.\.venv\Scripts\python.exe -m pytest -q test_operator_queue_visibility.py`:
+  2 passed.
+- `.\.venv\Scripts\python.exe -m pytest -q`: 464 passed.
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py`: 1 passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures
+  tests/fixtures/closing/golden_closing_audits.json`: passed, 15 fixtures.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness
+  --compact`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary
+  --compact`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion
+  --compact`: passed.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No production email, SMTP, IMAP, SendGrid call, provider call, webhook
+  delivery, outbound message record, dealer contact, approval write, live
+  outreach, checkout, payment, Stripe runtime, signing, deposit, credit
+  application, title commitment, trade transfer, or launch delivery behavior was
+  added.
+- No Phase 5 live-provider implementation was added.
+- Stripe remains recorded as the planned billing provider only; no checkout or
+  payment collection runtime was added.
+
 ## Codex continuation notes 63
 
 Codex implemented the next internal-record boundary hardening step for operator

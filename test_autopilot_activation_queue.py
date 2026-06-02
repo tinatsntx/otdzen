@@ -1,4 +1,5 @@
 import asyncio
+from datetime import timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -6,6 +7,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from packages.core.enums import FinanceMode, QuoteStatus, RequestStatus
+from packages.core.time import utc_now
 from packages.db.database import Base, get_db
 from packages.db.models import (
     AuditEvent,
@@ -316,6 +318,80 @@ def test_operator_queue_is_admin_protected_and_exposes_detail(monkeypatch):
         detail = client.get(f"/api/admin/autopilot-activations/{payload[0]['id']}", headers=_admin_headers())
         assert detail.status_code == 200
         assert detail.json()["readiness_snapshot_json"]["outreach_triggered"] is False
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_operator_queue_hides_internal_activations_before_limit_and_direct_actions(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        activation_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
+        assert activation_response.status_code == 200
+        live_activation_id = activation_response.json()["activation"]["id"]
+
+        async with session_factory() as session:
+            requested_at = utc_now() + timedelta(minutes=1)
+            session.add_all(
+                [
+                    Buyer(
+                        id=3,
+                        email="qa-buyer@internal.example",
+                        legal_name="QA Internal Buyer",
+                        home_state="TX",
+                        active=True,
+                    ),
+                    VehicleRequest(
+                        id=3,
+                        buyer_id=3,
+                        purchase_state="TX",
+                        search_city="Dallas",
+                        make="Toyota",
+                        model="Sienna",
+                        trim="Limited",
+                        year_range="2026",
+                        drivetrain="AWD",
+                        msrp_cap=56000,
+                        target_otd=54000,
+                        walk_away_otd=55500,
+                        finance_mode=FinanceMode.CASH,
+                        radius_miles=100,
+                        status=RequestStatus.AWAITING_QUOTES,
+                    ),
+                    AutopilotActivationRequest(
+                        id=99,
+                        buyer_id=3,
+                        vehicle_request_id=3,
+                        requested_by_buyer_id=3,
+                        status="ready_for_operator_review",
+                        requested_at=requested_at,
+                        readiness_snapshot_json={
+                            "ready": True,
+                            "blocking_reasons": [],
+                            "warnings": [],
+                            "outreach_triggered": False,
+                        },
+                    ),
+                ]
+            )
+            await session.commit()
+
+        listed = client.get("/api/admin/autopilot-activations?limit=1", headers=_admin_headers())
+        assert listed.status_code == 200
+        payload = listed.json()
+        assert [activation["id"] for activation in payload] == [live_activation_id]
+
+        direct_detail = client.get("/api/admin/autopilot-activations/99", headers=_admin_headers())
+        direct_readiness = client.get("/api/admin/autopilot-activations/99/execution-readiness", headers=_admin_headers())
+        direct_action = client.post("/api/admin/autopilot-activations/99/prepare-kickoff-plan", headers=_admin_headers())
+        assert direct_detail.status_code == 404
+        assert direct_readiness.status_code == 404
+        assert direct_action.status_code == 404
+
+        async with session_factory() as session:
+            hidden_activation = await session.get(AutopilotActivationRequest, 99)
+            assert hidden_activation is not None
+            assert hidden_activation.status == "ready_for_operator_review"
+            assert hidden_activation.kickoff_plan_json in (None, {})
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 

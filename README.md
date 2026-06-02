@@ -814,6 +814,10 @@ activity APIs.
 Operator approval lists, dashboard pending-approval counts, and audit timelines
 resolve owner buyer/request links before returning rows, hiding internal/demo/QA
 records while preserving ownerless operational events.
+Operator Autopilot activation queues, activation detail reads, evidence/readiness
+reads, and activation-scoped actions resolve owner buyer/request links first, so
+internal/demo/QA activations are hidden from live operator workflows and direct
+ID probes.
 
 ## Mail providers
 

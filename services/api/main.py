@@ -6340,6 +6340,35 @@ async def serialize_autopilot_activation_list_item(
     )
 
 
+async def filter_visible_operator_autopilot_activations(
+    db: AsyncSession,
+    activations: list[AutopilotActivationRequest],
+) -> list[AutopilotActivationRequest]:
+    lookup = await build_internal_record_lookup(
+        db,
+        buyer_ids=[activation.buyer_id for activation in activations if activation.buyer_id],
+        request_ids=[activation.vehicle_request_id for activation in activations if activation.vehicle_request_id],
+    )
+    return [
+        activation
+        for activation in activations
+        if activation.buyer_id not in lookup.buyer_ids and activation.vehicle_request_id not in lookup.request_ids
+    ]
+
+
+async def ensure_visible_operator_autopilot_activation(
+    db: AsyncSession,
+    activation_id: int,
+) -> AutopilotActivationRequest:
+    activation = await db.get(AutopilotActivationRequest, activation_id)
+    if activation is None:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    visible_activations = await filter_visible_operator_autopilot_activations(db, [activation])
+    if not visible_activations:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    return activation
+
+
 async def build_autopilot_readiness_response(
     db: AsyncSession,
     *,
@@ -11914,11 +11943,23 @@ async def list_admin_autopilot_activations(
     query = select(AutopilotActivationRequest).order_by(
         AutopilotActivationRequest.requested_at.desc(),
         AutopilotActivationRequest.id.desc(),
-    ).limit(limit)
+    )
     if status:
         query = query.where(AutopilotActivationRequest.status == status.strip().lower())
-    result = await db.execute(query)
-    return [await serialize_autopilot_activation_list_item(db, activation) for activation in result.scalars().all()]
+    visible_activations: list[AutopilotActivationRequest] = []
+    offset = 0
+    batch_size = max(limit * 3, 50)
+    while len(visible_activations) < limit:
+        result = await db.execute(query.offset(offset).limit(batch_size))
+        batch = result.scalars().all()
+        if not batch:
+            break
+        visible_activations.extend(await filter_visible_operator_autopilot_activations(db, batch))
+        offset += len(batch)
+    return [
+        await serialize_autopilot_activation_list_item(db, activation)
+        for activation in visible_activations[:limit]
+    ]
 
 
 @app.get("/api/admin/autopilot-activations/{activation_id}", response_model=AutopilotActivationRequestOut)
@@ -11928,9 +11969,7 @@ async def get_admin_autopilot_activation(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotActivationRequestOut:
     require_operator(request)
-    activation = await db.get(AutopilotActivationRequest, activation_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
     return await serialize_autopilot_activation(db, activation)
 
 
@@ -11987,9 +12026,7 @@ async def get_admin_autopilot_activation_evidence_pack(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotEvidencePackOut:
     operator_email, _, _ = require_operator(request)
-    activation = await db.get(AutopilotActivationRequest, activation_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
     pack = await build_autopilot_evidence_pack(db, activation=activation)
     await record_autopilot_evidence_pack_viewed(
         db,
@@ -12014,9 +12051,7 @@ async def get_admin_autopilot_activation_execution_readiness(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotExecutionReadinessOut:
     require_operator(request)
-    activation = await db.get(AutopilotActivationRequest, activation_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
     payload = await build_autopilot_execution_readiness(db, activation=activation)
     return AutopilotExecutionReadinessOut.model_validate(payload)
 
@@ -12028,9 +12063,7 @@ async def prepare_admin_autopilot_kickoff_plan(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotKickoffPlanOut:
     operator_email, _, _ = require_operator(request)
-    activation = await db.get(AutopilotActivationRequest, activation_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
     vehicle_request = await db.get(VehicleRequest, activation.vehicle_request_id)
     if vehicle_request is None:
         raise HTTPException(status_code=404, detail="Request not found")
@@ -13803,9 +13836,7 @@ async def prepare_admin_autopilot_kickoff_draft(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotActivationRequestOut:
     operator_email, _, _ = require_operator(request)
-    activation = await db.get(AutopilotActivationRequest, activation_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
     vehicle_request = await db.get(VehicleRequest, activation.vehicle_request_id)
     if vehicle_request is None:
         raise HTTPException(status_code=404, detail="Request not found")
@@ -13930,9 +13961,7 @@ async def request_admin_autopilot_buyer_authorization(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotActivationRequestOut:
     operator_email, _, _ = require_operator(request)
-    activation = await db.get(AutopilotActivationRequest, activation_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
     if activation.status == "cancelled":
         raise HTTPException(status_code=400, detail="Autopilot activation is cancelled")
     vehicle_request = await db.get(VehicleRequest, activation.vehicle_request_id)
@@ -14038,9 +14067,7 @@ async def run_admin_autopilot_final_preflight(
     operator_email, _, _ = require_operator(request)
     operator_user_id = await operator_user_id_for_email(db, operator_email)
     before_counts = await autopilot_side_effect_counts(db)
-    activation = await db.get(AutopilotActivationRequest, activation_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
     vehicle_request = await db.get(VehicleRequest, activation.vehicle_request_id)
     if vehicle_request is None:
         raise HTTPException(status_code=404, detail="Request not found")
@@ -14285,9 +14312,7 @@ async def list_admin_autopilot_preflight_reports(
     db: AsyncSession = Depends(get_db),
 ) -> list[AutopilotPreflightReportOut]:
     require_operator(request)
-    activation = await db.get(AutopilotActivationRequest, activation_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
     result = await db.execute(
         select(AutopilotPreflightReport)
         .where(AutopilotPreflightReport.activation_request_id == activation.id)
@@ -14309,9 +14334,7 @@ async def stage_admin_autopilot_outreach_run(
     operator_email, _, _ = require_operator(request)
     operator_user_id = await operator_user_id_for_email(db, operator_email)
     before_counts = await autopilot_side_effect_counts(db)
-    activation = await db.get(AutopilotActivationRequest, activation_id)
-    if activation is None:
-        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
     vehicle_request = await db.get(VehicleRequest, activation.vehicle_request_id)
     if vehicle_request is None:
         raise HTTPException(status_code=404, detail="Request not found")

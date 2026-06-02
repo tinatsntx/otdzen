@@ -117,6 +117,10 @@ is committed, pushed, deployed, and smoked.
 - Operator approval lists, dashboard pending-approval counts, and audit timelines
   resolve owner buyer/request links before display, hiding internal/demo/QA
   records while preserving ownerless operational events.
+- Operator Autopilot activation queues, activation detail reads,
+  evidence/readiness reads, and activation-scoped actions resolve owner
+  buyer/request links before display or mutation, hiding internal/demo/QA
+  activations from live operator workflows.
 - Channel runtime preservation is documented separately in
   `docs/channel-runtime-preservation-map.md`.
 - The live email provider design gate preserves SendGrid and PrivateEmail

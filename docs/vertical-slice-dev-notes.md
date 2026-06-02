@@ -268,7 +268,10 @@ direct request detail, conversation, artifact, compare, activity, and related
 request-scoped reads. Operator approval feeds, dashboard pending-approval
 counts, and audit timelines resolve owner buyer/request links before returning
 records, hiding internal/demo/QA records while preserving ownerless operational
-events.
+events. Operator Autopilot activation queues, activation detail reads,
+evidence/readiness reads, and activation-scoped actions also resolve activation
+buyer/request ownership first, hiding internal/demo/QA activations before
+returning rows or mutating state.
 
 `services.analytics.events.sanitize_product_event_properties` strips keys that
 contain contact-info, credential, raw-message, raw-document, file/blob,
