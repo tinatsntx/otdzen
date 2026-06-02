@@ -4193,3 +4193,74 @@ Safety confirmations:
 - No Phase 5 live-provider implementation was added.
 - Stripe remains recorded as the planned billing provider only; no checkout or
   payment collection runtime was added.
+
+## Codex continuation notes 67
+
+Codex completed the ChatGPT Pro recommended step: Existing Channel Runtime
+Preservation Map + Smoke v1 hardening. The ChatGPT Pro window was inspected
+read-only in the OTDZEN project / `OIDC for App` thread; the visible latest
+guidance named this step and corrected the boundary to preserve existing
+channel runtime while keeping newly introduced Autopilot live-execution paths
+blocked unless explicitly approved.
+
+Changes implemented:
+
+- `services.evaluation.channel_runtime_preservation` now emits a
+  `preserved_surface_manifest` check mapping each preserved channel family to
+  concrete persistence models, API routes, and source files.
+- The manifest covers dealer outreach/inventory sourcing, dealer conversations
+  and messages, production email, dealer webforms, SMS bridge, voice, live chat
+  and contact discovery, automation health/recovery, and the Autopilot
+  no-outbound baseline.
+- The smoke now explicitly guards dealer sourcing and inventory hook surfaces:
+  `Dealer`, `DealerContactPoint`, `RouteStrategy`, `SourcingJob`,
+  `OutreachHook`, `/api/vehicle-requests/{request_id}/sourcing-jobs`, and
+  `/api/conversations/bootstrap-with-inventory-hook`.
+- `test_channel_runtime_preservation.py` now asserts the manifest is present
+  and includes critical routes/models such as `Message`, `SourcingJob`,
+  `OutreachHook`, contact-discovery transcript, and ConversationRelay.
+- README, demo readiness, vertical-slice notes, and the channel preservation map
+  now describe the route/model/source-file manifest smoke.
+
+Verification:
+
+- `.\.venv\Scripts\python.exe -m pytest -q test_channel_runtime_preservation.py`:
+  3 passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation
+  --compact`: passed, 7/7 checks.
+- `pnpm audit:channel-runtime -- --compact`: passed, 7/7 checks.
+- `.\.venv\Scripts\python.exe -m pytest -q`: 467 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures
+  tests/fixtures/quotes/golden_quotes.json`: passed, 10/10 fixtures.
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py`: 1 passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures
+  tests/fixtures/closing/golden_closing_audits.json`: passed, 15/15 fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation
+  --fixtures tests/fixtures/autopilot/noop_simulations.json`: passed, 8/8
+  fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation`:
+  passed, 5/5 scenarios with zero forbidden side-effect deltas.
+- `.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate
+  --compact`: passed, 5/5 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary
+  --compact`: passed, 6/6 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness --compact`:
+  passed, 5/5 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion
+  --compact`: passed, 4/4 checks.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No production email, SMTP, IMAP, SendGrid call, provider call, webhook
+  delivery, outbound message record, dealer contact, approval write, live
+  outreach, checkout, payment, Stripe runtime, signing, deposit, credit
+  application, title commitment, trade transfer, or launch delivery behavior was
+  added.
+- Existing channel surfaces were preserved, documented, and smoke-guarded; none
+  were disabled, hidden, or converted into Autopilot live execution.
+- No Phase 5 live-provider implementation was added.
+- Stripe remains recorded as the planned billing provider only; no checkout or
+  payment collection runtime was added.

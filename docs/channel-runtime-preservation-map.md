@@ -44,6 +44,7 @@ intentional.
 
 | Surface | Current source of truth | Preservation requirement |
 | --- | --- | --- |
+| Dealer outreach and inventory sourcing | `Dealer`, `DealerContactPoint`, `RouteStrategy`, `SourcingJob`, and `OutreachHook` models in `packages/db/models.py`; sourcing orchestration in `services/orchestrator/sourcing.py`; inventory hook generation in `services/messaging/inventory_hooks.py`; `/api/vehicle-requests/{id}/sourcing-jobs` and `/api/conversations/bootstrap-with-inventory-hook` routes | Preserve new-car dealer sourcing, contact routing, and inventory-backed outreach hook generation behind request access and policy checks. Do not remove dealer outreach surfaces because Autopilot live execution remains separately gated. |
 | Dealer conversations and messages | `Conversation` and `Message` models in `packages/db/models.py`; conversation bootstrap and send endpoints in `services/api/main.py`; request UI dealer-thread surfaces in `apps/web/src/app/app/requests/[id]/page.tsx` | Keep buyer-scoped `Conversation` and `Message` persistence available. Do not bypass policy middleware before outbound sends. |
 | Production email | SendGrid and PrivateEmail providers in `services/messaging/adapter.py`; SendGrid event and inbound webhooks in `services/api/main.py`; `OTDZEN_COMMS_PROVIDER=sendgrid` in `render.yaml` and `.env.example` | Preserve provider-agnostic email sending, inbound parsing, event ingestion, Sent/archive continuity, and non-PII delivery metadata. |
 | Dealer webforms | Webform recipes and attempts in `services/messaging/webforms.py`, `WebformAttempt`, and `/api/conversations/{id}/webform/*` endpoints | Preserve prepared and executable webform attempts with evidence artifacts. Do not add an Autopilot webform execution path without explicit approval. |
@@ -86,6 +87,24 @@ This boundary prevents two regressions at once:
   was mistaken for prohibited Autopilot behavior.
 
 ## Smoke v1 Checklist
+
+`services.evaluation.channel_runtime_preservation` is the executable version of
+this map. Its first check emits a preserved-surface manifest tying each channel
+family to concrete persistence models, API routes, and source files:
+
+- dealer conversations and messages
+- dealer outreach and inventory sourcing
+- production email
+- dealer webforms
+- SMS bridge
+- voice
+- live chat and contact discovery
+- automation health and recovery
+- Autopilot no-outbound baseline
+
+The remaining checks verify model columns, implementation symbols, registered
+routes, Render/env controls, Autopilot execution-provider blocking, and this
+documentation.
 
 Local verification for this map should include:
 

@@ -12,10 +12,15 @@ from packages.db.models import (
     ContactDiscoveryAttempt,
     ContactEvidence,
     Conversation,
+    Dealer,
+    DealerContactPoint,
     EmailDeliveryEvent,
     MaskedNumberBinding,
     Message,
+    OutreachHook,
+    RouteStrategy,
     SmsBridgeState,
+    SourcingJob,
     VoiceCallAttempt,
     WebchatTranscript,
     WebformAttempt,
@@ -58,6 +63,24 @@ EXPECTED_MODEL_COLUMNS: dict[type[Any], set[str]] = {
         "evidence_type",
         "payload_json",
     },
+    Dealer: {
+        "rooftop_name",
+        "franchise_brand",
+        "primary_domain",
+        "contact_email",
+        "active",
+        "do_not_call",
+        "suppress_voice",
+    },
+    DealerContactPoint: {
+        "dealer_id",
+        "channel",
+        "contact_value",
+        "endpoint_url",
+        "route_priority",
+        "discovery_source",
+        "is_active",
+    },
     Conversation: {
         "buyer_id",
         "dealer_id",
@@ -76,6 +99,35 @@ EXPECTED_MODEL_COLUMNS: dict[type[Any], set[str]] = {
         "delivery_status",
         "policy_decision_json",
         "requires_buyer_approval",
+    },
+    OutreachHook: {
+        "vehicle_request_id",
+        "dealer_id",
+        "conversation_id",
+        "inventory_snapshot_id",
+        "market_comparable_set_id",
+        "hook_type",
+        "claim_level",
+        "policy_decision_id",
+        "status",
+    },
+    RouteStrategy: {
+        "conversation_id",
+        "dealer_id",
+        "selected_contact_point_id",
+        "channel",
+        "strategy_type",
+        "score",
+        "rationale_json",
+        "policy_status",
+    },
+    SourcingJob: {
+        "vehicle_request_id",
+        "status",
+        "source_plan_json",
+        "started_at",
+        "completed_at",
+        "error_message",
     },
     WebformRecipe: {"dealer_id", "dealer_domain", "form_url", "version_label", "recipe_json", "active"},
     WebformAttempt: {
@@ -146,6 +198,8 @@ EXPECTED_ROUTES: dict[str, set[str]] = {
     "/api/webhooks/sendgrid/events": {"POST"},
     "/api/webhooks/sendgrid/inbound": {"POST"},
     "/api/webhooks/inbound-email": {"POST"},
+    "/api/vehicle-requests/{request_id}/sourcing-jobs": {"POST"},
+    "/api/conversations/bootstrap-with-inventory-hook": {"POST"},
     "/api/conversations/{conversation_id}/send-next": {"POST"},
     "/api/admin/webform-recipes": {"GET", "POST"},
     "/api/conversations/{conversation_id}/webform/prepare": {"POST"},
@@ -227,10 +281,160 @@ REQUIRED_ENV_KEYS = {
 
 LIVE_PROVIDER_NAMES = {"sendgrid", "private_email", "webform", "twilio_sms", "voice"}
 
+PRESERVED_CHANNEL_SURFACES: dict[str, dict[str, tuple[str, ...] | str]] = {
+    "dealer_outreach_and_inventory_sourcing": {
+        "summary": "Dealer sourcing, contact routing, and inventory-backed outreach hooks remain available behind request access and policy checks.",
+        "models": (
+            "Dealer",
+            "DealerContactPoint",
+            "RouteStrategy",
+            "SourcingJob",
+            "OutreachHook",
+            "Conversation",
+            "Message",
+        ),
+        "routes": (
+            "/api/vehicle-requests/{request_id}/sourcing-jobs",
+            "/api/conversations/bootstrap-with-inventory-hook",
+        ),
+        "source_files": (
+            "services/orchestrator/sourcing.py",
+            "services/messaging/inventory_hooks.py",
+            "services/api/main.py",
+        ),
+    },
+    "dealer_conversations_and_messages": {
+        "summary": "Buyer-scoped dealer conversation and message persistence remains available behind policy gates.",
+        "models": ("Conversation", "Message", "EmailDeliveryEvent", "ContactEvidence"),
+        "routes": ("/api/conversations/{conversation_id}/send-next",),
+        "source_files": (
+            "packages/db/models.py",
+            "packages/schemas/core.py",
+            "services/api/main.py",
+        ),
+    },
+    "production_email": {
+        "summary": "SendGrid and PrivateEmail runtime surfaces, inbound parsing, events, threading, and archive behavior remain present.",
+        "models": ("Message", "EmailDeliveryEvent"),
+        "routes": (
+            "/api/webhooks/sendgrid/events",
+            "/api/webhooks/sendgrid/inbound",
+            "/api/webhooks/inbound-email",
+        ),
+        "source_files": (
+            "services/messaging/adapter.py",
+            "services/messaging/email_archive.py",
+            "services/messaging/email_threading.py",
+        ),
+    },
+    "dealer_webforms": {
+        "summary": "Prepared and executable dealer webform attempts remain represented with reviewable evidence artifacts.",
+        "models": ("WebformRecipe", "WebformAttempt", "ContactEvidence"),
+        "routes": (
+            "/api/admin/webform-recipes",
+            "/api/conversations/{conversation_id}/webform/prepare",
+            "/api/conversations/{conversation_id}/webform/submit",
+            "/api/webform-attempts/{attempt_id}",
+        ),
+        "source_files": ("services/messaging/webforms.py", "services/api/main.py"),
+    },
+    "sms_bridge": {
+        "summary": "Masked-number allocation, inbound/status webhooks, opt-out state, and email handoff remain present.",
+        "models": ("MaskedNumberBinding", "SmsBridgeState"),
+        "routes": (
+            "/twilio/sms/inbound",
+            "/twilio/sms/status",
+            "/twilio/sms/fallback",
+            "/api/conversations/{conversation_id}/masked-number/allocate",
+            "/api/conversations/{conversation_id}/masked-number/release",
+            "/api/conversations/{conversation_id}/sms-bridge",
+        ),
+        "source_files": (
+            "services/messaging/sms_bridge.py",
+            "apps/web/src/lib/sms-consent.ts",
+        ),
+    },
+    "voice": {
+        "summary": "Voice contact-acquisition, Twilio callbacks, ConversationRelay, and transcript/result persistence remain present.",
+        "models": ("VoiceCallAttempt",),
+        "routes": (
+            "/api/admin/voice/calls",
+            "/api/admin/voice/calls/{call_id}",
+            "/api/admin/voice/calls/{call_id}/cancel",
+            "/twilio/voice/inbound",
+            "/twilio/voice/outbound/twiml",
+            "/twilio/voice/status",
+            "/voice/ai",
+            "/ws/twilio/conversation-relay",
+        ),
+        "source_files": (
+            "services/messaging/twilio_gateway.py",
+            "services/messaging/voice_agent.py",
+            "services/orchestrator/voice_escalation.py",
+        ),
+    },
+    "live_chat_and_contact_discovery": {
+        "summary": "Bounded live-chat/contact-discovery intake, transcript capture, trusted email extraction, and kill-switch controls remain present.",
+        "models": ("ContactDiscoveryAttempt", "WebchatTranscript", "ContactEvidence"),
+        "routes": (
+            "/api/admin/contact-discovery/metrics",
+            "/api/contact-discovery/dealers/{dealer_id}/run",
+            "/api/contact-discovery/{attempt_id}",
+            "/api/contact-discovery/{attempt_id}/artifacts",
+            "/api/contact-discovery/{attempt_id}/transcript",
+            "/api/contact-discovery/{attempt_id}/bootstrap-email",
+            "/api/contact-discovery/{attempt_id}/retry",
+        ),
+        "source_files": (
+            "services/messaging/webchat_discovery/controls.py",
+            "services/messaging/webchat_discovery/runner.py",
+            "services/api/main.py",
+        ),
+    },
+    "automation_health_and_recovery": {
+        "summary": "Observational channel health and idempotent recovery planning remain available without bypassing policy.",
+        "models": ("AutomationRecoveryAction", "Conversation", "Message"),
+        "routes": (
+            "/api/vehicle-requests/{request_id}/automation-health",
+            "/api/admin/automation-health",
+            "/api/admin/automation-health/recovery-plan",
+            "/api/admin/automation-health/recovery-actions",
+        ),
+        "source_files": ("services/automation/health.py", "services/automation/recovery.py"),
+    },
+    "autopilot_no_outbound_baseline": {
+        "summary": "Autopilot keeps no-op execution, provider governance, and pre-live review routes while live providers stay blocked.",
+        "models": ("Conversation", "Message", "WebformAttempt", "SmsBridgeState", "VoiceCallAttempt"),
+        "routes": (
+            "/api/admin/autopilot-execution-providers",
+            "/api/admin/autopilot-execution-providers/validate",
+            "/api/admin/autopilot-pre-live-runbook",
+            "/api/admin/autopilot-outreach-runs/{run_id}/noop-execution",
+            "/api/admin/autopilot-outreach-runs/{run_id}/noop-execution/run",
+        ),
+        "source_files": (
+            "services/orchestrator/execution_provider.py",
+            "services/evaluation/autopilot_api_noop_simulation.py",
+            "services/evaluation/autopilot_noop_simulation.py",
+        ),
+    },
+}
+
 EXPECTED_SOURCE_SYMBOLS: dict[str, tuple[str, ...]] = {
     "packages/db/models.py": (
+        "class Dealer(Base):",
+        "class DealerContactPoint(Base):",
         "class ContactEvidence(Base):",
         "class AutomationRecoveryAction(Base):",
+        "class OutreachHook(Base):",
+        "class SourcingJob(Base):",
+    ),
+    "services/orchestrator/sourcing.py": (
+        "def decide_dealer_outreach",
+        "async def source_dealers_for_request",
+    ),
+    "services/messaging/inventory_hooks.py": (
+        "def generate_inventory_outreach_hook",
     ),
     "services/messaging/adapter.py": (
         "class SendGridProvider",
@@ -281,6 +485,7 @@ EXPECTED_SOURCE_SYMBOLS: dict[str, tuple[str, ...]] = {
     ),
     "services/api/main.py": (
         "def automation_runtime_config",
+        "async def bootstrap_conversation_with_inventory_hook",
         "async def execute_contact_discovery_run",
         "async def run_contact_discovery_queue_iteration",
     ),
@@ -327,6 +532,7 @@ class ChannelRuntimeReport:
 def evaluate_channel_runtime_preservation(repo_root: Path | None = None) -> ChannelRuntimeReport:
     root = repo_root or REPO_ROOT
     checks = [
+        _run_check("preserved_surface_manifest", _check_preserved_surface_manifest, root),
         _run_check("runtime_models", _check_runtime_models, root),
         _run_check("implementation_symbols", _check_implementation_symbols, root),
         _run_check("api_route_surface", _check_api_route_surface, root),
@@ -374,6 +580,51 @@ def _check_runtime_models(repo_root: Path) -> ChannelRuntimeCheck:
         summary="Channel persistence models still expose the columns needed by live email, webform, SMS, voice, chat, and audit flows.",
         failures=failures,
         details={"models": observed},
+    )
+
+
+def _check_preserved_surface_manifest(repo_root: Path) -> ChannelRuntimeCheck:
+    failures: list[str] = []
+    actual_routes = _collect_routes()
+    expected_model_names = {model.__name__ for model in EXPECTED_MODEL_COLUMNS}
+    surface_details: dict[str, dict[str, Any]] = {}
+
+    for surface_name, surface in sorted(PRESERVED_CHANNEL_SURFACES.items()):
+        summary = str(surface.get("summary", ""))
+        models = tuple(surface.get("models", ()))
+        routes = tuple(surface.get("routes", ()))
+        source_files = tuple(surface.get("source_files", ()))
+
+        _expect(bool(summary), failures, f"{surface_name} missing surface summary")
+        _expect(bool(models), failures, f"{surface_name} missing model list")
+        _expect(bool(routes), failures, f"{surface_name} missing route list")
+        _expect(bool(source_files), failures, f"{surface_name} missing source file list")
+
+        missing_models = sorted(model_name for model_name in models if model_name not in expected_model_names)
+        for model_name in missing_models:
+            failures.append(f"{surface_name} references unknown model: {model_name}")
+
+        missing_routes = sorted(route for route in routes if route not in actual_routes)
+        for route in missing_routes:
+            failures.append(f"{surface_name} references missing route: {route}")
+
+        missing_files = sorted(relative_path for relative_path in source_files if not (repo_root / relative_path).exists())
+        for relative_path in missing_files:
+            failures.append(f"{surface_name} references missing source file: {relative_path}")
+
+        surface_details[surface_name] = {
+            "summary": summary,
+            "models": list(models),
+            "routes": list(routes),
+            "source_files": list(source_files),
+        }
+
+    return ChannelRuntimeCheck(
+        name="preserved_surface_manifest",
+        passed=not failures,
+        summary="The smoke manifest ties every preserved channel family to concrete models, routes, and source files.",
+        failures=failures,
+        details={"surfaces": surface_details},
     )
 
 
@@ -513,6 +764,7 @@ def _check_preservation_documentation(repo_root: Path) -> ChannelRuntimeCheck:
     doc = _read_text(repo_root / "docs" / "channel-runtime-preservation-map.md", failures)
     for required in (
         "# Existing Channel Runtime Preservation Map + Smoke v1",
+        "Dealer outreach and inventory sourcing",
         "Production email",
         "Dealer webforms",
         "SMS bridge",

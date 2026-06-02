@@ -1081,7 +1081,7 @@ dependencies, then records pass/fail results for:
 - Closing Shield golden evaluation
 - Autopilot no-op fixture evaluation
 - Autopilot API-chain no-op evaluation
-- channel runtime preservation smoke
+- channel runtime preservation smoke with preserved route/model/source-file manifest
 - live email provider design gate
 - billing checkout boundary gate
 - public launch conversion audit

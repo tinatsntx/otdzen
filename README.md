@@ -23,6 +23,9 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 
 The current preservation boundary for those live/proven channel surfaces is in
 [`docs/channel-runtime-preservation-map.md`](docs/channel-runtime-preservation-map.md).
+Its smoke audit reports a route/model/source-file manifest for each preserved
+surface so Autopilot no-outbound work does not accidentally hide existing
+dealer-channel runtime.
 The billing and checkout boundary gate is in
 [`docs/billing-checkout-boundary.md`](docs/billing-checkout-boundary.md).
 The live email provider design gate is in
@@ -737,6 +740,12 @@ Channel runtime preservation smoke:
 ```bash
 .\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation
 ```
+
+This smoke verifies the preserved surface manifest, channel persistence models,
+implementation symbols, registered routes, Render/env controls, Autopilot
+execution-provider blocking, and preservation-map documentation without sending
+email, submitting webforms, texting, calling, starting chat, running contact
+discovery, or creating checkout/payment runtime.
 
 Live email provider design gate:
 
