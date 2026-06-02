@@ -543,6 +543,18 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
                             created_at=now - timedelta(minutes=30),
                             updated_at=now - timedelta(minutes=30),
                         ),
+                        LaunchInterest(
+                            email="edge@example.com",
+                            normalized_email="edge@example.com",
+                            package_id="",
+                            zip_or_state="North Texas",
+                            vehicle_year_make_model=None,
+                            timing=None,
+                            source="homepage",
+                            metadata_json={"form_version": "founding-access-v1"},
+                            created_at=now - timedelta(minutes=15),
+                            updated_at=now - timedelta(minutes=15),
+                        ),
                     ]
                 )
                 await session.commit()
@@ -586,6 +598,29 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
                 "Timing supplied",
                 "Review status still new",
             ]
+            prep_pack = item["launch_prep_pack"]
+            assert prep_pack["invite_prep_summary"] == (
+                "Not launch-ready yet: Autopilot Buy interest in TX needs manual review "
+                "of the readiness reasons before any access decision."
+            )
+            assert prep_pack["package_interest"] == "Autopilot Buy"
+            assert prep_pack["buyer_context"] == "Masked contact q***@example.com; location TX; review status New."
+            assert prep_pack["vehicle_timing_signals"] == [
+                "Vehicle supplied: 2026 Toyota Camry",
+                "Timing supplied: This month",
+            ]
+            assert prep_pack["readiness_reasons"] == item["launch_readiness_reasons"]
+            assert prep_pack["recommended_manual_next_step"] == (
+                "Complete the missing readiness context before any manual launch-access decision."
+            )
+            assert "No email draft generated" in prep_pack["no_send_safety_status"]
+            assert "no invite sent" in prep_pack["no_send_safety_status"]
+            assert "no checkout started" in prep_pack["no_send_safety_status"]
+            assert "no dealer outreach started" in prep_pack["no_send_safety_status"]
+            assert prep_pack["no_email_draft_generated"] is True
+            assert prep_pack["no_invite_sent"] is True
+            assert prep_pack["no_checkout_started"] is True
+            assert prep_pack["no_dealer_outreach_started"] is True
             assert "queue@example.com" not in str(payload)
             assert "75201" not in str(payload)
 
@@ -610,6 +645,20 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
                 "Timing supplied",
                 "Review status is reviewed",
             ]
+            updated_prep_pack = updated_payload["launch_prep_pack"]
+            assert updated_prep_pack["invite_prep_summary"] == (
+                "Ready for manual launch-access review: Autopilot Buy interest in TX "
+                "has package, location, vehicle, timing, and reviewed status."
+            )
+            assert updated_prep_pack["readiness_reasons"] == updated_payload["launch_readiness_reasons"]
+            assert updated_prep_pack["recommended_manual_next_step"] == (
+                "Manually review buyer context and decide whether to grant launch access outside OTDZEN automation."
+            )
+            assert updated_prep_pack["no_email_draft_generated"] is True
+            assert updated_prep_pack["no_invite_sent"] is True
+            assert updated_prep_pack["no_checkout_started"] is True
+            assert updated_prep_pack["no_dealer_outreach_started"] is True
+            assert note not in str(updated_prep_pack)
             assert "queue@example.com" not in str(updated_payload)
             assert "75201" not in str(updated_payload)
 
@@ -623,16 +672,40 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
             )
             assert invited_item["launch_ready"] is False
             assert "Already invited" in invited_item["launch_readiness_reasons"]
+            assert invited_item["launch_prep_pack"]["recommended_manual_next_step"] == (
+                "Already invited; do not re-enter the launch invite queue."
+            )
             waitlisted_item = next(
                 submission for submission in prioritized_payload["submissions"] if submission["status"] == "waitlisted"
             )
             archived_item = next(
                 submission for submission in prioritized_payload["submissions"] if submission["status"] == "archived"
             )
+            edge_item = next(
+                submission for submission in prioritized_payload["submissions"] if submission["masked_email"] == "e***@example.com"
+            )
             assert waitlisted_item["launch_ready"] is False
             assert archived_item["launch_ready"] is False
             assert "Manually waitlisted" in waitlisted_item["launch_readiness_reasons"]
             assert "Archived submissions are not launch ready" in archived_item["launch_readiness_reasons"]
+            assert waitlisted_item["launch_prep_pack"]["recommended_manual_next_step"] == (
+                "Keep waitlisted until an operator changes status after manual review."
+            )
+            assert archived_item["launch_prep_pack"]["recommended_manual_next_step"] == (
+                "Archived; no launch access follow-up."
+            )
+            assert edge_item["launch_prep_pack"]["package_interest"] == "Unknown package"
+            assert edge_item["launch_prep_pack"]["vehicle_timing_signals"] == [
+                "Vehicle missing",
+                "Timing missing",
+            ]
+            assert edge_item["launch_readiness_reasons"] == [
+                "Package missing",
+                "State missing",
+                "Vehicle missing",
+                "Timing missing",
+                "Review status still new",
+            ]
 
             bad_status = client.patch(
                 f"/api/admin/launch-interest/{item['id']}",

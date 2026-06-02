@@ -63,9 +63,10 @@ that nothing has been sent to a dealer yet.
 smoke for this path. It checks homepage and `/audit` CTAs, post-audit workspace
 creation and audit-link copy, imported audit context on the request form,
 Autopilot readiness visibility on request detail, current no-subscription
-pricing language, and the absence of stale monthly-pricing or global
-disabled-channel copy. It does not create requests, submit quotes, send messages,
-start Autopilot, or call payment/provider systems.
+pricing language, founding access queue readiness/prep-pack markers, and the
+absence of stale monthly-pricing or global disabled-channel copy. It does not
+create requests, submit quotes, send messages, start Autopilot, create email
+drafts, send invites, execute launch queues, or call payment/provider systems.
 
 ## Autopilot readiness
 
@@ -221,6 +222,16 @@ review status. Invited, waitlisted, and archived rows stay out of the launch
 ready bucket. The signal only prioritizes operator review; it does not write to
 metadata, send notifications, generate email, execute queue work, create
 checkout sessions, collect payment, change entitlements, or contact dealers.
+
+Operator Launch Outreach Prep Pack v1 is returned on the same protected queue
+rows through `launch_prep_pack`. It is derived from the masked contact,
+operator-safe location summary, parsed vehicle fields, timing bucket, manual
+review status, and launch readiness reasons. The pack includes an invite prep
+summary, package interest, buyer context, vehicle/timing signals, readiness
+reasons, recommended manual next step, and no-send safety status. It is
+response-only: it does not add a route, write metadata, create email drafts,
+send invites, run notifications, execute queue work, start checkout, collect
+payment, change entitlements, or contact dealers.
 
 Existing `subscription_tier` values remain compatibility fields for buyer records
 and operational entitlement limits. They are not OIDC claims and they do not move

@@ -54,6 +54,12 @@ from moving without explicit buyer approval.
   `launch_readiness_reasons` fields for operator prioritization only. It does
   not add automation, notifications, email generation, queue execution,
   checkout, payment collection, entitlement changes, or dealer outreach.
+- Operator Launch Outreach Prep Pack v1 on founding access queue rows,
+  summarizing package interest, buyer context, vehicle/timing signals,
+  readiness reasons, the recommended manual next step, and no-send safety
+  status from existing privacy-safe fields only. It does not create email
+  drafts, send invites, start checkout, collect payment, run automation,
+  execute a queue, or contact dealers.
 
 This package documents the current runtime boundaries and the latest verified
 launch-readiness surfaces.
@@ -129,6 +135,9 @@ is committed, pushed, deployed, and smoked.
   privacy-safe `launch_interest_operator_updated` product event. Event payloads
   do not include note text, full email addresses, raw ZIP codes, checkout,
   payment, subscription, or dealer-outreach side effects.
+- Operator launch outreach prep packs are read-only response fields. They do
+  not write metadata, create a draft, send an invite, start checkout, collect
+  payment, run automation, or contact dealers.
 - The operator subscriber API excludes internal/demo/QA buyer records before
   applying the requested list limit, so demo accounts do not crowd out live
   subscriber rows.
@@ -175,6 +184,9 @@ is committed, pushed, deployed, and smoked.
 - Founding access queue management is internal organization only; it does not
   add outbound email, review automation, dealer outreach, Stripe runtime,
   checkout, payment collection, or entitlement changes.
+- Launch outreach prep packs are operator review artifacts only; they are not
+  email copy, invite drafts, campaigns, lead resale, payment prompts, or dealer
+  outreach instructions.
 - No used-car workflow is added.
 - No dealer CRM is added.
 - No loan marketplace is added.
@@ -195,8 +207,8 @@ with route/model/source-file proof in the channel runtime smoke.
 2. Show `Request founding access` as package-interest capture only: no checkout,
    no payment, no subscription, and no dealer outreach.
 3. Open `/app/admin/analytics` and show the founding access queue as manual
-   review only: New, Reviewed, Invited, Waitlisted, Archived, and Internal
-   notes.
+   review only: New, Reviewed, Invited, Waitlisted, Archived, Internal notes,
+   Launch Readiness Score, and the read-only Launch Outreach Prep Pack.
 4. Open `https://otdzen.app/audit` and run a quote teardown example.
 5. Show how the audit imports into a buyer workspace request without contacting
    a dealer from the public audit.
@@ -217,7 +229,8 @@ with route/model/source-file proof in the channel runtime smoke.
   `services.evaluation.public_launch_conversion`, which now checks the homepage
   CTA, public audit workbench, audit-to-workspace import context, request-detail
   Autopilot readiness entry, current pricing copy, founding access interest
-  capture, and channel-runtime boundary language.
+  capture, operator queue readiness/prep-pack markers, and channel-runtime
+  boundary language.
 - Phase 3: billing / checkout design gate only, with no payment collection.
   Covered by `services.evaluation.billing_checkout_boundary`. It records the
   Stripe future-path contract without checkout sessions, payment collection, webhooks, or entitlement enforcement.

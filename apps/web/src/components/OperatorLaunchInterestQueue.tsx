@@ -387,7 +387,50 @@ function QueueItem({
           </div>
         </div>
       </div>
+      <PrepPackPanel item={item} />
     </article>
+  );
+}
+
+function PrepPackPanel({ item }: { item: LaunchInterestQueueItemRecord }) {
+  const prepPack = item.launch_prep_pack;
+
+  return (
+    <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            <FileText className="h-3.5 w-3.5 text-[var(--brand-teal)]" />
+            Invite Prep Summary
+          </div>
+          <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--brand-navy)]">
+            {prepPack.invite_prep_summary}
+          </p>
+        </div>
+        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-emerald-800">
+          Read only
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 lg:grid-cols-2">
+        <PrepMetric label="Package Interest" value={prepPack.package_interest} />
+        <PrepMetric label="Buyer Context" value={prepPack.buyer_context} />
+        <PrepMetric label="Recommended Manual Next Step" value={prepPack.recommended_manual_next_step} />
+        <PrepMetric label="No Send Safety Status" value={prepPack.no_send_safety_status} />
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <PrepList label="Vehicle/timing signals" items={prepPack.vehicle_timing_signals} />
+        <PrepList label="Readiness reasons" items={prepPack.readiness_reasons} />
+      </div>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        <SafetyStatusPill label="No email draft generated" enabled={prepPack.no_email_draft_generated} />
+        <SafetyStatusPill label="No invite sent" enabled={prepPack.no_invite_sent} />
+        <SafetyStatusPill label="No checkout started" enabled={prepPack.no_checkout_started} />
+        <SafetyStatusPill label="No dealer outreach started" enabled={prepPack.no_dealer_outreach_started} />
+      </div>
+    </div>
   );
 }
 
@@ -426,6 +469,52 @@ function ReadinessPanel({ item }: { item: LaunchInterestQueueItemRecord }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+function PrepMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2">
+      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+        {label}
+      </p>
+      <p className="mt-1 text-sm leading-6 text-[var(--brand-navy)]">{value}</p>
+    </div>
+  );
+}
+
+function PrepList({ label, items }: { label: string; items: string[] }) {
+  return (
+    <div>
+      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+        <ListChecks className="h-3.5 w-3.5 text-[var(--brand-teal)]" />
+        {label}
+      </div>
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {items.map((item) => (
+          <li
+            key={item}
+            className="rounded-full border border-[var(--border-soft)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--brand-navy)]"
+          >
+            {item}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function SafetyStatusPill({ label, enabled }: { label: string; enabled: boolean }) {
+  return (
+    <span
+      className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${
+        enabled
+          ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+          : "border-rose-200 bg-rose-50 text-rose-800"
+      }`}
+    >
+      {label}
+    </span>
   );
 }
 

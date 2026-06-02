@@ -1292,10 +1292,25 @@ export interface LaunchInterestSummaryRecord {
   no_outbound_email_campaign_started: boolean;
 }
 
+export interface LaunchInterestPrepPackRecord {
+  invite_prep_summary: string;
+  package_interest: string;
+  buyer_context: string;
+  vehicle_timing_signals: string[];
+  readiness_reasons: string[];
+  recommended_manual_next_step: string;
+  no_send_safety_status: string;
+  no_email_draft_generated: boolean;
+  no_invite_sent: boolean;
+  no_checkout_started: boolean;
+  no_dealer_outreach_started: boolean;
+}
+
 export interface LaunchInterestQueueItemRecord extends LaunchInterestRecentSubmissionRecord {
   launch_ready: boolean;
   launch_readiness_score: number;
   launch_readiness_reasons: string[];
+  launch_prep_pack: LaunchInterestPrepPackRecord;
   internal_note: string | null;
   reviewed_at: string | null;
 }

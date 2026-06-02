@@ -771,6 +771,96 @@ def evaluate_launch_interest_readiness(interest: LaunchInterest) -> dict[str, An
     }
 
 
+def format_launch_interest_package_label(value: str | None) -> str:
+    normalized = normalize_launch_interest_text(value, max_length=80)
+    if not normalized:
+        return "Unknown package"
+    return " ".join(part[:1].upper() + part[1:] for part in normalized.replace("-", "_").split("_") if part)
+
+
+def format_launch_interest_status_label(value: str | None) -> str:
+    status = launch_interest_status(value)
+    return " ".join(part[:1].upper() + part[1:] for part in status.split("_") if part)
+
+
+def format_launch_interest_vehicle_label(vehicle: dict[str, Any]) -> str:
+    parts = [
+        vehicle.get("vehicle_year"),
+        vehicle.get("vehicle_make"),
+        vehicle.get("vehicle_model"),
+    ]
+    return " ".join(str(part) for part in parts if part) or "Vehicle context provided"
+
+
+def build_launch_interest_prep_pack(
+    interest: LaunchInterest,
+    readiness: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    readiness = readiness or evaluate_launch_interest_readiness(interest)
+    location = launch_interest_location_summary(interest.zip_or_state)
+    vehicle = parse_launch_interest_vehicle(interest.vehicle_year_make_model)
+    timing_bucket = launch_interest_timing_bucket(interest.timing)
+    status = launch_interest_status(interest.status)
+    package_label = format_launch_interest_package_label(interest.package_id)
+    location_label = str(location["location_label"] or "Unknown")
+
+    vehicle_timing_signals: list[str] = []
+    if vehicle["vehicle_context_provided"]:
+        vehicle_timing_signals.append(f"Vehicle supplied: {format_launch_interest_vehicle_label(vehicle)}")
+    else:
+        vehicle_timing_signals.append("Vehicle missing")
+
+    if timing_bucket != "Not specified":
+        vehicle_timing_signals.append(f"Timing supplied: {timing_bucket}")
+    else:
+        vehicle_timing_signals.append("Timing missing")
+
+    ready = bool(readiness["launch_ready"])
+    if status == "invited":
+        recommended_next_step = "Already invited; do not re-enter the launch invite queue."
+    elif status == "waitlisted":
+        recommended_next_step = "Keep waitlisted until an operator changes status after manual review."
+    elif status == "archived":
+        recommended_next_step = "Archived; no launch access follow-up."
+    elif ready:
+        recommended_next_step = (
+            "Manually review buyer context and decide whether to grant launch access outside OTDZEN automation."
+        )
+    else:
+        recommended_next_step = "Complete the missing readiness context before any manual launch-access decision."
+
+    if ready:
+        invite_prep_summary = (
+            f"Ready for manual launch-access review: {package_label} interest in {location_label} "
+            "has package, location, vehicle, timing, and reviewed status."
+        )
+    else:
+        invite_prep_summary = (
+            f"Not launch-ready yet: {package_label} interest in {location_label} needs manual review "
+            "of the readiness reasons before any access decision."
+        )
+
+    return {
+        "invite_prep_summary": invite_prep_summary,
+        "package_interest": package_label,
+        "buyer_context": (
+            f"Masked contact {mask_launch_interest_email(interest.email)}; "
+            f"location {location_label}; review status {format_launch_interest_status_label(status)}."
+        ),
+        "vehicle_timing_signals": vehicle_timing_signals,
+        "readiness_reasons": list(readiness["launch_readiness_reasons"]),
+        "recommended_manual_next_step": recommended_next_step,
+        "no_send_safety_status": (
+            "Read-only prep pack only. No email draft generated, no invite sent, no checkout started, "
+            "no payment collected, no automation started, and no dealer outreach started."
+        ),
+        "no_email_draft_generated": True,
+        "no_invite_sent": True,
+        "no_checkout_started": True,
+        "no_dealer_outreach_started": True,
+    }
+
+
 def launch_interest_duplicate_update_count(interest: LaunchInterest) -> int:
     metadata = interest.metadata_json if isinstance(interest.metadata_json, dict) else {}
     raw_count = metadata.get("duplicate_submission_count")
@@ -818,9 +908,11 @@ def serialize_launch_interest_recent_submission(interest: LaunchInterest) -> dic
 
 
 def serialize_launch_interest_queue_item(interest: LaunchInterest) -> dict[str, Any]:
+    readiness = evaluate_launch_interest_readiness(interest)
     return {
         **serialize_launch_interest_recent_submission(interest),
-        **evaluate_launch_interest_readiness(interest),
+        **readiness,
+        "launch_prep_pack": build_launch_interest_prep_pack(interest, readiness),
         "internal_note": interest.internal_note,
         "reviewed_at": interest.reviewed_at,
     }

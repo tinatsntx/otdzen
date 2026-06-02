@@ -431,16 +431,19 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "launch_interest.note_changed",
         "launch_interest_operator_updated",
         "evaluate_launch_interest_readiness",
+        "build_launch_interest_prep_pack",
         "launch_interest_priority_key",
         "launch_ready",
         "launch_readiness_score",
         "launch_readiness_reasons",
+        "launch_prep_pack",
     ):
         _expect(required in api, failures, f"launch interest operator API missing marker: {required}")
 
     for required in (
         "class LaunchInterestSummaryOut",
         "class LaunchInterestRecentSubmissionOut",
+        "class LaunchInterestPrepPackOut",
         "class LaunchInterestListOut",
         "class LaunchInterestQueueItemOut",
         "class LaunchInterestUpdateRequest",
@@ -451,6 +454,11 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "launch_ready",
         "launch_readiness_score",
         "launch_readiness_reasons",
+        "launch_prep_pack",
+        "no_email_draft_generated",
+        "no_invite_sent",
+        "no_checkout_started",
+        "no_dealer_outreach_started",
         "no_checkout_session_created",
         "no_outbound_email_campaign_started",
     ):
@@ -489,6 +497,16 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "No notifications",
         "No email generation",
         "No queue execution",
+        "Invite Prep Summary",
+        "Package Interest",
+        "Buyer Context",
+        "Vehicle/timing signals",
+        "Recommended Manual Next Step",
+        "No Send Safety Status",
+        "No email draft generated",
+        "No invite sent",
+        "No checkout started",
+        "No dealer outreach started",
         "method: \"PATCH\"",
         "/api/admin/launch-interest/",
     ):
@@ -516,6 +534,10 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
         "Already invited",
         "Manually waitlisted",
         "Archived submissions are not launch ready",
+        "launch_prep_pack",
+        "no_email_draft_generated",
+        "Already invited; do not re-enter the launch invite queue.",
+        "Unknown package",
     ):
         _expect(required in tests, failures, f"launch interest operator tests missing marker: {required}")
 

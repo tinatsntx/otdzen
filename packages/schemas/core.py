@@ -2083,10 +2083,25 @@ class LaunchInterestRecentSubmissionOut(BaseModel):
     updated_at: datetime | None = None
 
 
+class LaunchInterestPrepPackOut(BaseModel):
+    invite_prep_summary: str
+    package_interest: str
+    buyer_context: str
+    vehicle_timing_signals: List[str] = Field(default_factory=list)
+    readiness_reasons: List[str] = Field(default_factory=list)
+    recommended_manual_next_step: str
+    no_send_safety_status: str
+    no_email_draft_generated: bool = True
+    no_invite_sent: bool = True
+    no_checkout_started: bool = True
+    no_dealer_outreach_started: bool = True
+
+
 class LaunchInterestQueueItemOut(LaunchInterestRecentSubmissionOut):
     launch_ready: bool = False
     launch_readiness_score: int = 0
     launch_readiness_reasons: List[str] = Field(default_factory=list)
+    launch_prep_pack: LaunchInterestPrepPackOut
     internal_note: str | None = None
     reviewed_at: datetime | None = None
 

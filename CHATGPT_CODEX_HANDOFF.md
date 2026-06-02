@@ -265,6 +265,68 @@ Requested acceptance:
   execution, outbound email blast, drip/sequence workflow, or dealer
   lead/resale behavior was added.
 
+## ChatGPT Pro current-loop instruction 11
+
+Goal: implement Operator Launch Outreach Prep Pack v1.
+
+Requested acceptance:
+
+- Public user behavior should not change.
+- Operator queue rows should expose a read-only prep pack for launch-interest
+  records.
+- Prep packs should summarize package interest, buyer context, vehicle/timing
+  signals, readiness reasons, recommended manual next step, and no-send safety
+  status.
+- Prep packs must be operator-only, privacy-safe, deterministic, non-sending,
+  non-billing, and non-automated.
+- Do not add email draft generation, invite sending, Stripe runtime, checkout,
+  payment collection, dealer outreach, queue execution, subscriptions, or
+  entitlement changes.
+
+## Codex implementation notes current-loop 11
+
+- Added `launch_prep_pack` to protected launch-interest queue rows without
+  changing database models, adding a migration, or adding a new route.
+- Added `LaunchInterestPrepPackOut` and matching TypeScript types for the
+  derived prep-pack object.
+- Built `build_launch_interest_prep_pack` from existing masked/redacted queue
+  helpers: masked contact, safe location summary, parsed vehicle fields, timing
+  bucket, status, and launch readiness reasons.
+- Added operator UI sections for Invite Prep Summary, Package Interest, Buyer
+  Context, Vehicle/timing signals, Readiness reasons, Recommended Manual Next
+  Step, No Send Safety Status, and safety pills for no email draft, no invite,
+  no checkout, and no dealer outreach.
+- Extended launch-interest tests for ready, not-ready, invited, waitlisted,
+  archived, missing-package, missing-state, missing-vehicle, and missing-timing
+  prep-pack cases.
+- Updated README, demo readiness notes, vertical-slice notes, and public launch
+  conversion smoke markers.
+- Local verification passed:
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_launch_interest.py test_product_analytics.py` -> 19 passed
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> 483 passed
+  - `pnpm --dir apps/web lint` -> passed
+  - `pnpm --dir apps/web build` -> passed
+  - `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion --compact` -> passed, 8/8 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary --compact` -> passed, 8/8 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness --compact` -> passed, 5/5 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation --compact` -> passed, 7/7 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate --compact` -> passed, 5/5 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios with zero forbidden side-effect deltas
+  - Authenticated local SSR smoke for `/app/admin/analytics` -> 200 with
+    Priority Queue, Launch Ready, Launch Readiness Score, Invite Prep Summary,
+    Recommended Manual Next Step, No Send Safety Status, No email draft
+    generated, No invite sent, No checkout started, and No dealer outreach
+    started markers present
+  - `git diff --check` -> passed with only Git LF-to-CRLF warnings
+- Safety search found only existing runtime/governance references and the new
+  prep-pack no-send safety copy; no active Stripe checkout/payment runtime,
+  email draft generation, invite sending, queue execution, outbound campaign,
+  or dealer outreach behavior was added.
+
 ## Session started
 
 - Date: 2026-05-28
