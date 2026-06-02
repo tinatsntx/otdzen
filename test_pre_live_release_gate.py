@@ -39,6 +39,26 @@ def _write_smoke(tmp_path: Path, payload: dict[str, object]) -> Path:
     return path
 
 
+def _passed_smoke_payload() -> dict[str, object]:
+    return {
+        "status": "passed",
+        "passed": True,
+        "skipped": False,
+        "protected_credentials_present": True,
+        "endpoint_count": 16,
+        "passed_count": 16,
+        "failed_count": 0,
+        "skipped_count": 0,
+        "failures": [],
+        "endpoints": [],
+        "founding_access_endpoint_count": 8,
+        "founding_access_authenticated_count": 4,
+        "founding_access_denied_count": 4,
+        "privacy_safe": True,
+        "privacy_findings": [],
+    }
+
+
 def _build(tmp_path: Path, smoke_path: Path, *, target: str = "production") -> dict[str, object]:
     output = tmp_path / "pre-live-release-gate-report.json"
     build_report(
@@ -131,18 +151,7 @@ def test_pre_live_release_gate_fails_on_required_check_failure(tmp_path: Path) -
     _record(tmp_path, "backend_pytest", 1)
     smoke = _write_smoke(
         tmp_path,
-        {
-            "status": "passed",
-            "passed": True,
-            "skipped": False,
-            "protected_credentials_present": True,
-            "endpoint_count": 2,
-            "passed_count": 2,
-            "failed_count": 0,
-            "skipped_count": 0,
-            "failures": [],
-            "endpoints": [],
-        },
+        _passed_smoke_payload(),
     )
 
     report = _build(tmp_path, smoke)
@@ -157,18 +166,7 @@ def test_pre_live_release_gate_fails_when_required_check_artifact_is_missing(tmp
     _record_all_required_successes(tmp_path, skip={"live_email_provider_design_gate"})
     smoke = _write_smoke(
         tmp_path,
-        {
-            "status": "passed",
-            "passed": True,
-            "skipped": False,
-            "protected_credentials_present": True,
-            "endpoint_count": 2,
-            "passed_count": 2,
-            "failed_count": 0,
-            "skipped_count": 0,
-            "failures": [],
-            "endpoints": [],
-        },
+        _passed_smoke_payload(),
     )
 
     report = _build(tmp_path, smoke)
@@ -179,6 +177,36 @@ def test_pre_live_release_gate_fails_when_required_check_artifact_is_missing(tmp
     assert report["blockers"] == [
         "Required release gate check 'live_email_provider_design_gate' did not produce a result artifact."
     ]
+
+
+def test_pre_live_release_gate_fails_when_founding_access_smoke_is_missing(tmp_path: Path) -> None:
+    _record_all_required_successes(tmp_path)
+    payload = _passed_smoke_payload()
+    payload["founding_access_endpoint_count"] = 0
+    payload["founding_access_authenticated_count"] = 0
+    payload["founding_access_denied_count"] = 0
+    smoke = _write_smoke(tmp_path, payload)
+
+    report = _build(tmp_path, smoke)
+
+    assert report["status"] == "failed"
+    assert "founding-access protected endpoint probes" in report["blockers"][0]
+    assert "authenticated founding-access access" in report["blockers"][1]
+    assert "unauthenticated founding-access denial" in report["blockers"][2]
+
+
+def test_pre_live_release_gate_fails_on_founding_access_privacy_findings(tmp_path: Path) -> None:
+    _record_all_required_successes(tmp_path)
+    payload = _passed_smoke_payload()
+    payload["privacy_safe"] = False
+    payload["privacy_findings"] = ["launch_interest_queue: $.submissions[0].email: forbidden raw privacy field"]
+    smoke = _write_smoke(tmp_path, payload)
+
+    report = _build(tmp_path, smoke)
+
+    assert report["status"] == "failed"
+    assert any("founding-access privacy findings" in blocker for blocker in report["blockers"])
+    assert report["founding_access_smoke"]["privacy_safe"] is False
 
 
 def test_pre_live_release_gate_fails_on_unsafe_operator_smoke(tmp_path: Path) -> None:
@@ -242,6 +270,12 @@ def test_pre_live_release_gate_workflow_is_manual_artifact_backed_and_read_only(
     assert "operator-smoke-secret-check.json" in workflow
     assert "actions/upload-artifact@v4" in workflow
     assert "|| secrets." not in workflow
+    assert "launch_interest_id:" in workflow
+    assert "evidence_snapshot_id:" in workflow
+    assert "release_candidate_bundle_id:" in workflow
+    assert "OTDZEN_OPERATOR_SMOKE_LAUNCH_INTEREST_ID" in workflow
+    assert "OTDZEN_OPERATOR_SMOKE_EVIDENCE_SNAPSHOT_ID" in workflow
+    assert "OTDZEN_OPERATOR_SMOKE_RELEASE_CANDIDATE_BUNDLE_ID" in workflow
 
     for secret_name in (
         "OTDZEN_OPERATOR_SMOKE_PRODUCTION_BASE_URL",

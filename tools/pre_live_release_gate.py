@@ -31,6 +31,8 @@ PRODUCTION_ONLY_REQUIRED_CHECK_NAMES = [
 REQUIRED_CHECK_NAMES = BASE_REQUIRED_CHECK_NAMES + PRODUCTION_ONLY_REQUIRED_CHECK_NAMES
 SAFETY_CONFIRMATIONS = [
     "manual_workflow_dispatch_only",
+    "founding_access_release_gate",
+    "founding_access_operator_smoke",
     "no_provider_approval",
     "no_phase_5_provider_enablement",
     "live_email_provider_design_only",
@@ -69,6 +71,11 @@ class OperatorSmokeSummary:
     skipped_count: int
     failures: list[str] = field(default_factory=list)
     unsafe_flags: list[str] = field(default_factory=list)
+    founding_access_endpoint_count: int = 0
+    founding_access_authenticated_count: int = 0
+    founding_access_denied_count: int = 0
+    privacy_safe: bool = True
+    privacy_findings: list[str] = field(default_factory=list)
 
 
 def _utc_now() -> str:
@@ -162,6 +169,11 @@ def _summarize_operator_smoke(path: Path) -> OperatorSmokeSummary:
         skipped_count=int(payload.get("skipped_count", 0)),
         failures=[str(failure) for failure in payload.get("failures", [])],
         unsafe_flags=unsafe_flags,
+        founding_access_endpoint_count=int(payload.get("founding_access_endpoint_count", 0)),
+        founding_access_authenticated_count=int(payload.get("founding_access_authenticated_count", 0)),
+        founding_access_denied_count=int(payload.get("founding_access_denied_count", 0)),
+        privacy_safe=bool(payload.get("privacy_safe", True)),
+        privacy_findings=[str(finding) for finding in payload.get("privacy_findings", [])],
     )
 
 
@@ -196,6 +208,14 @@ def build_report(args: argparse.Namespace) -> int:
             warnings.append(message)
     if smoke.unsafe_flags:
         blockers.append("Operator smoke reported unsafe live-provider, outbound side-effect, or read-only contract flags.")
+    if not smoke.privacy_safe:
+        blockers.append("Operator smoke reported founding-access privacy findings.")
+    if smoke.present and smoke.passed and not smoke.skipped and smoke.founding_access_endpoint_count == 0:
+        blockers.append("Operator smoke did not include founding-access protected endpoint probes.")
+    if smoke.present and smoke.passed and not smoke.skipped and smoke.founding_access_authenticated_count == 0:
+        blockers.append("Operator smoke did not prove authenticated founding-access access.")
+    if smoke.present and smoke.passed and not smoke.skipped and smoke.founding_access_denied_count == 0:
+        blockers.append("Operator smoke did not prove unauthenticated founding-access denial.")
 
     status_counts = {
         "passed": sum(1 for check in checks if check.status == "passed"),
@@ -236,10 +256,18 @@ def build_report(args: argparse.Namespace) -> int:
             "required_check_names",
             "missing_required_checks",
             "operator_smoke",
+            "founding_access_smoke",
             "blockers",
             "warnings",
             "safety_confirmations",
         ],
+        "founding_access_smoke": {
+            "endpoint_count": smoke.founding_access_endpoint_count,
+            "authenticated_count": smoke.founding_access_authenticated_count,
+            "unauthenticated_denied_count": smoke.founding_access_denied_count,
+            "privacy_safe": smoke.privacy_safe,
+            "privacy_findings": smoke.privacy_findings,
+        },
         "safety_confirmations": SAFETY_CONFIRMATIONS,
     }
     _write_json(Path(args.output), report)

@@ -4685,6 +4685,90 @@ Safety confirmations:
 - Existing channel runtime preservation remains guarded by
   `services.evaluation.channel_runtime_preservation`.
 
+## ChatGPT Pro current-loop instruction 73
+
+Goal: implement Founding Access Release Gate + Operator Smoke v1.
+
+Requested acceptance:
+
+- Public users should see no behavior change.
+- Add a release-hardening gate, not a new product feature.
+- Extend the existing operator smoke and pre-live release gate to cover
+  read-only founding-access protected endpoints.
+- Prove authenticated operator access works and unauthenticated access remains
+  denied.
+- Prove responses do not expose raw email, full ZIP, internal note text, or
+  approval note text.
+- Include no-send/no-checkout/no-payment/no-dealer/no-provider safety evidence
+  where response contracts expose it.
+- Do not call mutating POST/PATCH endpoints in production smoke.
+- Empty production data states should pass if endpoints are reachable,
+  authenticated, and privacy-safe.
+- Missing production smoke credentials must fail closed for production.
+- Report files changed, smoke coverage, workflow/release-gate behavior, privacy
+  checks, verification, production smoke, workflow run IDs, commit SHA, deploy
+  status, and safety confirmations.
+
+## Codex implementation notes current-loop 73
+
+Changes implemented:
+
+- Extended `services.evaluation.operator_smoke` with GET-only founding-access
+  probes for `GET /api/admin/launch-interest/summary`,
+  `GET /api/admin/launch-interest`, evidence-snapshot list/detail when
+  configured, and release-candidate bundle list/detail when configured.
+- Added unauthenticated-denial probes that accept protected-route `401` or
+  `403` responses and record founding-access denial counts.
+- Added founding-access privacy finding detection for raw email, full ZIP,
+  internal note text, approval note text, and forbidden raw privacy fields.
+- Extended `tools/pre_live_release_gate.py` so the release artifact includes
+  `founding_access_smoke` and fails when founding-access smoke coverage,
+  authenticated access proof, unauthenticated denial proof, or privacy-safe
+  responses are missing.
+- Updated `.github/workflows/operator-smoke.yml` and
+  `.github/workflows/pre-live-release-gate.yml` with optional
+  `launch_interest_id`, `evidence_snapshot_id`, and
+  `release_candidate_bundle_id` inputs for detail probes.
+- Extended `services.evaluation.public_launch_conversion` to 12 checks with
+  `founding_interest_release_gate_operator_smoke`.
+- Updated README, demo readiness, and vertical-slice notes for the release gate.
+
+Local verification passed:
+
+- `.\.venv\Scripts\python.exe -m pytest -q test_operator_smoke.py test_pre_live_release_gate.py`: 16 passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.operator_smoke --compact`: skipped locally with no base URL, emitted founding-access smoke fields.
+- `.\.venv\Scripts\python.exe -m alembic heads`: single head `d4e5f6a7b8c9`.
+- `.\.venv\Scripts\python.exe -m alembic upgrade head`: passed.
+- `.\.venv\Scripts\python.exe -m pytest -q`: 489 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion --compact`: passed, 12/12 checks.
+- `pnpm audit:public-launch-conversion -- --compact`: passed, 12/12 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary --compact`: passed, 8/8 checks.
+- `pnpm audit:billing-boundary -- --compact`: passed, 8/8 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation --compact`: passed, 7/7 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness --compact`: passed, 5/5 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate --compact`: passed, 5/5 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`: passed, 10/10 fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`: passed, 15/15 fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json`: passed, 8/8 fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation`: passed, 5/5 scenarios with zero forbidden side-effect deltas.
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py`: 1 passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.production_public_smoke --compact`: passed, 4/4 live read-only probes.
+- `pnpm smoke:production-public -- --compact`: passed, 4/4 live read-only probes.
+- Direct unauthenticated probes for the four founding-access protected list
+  endpoints returned `403`.
+- `git diff --check`: passed with only CRLF warnings.
+
+Safety confirmations:
+
+- No mutating founding-access production smoke probes were added.
+- No invite send, email generation, provider call, notification creation, queue
+  execution, checkout, payment collection, subscription start, Stripe runtime,
+  entitlement change, dealer outreach, or production smoke mutation was added.
+- Existing channel runtime preservation remains guarded by
+  `services.evaluation.channel_runtime_preservation`.
+
 ## ChatGPT Pro instruction 72
 
 Goal: implement Founding Access Release Candidate Bundle v1.

@@ -105,6 +105,12 @@ from moving without explicit buyer approval.
   email drafts, invite sends, provider calls, notification records, queue
   execution, checkout, payment collection, runtime Stripe billing,
   subscriptions, or dealer outreach.
+- Founding Access Release Gate + Operator Smoke v1, adding GET-only production
+  smoke coverage for founding-access summary, queue, evidence-snapshot, and
+  release-candidate bundle endpoints. The release gate proves authenticated
+  operator access, unauthenticated denial, empty-list-safe responses, and no raw
+  email, full ZIP, internal note text, or approval note text before any future
+  invite-send or billing milestone.
 
 This package documents the current runtime boundaries and the latest verified
 launch-readiness surfaces.
@@ -258,6 +264,11 @@ is committed, pushed, deployed, and smoked.
   prep-pack, invite-template, approval, readiness, and safety-boundary evidence
   without raw email, full ZIP, internal note text, or approval note text, and
   they report stale source state without mutating old records.
+- Founding Access Release Gate + Operator Smoke v1 is protected operator smoke
+  evidence only. It runs read-only GET probes and release-gate checks; it does
+  not call mutating founding-access endpoints, send invites, generate email,
+  create notifications, start checkout, collect payment, enable Stripe runtime,
+  or contact dealers.
 - No used-car workflow is added.
 - No dealer CRM is added.
 - No loan marketplace is added.
@@ -290,7 +301,10 @@ with route/model/source-file proof in the channel runtime smoke.
    Release Candidate Bundle v1 with `Release candidate bundle`,
    `Immutable review artifact`, bundle status, linked evidence snapshot count,
    blockers/warnings, fingerprint, current/stale state, and no-send/no-payment/
-   no-dealer-outreach safety pills.
+   no-dealer-outreach safety pills. Show the Founding Access Release Gate +
+   Operator Smoke v1 artifact as protected operator smoke evidence: authenticated
+   access works, unauthenticated access is denied, and privacy checks stayed
+   clean.
 4. Open `https://otdzen.app/audit` and run a quote teardown example.
 5. Show how the audit imports into a buyer workspace request without contacting
    a dealer from the public audit.

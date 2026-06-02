@@ -56,6 +56,7 @@ def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLa
         _run_check("founding_interest_invite_approval_gate", _check_founding_interest_invite_approval_gate, root),
         _run_check("founding_interest_evidence_snapshot", _check_founding_interest_evidence_snapshot, root),
         _run_check("founding_interest_release_candidate_bundle", _check_founding_interest_release_candidate_bundle, root),
+        _run_check("founding_interest_release_gate_operator_smoke", _check_founding_interest_release_gate_operator_smoke, root),
         _run_check("conversion_documentation", _check_conversion_documentation, root),
     ]
     return PublicLaunchConversionReport(
@@ -1031,6 +1032,101 @@ def _check_founding_interest_release_candidate_bundle(repo_root: Path) -> Public
         details={
             "audit_event": "launch_interest.release_candidate_bundle_created",
             "copy": "Release candidate bundle",
+        },
+    )
+
+
+def _check_founding_interest_release_gate_operator_smoke(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    operator_smoke = _read_text(repo_root / "services" / "evaluation" / "operator_smoke.py", failures)
+    release_gate = _read_text(repo_root / "tools" / "pre_live_release_gate.py", failures)
+    operator_workflow = _read_text(repo_root / ".github" / "workflows" / "operator-smoke.yml", failures)
+    release_gate_workflow = _read_text(repo_root / ".github" / "workflows" / "pre-live-release-gate.yml", failures)
+    operator_tests = _read_text(repo_root / "test_operator_smoke.py", failures)
+    release_gate_tests = _read_text(repo_root / "test_pre_live_release_gate.py", failures)
+
+    for required in (
+        "FOUNDING_ACCESS_ENDPOINT_NAMES",
+        "FOUNDING_ACCESS_PRIVACY_FORBIDDEN_KEYS",
+        "launch_interest_summary",
+        "launch_interest_queue",
+        "launch_interest_evidence_snapshots",
+        "launch_interest_release_candidate_bundles",
+        "launch_interest_summary_unauthenticated_denied",
+        "launch_interest_release_candidate_bundles_unauthenticated_denied",
+        "/api/admin/launch-interest/summary",
+        "/api/admin/launch-interest?limit=5",
+        "/api/admin/launch-interest-evidence-snapshots",
+        "/api/admin/launch-interest-release-candidate-bundles",
+        "privacy_findings",
+        "founding_access_endpoint_count",
+        "founding_access_authenticated_count",
+        "founding_access_denied_count",
+        "Privacy-forbidden founding-access fields",
+        "response.status_code in {401, 403}",
+    ):
+        _expect(required in operator_smoke, failures, f"operator smoke missing founding access marker: {required}")
+
+    for required in (
+        "founding_access_release_gate",
+        "founding_access_operator_smoke",
+        "founding_access_smoke",
+        "Operator smoke did not include founding-access protected endpoint probes.",
+        "Operator smoke did not prove authenticated founding-access access.",
+        "Operator smoke did not prove unauthenticated founding-access denial.",
+        "Operator smoke reported founding-access privacy findings.",
+        "privacy_findings",
+        "operator_smoke_read_only_contract_enforced",
+        "required_checks_fail_closed",
+    ):
+        _expect(required in release_gate, failures, f"release gate missing founding access marker: {required}")
+
+    for workflow, label in (
+        (operator_workflow, "operator smoke workflow"),
+        (release_gate_workflow, "pre-live release gate workflow"),
+    ):
+        for required in (
+            "launch_interest_id:",
+            "evidence_snapshot_id:",
+            "release_candidate_bundle_id:",
+            "OTDZEN_OPERATOR_SMOKE_LAUNCH_INTEREST_ID",
+            "OTDZEN_OPERATOR_SMOKE_EVIDENCE_SNAPSHOT_ID",
+            "OTDZEN_OPERATOR_SMOKE_RELEASE_CANDIDATE_BUNDLE_ID",
+        ):
+            _expect(required in workflow, failures, f"{label} missing founding access workflow marker: {required}")
+        for forbidden in (" POST ", " PUT ", " PATCH ", " DELETE "):
+            _expect(forbidden not in workflow, failures, f"{label} must remain read-only and not include {forbidden.strip()}")
+
+    for required in (
+        "test_operator_smoke_probes_read_only_operator_endpoints_with_context",
+        "test_operator_smoke_fails_on_founding_access_privacy_findings",
+        "FOUNDING_ACCESS_LIST_PATHS",
+        "report.founding_access_denied_count",
+        "report.privacy_safe is True",
+        "buyer@example.test",
+        "zip_or_state",
+    ):
+        _expect(required in operator_tests, failures, f"operator smoke tests missing founding access marker: {required}")
+
+    for required in (
+        "test_pre_live_release_gate_fails_when_founding_access_smoke_is_missing",
+        "test_pre_live_release_gate_fails_on_founding_access_privacy_findings",
+        "founding_access_endpoint_count",
+        "founding_access_authenticated_count",
+        "founding_access_denied_count",
+        "privacy_safe",
+        "founding_access_smoke",
+    ):
+        _expect(required in release_gate_tests, failures, f"release gate tests missing founding access marker: {required}")
+
+    return PublicLaunchConversionCheck(
+        name="founding_interest_release_gate_operator_smoke",
+        passed=not failures,
+        summary="Founding access release gate smoke now proves read-only protected endpoint access, unauthenticated denial, and privacy-safe responses without production mutations.",
+        failures=failures,
+        details={
+            "copy": "Founding access release gate",
+            "mutation_policy": "GET-only operator smoke",
         },
     )
 

@@ -301,6 +301,20 @@ drafts, send invites, call providers, create notifications, execute queues,
 start checkout, collect payment, start subscriptions, run Stripe runtime, change
 entitlements, run automation, or contact dealers.
 
+Founding Access Release Gate + Operator Smoke v1 extends the existing
+GET-only operator smoke harness and manual pre-live release gate to the
+founding-access protected surfaces. The smoke probes the summary, queue,
+evidence snapshot list/detail when configured, and release-candidate bundle
+list/detail when configured. It also runs unauthenticated denial probes for the
+same founding-access endpoints, treats empty lists as safe when endpoints are
+reachable, and fails if responses expose raw email, full ZIP, internal note
+text, approval note text, or unsafe side-effect flags. The release-gate artifact
+records founding-access smoke counts, denial counts, privacy status, and
+privacy findings. The workflow remains read-only: it does not call POST/PATCH
+founding-access endpoints, create snapshots or bundles, send invites, generate
+email, create notifications, start checkout, collect payment, run Stripe
+runtime, or contact dealers.
+
 Existing `subscription_tier` values remain compatibility fields for buyer records
 and operational entitlement limits. They are not OIDC claims and they do not move
 approval, consent, policy, quote, request, conversation, closing, or audit state
@@ -1238,6 +1252,9 @@ gates always treat skipped authenticated smoke as a blocker, so missing
 production smoke base URL or credentials cannot produce a passing production
 readiness artifact. Staging gates can still produce a skipped smoke summary
 when `fail_on_skip=false`.
+Founding-access smoke is part of the same artifact. A passing production gate
+must include authenticated founding-access protected endpoint probes,
+unauthenticated denial proof, and privacy-safe founding-access responses.
 
 The release gate is evidence-only. It does not approve providers, write approval
 evidence, create release-candidate snapshots, create messages, create outbound

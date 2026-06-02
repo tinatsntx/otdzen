@@ -16,6 +16,30 @@ from pydantic import BaseModel, ConfigDict, Field
 
 REPORT_VERSION = "operator-authenticated-smoke-v1"
 DEFAULT_TIMEOUT_SECONDS = 20.0
+FOUNDING_ACCESS_ENDPOINT_NAMES = {
+    "launch_interest_summary",
+    "launch_interest_queue",
+    "launch_interest_evidence_snapshots",
+    "launch_interest_release_candidate_bundles",
+    "launch_interest_detail",
+    "launch_interest_evidence_snapshot_detail",
+    "launch_interest_release_candidate_bundle_detail",
+}
+FOUNDING_ACCESS_PRIVACY_FORBIDDEN_KEYS = {
+    "approval_note",
+    "email",
+    "full_zip",
+    "internal_note",
+    "invite_approval_note",
+    "normalized_email",
+    "note_text",
+    "postal_code",
+    "raw_email",
+    "zip",
+    "zip_code",
+    "zipcode",
+    "zip_or_state",
+}
 UNSAFE_TRUE_KEYS = {
     "creates_outbound_records",
     "external_provider_called",
@@ -54,6 +78,7 @@ class OperatorSmokeEndpointResult(BaseModel):
     reason: str | None = None
     response_summary: dict[str, Any] = Field(default_factory=dict)
     unsafe_flags: list[str] = Field(default_factory=list)
+    privacy_findings: list[str] = Field(default_factory=list)
 
 
 class OperatorSmokeReport(BaseModel):
@@ -71,6 +96,11 @@ class OperatorSmokeReport(BaseModel):
     skipped_count: int
     failures: list[str] = Field(default_factory=list)
     endpoints: list[OperatorSmokeEndpointResult] = Field(default_factory=list)
+    founding_access_endpoint_count: int = 0
+    founding_access_authenticated_count: int = 0
+    founding_access_denied_count: int = 0
+    privacy_safe: bool = True
+    privacy_findings: list[str] = Field(default_factory=list)
     read_only: bool = True
     non_executing: bool = True
     live_outbound_enabled: bool = False
@@ -88,6 +118,9 @@ class OperatorSmokeConfig:
     activation_id: int | None = None
     outreach_run_id: int | None = None
     snapshot_id: int | None = None
+    launch_interest_id: int | None = None
+    evidence_snapshot_id: int | None = None
+    release_candidate_bundle_id: int | None = None
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
 
     @property
@@ -136,6 +169,9 @@ def config_from_env() -> OperatorSmokeConfig:
         activation_id=_parse_optional_int(_env_first("OTDZEN_OPERATOR_SMOKE_ACTIVATION_ID")),
         outreach_run_id=_parse_optional_int(_env_first("OTDZEN_OPERATOR_SMOKE_OUTREACH_RUN_ID")),
         snapshot_id=_parse_optional_int(_env_first("OTDZEN_OPERATOR_SMOKE_SNAPSHOT_ID")),
+        launch_interest_id=_parse_optional_int(_env_first("OTDZEN_OPERATOR_SMOKE_LAUNCH_INTEREST_ID")),
+        evidence_snapshot_id=_parse_optional_int(_env_first("OTDZEN_OPERATOR_SMOKE_EVIDENCE_SNAPSHOT_ID")),
+        release_candidate_bundle_id=_parse_optional_int(_env_first("OTDZEN_OPERATOR_SMOKE_RELEASE_CANDIDATE_BUNDLE_ID")),
         timeout_seconds=float(_env_first("OTDZEN_OPERATOR_SMOKE_TIMEOUT_SECONDS") or DEFAULT_TIMEOUT_SECONDS),
     )
 
@@ -180,6 +216,78 @@ def _endpoint_specs(config: OperatorSmokeConfig) -> list[tuple[str, str, bool]]:
                     drift_params,
                 ),
                 True,
+            )
+        )
+    specs.extend(
+        [
+            ("launch_interest_summary", "/api/admin/launch-interest/summary", True),
+            ("launch_interest_queue", "/api/admin/launch-interest?limit=5", True),
+            ("launch_interest_evidence_snapshots", "/api/admin/launch-interest-evidence-snapshots", True),
+            (
+                "launch_interest_release_candidate_bundles",
+                "/api/admin/launch-interest-release-candidate-bundles",
+                True,
+            ),
+        ]
+    )
+    if config.launch_interest_id is not None:
+        specs.append(("launch_interest_detail", f"/api/admin/launch-interest/{config.launch_interest_id}", True))
+    if config.evidence_snapshot_id is not None:
+        specs.append(
+            (
+                "launch_interest_evidence_snapshot_detail",
+                f"/api/admin/launch-interest-evidence-snapshots/{config.evidence_snapshot_id}",
+                True,
+            )
+        )
+    if config.release_candidate_bundle_id is not None:
+        specs.append(
+            (
+                "launch_interest_release_candidate_bundle_detail",
+                f"/api/admin/launch-interest-release-candidate-bundles/{config.release_candidate_bundle_id}",
+                True,
+            )
+        )
+    return specs
+
+
+def _unauthenticated_denial_specs(config: OperatorSmokeConfig) -> list[tuple[str, str, bool]]:
+    specs = [
+        ("launch_interest_summary_unauthenticated_denied", "/api/admin/launch-interest/summary", False),
+        ("launch_interest_queue_unauthenticated_denied", "/api/admin/launch-interest?limit=5", False),
+        (
+            "launch_interest_evidence_snapshots_unauthenticated_denied",
+            "/api/admin/launch-interest-evidence-snapshots",
+            False,
+        ),
+        (
+            "launch_interest_release_candidate_bundles_unauthenticated_denied",
+            "/api/admin/launch-interest-release-candidate-bundles",
+            False,
+        ),
+    ]
+    if config.evidence_snapshot_id is not None:
+        specs.append(
+            (
+                "launch_interest_evidence_snapshot_detail_unauthenticated_denied",
+                f"/api/admin/launch-interest-evidence-snapshots/{config.evidence_snapshot_id}",
+                False,
+            )
+        )
+    if config.launch_interest_id is not None:
+        specs.append(
+            (
+                "launch_interest_detail_unauthenticated_denied",
+                f"/api/admin/launch-interest/{config.launch_interest_id}",
+                False,
+            )
+        )
+    if config.release_candidate_bundle_id is not None:
+        specs.append(
+            (
+                "launch_interest_release_candidate_bundle_detail_unauthenticated_denied",
+                f"/api/admin/launch-interest-release-candidate-bundles/{config.release_candidate_bundle_id}",
+                False,
             )
         )
     return specs
@@ -235,7 +343,18 @@ def _payload_summary(payload: Any) -> dict[str, Any]:
     ):
         if key in payload:
             summary[key] = payload.get(key)
-    for key in ("providers", "packets", "validations", "snapshots", "items", "blockers", "warnings"):
+    for key in (
+        "providers",
+        "packets",
+        "validations",
+        "snapshots",
+        "bundles",
+        "submissions",
+        "recent_submissions",
+        "items",
+        "blockers",
+        "warnings",
+    ):
         value = payload.get(key)
         if isinstance(value, list):
             summary[f"{key}_count"] = len(value)
@@ -256,6 +375,27 @@ def _unsafe_flags(payload: Any, *, prefix: str = "$") -> list[str]:
         for index, value in enumerate(payload):
             flags.extend(_unsafe_flags(value, prefix=f"{prefix}[{index}]"))
     return flags
+
+
+def _privacy_findings(payload: Any, *, prefix: str = "$") -> list[str]:
+    findings: list[str] = []
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            key_text = str(key)
+            normalized_key = key_text.lower()
+            path = f"{prefix}.{key_text}"
+            if normalized_key in FOUNDING_ACCESS_PRIVACY_FORBIDDEN_KEYS:
+                findings.append(f"{path}: forbidden raw privacy field")
+            if normalized_key in {"zip", "zip_code", "zipcode", "zip_or_state", "postal_code"} and isinstance(value, str):
+                if value.strip().replace("-", "").isdigit() and len(value.strip().replace("-", "")) in {5, 9}:
+                    findings.append(f"{path}: full ZIP value")
+            if isinstance(value, str) and "@" in value and not normalized_key.startswith("masked_"):
+                findings.append(f"{path}: possible raw email value")
+            findings.extend(_privacy_findings(value, prefix=path))
+    elif isinstance(payload, list):
+        for index, value in enumerate(payload):
+            findings.extend(_privacy_findings(value, prefix=f"{prefix}[{index}]"))
+    return findings
 
 
 def _skip_result(name: str, path: str, reason: str) -> OperatorSmokeEndpointResult:
@@ -308,12 +448,15 @@ def run_operator_smoke(
             continue
 
         unsafe = _unsafe_flags(response.payload)
-        passed = response.status_code == 200 and not unsafe
+        privacy = _privacy_findings(response.payload) if name in FOUNDING_ACCESS_ENDPOINT_NAMES else []
+        passed = response.status_code == 200 and not unsafe and not privacy
         reason = None
         if response.status_code != 200:
             reason = f"Expected HTTP 200, got HTTP {response.status_code}."
         elif unsafe:
             reason = "Unsafe side-effect flags were true in the response."
+        elif privacy:
+            reason = "Privacy-forbidden founding-access fields or raw contact/location values were present."
         endpoints.append(
             OperatorSmokeEndpointResult(
                 name=name,
@@ -325,6 +468,41 @@ def run_operator_smoke(
                 reason=reason,
                 response_summary=_payload_summary(response.payload),
                 unsafe_flags=unsafe,
+                privacy_findings=privacy,
+            )
+        )
+
+    for name, path, _protected in _unauthenticated_denial_specs(config):
+        url = _url_for(base_url, path)
+        started = time.perf_counter()
+        try:
+            response = http_get(url, {}, config.timeout_seconds)
+        except Exception as exc:  # pragma: no cover - exact network exception classes vary by runtime
+            endpoints.append(
+                OperatorSmokeEndpointResult(
+                    name=name,
+                    path=path,
+                    url=url,
+                    expected_status_code=403,
+                    status_code=None,
+                    duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason=f"Unauthenticated denial probe failed before receiving a response: {exc}",
+                )
+            )
+            continue
+
+        passed = response.status_code in {401, 403}
+        endpoints.append(
+            OperatorSmokeEndpointResult(
+                name=name,
+                path=path,
+                url=url,
+                expected_status_code=403,
+                status_code=response.status_code,
+                passed=passed,
+                duration_ms=int((time.perf_counter() - started) * 1000),
+                reason=None if passed else f"Expected unauthenticated HTTP 401 or 403, got HTTP {response.status_code}.",
+                response_summary=_payload_summary(response.payload),
             )
         )
 
@@ -333,6 +511,26 @@ def run_operator_smoke(
         for endpoint in endpoints
         if not endpoint.passed and not endpoint.skipped
     ]
+    privacy_findings = [
+        f"{endpoint.name}: {finding}"
+        for endpoint in endpoints
+        for finding in endpoint.privacy_findings
+    ]
+    founding_access_authenticated_count = sum(
+        1
+        for endpoint in endpoints
+        if endpoint.name in FOUNDING_ACCESS_ENDPOINT_NAMES and endpoint.passed
+    )
+    founding_access_denied_count = sum(
+        1
+        for endpoint in endpoints
+        if endpoint.name.endswith("_unauthenticated_denied") and endpoint.passed
+    )
+    founding_access_endpoint_count = sum(
+        1
+        for endpoint in endpoints
+        if endpoint.name in FOUNDING_ACCESS_ENDPOINT_NAMES or endpoint.name.endswith("_unauthenticated_denied")
+    )
     protected_skipped = any(endpoint.skipped for endpoint in endpoints if endpoint.name != "configuration")
     failed_count = len(failures)
     passed_count = sum(1 for endpoint in endpoints if endpoint.passed)
@@ -350,6 +548,11 @@ def run_operator_smoke(
         skipped_count=skipped_count,
         failures=failures,
         endpoints=endpoints,
+        founding_access_endpoint_count=founding_access_endpoint_count,
+        founding_access_authenticated_count=founding_access_authenticated_count,
+        founding_access_denied_count=founding_access_denied_count,
+        privacy_safe=not privacy_findings,
+        privacy_findings=privacy_findings,
     )
 
 
@@ -363,6 +566,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--activation-id", type=int, default=None, help="Optional Autopilot activation id for contextual probes")
     parser.add_argument("--outreach-run-id", type=int, default=None, help="Optional Autopilot outreach run id for contextual probes")
     parser.add_argument("--snapshot-id", type=int, default=None, help="Optional pre-live RC snapshot id for drift check")
+    parser.add_argument("--launch-interest-id", type=int, default=None, help="Optional launch-interest id for detail probes")
+    parser.add_argument("--evidence-snapshot-id", type=int, default=None, help="Optional founding-access evidence snapshot id for detail probes")
+    parser.add_argument("--release-candidate-bundle-id", type=int, default=None, help="Optional founding-access release-candidate bundle id for detail probes")
     parser.add_argument("--timeout-seconds", type=float, default=None, help="HTTP timeout in seconds")
     parser.add_argument("--compact", action="store_true", help="Print compact JSON")
     parser.add_argument("--fail-on-skip", action="store_true", help="Return exit code 1 when protected probes are skipped")
@@ -380,6 +586,13 @@ def _config_from_args(args: argparse.Namespace) -> OperatorSmokeConfig:
         activation_id=args.activation_id if args.activation_id is not None else env_config.activation_id,
         outreach_run_id=args.outreach_run_id if args.outreach_run_id is not None else env_config.outreach_run_id,
         snapshot_id=args.snapshot_id if args.snapshot_id is not None else env_config.snapshot_id,
+        launch_interest_id=args.launch_interest_id if args.launch_interest_id is not None else env_config.launch_interest_id,
+        evidence_snapshot_id=args.evidence_snapshot_id if args.evidence_snapshot_id is not None else env_config.evidence_snapshot_id,
+        release_candidate_bundle_id=(
+            args.release_candidate_bundle_id
+            if args.release_candidate_bundle_id is not None
+            else env_config.release_candidate_bundle_id
+        ),
         timeout_seconds=args.timeout_seconds if args.timeout_seconds is not None else env_config.timeout_seconds,
     )
 

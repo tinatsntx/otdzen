@@ -12,7 +12,7 @@ from services.evaluation.operator_smoke import (
 
 
 class FakeTransport:
-    def __init__(self, responses: dict[str, OperatorSmokeHttpResponse]):
+    def __init__(self, responses: dict[str | tuple[str, str], OperatorSmokeHttpResponse]):
         self.responses = responses
         self.calls: list[tuple[str, Mapping[str, str], float]] = []
 
@@ -25,7 +25,73 @@ class FakeTransport:
         self.calls.append((url, dict(headers), timeout_seconds))
         parsed = urlparse(url)
         key = parsed.path + (f"?{parsed.query}" if parsed.query else "")
-        return self.responses.get(key, OperatorSmokeHttpResponse(status_code=200, payload={"status": "ok"}))
+        auth_key = "auth" if headers.get("x-otdzen-internal-key") else "unauth"
+        return self.responses.get((key, auth_key)) or self.responses.get(
+            key,
+            OperatorSmokeHttpResponse(status_code=200, payload={"status": "ok"}),
+        )
+
+
+FOUNDING_ACCESS_LIST_PATHS = (
+    "/api/admin/launch-interest/summary",
+    "/api/admin/launch-interest?limit=5",
+    "/api/admin/launch-interest-evidence-snapshots",
+    "/api/admin/launch-interest-release-candidate-bundles",
+)
+
+
+def _founding_access_denials() -> dict[tuple[str, str], OperatorSmokeHttpResponse]:
+    return {
+        (path, "unauth"): OperatorSmokeHttpResponse(status_code=403, payload={"detail": "Forbidden"})
+        for path in FOUNDING_ACCESS_LIST_PATHS
+    }
+
+
+def _founding_access_successes() -> dict[tuple[str, str], OperatorSmokeHttpResponse]:
+    return {
+        ("/api/admin/launch-interest/summary", "auth"): OperatorSmokeHttpResponse(
+            status_code=200,
+            payload={
+                "total_submissions": 0,
+                "recent_submissions": [],
+                "read_only": True,
+                "non_executing": True,
+            },
+        ),
+        ("/api/admin/launch-interest?limit=5", "auth"): OperatorSmokeHttpResponse(
+            status_code=200,
+            payload={
+                "submissions": [],
+                "read_only": True,
+                "non_executing": True,
+                "no_send_capability": True,
+                "no_checkout_capability": True,
+                "no_payment_capability": True,
+                "no_dealer_outreach_capability": True,
+            },
+        ),
+        ("/api/admin/launch-interest-evidence-snapshots", "auth"): OperatorSmokeHttpResponse(
+            status_code=200,
+            payload={
+                "snapshots": [],
+                "read_only": True,
+                "non_executing": True,
+                "external_provider_called": False,
+                "outbound_record_created": False,
+            },
+        ),
+        ("/api/admin/launch-interest-release-candidate-bundles", "auth"): OperatorSmokeHttpResponse(
+            status_code=200,
+            payload={
+                "bundles": [],
+                "read_only": True,
+                "non_executing": True,
+                "external_provider_called": False,
+                "outbound_record_created": False,
+            },
+        ),
+        **_founding_access_denials(),
+    }
 
 
 def test_operator_smoke_skips_safely_without_base_url() -> None:
@@ -43,7 +109,12 @@ def test_operator_smoke_skips_safely_without_base_url() -> None:
 
 
 def test_operator_smoke_runs_health_and_skips_protected_without_credentials() -> None:
-    transport = FakeTransport({"/health": OperatorSmokeHttpResponse(status_code=200, payload={"status": "ok"})})
+    transport = FakeTransport(
+        {
+            "/health": OperatorSmokeHttpResponse(status_code=200, payload={"status": "ok"}),
+            **_founding_access_denials(),
+        }
+    )
     report = run_operator_smoke(
         OperatorSmokeConfig(base_url="https://api.example.test", internal_key=None, operator_email=None),
         transport=transport,
@@ -52,8 +123,9 @@ def test_operator_smoke_runs_health_and_skips_protected_without_credentials() ->
     assert report.status == "skipped"
     assert report.passed is True
     assert report.protected_credentials_present is False
-    assert [urlparse(call[0]).path for call in transport.calls] == ["/health"]
-    assert report.passed_count == 1
+    assert urlparse(transport.calls[0][0]).path == "/health"
+    assert report.founding_access_denied_count == len(FOUNDING_ACCESS_LIST_PATHS)
+    assert report.passed_count == 1 + len(FOUNDING_ACCESS_LIST_PATHS)
     assert report.skipped_count >= 1
 
 
@@ -117,6 +189,49 @@ def test_operator_smoke_probes_read_only_operator_endpoints_with_context() -> No
                     "outbound_record_created": False,
                 },
             ),
+            ("/api/admin/launch-interest/13", "auth"): OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "id": 13,
+                    "masked_email": "b***@example.test",
+                    "location_label": "TX",
+                    "read_only": True,
+                    "non_executing": True,
+                },
+            ),
+            ("/api/admin/launch-interest/13", "unauth"): OperatorSmokeHttpResponse(
+                status_code=403,
+                payload={"detail": "Forbidden"},
+            ),
+            ("/api/admin/launch-interest-evidence-snapshots/5", "auth"): OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "id": 5,
+                    "fingerprint": "abc",
+                    "read_only": True,
+                    "non_executing": True,
+                    "privacy_safe": True,
+                },
+            ),
+            ("/api/admin/launch-interest-evidence-snapshots/5", "unauth"): OperatorSmokeHttpResponse(
+                status_code=403,
+                payload={"detail": "Forbidden"},
+            ),
+            ("/api/admin/launch-interest-release-candidate-bundles/8", "auth"): OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "id": 8,
+                    "fingerprint": "def",
+                    "read_only": True,
+                    "non_executing": True,
+                    "privacy_safe": True,
+                },
+            ),
+            ("/api/admin/launch-interest-release-candidate-bundles/8", "unauth"): OperatorSmokeHttpResponse(
+                status_code=403,
+                payload={"detail": "Forbidden"},
+            ),
+            **_founding_access_successes(),
         }
     )
     report = run_operator_smoke(
@@ -129,6 +244,9 @@ def test_operator_smoke_probes_read_only_operator_endpoints_with_context() -> No
             activation_id=7,
             outreach_run_id=11,
             snapshot_id=3,
+            launch_interest_id=13,
+            evidence_snapshot_id=5,
+            release_candidate_bundle_id=8,
         ),
         transport=transport,
     )
@@ -139,7 +257,11 @@ def test_operator_smoke_probes_read_only_operator_endpoints_with_context() -> No
     assert report.failed_count == 0
     assert report.skipped_count == 0
     assert any(endpoint.name == "pre_live_release_candidate_snapshot_drift" for endpoint in report.endpoints)
-    protected_calls = [call for call in transport.calls if urlparse(call[0]).path != "/health"]
+    assert report.founding_access_endpoint_count == (len(FOUNDING_ACCESS_LIST_PATHS) + 3) * 2
+    assert report.founding_access_authenticated_count == len(FOUNDING_ACCESS_LIST_PATHS) + 3
+    assert report.founding_access_denied_count == len(FOUNDING_ACCESS_LIST_PATHS) + 3
+    assert report.privacy_safe is True
+    protected_calls = [call for call in transport.calls if call[1] and urlparse(call[0]).path != "/health"]
     assert protected_calls
     assert all(call[1]["x-otdzen-internal-key"] == "test-key" for call in protected_calls)
     assert all(call[1]["x-otdzen-operator-email"] == "operator@example.test" for call in protected_calls)
@@ -154,6 +276,7 @@ def test_operator_smoke_fails_on_non_200_response() -> None:
                 status_code=403,
                 payload={"detail": "Forbidden"},
             ),
+            **_founding_access_successes(),
         }
     )
     report = run_operator_smoke(
@@ -178,6 +301,7 @@ def test_operator_smoke_fails_on_unsafe_side_effect_flags() -> None:
                 status_code=200,
                 payload={"live_outbound_enabled": True},
             ),
+            **_founding_access_successes(),
         }
     )
     report = run_operator_smoke(
@@ -219,6 +343,7 @@ def test_operator_smoke_fails_on_false_read_only_contract_flags() -> None:
                     "packets": [],
                 },
             ),
+            **_founding_access_successes(),
         }
     )
     report = run_operator_smoke(
@@ -235,6 +360,47 @@ def test_operator_smoke_fails_on_false_read_only_contract_flags() -> None:
     packet_endpoint = next(endpoint for endpoint in report.endpoints if endpoint.name == "approval_packets")
     assert registry_endpoint.unsafe_flags == ["$.validation_only"]
     assert packet_endpoint.unsafe_flags == ["$.read_only", "$.non_executing"]
+
+
+def test_operator_smoke_fails_on_founding_access_privacy_findings() -> None:
+    responses = _founding_access_successes()
+    responses[("/api/admin/launch-interest?limit=5", "auth")] = OperatorSmokeHttpResponse(
+        status_code=200,
+        payload={
+            "submissions": [
+                {
+                    "id": 13,
+                    "email": "buyer@example.test",
+                    "zip_or_state": "75201",
+                    "internal_note": "call after lunch",
+                    "invite_approval_note": "approved by owner",
+                }
+            ],
+            "read_only": True,
+            "non_executing": True,
+        },
+    )
+    transport = FakeTransport(
+        {
+            "/health": OperatorSmokeHttpResponse(status_code=200, payload={"status": "ok"}),
+            **responses,
+        }
+    )
+
+    report = run_operator_smoke(
+        OperatorSmokeConfig(
+            base_url="https://api.example.test",
+            internal_key="test-key",
+            operator_email="operator@example.test",
+        ),
+        transport=transport,
+    )
+
+    assert report.status == "failed"
+    assert report.privacy_safe is False
+    assert any("$.submissions[0].email" in finding for finding in report.privacy_findings)
+    endpoint = next(endpoint for endpoint in report.endpoints if endpoint.name == "launch_interest_queue")
+    assert any("zip_or_state" in finding for finding in endpoint.privacy_findings)
 
 
 def test_operator_smoke_workflow_is_manual_read_only_and_secret_backed() -> None:
@@ -272,6 +438,9 @@ def test_operator_smoke_workflow_is_manual_read_only_and_secret_backed() -> None
         "OTDZEN_OPERATOR_SMOKE_BASE_URL",
         "OTDZEN_OPERATOR_SMOKE_INTERNAL_KEY",
         "OTDZEN_OPERATOR_SMOKE_EMAIL",
+        "OTDZEN_OPERATOR_SMOKE_LAUNCH_INTEREST_ID",
+        "OTDZEN_OPERATOR_SMOKE_EVIDENCE_SNAPSHOT_ID",
+        "OTDZEN_OPERATOR_SMOKE_RELEASE_CANDIDATE_BUNDLE_ID",
     ):
         assert env_name in workflow
 

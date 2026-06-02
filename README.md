@@ -538,10 +538,13 @@ staging evidence. The artifact also includes
 without printing values. Production gates enforce authenticated operator smoke:
 missing production smoke base URL or operator credentials are blockers even if
 the workflow input is overridden. Staging gates can still return a structured
-skip when `fail_on_skip=false`. The release-gate artifact does not approve
-providers, create approval evidence, create snapshots, create messages, create
-outbound channel records, contact dealers, call providers, send email/SMS,
-submit webforms, bill, or launch delivery.
+skip when `fail_on_skip=false`. Founding-access smoke is part of the same
+artifact: it must include authenticated protected endpoint probes,
+unauthenticated denial proof, and privacy-safe founding-access responses. The
+release-gate artifact does not approve providers, create approval evidence,
+create snapshots, create messages, create outbound channel records, contact
+dealers, call providers, send email/SMS, submit webforms, bill, or launch
+delivery.
 
 ### Autopilot pre-outreach safety boundary
 
@@ -737,6 +740,20 @@ with no-send/no-checkout/no-payment/no-dealer-outreach evidence only. Bundle
 creation does not create email drafts, send invites, call email providers,
 create notifications, execute queues, start checkout, collect payment, start
 subscriptions, run Stripe runtime, change entitlements, or contact dealers.
+
+Founding Access Release Gate + Operator Smoke v1 extends the GET-only operator
+smoke and manual pre-live release gate across founding-access protected
+surfaces. The smoke probes `GET /api/admin/launch-interest/summary`,
+`GET /api/admin/launch-interest`, `GET /api/admin/launch-interest-evidence-snapshots`,
+and `GET /api/admin/launch-interest-release-candidate-bundles`; optional
+workflow inputs can add detail probes for a launch-interest row, evidence
+snapshot, or release-candidate bundle. It proves authenticated operator access,
+proves unauthenticated requests are denied, treats empty lists as safe when the
+endpoint is reachable, and fails on raw email, full ZIP, internal note text, or
+approval note text in founding-access responses. The production release-gate
+artifact now records founding-access smoke counts and privacy findings while
+remaining no-send, no-provider, no-checkout, no-payment, no-Stripe-runtime, and
+no-dealer-outreach.
 
 The billing/checkout boundary gate is read-only and can be run locally with:
 
