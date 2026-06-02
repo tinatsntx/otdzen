@@ -55,6 +55,7 @@ def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLa
         _run_check("founding_interest_operator_visibility", _check_founding_interest_operator_visibility, root),
         _run_check("founding_interest_invite_approval_gate", _check_founding_interest_invite_approval_gate, root),
         _run_check("founding_interest_evidence_snapshot", _check_founding_interest_evidence_snapshot, root),
+        _run_check("founding_interest_release_candidate_bundle", _check_founding_interest_release_candidate_bundle, root),
         _run_check("conversion_documentation", _check_conversion_documentation, root),
     ]
     return PublicLaunchConversionReport(
@@ -860,6 +861,176 @@ def _check_founding_interest_evidence_snapshot(repo_root: Path) -> PublicLaunchC
         details={
             "audit_event": "launch_interest.evidence_snapshot_created",
             "copy": "Immutable no-send evidence snapshot.",
+        },
+    )
+
+
+def _check_founding_interest_release_candidate_bundle(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    api = _read_text(repo_root / "services" / "api" / "main.py", failures)
+    models = _read_text(repo_root / "packages" / "db" / "models.py", failures)
+    migration = _read_text(
+        repo_root
+        / "packages"
+        / "db"
+        / "alembic"
+        / "versions"
+        / "d4e5f6a7b8c9_add_launch_interest_release_candidate_bundles.py",
+        failures,
+    )
+    schemas = _read_text(repo_root / "packages" / "schemas" / "core.py", failures)
+    types = _read_text(repo_root / "apps" / "web" / "src" / "lib" / "types.ts", failures)
+    queue_component = _read_text(repo_root / "apps" / "web" / "src" / "components" / "OperatorLaunchInterestQueue.tsx", failures)
+    proxy = _read_text(repo_root / "apps" / "web" / "src" / "app" / "api" / "[...path]" / "route.ts", failures)
+    tests = _read_text(repo_root / "test_launch_interest.py", failures)
+
+    for required in (
+        "class LaunchInterestReleaseCandidateBundle",
+        "__tablename__ = \"launch_interest_release_candidate_bundles\"",
+        "bundle_key",
+        "bundle_version",
+        "readiness_score",
+        "approval_status",
+        "evidence_snapshot_ids",
+        "bundle_payload_json",
+        "readiness_snapshot_json",
+        "prep_pack_snapshot_json",
+        "invite_template_snapshot_json",
+        "approval_snapshot_json",
+        "evidence_snapshot_refs_json",
+        "release_gate_snapshot_json",
+        "blockers_json",
+        "warnings_json",
+        "safety_boundaries_json",
+        "fingerprint",
+        "no_email_provider_called",
+        "no_stripe_runtime_used",
+    ):
+        _expect(required in models, failures, f"release candidate bundle model missing marker: {required}")
+
+    for required in (
+        "launch_interest_release_candidate_bundles",
+        "uq_launch_interest_release_bundle_fingerprint",
+        "bundle_key",
+        "fingerprint",
+        "created_by_operator_id",
+        "c3f4a5b6d7e8",
+    ):
+        _expect(required in migration, failures, f"release candidate bundle migration missing marker: {required}")
+
+    for required in (
+        "LaunchInterestReleaseCandidateBundleOut",
+        "LaunchInterestReleaseCandidateBundleListOut",
+        "evidence_snapshot_ids: List[int]",
+        "release_gate_snapshot_json: Dict[str, Any]",
+        "blockers_json: List[str]",
+        "warnings_json: List[str]",
+        "current_fingerprint: str | None = None",
+        "state_fingerprint_match: bool = True",
+        "stale_snapshot: bool = False",
+        "no_email_provider_called: bool = True",
+        "no_outbound_actions: bool = True",
+        "no_stripe_runtime_used: bool = True",
+    ):
+        _expect(required in schemas, failures, f"release candidate bundle schema missing marker: {required}")
+
+    for required in (
+        "LAUNCH_INTEREST_RELEASE_CANDIDATE_BUNDLE_VERSION",
+        "founding-access-release-candidate-bundle-v1",
+        "Release candidate bundle",
+        "Immutable review artifact",
+        "Ready for Launch Review",
+        "No Send Capability",
+        "No Payment Capability",
+        "No Dealer Outreach Capability",
+        "build_launch_interest_release_candidate_bundle_payload",
+        "serialize_launch_interest_release_candidate_bundle_with_current_state",
+        "create_launch_interest_release_candidate_bundle",
+        "/api/admin/launch-interest-release-candidate-bundles",
+        "/api/admin/launch-interest-release-candidate-bundles/{bundle_id}",
+        "/api/admin/launch-interest/{interest_id}/release-candidate-bundles",
+        "event_type=\"launch_interest.release_candidate_bundle_created\"",
+        "\"raw_email_included\": False",
+        "\"full_zip_included\": False",
+        "\"internal_note_text_included\": False",
+        "\"approval_note_text_included\": False",
+        "\"email_draft_created\": False",
+        "\"invite_sent\": False",
+        "\"email_provider_called\": False",
+        "\"notification_created\": False",
+        "\"queue_executed\": False",
+        "\"checkout_started\": False",
+        "\"payment_collected\": False",
+        "\"dealer_outreach_started\": False",
+        "\"stripe_runtime_used\": False",
+    ):
+        _expect(required in api, failures, f"release candidate bundle API missing marker: {required}")
+
+    for required in (
+        "LaunchInterestReleaseCandidateBundleRecord",
+        "LaunchInterestReleaseCandidateBundleListRecord",
+        "release_gate_snapshot_json: Record<string, unknown>",
+        "blockers_json: string[]",
+        "warnings_json: string[]",
+        "stale_snapshot: boolean",
+        "no_email_provider_called: boolean",
+    ):
+        _expect(required in types, failures, f"release candidate bundle web types missing marker: {required}")
+
+    for required in (
+        "Release candidate bundle",
+        "Immutable review artifact",
+        "Ready for Launch Review",
+        "No Send Capability",
+        "No Payment Capability",
+        "No Dealer Outreach Capability",
+        "Create bundle",
+        "View bundles",
+        "/api/admin/launch-interest-release-candidate-bundles",
+        "/api/admin/launch-interest/${item.id}/release-candidate-bundles",
+        "Stale bundle",
+        "Current bundle",
+        "Bundle blockers",
+        "No checkout/payment",
+        "No dealer outreach",
+        "No Stripe runtime",
+    ):
+        _expect(required in queue_component, failures, f"release candidate bundle UI missing marker: {required}")
+
+    for required in (
+        "admin\\/launch-interest\\/\\d+\\/release-candidate-bundles",
+        "admin\\/launch-interest-release-candidate-bundles",
+        "admin\\/launch-interest-release-candidate-bundles\\/\\d+",
+    ):
+        _expect(required in proxy, failures, f"release candidate bundle web proxy missing marker: {required}")
+
+    for required in (
+        "test_admin_launch_interest_release_candidate_bundles_are_operator_only_immutable_and_privacy_safe",
+        "blocked_buyer_create.status_code == 403",
+        "missing_evidence_payload[\"status\"] == \"needs_review\"",
+        "created_payload[\"status\"] == \"ready_for_launch_review\"",
+        "duplicate_payload[\"id\"] == created_payload[\"id\"]",
+        "stale_payload[\"state_fingerprint_match\"] is False",
+        "\"bundle@example.com\" not in created_text",
+        "internal_note not in created_text",
+        "approval_note not in created_text",
+        "LaunchInterestReleaseCandidateBundle",
+        "launch_interest.release_candidate_bundle_created",
+        "ready_audit[\"email_draft_created\"] is False",
+        "ready_audit[\"invite_sent\"] is False",
+        "ready_audit[\"payment_collected\"] is False",
+        "ready_audit[\"stripe_runtime_used\"] is False",
+    ):
+        _expect(required in tests, failures, f"release candidate bundle tests missing marker: {required}")
+
+    return PublicLaunchConversionCheck(
+        name="founding_interest_release_candidate_bundle",
+        passed=not failures,
+        summary="Founding access release candidate bundles are durable, immutable, privacy-safe, stale-aware, audited, and no-send/no-billing/no-outreach.",
+        failures=failures,
+        details={
+            "audit_event": "launch_interest.release_candidate_bundle_created",
+            "copy": "Release candidate bundle",
         },
     )
 

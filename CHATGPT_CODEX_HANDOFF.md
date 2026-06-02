@@ -4685,6 +4685,105 @@ Safety confirmations:
 - Existing channel runtime preservation remains guarded by
   `services.evaluation.channel_runtime_preservation`.
 
+## ChatGPT Pro instruction 72
+
+Goal: implement Founding Access Release Candidate Bundle v1.
+
+Requested acceptance:
+
+- Public users should see no behavior change.
+- Operators can create and view a single immutable review artifact that combines
+  launch-readiness evidence before any future invite-send or billing milestone.
+- Add durable `LaunchInterestReleaseCandidateBundle` storage with
+  `launch_interest_id`, `bundle_key`, `status`, `fingerprint`,
+  `evidence_snapshot_ids`, `approval_status`, `readiness_score`, creator, and
+  created timestamp evidence.
+- Bundle payloads should freeze readiness, invite template, approval state,
+  evidence snapshot references, and safety boundaries.
+- Add operator-only endpoints:
+  `POST /api/admin/launch-interest/{id}/release-candidate-bundles`,
+  `GET /api/admin/launch-interest-release-candidate-bundles`, and
+  `GET /api/admin/launch-interest-release-candidate-bundles/{id}`.
+- Bundles must be immutable, operator-only, privacy-safe, and idempotent.
+- Duplicate creation should return the existing bundle when the fingerprint
+  matches.
+- Handle not-ready records, blocked approval, archived records, duplicate bundle
+  creation, missing evidence snapshot, missing invite template, stale readiness,
+  and stale snapshot states.
+- UI copy should include `Release candidate bundle`,
+  `Immutable review artifact`, `Ready for Launch Review`,
+  `No Send Capability`, `No Payment Capability`, and
+  `No Dealer Outreach Capability`.
+- Acceptance requires no public behavior changes, no invite send, no email
+  generation, no notifications, no Stripe runtime, no checkout/payment, no
+  dealer outreach, and existing channel runtime preserved.
+
+## Codex continuation notes 72
+
+Scope: Founding Access Release Candidate Bundle v1.
+
+Changes implemented:
+
+- Added durable `LaunchInterestReleaseCandidateBundle` storage with an
+  idempotent Alembic migration `d4e5f6a7b8c9`.
+- Added operator-only create/list/detail endpoints:
+  `POST /api/admin/launch-interest/{id}/release-candidate-bundles`,
+  `GET /api/admin/launch-interest-release-candidate-bundles`, and
+  `GET /api/admin/launch-interest-release-candidate-bundles/{bundle_id}`.
+- Bundle payloads freeze privacy-safe readiness, prep-pack, invite-template,
+  approval, evidence snapshot references, release-gate blockers/warnings, and
+  safety-boundary evidence with SHA-256 fingerprints.
+- Duplicate bundle creation returns the existing matching fingerprint. Detail
+  and list responses expose `current_fingerprint`, `state_fingerprint_match`,
+  `stale_readiness`, and `stale_snapshot`.
+- Added operator UI controls for `Release candidate bundle`,
+  `Immutable review artifact`, `Ready for Launch Review`,
+  `No Send Capability`, `No Payment Capability`, and
+  `No Dealer Outreach Capability`.
+- Added `launch_interest.release_candidate_bundle_created` audit events with
+  privacy-safe no-send/no-checkout/no-payment/no-dealer-outreach payloads only.
+- Extended `services.evaluation.public_launch_conversion` to 11 checks with
+  `founding_interest_release_candidate_bundle`.
+- Updated README, demo readiness, vertical-slice notes, and the web API proxy
+  allowlist for both evidence snapshots and release candidate bundles.
+
+Local verification passed:
+
+- `.\.venv\Scripts\python.exe -m alembic heads`: single head `d4e5f6a7b8c9`.
+- `.\.venv\Scripts\python.exe -m alembic upgrade head`: passed.
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_interest.py`: 12 passed.
+- `.\.venv\Scripts\python.exe -m pytest -q`: 486 passed.
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py`: 1 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion --compact`: passed, 11/11 checks.
+- `pnpm audit:public-launch-conversion -- --compact`: passed, 11/11 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary --compact`: passed, 8/8 checks.
+- `pnpm audit:billing-boundary -- --compact`: passed, 8/8 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation --compact`: passed, 7/7 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness --compact`: passed, 5/5 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate --compact`: passed, 5/5 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`: passed, 10/10 fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`: passed, 15/15 fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json`: passed, 8/8 fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation`: passed, 5/5 scenarios with zero forbidden side-effect deltas.
+- `.\.venv\Scripts\python.exe -m services.evaluation.production_public_smoke --compact`: passed, 4/4 live read-only probes before deploy.
+- `pnpm smoke:production-public -- --compact`: passed, 4/4 live read-only probes before deploy.
+- Local built web app launched on port 3012; `/app/admin/analytics` redirected
+  to `Staff/Admin Access | OTDZEN` without an app-error boundary. The temporary
+  server was stopped after verification.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No invite send, email draft generation, email provider call, notification
+  creation, queue execution, Stripe runtime, checkout/payment, subscription
+  start, entitlement change, dealer outreach, live provider call, OIDC rework,
+  used-car workflow, dealer CRM, loan marketplace, or human-negotiator fallback
+  was added.
+- Existing channel runtime preservation remains guarded by
+  `services.evaluation.channel_runtime_preservation`.
+
 ## Codex continuation notes 71
 
 Codex completed the ChatGPT Pro recommended step: Founding Access Invite

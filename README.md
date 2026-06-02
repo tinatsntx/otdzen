@@ -26,6 +26,7 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 - founding access invite templates rendered as design-gated previews only, without editing, sending, notification records, provider integration, Stripe runtime, checkout, payment, subscription, or dealer outreach
 - founding access invite approval gate state for future-send review only, without sending invites, creating notifications, starting checkout, collecting payment, or contacting dealers
 - founding access invite evidence snapshots as immutable, privacy-safe, no-send records with fingerprints and stale-state indicators, without raw emails, raw ZIPs, note text, Stripe runtime, checkout, payment, or dealer outreach
+- founding access release candidate bundles as immutable, privacy-safe operator review artifacts combining readiness, invite template, approval, evidence snapshot references, blockers, warnings, and no-send/no-payment/no-dealer safety boundaries
 
 The current preservation boundary for those live/proven channel surfaces is in
 [`docs/channel-runtime-preservation-map.md`](docs/channel-runtime-preservation-map.md).
@@ -717,6 +718,26 @@ email drafts, send invites, call email providers, create notifications, execute
 queues, start checkout, collect payment, start subscriptions, run Stripe
 runtime, change entitlements, or contact dealers.
 
+Founding Access Release Candidate Bundle v1 lets operators create immutable
+review artifacts through
+`POST /api/admin/launch-interest/{id}/release-candidate-bundles` and review
+them through `GET /api/admin/launch-interest-release-candidate-bundles` or
+`GET /api/admin/launch-interest-release-candidate-bundles/{bundle_id}`. Each
+bundle stores readiness, prep-pack, invite-template, approval, evidence snapshot
+references, release-gate blockers/warnings, safety boundaries, timestamp, and
+SHA-256 fingerprint. The operator copy is `Release candidate bundle`,
+`Immutable review artifact`, `Ready for Launch Review`,
+`No Send Capability`, `No Payment Capability`, and
+`No Dealer Outreach Capability`. Duplicate creation returns the existing
+fingerprinted bundle; if the source row or evidence snapshots change, detail/list
+responses expose `current_fingerprint`, `state_fingerprint_match`,
+`stale_readiness`, and `stale_snapshot` without mutating the old bundle. New
+bundles write `launch_interest.release_candidate_bundle_created` audit events
+with no-send/no-checkout/no-payment/no-dealer-outreach evidence only. Bundle
+creation does not create email drafts, send invites, call email providers,
+create notifications, execute queues, start checkout, collect payment, start
+subscriptions, run Stripe runtime, change entitlements, or contact dealers.
+
 The billing/checkout boundary gate is read-only and can be run locally with:
 
 ```powershell
@@ -747,10 +768,10 @@ The public conversion smoke now checks the full demo path: homepage CTA, public
 audit upload/workbench CTA, audit link/workspace creation copy, imported audit
 context on `/app/requests/new`, request-detail Autopilot readiness entry, current
 one-time pricing copy, founding access interest capture, durable invite approval
-gate markers, and channel-runtime boundary language. It is deterministic and
-source-read-only; it does not submit a quote, create a request, send dealer
-messages, start Autopilot, call Stripe, create notifications, start checkout,
-collect payment, or touch provider credentials.
+gate markers, release candidate bundle markers, and channel-runtime boundary
+language. It is deterministic and source-read-only; it does not submit a quote,
+create a request, send dealer messages, start Autopilot, call Stripe, create
+notifications, start checkout, collect payment, or touch provider credentials.
 
 Run the read-only public conversion audit with:
 
@@ -910,6 +931,7 @@ The protected operator summary endpoint is:
 The protected operator dashboard lives at `/app/admin/analytics`. It reads this
 summary and queue data and renders founding access interest, founding access
 queue status controls, Launch Readiness Score, Launch Outreach Prep Pack,
+Release Candidate Bundle review artifacts,
 KPI cards, 24-hour/7-day/30-day window switching, funnel ratios, and daily
 event counts. Product event analytics do not display event properties or
 buyer-specific evidence. Founding interest analytics mask email addresses,

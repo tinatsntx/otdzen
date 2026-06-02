@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 import services.api.main as api_main
 from packages.core.time import utc_now
 from packages.db.database import Base, get_db
-from packages.db.models import AuditEvent, LaunchInterest, LaunchInterestEvidenceSnapshot, ProductEvent
+from packages.db.models import AuditEvent, LaunchInterest, LaunchInterestEvidenceSnapshot, LaunchInterestReleaseCandidateBundle, ProductEvent
 from services.api.main import app
 
 
@@ -900,6 +900,314 @@ def test_admin_launch_interest_evidence_snapshots_are_operator_only_immutable_an
                 assert first_audit["subscription_started"] is False
                 assert first_audit["dealer_outreach_started"] is False
                 assert first_audit["stripe_runtime_used"] is False
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_admin_launch_interest_release_candidate_bundles_are_operator_only_immutable_and_privacy_safe(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        now = utc_now()
+        internal_note = "Raw bundle internal note must never leak."
+        approval_note = "Raw bundle approval note must stay private."
+
+        try:
+            async with session_factory() as session:
+                ready = LaunchInterest(
+                    email="bundle@example.com",
+                    normalized_email="bundle@example.com",
+                    package_id="autopilot_buy",
+                    zip_or_state="TX",
+                    vehicle_year_make_model="2026 Toyota Camry",
+                    timing="This month",
+                    source="homepage",
+                    status="reviewed",
+                    internal_note=internal_note,
+                    reviewed_at=now - timedelta(minutes=10),
+                    invite_approval_status="approved_for_future_send",
+                    invite_approval_note=approval_note,
+                    invite_approval_reviewed_at=now - timedelta(minutes=9),
+                    invite_approval_reviewed_by="Operator Reviewer",
+                    metadata_json={"form_version": "founding-access-v1"},
+                    created_at=now - timedelta(minutes=10),
+                    updated_at=now - timedelta(minutes=10),
+                )
+                blocked = LaunchInterest(
+                    email="blocked-bundle@example.com",
+                    normalized_email="blocked-bundle@example.com",
+                    package_id="autopilot_buy",
+                    zip_or_state="TX",
+                    vehicle_year_make_model="2026 Toyota Camry",
+                    timing="This month",
+                    source="homepage",
+                    status="reviewed",
+                    reviewed_at=now - timedelta(minutes=8),
+                    invite_approval_status="blocked",
+                    invite_approval_note="Blocked bundle note must not leak.",
+                    invite_approval_reviewed_at=now - timedelta(minutes=7),
+                    invite_approval_reviewed_by="Operator Reviewer",
+                    metadata_json={"form_version": "founding-access-v1"},
+                    created_at=now - timedelta(minutes=8),
+                    updated_at=now - timedelta(minutes=8),
+                )
+                archived = LaunchInterest(
+                    email="archived-bundle@example.com",
+                    normalized_email="archived-bundle@example.com",
+                    package_id="autopilot_buy",
+                    zip_or_state="75201",
+                    vehicle_year_make_model="2026 Toyota Camry",
+                    timing="This month",
+                    source="homepage",
+                    status="archived",
+                    reviewed_at=now - timedelta(minutes=6),
+                    metadata_json={"form_version": "founding-access-v1"},
+                    created_at=now - timedelta(minutes=6),
+                    updated_at=now - timedelta(minutes=6),
+                )
+                session.add_all([ready, blocked, archived])
+                await session.commit()
+                ids = {"ready": ready.id, "blocked": blocked.id, "archived": archived.id}
+
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+
+            blocked_without_operator = client.get(
+                "/api/admin/launch-interest-release-candidate-bundles",
+                headers={"x-otdzen-internal-key": "topsecret"},
+            )
+            blocked_buyer_list = client.get(
+                "/api/admin/launch-interest-release-candidate-bundles",
+                headers=_buyer_headers(),
+            )
+            blocked_buyer_create = client.post(
+                f"/api/admin/launch-interest/{ids['ready']}/release-candidate-bundles",
+                headers=_buyer_headers(),
+            )
+            assert blocked_without_operator.status_code == 403
+            assert blocked_buyer_list.status_code == 403
+            assert blocked_buyer_create.status_code == 403
+
+            missing_evidence_response = client.post(
+                f"/api/admin/launch-interest/{ids['ready']}/release-candidate-bundles",
+                headers=_operator_headers(),
+            )
+            assert missing_evidence_response.status_code == 200
+            missing_evidence_payload = missing_evidence_response.json()
+            assert missing_evidence_payload["bundle_version"] == "founding-access-release-candidate-bundle-v1"
+            assert missing_evidence_payload["status"] == "needs_review"
+            assert missing_evidence_payload["evidence_snapshot_ids"] == []
+            assert "Missing immutable evidence snapshot." in missing_evidence_payload["blockers_json"]
+            assert missing_evidence_payload["no_invite_sent"] is True
+            assert missing_evidence_payload["no_payment_collected"] is True
+            assert missing_evidence_payload["no_dealer_outreach_started"] is True
+
+            snapshot_response = client.post(
+                f"/api/admin/launch-interest/{ids['ready']}/evidence-snapshots",
+                headers=_operator_headers(),
+            )
+            assert snapshot_response.status_code == 200
+            snapshot_payload = snapshot_response.json()
+
+            created_response = client.post(
+                f"/api/admin/launch-interest/{ids['ready']}/release-candidate-bundles",
+                headers=_operator_headers(),
+            )
+            assert created_response.status_code == 200
+            created_payload = created_response.json()
+            assert created_payload["id"] != missing_evidence_payload["id"]
+            assert created_payload["bundle_key"].startswith(f"launch-interest-release-candidate-{ids['ready']}-")
+            assert len(created_payload["fingerprint"]) == 64
+            assert created_payload["current_fingerprint"] == created_payload["fingerprint"]
+            assert created_payload["state_fingerprint_match"] is True
+            assert created_payload["stale_readiness"] is False
+            assert created_payload["stale_snapshot"] is False
+            assert created_payload["status"] == "ready_for_launch_review"
+            assert created_payload["launch_ready"] is True
+            assert created_payload["readiness_score"] == 100
+            assert created_payload["approval_status"] == "approved_for_future_send"
+            assert created_payload["evidence_snapshot_ids"] == [snapshot_payload["id"]]
+            assert created_payload["evidence_snapshot_refs_json"][0]["fingerprint"] == snapshot_payload["fingerprint"]
+            assert created_payload["release_gate_snapshot_json"]["ready_for_launch_review"] is True
+            assert created_payload["blockers_json"] == []
+            assert created_payload["read_only"] is True
+            assert created_payload["immutable"] is True
+            assert created_payload["privacy_safe"] is True
+            assert created_payload["no_email_draft_created"] is True
+            assert created_payload["no_invite_sent"] is True
+            assert created_payload["no_email_provider_called"] is True
+            assert created_payload["no_notification_created"] is True
+            assert created_payload["no_queue_execution"] is True
+            assert created_payload["no_checkout_started"] is True
+            assert created_payload["no_payment_collected"] is True
+            assert created_payload["no_subscription_started"] is True
+            assert created_payload["no_dealer_outreach_started"] is True
+            assert created_payload["no_stripe_runtime_used"] is True
+            assert created_payload["safety_boundaries_json"]["copy"] == "Release candidate bundle"
+            assert created_payload["safety_boundaries_json"]["no_send_copy"] == "No Send Capability"
+            assert created_payload["safety_boundaries_json"]["no_payment_copy"] == "No Payment Capability"
+            assert created_payload["safety_boundaries_json"]["no_dealer_copy"] == "No Dealer Outreach Capability"
+            created_text = str(created_payload)
+            assert "bundle@example.com" not in created_text
+            assert internal_note not in created_text
+            assert approval_note not in created_text
+
+            duplicate_response = client.post(
+                f"/api/admin/launch-interest/{ids['ready']}/release-candidate-bundles",
+                headers=_operator_headers(),
+            )
+            assert duplicate_response.status_code == 200
+            duplicate_payload = duplicate_response.json()
+            assert duplicate_payload["id"] == created_payload["id"]
+            assert duplicate_payload["fingerprint"] == created_payload["fingerprint"]
+
+            list_response = client.get(
+                f"/api/admin/launch-interest-release-candidate-bundles?launch_interest_id={ids['ready']}",
+                headers=_operator_headers(),
+            )
+            assert list_response.status_code == 200
+            list_payload = list_response.json()
+            assert list_payload["read_only"] is True
+            assert list_payload["immutable"] is True
+            assert list_payload["privacy_safe"] is True
+            assert list_payload["non_executing"] is True
+            assert list_payload["no_outbound_actions"] is True
+            assert list_payload["no_invite_sent"] is True
+            assert list_payload["no_email_generation"] is True
+            assert list_payload["no_notification_creation"] is True
+            assert list_payload["no_checkout_started"] is True
+            assert list_payload["no_payment_collected"] is True
+            assert list_payload["no_dealer_outreach_started"] is True
+            assert list_payload["no_stripe_runtime_used"] is True
+            assert [bundle["id"] for bundle in list_payload["bundles"]] == [
+                created_payload["id"],
+                missing_evidence_payload["id"],
+            ]
+
+            detail_response = client.get(
+                f"/api/admin/launch-interest-release-candidate-bundles/{created_payload['id']}",
+                headers=_operator_headers(),
+            )
+            assert detail_response.status_code == 200
+            assert detail_response.json()["fingerprint"] == created_payload["fingerprint"]
+
+            async with session_factory() as session:
+                ready_interest = await session.get(LaunchInterest, ids["ready"])
+                assert ready_interest is not None
+                ready_interest.status = "waitlisted"
+                ready_interest.invite_approval_status = "needs_revision"
+                ready_interest.updated_at = now + timedelta(minutes=5)
+                await session.commit()
+
+            stale_detail = client.get(
+                f"/api/admin/launch-interest-release-candidate-bundles/{created_payload['id']}",
+                headers=_operator_headers(),
+            )
+            assert stale_detail.status_code == 200
+            stale_payload = stale_detail.json()
+            assert stale_payload["fingerprint"] == created_payload["fingerprint"]
+            assert stale_payload["current_fingerprint"] != created_payload["fingerprint"]
+            assert stale_payload["state_fingerprint_match"] is False
+            assert stale_payload["stale_readiness"] is True
+            assert stale_payload["stale_snapshot"] is True
+
+            refreshed_snapshot_response = client.post(
+                f"/api/admin/launch-interest/{ids['ready']}/evidence-snapshots",
+                headers=_operator_headers(),
+            )
+            assert refreshed_snapshot_response.status_code == 200
+            refreshed_bundle_response = client.post(
+                f"/api/admin/launch-interest/{ids['ready']}/release-candidate-bundles",
+                headers=_operator_headers(),
+            )
+            assert refreshed_bundle_response.status_code == 200
+            refreshed_bundle = refreshed_bundle_response.json()
+            assert refreshed_bundle["id"] != created_payload["id"]
+            assert refreshed_bundle["fingerprint"] != created_payload["fingerprint"]
+            assert refreshed_bundle["status"] == "needs_review"
+            assert refreshed_bundle["approval_status"] == "needs_revision"
+            assert refreshed_bundle["state_fingerprint_match"] is True
+
+            for key in ("blocked", "archived"):
+                snapshot = client.post(
+                    f"/api/admin/launch-interest/{ids[key]}/evidence-snapshots",
+                    headers=_operator_headers(),
+                )
+                assert snapshot.status_code == 200
+                bundle = client.post(
+                    f"/api/admin/launch-interest/{ids[key]}/release-candidate-bundles",
+                    headers=_operator_headers(),
+                )
+                assert bundle.status_code == 200
+                payload = bundle.json()
+                assert payload["status"] == "blocked"
+                assert payload["immutable"] is True
+                assert payload["privacy_safe"] is True
+                assert payload["no_invite_sent"] is True
+                assert payload["no_checkout_started"] is True
+                assert payload["no_payment_collected"] is True
+                assert payload["no_dealer_outreach_started"] is True
+                assert "Blocked bundle note must not leak." not in str(payload)
+                assert "75201" not in str(payload)
+
+            async with session_factory() as session:
+                bundles = (
+                    await session.execute(
+                        select(LaunchInterestReleaseCandidateBundle).order_by(LaunchInterestReleaseCandidateBundle.id)
+                    )
+                ).scalars().all()
+                assert len(bundles) == 5
+                assert bundles[0].status == "needs_review"
+                assert bundles[1].status == "ready_for_launch_review"
+                assert bundles[2].status == "needs_review"
+                assert bundles[3].status == "blocked"
+                assert bundles[4].status == "blocked"
+
+                bundle_audits = (
+                    await session.execute(
+                        select(AuditEvent)
+                        .where(AuditEvent.event_type == "launch_interest.release_candidate_bundle_created")
+                        .order_by(AuditEvent.id)
+                    )
+                ).scalars().all()
+                assert len(bundle_audits) == 5
+                audit_payload_text = str([audit.payload_json for audit in bundle_audits])
+                assert "bundle@example.com" not in audit_payload_text
+                assert "blocked-bundle@example.com" not in audit_payload_text
+                assert "archived-bundle@example.com" not in audit_payload_text
+                assert "75201" not in audit_payload_text
+                assert internal_note not in audit_payload_text
+                assert approval_note not in audit_payload_text
+                assert "Blocked bundle note must not leak." not in audit_payload_text
+                ready_audit = bundle_audits[1].payload_json
+                assert ready_audit["ui_copy"] == "Release candidate bundle"
+                assert ready_audit["review_copy"] == "Immutable review artifact"
+                assert ready_audit["ready_copy"] == "Ready for Launch Review"
+                assert ready_audit["read_only"] is True
+                assert ready_audit["immutable"] is True
+                assert ready_audit["privacy_safe"] is True
+                assert ready_audit["raw_email_included"] is False
+                assert ready_audit["full_zip_included"] is False
+                assert ready_audit["internal_note_text_included"] is False
+                assert ready_audit["approval_note_text_included"] is False
+                assert ready_audit["email_draft_created"] is False
+                assert ready_audit["invite_sent"] is False
+                assert ready_audit["email_provider_called"] is False
+                assert ready_audit["notification_created"] is False
+                assert ready_audit["queue_executed"] is False
+                assert ready_audit["checkout_started"] is False
+                assert ready_audit["payment_collected"] is False
+                assert ready_audit["subscription_started"] is False
+                assert ready_audit["dealer_outreach_started"] is False
+                assert ready_audit["stripe_runtime_used"] is False
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

@@ -8,6 +8,8 @@ import type {
   LaunchInterestListRecord,
   LaunchInterestEvidenceSnapshotListRecord,
   LaunchInterestEvidenceSnapshotRecord,
+  LaunchInterestReleaseCandidateBundleListRecord,
+  LaunchInterestReleaseCandidateBundleRecord,
   LaunchInterestQueueItemRecord,
   LaunchInviteApprovalStatus,
   LaunchInterestStatus,
@@ -67,6 +69,11 @@ export default function OperatorLaunchInterestQueue({
   >({});
   const [snapshotLoadedByInterest, setSnapshotLoadedByInterest] = useState<Record<number, boolean>>({});
   const [snapshotBusyByInterest, setSnapshotBusyByInterest] = useState<Record<number, boolean>>({});
+  const [bundlesByInterest, setBundlesByInterest] = useState<
+    Record<number, LaunchInterestReleaseCandidateBundleRecord[]>
+  >({});
+  const [bundleLoadedByInterest, setBundleLoadedByInterest] = useState<Record<number, boolean>>({});
+  const [bundleBusyByInterest, setBundleBusyByInterest] = useState<Record<number, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(
@@ -115,6 +122,9 @@ export default function OperatorLaunchInterestQueue({
       setSnapshotsByInterest((current) => pruneSnapshotLists(current, nextQueue.submissions));
       setSnapshotLoadedByInterest((current) => pruneBooleanState(current, nextQueue.submissions));
       setSnapshotBusyByInterest((current) => pruneBooleanState(current, nextQueue.submissions));
+      setBundlesByInterest((current) => pruneBundleLists(current, nextQueue.submissions));
+      setBundleLoadedByInterest((current) => pruneBooleanState(current, nextQueue.submissions));
+      setBundleBusyByInterest((current) => pruneBooleanState(current, nextQueue.submissions));
     } catch {
       setNotice("Launch interest queue could not be refreshed.");
     } finally {
@@ -250,8 +260,67 @@ export default function OperatorLaunchInterestQueue({
     }
   }
 
+  async function loadReleaseCandidateBundles(item: LaunchInterestQueueItemRecord) {
+    setBundleBusy(item.id, true);
+    setNotice(null);
+
+    try {
+      const response = await fetch(
+        getApiUrl(`/api/admin/launch-interest-release-candidate-bundles?launch_interest_id=${item.id}`),
+        {
+          cache: "no-store",
+          credentials: "same-origin",
+        },
+      );
+
+      if (!response.ok) {
+        throw new Error(`Launch interest release candidate bundles returned ${response.status}`);
+      }
+
+      const payload = (await response.json()) as LaunchInterestReleaseCandidateBundleListRecord;
+      setBundlesByInterest((current) => ({ ...current, [item.id]: payload.bundles }));
+      setBundleLoadedByInterest((current) => ({ ...current, [item.id]: true }));
+    } catch {
+      setNotice("Release candidate bundles could not be loaded.");
+    } finally {
+      setBundleBusy(item.id, false);
+    }
+  }
+
+  async function createReleaseCandidateBundle(item: LaunchInterestQueueItemRecord) {
+    setBundleBusy(item.id, true);
+    setNotice(null);
+
+    try {
+      const response = await fetch(getApiUrl(`/api/admin/launch-interest/${item.id}/release-candidate-bundles`), {
+        method: "POST",
+        credentials: "same-origin",
+      });
+
+      if (!response.ok) {
+        throw new Error(`Launch interest release candidate bundle returned ${response.status}`);
+      }
+
+      const bundle = (await response.json()) as LaunchInterestReleaseCandidateBundleRecord;
+      setBundlesByInterest((current) => ({
+        ...current,
+        [item.id]: upsertBundle(current[item.id] ?? [], bundle),
+      }));
+      setBundleLoadedByInterest((current) => ({ ...current, [item.id]: true }));
+      setNotice("Release candidate bundle saved as an immutable review artifact.");
+    } catch {
+      setNotice("Release candidate bundle could not be saved.");
+    } finally {
+      setBundleBusy(item.id, false);
+    }
+  }
+
   function setSnapshotBusy(interestId: number, isBusy: boolean) {
     setSnapshotBusyByInterest((current) => ({ ...current, [interestId]: isBusy }));
+  }
+
+  function setBundleBusy(interestId: number, isBusy: boolean) {
+    setBundleBusyByInterest((current) => ({ ...current, [interestId]: isBusy }));
   }
 
   return (
@@ -375,10 +444,15 @@ export default function OperatorLaunchInterestQueue({
               snapshots={snapshotsByInterest[submission.id] ?? []}
               snapshotsLoaded={snapshotLoadedByInterest[submission.id] ?? false}
               snapshotsBusy={snapshotBusyByInterest[submission.id] ?? false}
+              bundles={bundlesByInterest[submission.id] ?? []}
+              bundlesLoaded={bundleLoadedByInterest[submission.id] ?? false}
+              bundlesBusy={bundleBusyByInterest[submission.id] ?? false}
               onDraftChange={(patch) => updateDraft(submission, patch)}
               onSave={() => saveItem(submission)}
               onLoadSnapshots={() => loadEvidenceSnapshots(submission)}
               onCreateSnapshot={() => createEvidenceSnapshot(submission)}
+              onLoadBundles={() => loadReleaseCandidateBundles(submission)}
+              onCreateBundle={() => createReleaseCandidateBundle(submission)}
             />
           ))}
         </div>
@@ -394,10 +468,15 @@ function QueueItem({
   snapshots,
   snapshotsLoaded,
   snapshotsBusy,
+  bundles,
+  bundlesLoaded,
+  bundlesBusy,
   onDraftChange,
   onSave,
   onLoadSnapshots,
   onCreateSnapshot,
+  onLoadBundles,
+  onCreateBundle,
 }: {
   item: LaunchInterestQueueItemRecord;
   draft: DraftState;
@@ -405,10 +484,15 @@ function QueueItem({
   snapshots: LaunchInterestEvidenceSnapshotRecord[];
   snapshotsLoaded: boolean;
   snapshotsBusy: boolean;
+  bundles: LaunchInterestReleaseCandidateBundleRecord[];
+  bundlesLoaded: boolean;
+  bundlesBusy: boolean;
   onDraftChange: (patch: Partial<DraftState>) => void;
   onSave: () => void;
   onLoadSnapshots: () => void;
   onCreateSnapshot: () => void;
+  onLoadBundles: () => void;
+  onCreateBundle: () => void;
 }) {
   return (
     <article className="rounded-xl border border-[var(--border-soft)] bg-white p-5">
@@ -530,6 +614,13 @@ function QueueItem({
         onLoad={onLoadSnapshots}
         onCreate={onCreateSnapshot}
       />
+      <ReleaseCandidateBundlePanel
+        bundles={bundles}
+        loaded={bundlesLoaded}
+        busy={bundlesBusy}
+        onLoad={onLoadBundles}
+        onCreate={onCreateBundle}
+      />
       <PrepPackPanel item={item} />
       <InviteTemplatePanel item={item} />
     </article>
@@ -639,6 +730,138 @@ function EvidenceSnapshotPanel({
                 <SafetyStatusPill label="No checkout/payment" enabled={snapshot.no_checkout_started && snapshot.no_payment_collected} />
                 <SafetyStatusPill label="No dealer outreach" enabled={snapshot.no_dealer_outreach_started} />
                 <SafetyStatusPill label="No Stripe runtime" enabled={snapshot.no_stripe_runtime_used} />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ReleaseCandidateBundlePanel({
+  bundles,
+  loaded,
+  busy,
+  onLoad,
+  onCreate,
+}: {
+  bundles: LaunchInterestReleaseCandidateBundleRecord[];
+  loaded: boolean;
+  busy: boolean;
+  onLoad: () => void;
+  onCreate: () => void;
+}) {
+  return (
+    <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-white p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            <FileText className="h-3.5 w-3.5 text-[var(--brand-teal)]" />
+            Release candidate bundle
+          </div>
+          <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--brand-slate)]">
+            Immutable review artifact for launch readiness evidence.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onLoad}
+            disabled={busy}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm font-semibold text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+          >
+            <RefreshCw className="h-4 w-4" />
+            View bundles
+          </button>
+          <button
+            type="button"
+            onClick={onCreate}
+            disabled={busy}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+          >
+            <FileText className="h-4 w-4" />
+            Create bundle
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        <SafetyStatusPill label="Ready for Launch Review" enabled />
+        <SafetyStatusPill label="No Send Capability" enabled />
+        <SafetyStatusPill label="No Payment Capability" enabled />
+        <SafetyStatusPill label="No Dealer Outreach Capability" enabled />
+        <SafetyStatusPill label="Immutable" enabled />
+        <SafetyStatusPill label="Privacy safe" enabled />
+      </div>
+
+      {loaded && bundles.length === 0 ? (
+        <p className="mt-4 rounded-lg border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2 text-sm leading-6 text-[var(--brand-slate)]">
+          No release candidate bundles saved for this submission.
+        </p>
+      ) : null}
+
+      {bundles.length > 0 ? (
+        <div className="mt-4 space-y-3">
+          {bundles.map((bundle) => (
+            <div
+              key={bundle.id}
+              className="rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-[var(--brand-navy)]">
+                    Bundle {formatNumber(bundle.id)}
+                  </p>
+                  <p className="mt-1 break-all text-xs leading-5 text-[var(--brand-slate)]">
+                    {bundle.bundle_key}
+                  </p>
+                </div>
+                <span className={readinessBadgeClassName(!bundle.stale_readiness && !bundle.stale_snapshot)}>
+                  {bundle.stale_readiness || bundle.stale_snapshot ? "Stale bundle" : "Current bundle"}
+                </span>
+              </div>
+              <div className="mt-3 grid gap-3 lg:grid-cols-4">
+                <PrepMetric label="Created" value={formatTimestampText(bundle.created_at)} />
+                <PrepMetric label="Bundle status" value={formatReleaseCandidateStatus(bundle.status)} />
+                <PrepMetric label="Approval" value={formatInviteApprovalStatus(bundle.approval_status)} />
+                <PrepMetric label="Fingerprint" value={formatFingerprint(bundle.fingerprint)} />
+              </div>
+              <div className="mt-3 grid gap-3 lg:grid-cols-3">
+                <PrepMetric label="Readiness score" value={`${formatNumber(bundle.readiness_score)}/100`} />
+                <PrepMetric label="Evidence snapshots" value={formatNumber(bundle.evidence_snapshot_ids.length)} />
+                <PrepMetric label="Source updated" value={bundle.source_updated_at ? formatTimestampText(bundle.source_updated_at) : "Unknown"} />
+              </div>
+              {bundle.blockers_json.length > 0 ? (
+                <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-amber-900">Bundle blockers</p>
+                  <ul className="mt-2 space-y-1 text-sm leading-6 text-amber-950">
+                    {bundle.blockers_json.map((blocker) => (
+                      <li key={blocker}>{blocker}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {bundle.warnings_json.length > 0 ? (
+                <div className="mt-3 rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2">
+                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">Bundle warnings</p>
+                  <ul className="mt-2 space-y-1 text-sm leading-6 text-[var(--brand-slate)]">
+                    {bundle.warnings_json.map((warning) => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <SafetyStatusPill label="Immutable" enabled={bundle.immutable} />
+                <SafetyStatusPill label="Privacy safe" enabled={bundle.privacy_safe} />
+                <SafetyStatusPill label="No invite sent" enabled={bundle.no_invite_sent} />
+                <SafetyStatusPill label="No email generation" enabled={bundle.no_email_draft_created && bundle.no_email_provider_called} />
+                <SafetyStatusPill label="No notification" enabled={bundle.no_notification_created} />
+                <SafetyStatusPill label="No queue execution" enabled={bundle.no_queue_execution} />
+                <SafetyStatusPill label="No checkout/payment" enabled={bundle.no_checkout_started && bundle.no_payment_collected} />
+                <SafetyStatusPill label="No dealer outreach" enabled={bundle.no_dealer_outreach_started} />
+                <SafetyStatusPill label="No Stripe runtime" enabled={bundle.no_stripe_runtime_used} />
               </div>
             </div>
           ))}
@@ -948,6 +1171,14 @@ function pruneSnapshotLists(
   return Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(Number(id))));
 }
 
+function pruneBundleLists(
+  current: Record<number, LaunchInterestReleaseCandidateBundleRecord[]>,
+  submissions: LaunchInterestQueueItemRecord[],
+): Record<number, LaunchInterestReleaseCandidateBundleRecord[]> {
+  const ids = new Set(submissions.map((submission) => submission.id));
+  return Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(Number(id))));
+}
+
 function pruneBooleanState(
   current: Record<number, boolean>,
   submissions: LaunchInterestQueueItemRecord[],
@@ -962,6 +1193,14 @@ function upsertSnapshot(
 ): LaunchInterestEvidenceSnapshotRecord[] {
   const withoutExisting = snapshots.filter((item) => item.id !== snapshot.id);
   return [snapshot, ...withoutExisting].sort((left, right) => right.id - left.id);
+}
+
+function upsertBundle(
+  bundles: LaunchInterestReleaseCandidateBundleRecord[],
+  bundle: LaunchInterestReleaseCandidateBundleRecord,
+): LaunchInterestReleaseCandidateBundleRecord[] {
+  const withoutExisting = bundles.filter((item) => item.id !== bundle.id);
+  return [bundle, ...withoutExisting].sort((left, right) => right.id - left.id);
 }
 
 function formatPackage(value: string) {
@@ -1000,6 +1239,14 @@ function formatInviteApprovalStatus(value: LaunchInviteApprovalStatus) {
     default:
       return "Not reviewed";
   }
+}
+
+function formatReleaseCandidateStatus(value: string) {
+  return value
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .join(" ");
 }
 
 function formatTimestampText(value: string) {

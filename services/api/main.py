@@ -79,6 +79,7 @@ from packages.db.models import (
     InventoryUnit,
     LaunchInterest,
     LaunchInterestEvidenceSnapshot,
+    LaunchInterestReleaseCandidateBundle,
     MaskedNumberBinding,
     MarketComparableSet,
     Message,
@@ -177,6 +178,8 @@ from packages.schemas.core import (
     LaunchInterestListOut,
     LaunchInterestOut,
     LaunchInterestQueueItemOut,
+    LaunchInterestReleaseCandidateBundleListOut,
+    LaunchInterestReleaseCandidateBundleOut,
     LaunchInterestSummaryOut,
     LaunchInterestUpdateRequest,
     ResolveMsrpRequest,
@@ -1302,6 +1305,403 @@ async def create_launch_interest_evidence_snapshot(
         ), False
     return serialize_launch_interest_evidence_snapshot(
         snapshot,
+        current_fingerprint=str(payload["fingerprint"]),
+    ), True
+
+
+LAUNCH_INTEREST_RELEASE_CANDIDATE_BUNDLE_VERSION = "founding-access-release-candidate-bundle-v1"
+
+
+def launch_interest_release_candidate_safety_boundaries() -> dict[str, Any]:
+    return {
+        "copy": "Release candidate bundle",
+        "review_copy": "Immutable review artifact",
+        "ready_copy": "Ready for Launch Review",
+        "no_send_copy": "No Send Capability",
+        "no_payment_copy": "No Payment Capability",
+        "no_dealer_copy": "No Dealer Outreach Capability",
+        "read_only": True,
+        "immutable": True,
+        "privacy_safe": True,
+        "non_executing": True,
+        "no_email_draft_created": True,
+        "no_email_generation": True,
+        "no_invite_sent": True,
+        "no_email_provider_called": True,
+        "no_notification_created": True,
+        "no_queue_execution": True,
+        "no_checkout_started": True,
+        "no_payment_collected": True,
+        "no_subscription_started": True,
+        "no_dealer_outreach_started": True,
+        "no_stripe_runtime_used": True,
+        "raw_email_included": False,
+        "full_zip_included": False,
+        "internal_note_text_included": False,
+        "approval_note_text_included": False,
+    }
+
+
+async def load_launch_interest_evidence_snapshots_for_bundle(
+    db: AsyncSession,
+    interest_id: int,
+    *,
+    limit: int = 25,
+) -> list[LaunchInterestEvidenceSnapshot]:
+    result = await db.execute(
+        select(LaunchInterestEvidenceSnapshot)
+        .where(LaunchInterestEvidenceSnapshot.launch_interest_id == interest_id)
+        .order_by(
+            LaunchInterestEvidenceSnapshot.created_at.desc(),
+            LaunchInterestEvidenceSnapshot.id.desc(),
+        )
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+def build_launch_interest_release_candidate_evidence_refs(
+    interest: LaunchInterest,
+    evidence_snapshots: list[LaunchInterestEvidenceSnapshot],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+    current_evidence_fingerprint = str(build_launch_interest_evidence_snapshot_payload(interest)["fingerprint"])
+    refs: list[dict[str, Any]] = []
+    fingerprint_refs: list[dict[str, Any]] = []
+    for snapshot in evidence_snapshots:
+        state_match = snapshot.fingerprint == current_evidence_fingerprint
+        ref = {
+            "id": snapshot.id,
+            "snapshot_key": snapshot.snapshot_key,
+            "snapshot_version": snapshot.snapshot_version or LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION,
+            "fingerprint": snapshot.fingerprint,
+            "status": launch_interest_status(snapshot.status),
+            "launch_ready": bool(snapshot.launch_ready),
+            "launch_readiness_score": int(snapshot.launch_readiness_score or 0),
+            "invite_approval_status": launch_invite_approval_status(snapshot.invite_approval_status),
+            "state_fingerprint_match": state_match,
+            "stale_snapshot": not state_match,
+            "created_at": launch_interest_snapshot_timestamp(snapshot.created_at),
+        }
+        refs.append(ref)
+        fingerprint_refs.append(
+            {
+                "snapshot_key": ref["snapshot_key"],
+                "snapshot_version": ref["snapshot_version"],
+                "fingerprint": ref["fingerprint"],
+                "status": ref["status"],
+                "launch_ready": ref["launch_ready"],
+                "launch_readiness_score": ref["launch_readiness_score"],
+                "invite_approval_status": ref["invite_approval_status"],
+                "state_fingerprint_match": ref["state_fingerprint_match"],
+                "stale_snapshot": ref["stale_snapshot"],
+            }
+        )
+    has_current_snapshot = any(bool(ref["state_fingerprint_match"]) for ref in refs)
+    missing_current_snapshot = bool(refs) and not has_current_snapshot
+    return refs, fingerprint_refs, missing_current_snapshot
+
+
+def build_launch_interest_release_candidate_bundle_payload(
+    interest: LaunchInterest,
+    evidence_snapshots: list[LaunchInterestEvidenceSnapshot],
+    *,
+    created_at: datetime | None = None,
+) -> dict[str, Any]:
+    created_at = created_at or utc_now()
+    readiness = evaluate_launch_interest_readiness(interest)
+    recent = serialize_launch_interest_recent_submission(interest)
+    prep_pack = build_launch_interest_prep_pack(interest, readiness)
+    invite_template = build_launch_interest_invite_template(interest, readiness)
+    approval_status = launch_invite_approval_status(interest.invite_approval_status)
+    evidence_refs, fingerprint_evidence_refs, stale_snapshot = (
+        build_launch_interest_release_candidate_evidence_refs(interest, evidence_snapshots)
+    )
+    source_status = launch_interest_status(interest.status)
+    safety_boundaries = launch_interest_release_candidate_safety_boundaries()
+    source_record = {
+        **recent,
+        "created_at": launch_interest_snapshot_timestamp(interest.created_at),
+        "updated_at": launch_interest_snapshot_timestamp(interest.updated_at),
+        "reviewed_at": launch_interest_snapshot_timestamp(interest.reviewed_at),
+        "internal_note_present": bool(interest.internal_note),
+        "internal_note_length": len(interest.internal_note or ""),
+    }
+    readiness_snapshot = {
+        "launch_ready": bool(readiness["launch_ready"]),
+        "launch_readiness_score": int(readiness["launch_readiness_score"]),
+        "launch_readiness_reasons": list(readiness["launch_readiness_reasons"]),
+        "source_status": source_status,
+        "source_updated_at": launch_interest_snapshot_timestamp(interest.updated_at),
+    }
+    approval_snapshot = {
+        "invite_approval_status": approval_status,
+        "approved_for_future_send": approval_status == "approved_for_future_send",
+        "future_send_approval_only": True,
+        "approval_note_present": bool(interest.invite_approval_note),
+        "approval_note_length": len(interest.invite_approval_note or ""),
+        "approval_reviewed_at": launch_interest_snapshot_timestamp(interest.invite_approval_reviewed_at),
+        "approval_reviewer": redact_launch_interest_operator_text(
+            interest.invite_approval_reviewed_by,
+            max_length=80,
+        ),
+    }
+
+    blockers: list[str] = []
+    warnings: list[str] = []
+    if source_status == "archived":
+        blockers.append("Archived records are not launch review candidates.")
+    if source_status == "invited":
+        blockers.append("Already invited records are not launch review candidates.")
+    if not bool(readiness["launch_ready"]):
+        blockers.append("Launch readiness is incomplete.")
+    if approval_status == "blocked":
+        blockers.append("Invite approval gate is blocked.")
+    elif approval_status == "needs_revision":
+        blockers.append("Invite approval gate needs revision.")
+    elif approval_status != "approved_for_future_send":
+        blockers.append("Invite approval gate is not approved for future send.")
+    if not evidence_refs:
+        blockers.append("Missing immutable evidence snapshot.")
+    if not invite_template.get("invite_subject") or not invite_template.get("invite_preview"):
+        blockers.append("Missing invite template.")
+    if stale_snapshot:
+        blockers.append("Evidence snapshot is stale.")
+    if source_status == "waitlisted":
+        warnings.append("Waitlisted record requires manual capacity review before launch access.")
+
+    if not blockers:
+        release_candidate_status = "ready_for_launch_review"
+    elif approval_status == "blocked" or source_status in {"archived", "invited"}:
+        release_candidate_status = "blocked"
+    else:
+        release_candidate_status = "needs_review"
+
+    release_gate_snapshot = {
+        "release_candidate_status": release_candidate_status,
+        "ready_for_launch_review": release_candidate_status == "ready_for_launch_review",
+        "blockers": blockers,
+        "warnings": warnings,
+        "requires_manual_operator_review": True,
+        "requires_future_send_milestone": True,
+        "requires_future_billing_milestone": True,
+        "no_send_capability": True,
+        "no_payment_capability": True,
+        "no_dealer_outreach_capability": True,
+        "stale_snapshot": stale_snapshot,
+    }
+    bundle_payload = {
+        "bundle_version": LAUNCH_INTEREST_RELEASE_CANDIDATE_BUNDLE_VERSION,
+        "launch_interest_id": interest.id,
+        "bundle_created_at": launch_interest_snapshot_timestamp(created_at),
+        "source_record": source_record,
+        "readiness_snapshot": readiness_snapshot,
+        "prep_pack_snapshot": prep_pack,
+        "invite_template_snapshot": invite_template,
+        "approval_snapshot": approval_snapshot,
+        "evidence_snapshot_refs": evidence_refs,
+        "release_gate_snapshot": release_gate_snapshot,
+        "safety_boundaries": safety_boundaries,
+    }
+    fingerprint_basis = {
+        "bundle_version": LAUNCH_INTEREST_RELEASE_CANDIDATE_BUNDLE_VERSION,
+        "launch_interest_id": interest.id,
+        "source_record": source_record,
+        "readiness_snapshot": readiness_snapshot,
+        "prep_pack_snapshot": prep_pack,
+        "invite_template_snapshot": invite_template,
+        "approval_snapshot": approval_snapshot,
+        "evidence_snapshot_refs": fingerprint_evidence_refs,
+        "release_gate_snapshot": release_gate_snapshot,
+        "safety_boundaries": safety_boundaries,
+    }
+    fingerprint = launch_interest_snapshot_hash(fingerprint_basis)
+    return {
+        "launch_interest_id": interest.id,
+        "bundle_key": f"launch-interest-release-candidate-{interest.id}-{fingerprint[:16]}",
+        "bundle_version": LAUNCH_INTEREST_RELEASE_CANDIDATE_BUNDLE_VERSION,
+        "status": release_candidate_status,
+        "launch_ready": bool(readiness["launch_ready"]),
+        "readiness_score": int(readiness["launch_readiness_score"]),
+        "approval_status": approval_status,
+        "source_updated_at": interest.updated_at,
+        "evidence_snapshot_ids": [int(ref["id"]) for ref in evidence_refs if ref.get("id") is not None],
+        "bundle_payload_json": bundle_payload,
+        "readiness_snapshot_json": readiness_snapshot,
+        "prep_pack_snapshot_json": prep_pack,
+        "invite_template_snapshot_json": invite_template,
+        "approval_snapshot_json": approval_snapshot,
+        "evidence_snapshot_refs_json": evidence_refs,
+        "release_gate_snapshot_json": release_gate_snapshot,
+        "blockers_json": blockers,
+        "warnings_json": warnings,
+        "safety_boundaries_json": safety_boundaries,
+        "fingerprint": fingerprint,
+        "read_only": True,
+        "immutable": True,
+        "privacy_safe": True,
+        "no_email_draft_created": True,
+        "no_invite_sent": True,
+        "no_email_provider_called": True,
+        "no_notification_created": True,
+        "no_queue_execution": True,
+        "no_checkout_started": True,
+        "no_payment_collected": True,
+        "no_subscription_started": True,
+        "no_dealer_outreach_started": True,
+        "no_stripe_runtime_used": True,
+        "created_at": created_at,
+    }
+
+
+def serialize_launch_interest_release_candidate_bundle(
+    bundle: LaunchInterestReleaseCandidateBundle,
+    *,
+    current_fingerprint: str | None = None,
+) -> dict[str, Any]:
+    state_fingerprint_match = current_fingerprint is None or current_fingerprint == bundle.fingerprint
+    stored_payload = bundle.bundle_payload_json if isinstance(bundle.bundle_payload_json, dict) else {}
+    release_gate_snapshot = bundle.release_gate_snapshot_json if isinstance(bundle.release_gate_snapshot_json, dict) else {}
+    stale_snapshot = bool(release_gate_snapshot.get("stale_snapshot"))
+    return {
+        "id": bundle.id,
+        "launch_interest_id": bundle.launch_interest_id,
+        "bundle_key": bundle.bundle_key,
+        "bundle_version": bundle.bundle_version or LAUNCH_INTEREST_RELEASE_CANDIDATE_BUNDLE_VERSION,
+        "status": bundle.status,
+        "launch_ready": bool(bundle.launch_ready),
+        "readiness_score": int(bundle.readiness_score or 0),
+        "approval_status": launch_invite_approval_status(bundle.approval_status),
+        "source_updated_at": bundle.source_updated_at,
+        "evidence_snapshot_ids": list(bundle.evidence_snapshot_ids or []),
+        "bundle_payload_json": stored_payload,
+        "readiness_snapshot_json": bundle.readiness_snapshot_json or {},
+        "prep_pack_snapshot_json": bundle.prep_pack_snapshot_json or {},
+        "invite_template_snapshot_json": bundle.invite_template_snapshot_json or {},
+        "approval_snapshot_json": bundle.approval_snapshot_json or {},
+        "evidence_snapshot_refs_json": list(bundle.evidence_snapshot_refs_json or []),
+        "release_gate_snapshot_json": bundle.release_gate_snapshot_json or {},
+        "blockers_json": list(bundle.blockers_json or []),
+        "warnings_json": list(bundle.warnings_json or []),
+        "safety_boundaries_json": bundle.safety_boundaries_json or {},
+        "fingerprint": bundle.fingerprint,
+        "read_only": bool(bundle.read_only),
+        "immutable": bool(bundle.immutable),
+        "privacy_safe": bool(bundle.privacy_safe),
+        "no_email_draft_created": bool(bundle.no_email_draft_created),
+        "no_invite_sent": bool(bundle.no_invite_sent),
+        "no_email_provider_called": bool(bundle.no_email_provider_called),
+        "no_notification_created": bool(bundle.no_notification_created),
+        "no_queue_execution": bool(bundle.no_queue_execution),
+        "no_checkout_started": bool(bundle.no_checkout_started),
+        "no_payment_collected": bool(bundle.no_payment_collected),
+        "no_subscription_started": bool(bundle.no_subscription_started),
+        "no_dealer_outreach_started": bool(bundle.no_dealer_outreach_started),
+        "no_stripe_runtime_used": bool(bundle.no_stripe_runtime_used),
+        "current_fingerprint": current_fingerprint,
+        "state_fingerprint_match": state_fingerprint_match,
+        "stale_readiness": not state_fingerprint_match,
+        "stale_snapshot": stale_snapshot or not state_fingerprint_match,
+        "created_by_operator_id": bundle.created_by_operator_id,
+        "created_at": bundle.created_at,
+    }
+
+
+async def serialize_launch_interest_release_candidate_bundle_with_current_state(
+    db: AsyncSession,
+    bundle: LaunchInterestReleaseCandidateBundle,
+) -> dict[str, Any]:
+    current_interest = await db.get(LaunchInterest, bundle.launch_interest_id)
+    current_fingerprint: str | None = None
+    if current_interest is not None:
+        evidence_snapshots = await load_launch_interest_evidence_snapshots_for_bundle(db, current_interest.id)
+        current_fingerprint = str(
+            build_launch_interest_release_candidate_bundle_payload(
+                current_interest,
+                evidence_snapshots,
+            )["fingerprint"]
+        )
+    return serialize_launch_interest_release_candidate_bundle(bundle, current_fingerprint=current_fingerprint)
+
+
+async def create_launch_interest_release_candidate_bundle(
+    db: AsyncSession,
+    interest: LaunchInterest,
+    *,
+    operator_user_id: int | None = None,
+) -> tuple[dict[str, Any], bool]:
+    evidence_snapshots = await load_launch_interest_evidence_snapshots_for_bundle(db, interest.id)
+    payload = build_launch_interest_release_candidate_bundle_payload(interest, evidence_snapshots)
+    existing = (
+        await db.execute(
+            select(LaunchInterestReleaseCandidateBundle).where(
+                LaunchInterestReleaseCandidateBundle.fingerprint == str(payload["fingerprint"])
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return serialize_launch_interest_release_candidate_bundle(
+            existing,
+            current_fingerprint=str(payload["fingerprint"]),
+        ), False
+
+    bundle = LaunchInterestReleaseCandidateBundle(
+        launch_interest_id=int(payload["launch_interest_id"]),
+        bundle_key=str(payload["bundle_key"]),
+        bundle_version=str(payload["bundle_version"]),
+        status=str(payload["status"]),
+        launch_ready=bool(payload["launch_ready"]),
+        readiness_score=int(payload["readiness_score"]),
+        approval_status=str(payload["approval_status"]),
+        source_updated_at=payload.get("source_updated_at"),
+        evidence_snapshot_ids=payload["evidence_snapshot_ids"],
+        bundle_payload_json=payload["bundle_payload_json"],
+        readiness_snapshot_json=payload["readiness_snapshot_json"],
+        prep_pack_snapshot_json=payload["prep_pack_snapshot_json"],
+        invite_template_snapshot_json=payload["invite_template_snapshot_json"],
+        approval_snapshot_json=payload["approval_snapshot_json"],
+        evidence_snapshot_refs_json=payload["evidence_snapshot_refs_json"],
+        release_gate_snapshot_json=payload["release_gate_snapshot_json"],
+        blockers_json=payload["blockers_json"],
+        warnings_json=payload["warnings_json"],
+        safety_boundaries_json=payload["safety_boundaries_json"],
+        fingerprint=str(payload["fingerprint"]),
+        read_only=True,
+        immutable=True,
+        privacy_safe=True,
+        no_email_draft_created=True,
+        no_invite_sent=True,
+        no_email_provider_called=True,
+        no_notification_created=True,
+        no_queue_execution=True,
+        no_checkout_started=True,
+        no_payment_collected=True,
+        no_subscription_started=True,
+        no_dealer_outreach_started=True,
+        no_stripe_runtime_used=True,
+        created_by_operator_id=operator_user_id,
+        created_at=payload["created_at"],
+    )
+    db.add(bundle)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        reconciled = (
+            await db.execute(
+                select(LaunchInterestReleaseCandidateBundle).where(
+                    LaunchInterestReleaseCandidateBundle.fingerprint == str(payload["fingerprint"])
+                )
+            )
+        ).scalar_one_or_none()
+        if reconciled is None:
+            logger.exception("Launch interest release candidate bundle unique conflict could not be reconciled")
+            raise HTTPException(status_code=409, detail="Launch interest release candidate bundle could not be reconciled")
+        return serialize_launch_interest_release_candidate_bundle(
+            reconciled,
+            current_fingerprint=str(payload["fingerprint"]),
+        ), False
+    return serialize_launch_interest_release_candidate_bundle(
+        bundle,
         current_fingerprint=str(payload["fingerprint"]),
     ), True
 
@@ -13291,6 +13691,113 @@ async def create_admin_launch_interest_evidence_snapshot(
         await db.commit()
 
     return LaunchInterestEvidenceSnapshotOut.model_validate(snapshot_payload)
+
+
+@app.get(
+    "/api/admin/launch-interest-release-candidate-bundles",
+    response_model=LaunchInterestReleaseCandidateBundleListOut,
+)
+async def list_admin_launch_interest_release_candidate_bundles(
+    request: Request,
+    launch_interest_id: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> LaunchInterestReleaseCandidateBundleListOut:
+    require_operator(request)
+    query = select(LaunchInterestReleaseCandidateBundle).order_by(
+        LaunchInterestReleaseCandidateBundle.created_at.desc(),
+        LaunchInterestReleaseCandidateBundle.id.desc(),
+    )
+    if launch_interest_id is not None:
+        query = query.where(LaunchInterestReleaseCandidateBundle.launch_interest_id == launch_interest_id)
+    result = await db.execute(query.limit(limit))
+    bundles = [
+        await serialize_launch_interest_release_candidate_bundle_with_current_state(db, bundle)
+        for bundle in result.scalars().all()
+    ]
+    return LaunchInterestReleaseCandidateBundleListOut.model_validate({"bundles": bundles})
+
+
+@app.get(
+    "/api/admin/launch-interest-release-candidate-bundles/{bundle_id}",
+    response_model=LaunchInterestReleaseCandidateBundleOut,
+)
+async def get_admin_launch_interest_release_candidate_bundle(
+    bundle_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> LaunchInterestReleaseCandidateBundleOut:
+    require_operator(request)
+    bundle = await db.get(LaunchInterestReleaseCandidateBundle, bundle_id)
+    if bundle is None:
+        raise HTTPException(status_code=404, detail="Launch interest release candidate bundle not found")
+    return LaunchInterestReleaseCandidateBundleOut.model_validate(
+        await serialize_launch_interest_release_candidate_bundle_with_current_state(db, bundle)
+    )
+
+
+@app.post(
+    "/api/admin/launch-interest/{interest_id}/release-candidate-bundles",
+    response_model=LaunchInterestReleaseCandidateBundleOut,
+)
+async def create_admin_launch_interest_release_candidate_bundle(
+    interest_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> LaunchInterestReleaseCandidateBundleOut:
+    operator_email, _, _ = require_operator(request)
+    interest = await db.get(LaunchInterest, interest_id)
+    if interest is None:
+        raise HTTPException(status_code=404, detail="Launch interest not found")
+
+    operator_user_id = await operator_user_id_for_email(db, operator_email)
+    bundle_payload, created = await create_launch_interest_release_candidate_bundle(
+        db,
+        interest,
+        operator_user_id=operator_user_id,
+    )
+    if created:
+        await record_audit_event(
+            db,
+            actor_type="operator",
+            actor_id=operator_email,
+            event_type="launch_interest.release_candidate_bundle_created",
+            entity_type="launch_interest_release_candidate_bundle",
+            entity_id=str(bundle_payload["id"]),
+            payload={
+                "launch_interest_id": interest.id,
+                "bundle_key": bundle_payload["bundle_key"],
+                "fingerprint": bundle_payload["fingerprint"],
+                "bundle_status": bundle_payload["status"],
+                "launch_ready": bundle_payload["launch_ready"],
+                "readiness_score": bundle_payload["readiness_score"],
+                "approval_status": bundle_payload["approval_status"],
+                "evidence_snapshot_ids": bundle_payload["evidence_snapshot_ids"],
+                "ui_copy": "Release candidate bundle",
+                "review_copy": "Immutable review artifact",
+                "ready_copy": "Ready for Launch Review",
+                "read_only": True,
+                "immutable": True,
+                "privacy_safe": True,
+                "raw_email_included": False,
+                "full_zip_included": False,
+                "internal_note_text_included": False,
+                "approval_note_text_included": False,
+                "email_draft_created": False,
+                "invite_sent": False,
+                "email_provider_called": False,
+                "notification_created": False,
+                "queue_executed": False,
+                "checkout_started": False,
+                "payment_collected": False,
+                "subscription_started": False,
+                "dealer_outreach_started": False,
+                "stripe_runtime_used": False,
+            },
+        )
+        await db.commit()
+
+    return LaunchInterestReleaseCandidateBundleOut.model_validate(bundle_payload)
 
 
 @app.get("/api/admin/autopilot-activations", response_model=list[AutopilotActivationListItemOut])

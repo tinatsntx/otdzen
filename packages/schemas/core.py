@@ -2192,6 +2192,65 @@ class LaunchInterestEvidenceSnapshotListOut(BaseModel):
     no_dealer_outreach_started: bool = True
 
 
+class LaunchInterestReleaseCandidateBundleOut(BaseModel):
+    id: int
+    launch_interest_id: int
+    bundle_key: str
+    bundle_version: str
+    status: str
+    launch_ready: bool = False
+    readiness_score: int = 0
+    approval_status: LaunchInviteApprovalStatus = "not_reviewed"
+    source_updated_at: datetime | None = None
+    evidence_snapshot_ids: List[int] = Field(default_factory=list)
+    bundle_payload_json: Dict[str, Any] = Field(default_factory=dict)
+    readiness_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    prep_pack_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    invite_template_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    approval_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    evidence_snapshot_refs_json: List[Dict[str, Any]] = Field(default_factory=list)
+    release_gate_snapshot_json: Dict[str, Any] = Field(default_factory=dict)
+    blockers_json: List[str] = Field(default_factory=list)
+    warnings_json: List[str] = Field(default_factory=list)
+    safety_boundaries_json: Dict[str, Any] = Field(default_factory=dict)
+    fingerprint: str
+    read_only: bool = True
+    immutable: bool = True
+    privacy_safe: bool = True
+    no_email_draft_created: bool = True
+    no_invite_sent: bool = True
+    no_email_provider_called: bool = True
+    no_notification_created: bool = True
+    no_queue_execution: bool = True
+    no_checkout_started: bool = True
+    no_payment_collected: bool = True
+    no_subscription_started: bool = True
+    no_dealer_outreach_started: bool = True
+    no_stripe_runtime_used: bool = True
+    current_fingerprint: str | None = None
+    state_fingerprint_match: bool = True
+    stale_readiness: bool = False
+    stale_snapshot: bool = False
+    created_by_operator_id: int | None = None
+    created_at: datetime
+
+
+class LaunchInterestReleaseCandidateBundleListOut(BaseModel):
+    bundles: List[LaunchInterestReleaseCandidateBundleOut] = Field(default_factory=list)
+    read_only: bool = True
+    immutable: bool = True
+    privacy_safe: bool = True
+    non_executing: bool = True
+    no_outbound_actions: bool = True
+    no_invite_sent: bool = True
+    no_email_generation: bool = True
+    no_notification_creation: bool = True
+    no_payment_collected: bool = True
+    no_checkout_started: bool = True
+    no_dealer_outreach_started: bool = True
+    no_stripe_runtime_used: bool = True
+
+
 class LaunchInterestListOut(BaseModel):
     generated_at: datetime
     total_count: int

@@ -280,6 +280,27 @@ invites, call providers, create notifications, execute queues, start checkout,
 collect payment, start subscriptions, run Stripe runtime, change entitlements,
 run automation, or contact dealers.
 
+Founding Access Release Candidate Bundle v1 is the immutable release-review
+artifact for the same protected queue rows. Operators create bundles with
+`POST /api/admin/launch-interest/{id}/release-candidate-bundles` and read them
+through `GET /api/admin/launch-interest-release-candidate-bundles` or
+`GET /api/admin/launch-interest-release-candidate-bundles/{bundle_id}`. Each
+bundle stores privacy-safe readiness, prep-pack, invite-template, approval,
+evidence snapshot references, release-gate blockers/warnings, and
+safety-boundary JSON plus `bundle_key`, timestamp, and SHA-256 `fingerprint`.
+Duplicate creation returns the existing fingerprinted row. Detail/list responses
+compare the saved fingerprint to the current privacy-safe source fingerprint and
+return `current_fingerprint`, `state_fingerprint_match`, `stale_readiness`, and
+`stale_snapshot` without mutating prior bundles. The bundle copy is
+`Release candidate bundle`, `Immutable review artifact`,
+`Ready for Launch Review`, `No Send Capability`, `No Payment Capability`, and
+`No Dealer Outreach Capability`; the audit event is
+`launch_interest.release_candidate_bundle_created`. Bundles do not store raw
+email, full ZIP, internal note text, or approval note text. They do not create
+drafts, send invites, call providers, create notifications, execute queues,
+start checkout, collect payment, start subscriptions, run Stripe runtime, change
+entitlements, run automation, or contact dealers.
+
 Existing `subscription_tier` values remain compatibility fields for buyer records
 and operational entitlement limits. They are not OIDC claims and they do not move
 approval, consent, policy, quote, request, conversation, closing, or audit state

@@ -91,6 +91,20 @@ from moving without explicit buyer approval.
   drafts, invite sends, provider calls, notification records, queue execution,
   checkout, payment collection, runtime Stripe billing, subscriptions, or
   dealer outreach.
+- Founding Access Release Candidate Bundle v1 on founding access queue rows,
+  creating immutable operator-only review artifacts with readiness, prep-pack,
+  invite-template, approval, evidence snapshot references, release-gate
+  blockers/warnings, safety-boundary, timestamp, and SHA-256 fingerprint
+  evidence. The UI copy is `Release candidate bundle`,
+  `Immutable review artifact`, `Ready for Launch Review`,
+  `No Send Capability`, `No Payment Capability`, and
+  `No Dealer Outreach Capability`. Detail/list responses report stale-state
+  drift with `current_fingerprint`, `state_fingerprint_match`,
+  `stale_readiness`, and `stale_snapshot`. Creation writes
+  `launch_interest.release_candidate_bundle_created` audit evidence without
+  email drafts, invite sends, provider calls, notification records, queue
+  execution, checkout, payment collection, runtime Stripe billing,
+  subscriptions, or dealer outreach.
 
 This package documents the current runtime boundaries and the latest verified
 launch-readiness surfaces.
@@ -272,7 +286,11 @@ with route/model/source-file proof in the channel runtime smoke.
    send, notification, checkout, payment, or dealer action. Show Founding Access
    Invite Evidence Snapshot v1 with `Immutable no-send evidence snapshot.`,
    create/view snapshot controls, fingerprint, current/stale state, and
-   no-checkout/no-payment/no-dealer-outreach safety pills.
+   no-checkout/no-payment/no-dealer-outreach safety pills. Show Founding Access
+   Release Candidate Bundle v1 with `Release candidate bundle`,
+   `Immutable review artifact`, bundle status, linked evidence snapshot count,
+   blockers/warnings, fingerprint, current/stale state, and no-send/no-payment/
+   no-dealer-outreach safety pills.
 4. Open `https://otdzen.app/audit` and run a quote teardown example.
 5. Show how the audit imports into a buyer workspace request without contacting
    a dealer from the public audit.
@@ -294,7 +312,8 @@ with route/model/source-file proof in the channel runtime smoke.
   CTA, public audit workbench, audit-to-workspace import context, request-detail
   Autopilot readiness entry, current pricing copy, founding access interest
   capture, operator queue readiness/prep-pack markers, durable invite approval
-  gate markers, and channel-runtime boundary language.
+  gate markers, release candidate bundle markers, and channel-runtime boundary
+  language.
 - Phase 3: billing / checkout design gate only, with no payment collection.
   Covered by `services.evaluation.billing_checkout_boundary`. It records the
   Stripe future-path contract without checkout sessions, payment collection, webhooks, or entitlement enforcement.

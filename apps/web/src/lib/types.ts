@@ -1403,6 +1403,65 @@ export interface LaunchInterestEvidenceSnapshotListRecord {
   no_dealer_outreach_started: boolean;
 }
 
+export interface LaunchInterestReleaseCandidateBundleRecord {
+  id: number;
+  launch_interest_id: number;
+  bundle_key: string;
+  bundle_version: string;
+  status: string;
+  launch_ready: boolean;
+  readiness_score: number;
+  approval_status: LaunchInviteApprovalStatus;
+  source_updated_at: string | null;
+  evidence_snapshot_ids: number[];
+  bundle_payload_json: Record<string, unknown>;
+  readiness_snapshot_json: Record<string, unknown>;
+  prep_pack_snapshot_json: Record<string, unknown>;
+  invite_template_snapshot_json: Record<string, unknown>;
+  approval_snapshot_json: Record<string, unknown>;
+  evidence_snapshot_refs_json: Array<Record<string, unknown>>;
+  release_gate_snapshot_json: Record<string, unknown>;
+  blockers_json: string[];
+  warnings_json: string[];
+  safety_boundaries_json: Record<string, unknown>;
+  fingerprint: string;
+  read_only: boolean;
+  immutable: boolean;
+  privacy_safe: boolean;
+  no_email_draft_created: boolean;
+  no_invite_sent: boolean;
+  no_email_provider_called: boolean;
+  no_notification_created: boolean;
+  no_queue_execution: boolean;
+  no_checkout_started: boolean;
+  no_payment_collected: boolean;
+  no_subscription_started: boolean;
+  no_dealer_outreach_started: boolean;
+  no_stripe_runtime_used: boolean;
+  current_fingerprint: string | null;
+  state_fingerprint_match: boolean;
+  stale_readiness: boolean;
+  stale_snapshot: boolean;
+  created_by_operator_id: number | null;
+  created_at: string;
+}
+
+export interface LaunchInterestReleaseCandidateBundleListRecord {
+  bundles: LaunchInterestReleaseCandidateBundleRecord[];
+  read_only: boolean;
+  immutable: boolean;
+  privacy_safe: boolean;
+  non_executing: boolean;
+  no_outbound_actions: boolean;
+  no_invite_sent: boolean;
+  no_email_generation: boolean;
+  no_notification_creation: boolean;
+  no_payment_collected: boolean;
+  no_checkout_started: boolean;
+  no_dealer_outreach_started: boolean;
+  no_stripe_runtime_used: boolean;
+}
+
 export interface LaunchInterestListRecord {
   generated_at: string;
   total_count: number;
