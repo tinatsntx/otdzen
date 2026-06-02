@@ -9,6 +9,7 @@ from email.parser import BytesParser
 import json
 import logging
 import os
+from pathlib import Path
 import re
 import secrets
 from typing import Any
@@ -73,6 +74,7 @@ from packages.db.models import (
     InventorySnapshot,
     InventorySource,
     InventoryUnit,
+    LaunchInterest,
     MaskedNumberBinding,
     MarketComparableSet,
     Message,
@@ -165,6 +167,8 @@ from packages.schemas.core import (
     QuoteParseResult,
     NormalizedQuoteOut,
     LeaderboardRowOut,
+    LaunchInterestCreate,
+    LaunchInterestOut,
     ResolveMsrpRequest,
     ResolveMsrpResponse,
     ResolveVehicleRequest,
@@ -518,6 +522,12 @@ BUYER_NAME_HEADER = "x-otdzen-buyer-name"
 OPERATOR_EMAIL_HEADER = "x-otdzen-operator-email"
 OPERATOR_NAME_HEADER = "x-otdzen-operator-name"
 OPERATOR_ROLE_HEADER = "x-otdzen-operator-role"
+LAUNCH_PRICING_PATH = Path(__file__).resolve().parents[2] / "packages" / "core" / "launch_pricing.json"
+LAUNCH_INTEREST_CONFIRMATION_MESSAGE = (
+    "You're on the founding access list. No payment was collected. "
+    "No subscription was started. We'll email you when this package is ready."
+)
+LAUNCH_INTEREST_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def background_workers_enabled() -> bool:
@@ -532,6 +542,46 @@ def outbound_retry_seconds() -> int:
         except ValueError:
             pass
     return 60
+
+
+def load_public_launch_package_ids() -> set[str]:
+    try:
+        payload = json.loads(LAUNCH_PRICING_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        logger.exception("Unable to load canonical launch pricing from %s", LAUNCH_PRICING_PATH)
+        return set()
+
+    package_ids: set[str] = set()
+    for package in payload.get("packages", []):
+        if not isinstance(package, dict):
+            continue
+        if package.get("availability") != "available":
+            continue
+        package_id = str(package.get("id") or "").strip()
+        if package_id:
+            package_ids.add(package_id)
+    return package_ids
+
+
+def normalize_launch_interest_text(value: str | None, *, max_length: int) -> str | None:
+    normalized = " ".join((value or "").strip().split())
+    if not normalized:
+        return None
+    return normalized[:max_length]
+
+
+def valid_launch_interest_email(value: str) -> bool:
+    return bool(LAUNCH_INTEREST_EMAIL_RE.match(value))
+
+
+def launch_interest_location_kind(value: str) -> str:
+    normalized = value.strip()
+    digits = "".join(char for char in normalized if char.isdigit())
+    if len(digits) >= 5:
+        return "zip"
+    if len(normalized) == 2 and normalized.isalpha():
+        return "state"
+    return "region"
 
 
 async def imap_polling_loop() -> None:
@@ -5423,6 +5473,112 @@ async def get_vehicle_pricing_guidance(
         trim=trim,
         radius_miles=radius_miles,
         finance_mode=finance_mode,
+    )
+
+
+@app.post("/api/launch-interest", response_model=LaunchInterestOut)
+async def create_launch_interest(
+    req: LaunchInterestCreate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> LaunchInterestOut:
+    package_id = req.package_id.strip()
+
+    if req.website and req.website.strip():
+        return LaunchInterestOut(
+            package_id=package_id or "unknown",
+            status="accepted",
+            recorded=False,
+            message=LAUNCH_INTEREST_CONFIRMATION_MESSAGE,
+            no_checkout_started=True,
+        )
+
+    normalized_email = normalize_buyer_email(req.email)
+    if not valid_launch_interest_email(normalized_email):
+        raise HTTPException(status_code=422, detail="Valid email is required")
+
+    valid_package_ids = load_public_launch_package_ids()
+    if package_id not in valid_package_ids:
+        raise HTTPException(status_code=400, detail="Package is not available for founding access")
+
+    zip_or_state = normalize_launch_interest_text(req.zip_or_state, max_length=32)
+    if not zip_or_state or len(zip_or_state) < 2:
+        raise HTTPException(status_code=422, detail="ZIP or state is required")
+
+    vehicle_year_make_model = normalize_launch_interest_text(req.vehicle_year_make_model, max_length=160)
+    timing = normalize_launch_interest_text(req.timing, max_length=80)
+    source = normalize_launch_interest_text(req.source, max_length=80) or "homepage"
+
+    result = await db.execute(
+        select(LaunchInterest).where(
+            LaunchInterest.normalized_email == normalized_email,
+            LaunchInterest.package_id == package_id,
+        )
+    )
+    interest = result.scalar_one_or_none()
+    duplicate = interest is not None
+
+    if interest is None:
+        interest = LaunchInterest(
+            email=normalized_email,
+            normalized_email=normalized_email,
+            package_id=package_id,
+            zip_or_state=zip_or_state,
+            vehicle_year_make_model=vehicle_year_make_model,
+            timing=timing,
+            source=source,
+            metadata_json={"form_version": "founding-access-v1"},
+        )
+        db.add(interest)
+    else:
+        interest.email = normalized_email
+        interest.zip_or_state = zip_or_state
+        interest.vehicle_year_make_model = vehicle_year_make_model
+        interest.timing = timing
+        interest.source = source
+        interest.metadata_json = {
+            **(interest.metadata_json if isinstance(interest.metadata_json, dict) else {}),
+            "form_version": "founding-access-v1",
+            "last_duplicate_submission_at": utc_now().isoformat(),
+        }
+        interest.updated_at = utc_now()
+
+    await db.flush()
+
+    try:
+        await record_product_event(
+            db,
+            event_name="launch_interest_submitted",
+            actor_type="public",
+            entity_type="launch_interest",
+            entity_id=interest.id,
+            source=source,
+            route=request.url.path,
+            properties={
+                "package_id": package_id,
+                "location_kind": launch_interest_location_kind(zip_or_state),
+                "vehicle_context_provided": vehicle_year_make_model is not None,
+                "timing_provided": timing is not None,
+                "duplicate": duplicate,
+                "form_version": "founding-access-v1",
+            },
+        )
+    except Exception:
+        logger.exception("Launch interest analytics event write failed")
+
+    await db.commit()
+    await db.refresh(interest)
+
+    return LaunchInterestOut(
+        id=interest.id,
+        package_id=interest.package_id,
+        status="already_recorded" if duplicate else "recorded",
+        duplicate=duplicate,
+        recorded=True,
+        message=LAUNCH_INTEREST_CONFIRMATION_MESSAGE,
+        no_checkout_started=True,
+        created_at=interest.created_at,
+        updated_at=interest.updated_at,
     )
 
 

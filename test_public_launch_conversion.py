@@ -79,3 +79,14 @@ def test_public_launch_conversion_copy_guardrails_ignore_route_segments():
 
     assert guardrail_check.passed
     assert not any("/api/vehicle-catalog/models" in failure for failure in guardrail_check.failures)
+
+
+def test_public_launch_conversion_covers_founding_interest_capture():
+    report = evaluate_public_launch_conversion(REPO_ROOT)
+    interest_check = next(check for check in report.checks if check.name == "founding_interest_capture")
+
+    assert interest_check.passed
+    assert interest_check.details == {
+        "route": "/api/launch-interest",
+        "event_name": "launch_interest_submitted",
+    }

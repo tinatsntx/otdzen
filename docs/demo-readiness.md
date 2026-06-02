@@ -36,6 +36,10 @@ from moving without explicit buyer approval.
 - Founding launch pricing copy driven by
   `packages/core/launch_pricing.json`: Free Quote Audit, Deal Check Pass,
   Closing Shield Only, and Autopilot Buy.
+- Founding access interest capture on the homepage, with durable idempotent
+  `LaunchInterest` records and privacy-safe `launch_interest_submitted` product
+  events. The form confirms that no payment was collected and no subscription
+  was started.
 
 This package does not add or change runtime behavior.
 
@@ -146,6 +150,9 @@ is committed, pushed, deployed, and smoked.
 
 - No new Autopilot live-execution provider is added by this package.
 - No new billing checkout or payment collection is added.
+- Founding access interest capture is waitlist signal only; it does not create a
+  checkout session, collect payment, start a subscription, change entitlements,
+  create a buyer account, or start dealer outreach.
 - No used-car workflow is added.
 - No dealer CRM is added.
 - No loan marketplace is added.
@@ -163,17 +170,19 @@ with route/model/source-file proof in the channel runtime smoke.
 
 1. Open `https://otdzen.app/` and state the promise: one car, one clear price,
    with buyer approval for sensitive steps.
-2. Open `https://otdzen.app/audit` and run a quote teardown example.
-3. Show how the audit imports into a buyer workspace request without contacting
+2. Show `Request founding access` as package-interest capture only: no checkout,
+   no payment, no subscription, and no dealer outreach.
+3. Open `https://otdzen.app/audit` and run a quote teardown example.
+4. Show how the audit imports into a buyer workspace request without contacting
    a dealer from the public audit.
-4. Open a request detail view and point to quote context, dealer-thread
+5. Open a request detail view and point to quote context, dealer-thread
    visibility, approval cards, automation health, artifacts, and audit trail.
-5. Show Closing Shield on a final-paperwork example and identify drift,
+6. Show Closing Shield on a final-paperwork example and identify drift,
    approval gates, acknowledgement, and clarification behavior.
-6. Show the operator Autopilot queue as a pre-live review path: readiness,
+7. Show the operator Autopilot queue as a pre-live review path: readiness,
    draft, buyer authorization, preflight, staging, target reviews, final
    readiness, and no-op rehearsal.
-7. Close on the boundary: current product value is evidence-backed deal
+8. Close on the boundary: current product value is evidence-backed deal
    clarity and approval-safe workflow control; future live-provider expansion
    should be separately approved and verified.
 
@@ -182,8 +191,8 @@ with route/model/source-file proof in the channel runtime smoke.
 - Phase 2: public launch UX and conversion polish. Covered by
   `services.evaluation.public_launch_conversion`, which now checks the homepage
   CTA, public audit workbench, audit-to-workspace import context, request-detail
-  Autopilot readiness entry, current pricing copy, and channel-runtime boundary
-  language.
+  Autopilot readiness entry, current pricing copy, founding access interest
+  capture, and channel-runtime boundary language.
 - Phase 3: billing / checkout design gate only, with no payment collection.
   Covered by `services.evaluation.billing_checkout_boundary`. It records the
   Stripe future-path contract without checkout sessions, payment collection, webhooks, or entitlement enforcement.

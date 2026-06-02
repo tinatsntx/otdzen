@@ -1043,6 +1043,26 @@ class ProductEvent(Base):
     created_at = Column(DateTime, default=utc_now, index=True)
 
 
+class LaunchInterest(Base):
+    __tablename__ = "launch_interests"
+    __table_args__ = (
+        UniqueConstraint("normalized_email", "package_id", name="uq_launch_interests_email_package"),
+        Index("ix_launch_interests_email_package", "normalized_email", "package_id"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String, nullable=False)
+    normalized_email = Column(String, nullable=False, index=True)
+    package_id = Column(String, nullable=False, index=True)
+    zip_or_state = Column(String, nullable=False)
+    vehicle_year_make_model = Column(String, nullable=True)
+    timing = Column(String, nullable=True)
+    source = Column(String, nullable=True)
+    metadata_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=utc_now, index=True)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
 class BenchmarkSnapshot(Base):
     __tablename__ = "benchmark_snapshots"
     id = Column(Integer, primary_key=True, index=True)

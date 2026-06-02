@@ -20,6 +20,7 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 - prepared and executable webform attempts with persisted evidence artifacts
 - self-managed masked-number bindings plus Twilio-style SMS bridge ingestion and email bootstrap
 - bounded live-chat dealer contact discovery with page-scan-first email extraction, transcript capture, screenshots, and email handoff
+- public founding access interest capture backed by durable, idempotent `LaunchInterest` rows
 
 The current preservation boundary for those live/proven channel surfaces is in
 [`docs/channel-runtime-preservation-map.md`](docs/channel-runtime-preservation-map.md).
@@ -625,6 +626,14 @@ The canonical pricing file also records a non-executing future Checkout Sessions
 path for Stripe API version `2026-02-25.clover`. That contract exists only to
 keep the later implementation bounded: this phase ships without checkout sessions, payment collection, webhooks, or entitlement enforcement.
 
+The homepage founding access form records package interest through
+`POST /api/launch-interest` without creating a checkout session, collecting
+payment, starting a subscription, changing entitlements, creating a buyer
+account, or starting dealer outreach. Submissions are idempotent by normalized
+email and package ID. The `launch_interest_submitted` product event stores only
+safe signals such as package ID, duplicate status, location kind, and whether
+vehicle or timing context was provided.
+
 The billing/checkout boundary gate is read-only and can be run locally with:
 
 ```powershell
@@ -654,9 +663,10 @@ with the launch pricing catalog and structured-data URLs.
 The public conversion smoke now checks the full demo path: homepage CTA, public
 audit upload/workbench CTA, audit link/workspace creation copy, imported audit
 context on `/app/requests/new`, request-detail Autopilot readiness entry, current
-one-time pricing copy, and channel-runtime boundary language. It is deterministic
-and source-read-only; it does not submit a quote, create a request, send dealer
-messages, start Autopilot, call Stripe, or touch provider credentials.
+one-time pricing copy, founding access interest capture, and channel-runtime
+boundary language. It is deterministic and source-read-only; it does not submit
+a quote, create a request, send dealer messages, start Autopilot, call Stripe, or
+touch provider credentials.
 
 Run the read-only public conversion audit with:
 

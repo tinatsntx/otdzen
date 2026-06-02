@@ -2,7 +2,10 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from packages.db.database import get_db
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
+
+from packages.db.database import Base, get_db
 from services.api.main import app
 from services.api.security import _authorize_request, _client_ip
 
@@ -133,6 +136,45 @@ def test_public_quote_audit_route_is_public(monkeypatch):
     payload = response.json()
     assert payload["totals"]["quoted_otd"] == 125700
     assert payload["verdict"] in {"clean_enough", "flagged", "needs_clarification"}
+
+
+def test_launch_interest_route_is_public_but_rate_limited(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            app.dependency_overrides[get_db] = override_db
+            response = _client().post(
+                "/api/launch-interest",
+                json={
+                    "email": "security@example.com",
+                    "package_id": "autopilot_buy",
+                    "zip_or_state": "TX",
+                },
+            )
+
+            assert response.status_code == 200
+            assert response.headers["x-ratelimit-limit"]
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    import asyncio
+
+    asyncio.run(scenario())
 
 
 def test_webhook_requires_secret_when_configured(monkeypatch):

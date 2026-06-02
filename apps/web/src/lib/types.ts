@@ -1595,3 +1595,17 @@ export interface ClosingAuditRecord {
   detected_terms: Record<string, unknown>;
   drift_items: ClosingAuditDriftItem[];
 }
+
+export interface LaunchInterestResponse {
+  id: number | null;
+  package_id: string;
+  status: string;
+  duplicate: boolean;
+  recorded: boolean;
+  message: string;
+  no_payment_collected: boolean;
+  no_subscription_started: boolean;
+  no_checkout_started: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}

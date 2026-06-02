@@ -51,6 +51,9 @@ approved.
 - No active Stripe checkout runtime exists yet.
 - No checkout or payment collection is implemented.
 - No entitlement enforcement is implemented from checkout state.
+- Founding access interest capture is allowed because it records package
+  interest only; it does not create checkout sessions, payment intents, card
+  collection, payment collection, subscriptions, or entitlement changes.
 - No non-Stripe payment provider dependency, route, env var, or runtime is
   present.
 - Browser payment permission remains disabled through the public web security

@@ -51,6 +51,7 @@ def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLa
         _run_check("public_conversion_path_smoke", _check_public_conversion_path_smoke, root),
         _run_check("public_marketing_entrypoints", _check_public_marketing_entrypoints, root),
         _run_check("public_launch_copy_guardrails", _check_public_launch_copy_guardrails, root),
+        _run_check("founding_interest_capture", _check_founding_interest_capture, root),
         _run_check("conversion_documentation", _check_conversion_documentation, root),
     ]
     return PublicLaunchConversionReport(
@@ -325,6 +326,82 @@ def _check_public_launch_copy_guardrails(repo_root: Path) -> PublicLaunchConvers
         summary="Public launch copy stays aligned with brand language, current pricing, and the channel-runtime boundary.",
         failures=failures,
         details={"forbidden_phrase_count": len(forbidden_phrases)},
+    )
+
+
+def _check_founding_interest_capture(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    home = _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures)
+    form = _read_text(repo_root / "apps" / "web" / "src" / "components" / "FoundingAccessForm.tsx", failures)
+    proxy = _read_text(repo_root / "apps" / "web" / "src" / "app" / "api" / "[...path]" / "route.ts", failures)
+    api = _read_text(repo_root / "services" / "api" / "main.py", failures)
+    models = _read_text(repo_root / "packages" / "db" / "models.py", failures)
+    schemas = _read_text(repo_root / "packages" / "schemas" / "core.py", failures)
+
+    for required in (
+        "FoundingAccessForm",
+        "<FoundingAccessForm packages={publicLaunchPricingPackages} />",
+    ):
+        _expect(required in home, failures, f"homepage missing founding access form marker: {required}")
+
+    for required in (
+        "Request founding access",
+        "/api/launch-interest",
+        "package_id: packageId",
+        "zip_or_state: zipOrState",
+        "vehicle_year_make_model: vehicleYearMakeModel",
+        "No checkout is active yet; this only records interest.",
+        "No payment was collected.",
+        "No subscription was started.",
+        "No dealer outreach starts from this form.",
+    ):
+        _expect(required in form, failures, f"founding access form missing marker: {required}")
+
+    for forbidden in (
+        "Pay now",
+        "Subscribe",
+        "Card required",
+        "Limited time",
+        "Guaranteed savings",
+    ):
+        _expect(forbidden.lower() not in form.lower(), failures, f"founding access form contains pressure/payment copy: {forbidden}")
+
+    for required in (
+        "LaunchInterest",
+        "load_public_launch_package_ids",
+        "launch_interest_submitted",
+        "No payment was collected",
+        "No subscription was started",
+        "no_checkout_started",
+    ):
+        _expect(required in api, failures, f"launch interest API missing marker: {required}")
+
+    for required in (
+        "class LaunchInterest",
+        "uq_launch_interests_email_package",
+        "normalized_email",
+        "package_id",
+        "metadata_json",
+    ):
+        _expect(required in models, failures, f"launch interest model missing marker: {required}")
+
+    for required in (
+        "class LaunchInterestCreate",
+        "class LaunchInterestOut",
+        "no_payment_collected",
+        "no_subscription_started",
+        "no_checkout_started",
+    ):
+        _expect(required in schemas, failures, f"launch interest schema missing marker: {required}")
+
+    _expect("/^launch-interest$/" in proxy, failures, "Next API proxy must allow POST /api/launch-interest")
+
+    return PublicLaunchConversionCheck(
+        name="founding_interest_capture",
+        passed=not failures,
+        summary="Homepage exposes a non-checkout founding package interest form backed by durable, idempotent API capture.",
+        failures=failures,
+        details={"route": "/api/launch-interest", "event_name": "launch_interest_submitted"},
     )
 
 

@@ -19,6 +19,7 @@ from services.api.oidc import (
 
 
 PUBLIC_PATHS = {"/health"}
+PUBLIC_UNKEYED_API_PATHS = {"/api/launch-interest"}
 PUBLIC_API_PREFIXES = ("/api/public/",)
 WEBHOOK_PATHS = {
     "/api/webhooks/inbound-email",
@@ -252,7 +253,7 @@ class ApiAccessMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: Callable[[Request], Response]) -> Response:
         path = request.url.path
 
-        if path in PUBLIC_PATHS or path.startswith(PUBLIC_API_PREFIXES):
+        if path in PUBLIC_PATHS or path in PUBLIC_UNKEYED_API_PATHS or path.startswith(PUBLIC_API_PREFIXES):
             return await call_next(request)
 
         if request.method == "OPTIONS":

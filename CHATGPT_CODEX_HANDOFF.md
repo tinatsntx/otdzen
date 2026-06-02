@@ -46,6 +46,47 @@ The user has authorized autonomous commits, pushes, and non-destructive producti
 
 The entries below preserve prior implementation notes, evidence, and ChatGPT Pro instructions.
 
+## ChatGPT Pro instruction 7
+
+Goal: implement Founding Package Interest Capture + Waitlist v1.
+
+Requested acceptance:
+
+- Add a lightweight public `Request founding access` CTA for one-time founding packages.
+- Capture package ID, email, ZIP or state, optional vehicle year/make/model context, and optional timing.
+- Persist submissions durably and idempotently by normalized email plus package ID.
+- Validate package IDs from `packages/core/launch_pricing.json`.
+- Record a privacy-safe `launch_interest_submitted` product event.
+- Confirm that no payment was collected, no subscription was started, and no checkout was started.
+- Do not add Stripe runtime, checkout routes, payment intents, webhooks, entitlement changes, live-provider calls, external email sends, or dealer outreach.
+
+## Codex implementation notes 7
+
+- Added durable `LaunchInterest` storage with an Alembic migration and unique normalized email/package constraint.
+- Added public `POST /api/launch-interest`, including honeypot no-record handling, canonical package validation, idempotent updates, privacy-safe product analytics, and analytics failure isolation.
+- Added a homepage `FoundingAccessForm` client component that posts through the existing web API proxy and displays the required no-payment/no-subscription confirmation.
+- Extended `services.evaluation.public_launch_conversion` so founding access capture is part of the launch conversion gate.
+- Updated README, demo readiness, vertical-slice notes, and billing boundary docs to clarify the waitlist-only boundary.
+- Pre-commit verification passed:
+  - `.\.venv\Scripts\python.exe -m alembic upgrade head`
+  - `.\.venv\Scripts\python.exe -m pytest -q test_launch_interest.py test_api_security.py test_public_launch_conversion.py` -> 24 passed
+  - `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion --compact` -> passed, 7/7 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary --compact` -> passed, 8/8 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness --compact` -> passed, 5/5 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation --compact` -> passed, 7/7 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate --compact` -> passed, 5/5 checks
+  - `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json` -> passed, 10/10 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json` -> passed, 15/15 fixtures
+  - `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json` -> passed, 8/8 fixtures with zero external side effects
+  - `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation` -> passed, 5/5 scenarios with zero forbidden side effects
+  - `.\.venv\Scripts\python.exe -m pytest -q` -> 477 passed
+  - `pnpm --dir apps/web lint` -> passed
+  - `pnpm --dir apps/web build` -> passed
+  - `git diff --check` -> passed with only Git LF-to-CRLF warnings
+- Local built-page browser proof passed at `http://localhost:3102/#pricing`: the pricing section rendered `Request founding access`, package selector, email, ZIP/state, timing, vehicle field, no-payment/no-subscription/no-dealer-outreach safety copy, and the submit CTA.
+- Safety scan found no added Stripe checkout/payment runtime, checkout session, payment intent, webhook, entitlement, provider call, external email send, live outreach, dealer contact, SMS, voice, webform submit, signing, deposit, credit, title, or trade-transfer behavior.
+- Production deploy evidence for this instruction should be reported to ChatGPT Pro after commit, push, CI, Render deploy, and production smoke.
+
 ## Session started
 
 - Date: 2026-05-28

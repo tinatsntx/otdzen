@@ -12,6 +12,7 @@ import {
   Waypoints,
 } from "lucide-react";
 import { ArticleCard } from "@/components/ArticleCard";
+import { FoundingAccessForm } from "@/components/FoundingAccessForm";
 import { JsonLd } from "@/components/JsonLd";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
@@ -430,6 +431,7 @@ export default async function LandingPage() {
               </Surface>
             ))}
           </div>
+          <FoundingAccessForm packages={publicLaunchPricingPackages} />
           <p className="mt-6 max-w-3xl text-sm leading-7 text-[var(--brand-slate)]">
             Complex lease, trade-payoff, extra-paperwork, or larger-dealer-set work is reserved
             for a later optional add-on. Pricing v0 does not add checkout or payment-provider code.

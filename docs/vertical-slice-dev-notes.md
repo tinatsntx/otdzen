@@ -179,6 +179,22 @@ Sessions on API version `2026-02-25.clover` for on-session, one-time package
 payments, but pricing v0 does not add Stripe runtime, checkout, or payment
 collection. It also does not add checkout-driven entitlement enforcement.
 
+The homepage founding access form records buyer interest in one of the current
+paid founding packages without creating a checkout session, collecting payment,
+starting a subscription, changing entitlements, creating a buyer account, or
+starting dealer outreach. Submissions are idempotent by normalized email and
+package ID. Analytics for `launch_interest_submitted` records only safe product
+signals such as package ID, duplicate status, location kind, and whether vehicle
+or timing context was provided.
+
+The public API route is `POST /api/launch-interest`. The request accepts
+`email`, `package_id`, `zip_or_state`, optional `vehicle_year_make_model`, and
+optional `timing`; the honeypot field `website` is accepted without recording a
+row. `package_id` is validated against the available packages in
+`packages/core/launch_pricing.json`. Product-event write failures are isolated
+from the buyer confirmation, so waitlist capture remains durable even if the
+analytics ledger is temporarily unavailable.
+
 Existing `subscription_tier` values remain compatibility fields for buyer records
 and operational entitlement limits. They are not OIDC claims and they do not move
 approval, consent, policy, quote, request, conversation, closing, or audit state

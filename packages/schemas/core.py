@@ -31,6 +31,30 @@ class BuyerPasswordResetRequest(BaseModel):
     phone: str | None = None
 
 
+class LaunchInterestCreate(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    package_id: str = Field(min_length=1, max_length=80)
+    zip_or_state: str = Field(min_length=2, max_length=32)
+    vehicle_year_make_model: str | None = Field(default=None, max_length=160)
+    timing: str | None = Field(default=None, max_length=80)
+    source: str | None = Field(default="homepage", max_length=80)
+    website: str | None = Field(default=None, max_length=200)
+
+
+class LaunchInterestOut(BaseModel):
+    id: int | None = None
+    package_id: str
+    status: str
+    duplicate: bool = False
+    recorded: bool = True
+    message: str
+    no_payment_collected: bool = True
+    no_subscription_started: bool = True
+    no_checkout_started: bool = True
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
 class OidcAuthorizeRequest(BaseModel):
     redirect_uri: str = Field(min_length=1)
     code_challenge: str = Field(min_length=43, max_length=128)
