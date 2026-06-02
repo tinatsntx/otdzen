@@ -4684,6 +4684,122 @@ Safety confirmations:
   fallback was added.
 - Existing channel runtime preservation remains guarded by
   `services.evaluation.channel_runtime_preservation`.
+
+## Codex continuation notes 71
+
+Codex completed the ChatGPT Pro recommended step: Founding Access Invite
+Approval Gate v1, design-gated and no-send.
+
+Changes implemented:
+
+- Added durable `LaunchInterest` approval fields:
+  `invite_approval_status`, `invite_approval_note`,
+  `invite_approval_reviewed_at`, and `invite_approval_reviewed_by`.
+- Added Alembic revision `b4e2c9a7d6f1` for those fields plus the approval
+  status index. `render.yaml` still runs `alembic upgrade head` for API deploys.
+- Extended schemas, API serialization, and the operator PATCH route for
+  statuses `not_reviewed`, `approved_for_future_send`, `needs_revision`, and
+  `blocked`.
+- Added `launch_interest.invite_approval_changed` audit events with only status,
+  note-present/length, reviewer-present, and no-send/no-notification/no-payment
+  booleans. Raw buyer email, ZIP, internal note text, and approval note text are
+  not written to audit or product analytics payloads.
+- Required `approved_for_future_send` to be launch-ready and reviewed. Archived,
+  waitlisted, invited, and incomplete rows can be marked `needs_revision` or
+  `blocked` but cannot be future-send approved.
+- Added operator UI controls and calm copy: `Invite approval gate`,
+  `Approve preview`, `Needs revision`, `Blocked`,
+  `Future-send approval only`, `No send triggered`, and
+  `No notification created`.
+- Updated public launch conversion readiness, README, demo readiness, and
+  vertical-slice notes for the approval gate and Stripe/no-checkout boundary.
+
+Verification:
+
+- `.\.venv\Scripts\python.exe -m alembic heads`: single head
+  `b4e2c9a7d6f1`.
+- `.\.venv\Scripts\python.exe -m alembic upgrade head`: passed.
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_interest.py`: 10 passed.
+- `.\.venv\Scripts\python.exe -m pytest -q test_product_analytics.py`: 10
+  passed.
+- `.\.venv\Scripts\python.exe -m pytest -q`: 484 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- `.\.venv\Scripts\python.exe -m pytest -q test_launch_pricing.py`: 1 passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion
+  --compact`: passed, 9/9 checks including
+  `founding_interest_invite_approval_gate`.
+- `pnpm audit:public-launch-conversion -- --compact`: passed, 9/9 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary
+  --compact`: passed, 8/8 checks.
+- `pnpm audit:billing-boundary -- --compact`: passed, 8/8 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation
+  --compact`: passed, 7/7 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness
+  --compact`: passed, 5/5 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures
+  tests/fixtures/quotes/golden_quotes.json`: passed, 10/10 fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures
+  tests/fixtures/closing/golden_closing_audits.json`: passed, 15/15 fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation
+  --fixtures tests/fixtures/autopilot/noop_simulations.json`: passed, 8/8
+  fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation`:
+  passed, 5/5 scenarios with zero forbidden side-effect deltas.
+- `.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate
+  --compact`: passed, 5/5 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.production_public_smoke
+  --compact`: passed, 4/4 live read-only probes before deploy.
+- `pnpm smoke:production-public -- --compact`: passed, 4/4 live read-only
+  probes before deploy.
+- Local built web app launched on port 3010; protected operator route redirected
+  to Staff/Admin Access without a local operator session. The temporary server
+  was stopped after verification.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No live provider, production email send, email draft creation, notification
+  creation, queue execution, dealer outreach execution, webform submit, SMS
+  send, voice call, live chat start, contact-discovery run, outbound Autopilot
+  provider call, checkout, payment, Stripe runtime, entitlement change, OIDC
+  rework, used-car workflow, dealer CRM, loan marketplace, or human-negotiator
+  fallback was added.
+- Stripe remains the planned billing provider and future/design-gated checkout
+  path only; no runtime checkout, payment collection, webhook, payment intent,
+  card collection, or entitlement enforcement was added.
+
+## Codex continuation notes 70
+
+Scope: documentation/readiness artifacts and the public launch conversion
+evaluator only for Founding Access Invite Approval Gate v1. Backend, schema, UI,
+and focused test implementation remain owned by the parallel main-thread edits.
+
+Changes implemented:
+
+- Extended `services.evaluation.public_launch_conversion` with a dedicated
+  founding-interest invite approval gate check. It now source-reads durable
+  fields, statuses, protected update handling, calm operator copy, audit-event
+  markers, web types, UI controls, and no-send/no-notification/no-payment/
+  no-checkout/no-dealer regression evidence.
+- Updated README, demo readiness, and vertical-slice notes to document
+  `invite_approval_status`, `invite_approval_note`,
+  `invite_approval_reviewed_at`, and `invite_approval_reviewer`.
+- Documented the allowed statuses: `not_reviewed`,
+  `approved_for_future_send`, `needs_revision`, and `blocked`.
+- Documented operator copy as `Approve preview`, `Needs revision`, `Blocked`,
+  and `Future-send approval only`.
+- Documented `launch_interest.invite_approval_changed` as the audit event for
+  approval-state changes.
+
+Safety confirmations:
+
+- Founding Access Invite Approval Gate v1 is future-send approval state only.
+  It does not send invites, create email drafts, create notification records,
+  run providers, execute queues, start checkout, collect payment, start
+  subscriptions, change entitlements, enable Stripe runtime, or contact dealers.
+- Stripe remains future/design-gated billing only; this pass did not document or
+  add runtime checkout or payment collection.
 - Stripe remains the planned billing provider only; no checkout or payment
   collection runtime was added.
 

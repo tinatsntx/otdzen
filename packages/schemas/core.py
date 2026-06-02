@@ -56,11 +56,14 @@ class LaunchInterestOut(BaseModel):
 
 
 LaunchInterestStatus = Literal["new", "reviewed", "invited", "waitlisted", "archived"]
+LaunchInviteApprovalStatus = Literal["not_reviewed", "approved_for_future_send", "needs_revision", "blocked"]
 
 
 class LaunchInterestUpdateRequest(BaseModel):
     status: LaunchInterestStatus | None = None
     internal_note: str | None = Field(default=None, max_length=2000)
+    invite_approval_status: LaunchInviteApprovalStatus | None = None
+    invite_approval_note: str | None = Field(default=None, max_length=1000)
 
 
 class OidcAuthorizeRequest(BaseModel):
@@ -2131,6 +2134,13 @@ class LaunchInterestQueueItemOut(LaunchInterestRecentSubmissionOut):
     launch_invite_template: LaunchInterestInviteTemplateOut
     internal_note: str | None = None
     reviewed_at: datetime | None = None
+    invite_approval_status: LaunchInviteApprovalStatus = "not_reviewed"
+    invite_approval_note: str | None = None
+    invite_approval_reviewed_at: datetime | None = None
+    invite_approval_reviewer: str | None = None
+    invite_approval_future_send_only: bool = True
+    invite_approval_no_send_triggered: bool = True
+    invite_approval_no_notification_created: bool = True
 
 
 class LaunchInterestListOut(BaseModel):

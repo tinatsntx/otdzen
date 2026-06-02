@@ -540,7 +540,14 @@ LAUNCH_INTEREST_OPERATOR_PHONE_RE = re.compile(
 )
 LAUNCH_INTEREST_OPERATOR_ZIP_RE = re.compile(r"\b\d{5}(?:-\d{4})?\b")
 LAUNCH_INTEREST_ALLOWED_STATUSES = {"new", "reviewed", "invited", "waitlisted", "archived"}
+LAUNCH_INVITE_APPROVAL_ALLOWED_STATUSES = {
+    "not_reviewed",
+    "approved_for_future_send",
+    "needs_revision",
+    "blocked",
+}
 LAUNCH_INTEREST_INTERNAL_NOTE_MAX_LENGTH = 2000
+LAUNCH_INVITE_APPROVAL_NOTE_MAX_LENGTH = 1000
 LAUNCH_INTEREST_READINESS_SIGNAL_SCORE = 20
 LAUNCH_INTEREST_READINESS_READY_SCORE = 100
 
@@ -603,6 +610,20 @@ def require_launch_interest_status(value: str | None) -> str:
     return normalized
 
 
+def launch_invite_approval_status(value: str | None) -> str:
+    normalized = str(value or "").strip().lower()
+    if normalized in LAUNCH_INVITE_APPROVAL_ALLOWED_STATUSES:
+        return normalized
+    return "not_reviewed"
+
+
+def require_launch_invite_approval_status(value: str | None) -> str:
+    normalized = str(value or "").strip().lower()
+    if normalized not in LAUNCH_INVITE_APPROVAL_ALLOWED_STATUSES:
+        raise HTTPException(status_code=422, detail="Unknown launch invite approval status")
+    return normalized
+
+
 def normalize_launch_interest_internal_note(value: str | None) -> str | None:
     if value is None:
         return None
@@ -611,6 +632,17 @@ def normalize_launch_interest_internal_note(value: str | None) -> str | None:
         return None
     if len(normalized) > LAUNCH_INTEREST_INTERNAL_NOTE_MAX_LENGTH:
         raise HTTPException(status_code=422, detail="Internal note is too long")
+    return normalized
+
+
+def normalize_launch_invite_approval_note(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not normalized:
+        return None
+    if len(normalized) > LAUNCH_INVITE_APPROVAL_NOTE_MAX_LENGTH:
+        raise HTTPException(status_code=422, detail="Invite approval note is too long")
     return normalized
 
 
@@ -1029,6 +1061,16 @@ def serialize_launch_interest_queue_item(interest: LaunchInterest) -> dict[str, 
         "launch_invite_template": build_launch_interest_invite_template(interest, readiness),
         "internal_note": interest.internal_note,
         "reviewed_at": interest.reviewed_at,
+        "invite_approval_status": launch_invite_approval_status(interest.invite_approval_status),
+        "invite_approval_note": interest.invite_approval_note,
+        "invite_approval_reviewed_at": interest.invite_approval_reviewed_at,
+        "invite_approval_reviewer": redact_launch_interest_operator_text(
+            interest.invite_approval_reviewed_by,
+            max_length=80,
+        ),
+        "invite_approval_future_send_only": True,
+        "invite_approval_no_send_triggered": True,
+        "invite_approval_no_notification_created": True,
     }
 
 
@@ -12710,7 +12752,7 @@ async def update_admin_launch_interest(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> LaunchInterestQueueItemOut:
-    operator_email, _, _ = require_operator(request)
+    operator_email, operator_name, _ = require_operator(request)
     interest = await db.get(LaunchInterest, interest_id)
     if interest is None:
         raise HTTPException(status_code=404, detail="Launch interest not found")
@@ -12722,8 +12764,11 @@ async def update_admin_launch_interest(
     now = utc_now()
     previous_status = launch_interest_status(interest.status)
     previous_note = interest.internal_note
+    previous_invite_approval_status = launch_invite_approval_status(interest.invite_approval_status)
+    previous_invite_approval_note = interest.invite_approval_note
     status_changed = False
     note_changed = False
+    invite_approval_changed = False
 
     if "status" in updates:
         next_status = require_launch_interest_status(updates.get("status"))
@@ -12739,13 +12784,44 @@ async def update_admin_launch_interest(
         if note_changed and interest.reviewed_at is None:
             interest.reviewed_at = now
 
-    if status_changed or note_changed:
+    if "invite_approval_status" in updates:
+        next_invite_approval_status = require_launch_invite_approval_status(updates.get("invite_approval_status"))
+        invite_approval_changed = next_invite_approval_status != previous_invite_approval_status
+        interest.invite_approval_status = next_invite_approval_status
+
+    if "invite_approval_note" in updates:
+        next_invite_approval_note = normalize_launch_invite_approval_note(updates.get("invite_approval_note"))
+        invite_approval_changed = invite_approval_changed or next_invite_approval_note != previous_invite_approval_note
+        interest.invite_approval_note = next_invite_approval_note
+
+    if invite_approval_changed:
+        if launch_invite_approval_status(interest.invite_approval_status) == "not_reviewed":
+            interest.invite_approval_reviewed_at = None
+            interest.invite_approval_reviewed_by = None
+        else:
+            interest.invite_approval_reviewed_at = now
+            interest.invite_approval_reviewed_by = operator_name or operator_email
+
+    if launch_invite_approval_status(interest.invite_approval_status) == "approved_for_future_send":
+        final_readiness = evaluate_launch_interest_readiness(interest)
+        if not final_readiness["launch_ready"]:
+            raise HTTPException(status_code=422, detail="Invite approval requires a launch-ready reviewed interest")
+
+    if status_changed or note_changed or invite_approval_changed:
         interest.updated_at = now
         safe_base_payload = {
             "launch_interest_id": interest.id,
             "package_id": interest.package_id,
             "status": launch_interest_status(interest.status),
             "reviewed_at_recorded": interest.reviewed_at is not None,
+            "invite_approval_status": launch_invite_approval_status(interest.invite_approval_status),
+            "invite_approval_reviewed_at_recorded": interest.invite_approval_reviewed_at is not None,
+            "invite_approval_reviewer_recorded": bool(interest.invite_approval_reviewed_by),
+            "invite_sent": False,
+            "email_draft_created": False,
+            "email_provider_called": False,
+            "notification_created": False,
+            "queue_executed": False,
             "payment_collected": False,
             "checkout_session_created": False,
             "subscription_started": False,
@@ -12780,6 +12856,23 @@ async def update_admin_launch_interest(
                     "next_note_length": len(interest.internal_note or ""),
                 },
             )
+        if invite_approval_changed:
+            await record_audit_event(
+                db,
+                actor_type="operator",
+                actor_id=operator_email,
+                event_type="launch_interest.invite_approval_changed",
+                entity_type="launch_interest",
+                entity_id=str(interest.id),
+                payload={
+                    **safe_base_payload,
+                    "previous_invite_approval_status": previous_invite_approval_status,
+                    "next_invite_approval_status": launch_invite_approval_status(interest.invite_approval_status),
+                    "previous_invite_approval_note_present": bool(previous_invite_approval_note),
+                    "next_invite_approval_note_present": bool(interest.invite_approval_note),
+                    "next_invite_approval_note_length": len(interest.invite_approval_note or ""),
+                },
+            )
         await record_product_event(
             db,
             event_name="launch_interest_operator_updated",
@@ -12796,6 +12889,15 @@ async def update_admin_launch_interest(
                 "note_changed": note_changed,
                 "note_present": bool(interest.internal_note),
                 "reviewed_at_recorded": interest.reviewed_at is not None,
+                "invite_approval_changed": invite_approval_changed,
+                "invite_approval_status": launch_invite_approval_status(interest.invite_approval_status),
+                "invite_approval_note_present": bool(interest.invite_approval_note),
+                "invite_approval_reviewed_at_recorded": interest.invite_approval_reviewed_at is not None,
+                "invite_sent": False,
+                "email_draft_created": False,
+                "email_provider_called": False,
+                "notification_created": False,
+                "queue_executed": False,
                 "payment_collected": False,
                 "checkout_session_created": False,
                 "subscription_started": False,

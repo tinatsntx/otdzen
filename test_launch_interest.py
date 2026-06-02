@@ -460,6 +460,168 @@ def test_admin_launch_interest_summary_returns_empty_shape(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_admin_launch_interest_invite_approval_requires_launch_ready(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        now = utc_now()
+
+        try:
+            async with session_factory() as session:
+                ready = LaunchInterest(
+                    email="ready@example.com",
+                    normalized_email="ready@example.com",
+                    package_id="autopilot_buy",
+                    zip_or_state="TX",
+                    vehicle_year_make_model="2026 Toyota Camry",
+                    timing="This month",
+                    source="homepage",
+                    status="reviewed",
+                    reviewed_at=now - timedelta(minutes=10),
+                    metadata_json={"form_version": "founding-access-v1"},
+                    created_at=now - timedelta(minutes=10),
+                    updated_at=now - timedelta(minutes=10),
+                )
+                archived = LaunchInterest(
+                    email="archived-approval@example.com",
+                    normalized_email="archived-approval@example.com",
+                    package_id="autopilot_buy",
+                    zip_or_state="TX",
+                    vehicle_year_make_model="2026 Toyota Camry",
+                    timing="This month",
+                    source="homepage",
+                    status="archived",
+                    reviewed_at=now - timedelta(minutes=9),
+                    metadata_json={"form_version": "founding-access-v1"},
+                    created_at=now - timedelta(minutes=9),
+                    updated_at=now - timedelta(minutes=9),
+                )
+                waitlisted = LaunchInterest(
+                    email="waitlisted-approval@example.com",
+                    normalized_email="waitlisted-approval@example.com",
+                    package_id="autopilot_buy",
+                    zip_or_state="TX",
+                    vehicle_year_make_model="2026 Toyota Camry",
+                    timing="This month",
+                    source="homepage",
+                    status="waitlisted",
+                    reviewed_at=now - timedelta(minutes=8),
+                    metadata_json={"form_version": "founding-access-v1"},
+                    created_at=now - timedelta(minutes=8),
+                    updated_at=now - timedelta(minutes=8),
+                )
+                invited = LaunchInterest(
+                    email="invited-approval@example.com",
+                    normalized_email="invited-approval@example.com",
+                    package_id="autopilot_buy",
+                    zip_or_state="TX",
+                    vehicle_year_make_model="2026 Toyota Camry",
+                    timing="This month",
+                    source="homepage",
+                    status="invited",
+                    reviewed_at=now - timedelta(minutes=7),
+                    metadata_json={"form_version": "founding-access-v1"},
+                    created_at=now - timedelta(minutes=7),
+                    updated_at=now - timedelta(minutes=7),
+                )
+                incomplete = LaunchInterest(
+                    email="incomplete-approval@example.com",
+                    normalized_email="incomplete-approval@example.com",
+                    package_id="",
+                    zip_or_state="North Texas",
+                    vehicle_year_make_model=None,
+                    timing=None,
+                    source="homepage",
+                    status="new",
+                    metadata_json={"form_version": "founding-access-v1"},
+                    created_at=now - timedelta(minutes=6),
+                    updated_at=now - timedelta(minutes=6),
+                )
+                session.add_all([ready, archived, waitlisted, invited, incomplete])
+                await session.commit()
+                ids = {
+                    "ready": ready.id,
+                    "archived": archived.id,
+                    "waitlisted": waitlisted.id,
+                    "invited": invited.id,
+                    "incomplete": incomplete.id,
+                }
+
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+
+            ready_response = client.patch(
+                f"/api/admin/launch-interest/{ids['ready']}",
+                headers=_operator_headers(),
+                json={
+                    "invite_approval_status": "approved_for_future_send",
+                    "invite_approval_note": "Ready preview approved for a future-send milestone only.",
+                },
+            )
+            assert ready_response.status_code == 200
+            ready_payload = ready_response.json()
+            assert ready_payload["launch_ready"] is True
+            assert ready_payload["invite_approval_status"] == "approved_for_future_send"
+            assert ready_payload["invite_approval_future_send_only"] is True
+            assert ready_payload["invite_approval_no_send_triggered"] is True
+            assert ready_payload["invite_approval_no_notification_created"] is True
+
+            for key in ("archived", "waitlisted", "invited", "incomplete"):
+                response = client.patch(
+                    f"/api/admin/launch-interest/{ids[key]}",
+                    headers=_operator_headers(),
+                    json={
+                        "invite_approval_status": "approved_for_future_send",
+                        "invite_approval_note": f"{key} rows must not be future-send approved.",
+                    },
+                )
+                assert response.status_code == 422
+                assert response.json()["detail"] == "Invite approval requires a launch-ready reviewed interest"
+
+            revision_response = client.patch(
+                f"/api/admin/launch-interest/{ids['incomplete']}",
+                headers=_operator_headers(),
+                json={
+                    "invite_approval_status": "needs_revision",
+                    "invite_approval_note": "Needs package, state, vehicle, timing, and review before approval.",
+                },
+            )
+            assert revision_response.status_code == 200
+            assert revision_response.json()["invite_approval_status"] == "needs_revision"
+
+            blocked_response = client.patch(
+                f"/api/admin/launch-interest/{ids['archived']}",
+                headers=_operator_headers(),
+                json={
+                    "invite_approval_status": "blocked",
+                    "invite_approval_note": "Archived record stays blocked from any future send.",
+                },
+            )
+            assert blocked_response.status_code == 200
+            assert blocked_response.json()["invite_approval_status"] == "blocked"
+
+            async with session_factory() as session:
+                persisted = {
+                    interest.normalized_email: interest
+                    for interest in (await session.execute(select(LaunchInterest))).scalars().all()
+                }
+                assert persisted["ready@example.com"].invite_approval_status == "approved_for_future_send"
+                assert persisted["archived-approval@example.com"].invite_approval_status == "blocked"
+                assert persisted["waitlisted-approval@example.com"].invite_approval_status == "not_reviewed"
+                assert persisted["invited-approval@example.com"].invite_approval_status == "not_reviewed"
+                assert persisted["incomplete-approval@example.com"].invite_approval_status == "needs_revision"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkeypatch):
     async def scenario():
         engine, session_factory = await _engine_session()
@@ -589,6 +751,13 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
             assert item["location_label"] == "TX"
             assert item["internal_note"] is None
             assert item["reviewed_at"] is None
+            assert item["invite_approval_status"] == "not_reviewed"
+            assert item["invite_approval_note"] is None
+            assert item["invite_approval_reviewed_at"] is None
+            assert item["invite_approval_reviewer"] is None
+            assert item["invite_approval_future_send_only"] is True
+            assert item["invite_approval_no_send_triggered"] is True
+            assert item["invite_approval_no_notification_created"] is True
             assert item["launch_ready"] is False
             assert item["launch_readiness_score"] == 80
             assert item["launch_readiness_reasons"] == [
@@ -668,16 +837,29 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
             assert "75201" not in str(payload)
 
             note = "Manual invite candidate. No outbound email sent."
+            approval_note = "Preview can be approved for a future-send milestone after final operator review."
             updated = client.patch(
                 f"/api/admin/launch-interest/{item['id']}",
                 headers=_operator_headers(),
-                json={"status": "reviewed", "internal_note": note},
+                json={
+                    "status": "reviewed",
+                    "internal_note": note,
+                    "invite_approval_status": "approved_for_future_send",
+                    "invite_approval_note": approval_note,
+                },
             )
             assert updated.status_code == 200
             updated_payload = updated.json()
             assert updated_payload["status"] == "reviewed"
             assert updated_payload["internal_note"] == note
             assert updated_payload["reviewed_at"] is not None
+            assert updated_payload["invite_approval_status"] == "approved_for_future_send"
+            assert updated_payload["invite_approval_note"] == approval_note
+            assert updated_payload["invite_approval_reviewed_at"] is not None
+            assert updated_payload["invite_approval_reviewer"] == "Operator"
+            assert updated_payload["invite_approval_future_send_only"] is True
+            assert updated_payload["invite_approval_no_send_triggered"] is True
+            assert updated_payload["invite_approval_no_notification_created"] is True
             assert updated_payload["masked_email"] == "q***@example.com"
             assert updated_payload["launch_ready"] is True
             assert updated_payload["launch_readiness_score"] == 100
@@ -731,8 +913,21 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
             assert updated_invite_template["no_dealer_outreach_started"] is True
             assert updated_invite_template["no_stripe_runtime_used"] is True
             assert note not in str(updated_invite_template)
+            assert approval_note not in str(updated_invite_template)
             assert "queue@example.com" not in str(updated_payload)
             assert "75201" not in str(updated_payload)
+
+            duplicate_approval = client.patch(
+                f"/api/admin/launch-interest/{item['id']}",
+                headers=_operator_headers(),
+                json={
+                    "status": "reviewed",
+                    "internal_note": note,
+                    "invite_approval_status": "approved_for_future_send",
+                    "invite_approval_note": approval_note,
+                },
+            )
+            assert duplicate_approval.status_code == 200
 
             prioritized = client.get("/api/admin/launch-interest", headers=_operator_headers())
             assert prioritized.status_code == 200
@@ -803,6 +998,13 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
             )
             assert bad_status.status_code == 422
 
+            bad_approval = client.patch(
+                f"/api/admin/launch-interest/{item['id']}",
+                headers=_operator_headers(),
+                json={"invite_approval_status": "send_now"},
+            )
+            assert bad_approval.status_code == 422
+
             large_note = client.patch(
                 f"/api/admin/launch-interest/{item['id']}",
                 headers=_operator_headers(),
@@ -810,23 +1012,45 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
             )
             assert large_note.status_code == 422
 
+            large_approval_note = client.patch(
+                f"/api/admin/launch-interest/{item['id']}",
+                headers=_operator_headers(),
+                json={"invite_approval_note": "x" * 1001},
+            )
+            assert large_approval_note.status_code == 422
+
             async with session_factory() as session:
                 interest = await session.get(LaunchInterest, item["id"])
                 assert interest is not None
                 assert interest.status == "reviewed"
                 assert interest.internal_note == note
                 assert interest.reviewed_at is not None
+                assert interest.invite_approval_status == "approved_for_future_send"
+                assert interest.invite_approval_note == approval_note
+                assert interest.invite_approval_reviewed_at is not None
+                assert interest.invite_approval_reviewed_by == "Operator"
 
                 audits = (await session.execute(select(AuditEvent).order_by(AuditEvent.id))).scalars().all()
                 assert [audit.event_type for audit in audits] == [
                     "launch_interest.status_changed",
                     "launch_interest.note_changed",
+                    "launch_interest.invite_approval_changed",
                 ]
                 audit_payload_text = str([audit.payload_json for audit in audits])
                 assert "queue@example.com" not in audit_payload_text
                 assert "75201" not in audit_payload_text
                 assert note not in audit_payload_text
+                assert approval_note not in audit_payload_text
                 assert "next_note_length" in audit_payload_text
+                assert "next_invite_approval_note_length" in audit_payload_text
+                invite_approval_audit = audits[-1]
+                assert invite_approval_audit.payload_json["previous_invite_approval_status"] == "not_reviewed"
+                assert invite_approval_audit.payload_json["next_invite_approval_status"] == "approved_for_future_send"
+                assert invite_approval_audit.payload_json["invite_sent"] is False
+                assert invite_approval_audit.payload_json["email_draft_created"] is False
+                assert invite_approval_audit.payload_json["email_provider_called"] is False
+                assert invite_approval_audit.payload_json["notification_created"] is False
+                assert invite_approval_audit.payload_json["queue_executed"] is False
 
                 events = (await session.execute(select(ProductEvent))).scalars().all()
                 assert len(events) == 1
@@ -842,6 +1066,15 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
                     "note_changed": True,
                     "note_present": True,
                     "reviewed_at_recorded": True,
+                    "invite_approval_changed": True,
+                    "invite_approval_status": "approved_for_future_send",
+                    "invite_approval_note_present": True,
+                    "invite_approval_reviewed_at_recorded": True,
+                    "invite_sent": False,
+                    "email_draft_created": False,
+                    "email_provider_called": False,
+                    "notification_created": False,
+                    "queue_executed": False,
                     "payment_collected": False,
                     "checkout_session_created": False,
                     "subscription_started": False,
@@ -851,6 +1084,7 @@ def test_admin_launch_interest_queue_filters_and_updates_with_safe_events(monkey
                 assert "queue@example.com" not in event_text
                 assert "75201" not in event_text
                 assert note not in event_text
+                assert approval_note not in event_text
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

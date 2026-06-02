@@ -7,6 +7,7 @@ import { getApiUrl } from "@/lib/api";
 import type {
   LaunchInterestListRecord,
   LaunchInterestQueueItemRecord,
+  LaunchInviteApprovalStatus,
   LaunchInterestStatus,
 } from "@/lib/types";
 
@@ -24,6 +25,8 @@ type FilterState = {
 type DraftState = {
   status: LaunchInterestStatus;
   internal_note: string;
+  invite_approval_status: LaunchInviteApprovalStatus;
+  invite_approval_note: string;
 };
 
 const statusOptions: Array<{ value: LaunchInterestStatus | "all"; label: string }> = [
@@ -38,6 +41,13 @@ const statusOptions: Array<{ value: LaunchInterestStatus | "all"; label: string 
 const editableStatusOptions = statusOptions.filter(
   (option): option is { value: LaunchInterestStatus; label: string } => option.value !== "all",
 );
+
+const inviteApprovalOptions: Array<{ value: LaunchInviteApprovalStatus; label: string }> = [
+  { value: "not_reviewed", label: "Not reviewed" },
+  { value: "approved_for_future_send", label: "Approve preview" },
+  { value: "needs_revision", label: "Needs revision" },
+  { value: "blocked", label: "Blocked" },
+];
 
 export default function OperatorLaunchInterestQueue({
   initialQueue,
@@ -110,6 +120,8 @@ export default function OperatorLaunchInterestQueue({
     return drafts[item.id] ?? {
       status: item.status,
       internal_note: item.internal_note ?? "",
+      invite_approval_status: item.invite_approval_status,
+      invite_approval_note: item.invite_approval_note ?? "",
     };
   }
 
@@ -136,6 +148,8 @@ export default function OperatorLaunchInterestQueue({
         body: JSON.stringify({
           status: draft.status,
           internal_note: draft.internal_note.trim() ? draft.internal_note : null,
+          invite_approval_status: draft.invite_approval_status,
+          invite_approval_note: draft.invite_approval_note.trim() ? draft.invite_approval_note : null,
         }),
       });
 
@@ -159,9 +173,11 @@ export default function OperatorLaunchInterestQueue({
         [updated.id]: {
           status: updated.status,
           internal_note: updated.internal_note ?? "",
+          invite_approval_status: updated.invite_approval_status,
+          invite_approval_note: updated.invite_approval_note ?? "",
         },
       }));
-      setNotice("Launch interest review status saved.");
+      setNotice("Launch interest review status saved. Invite approval remains future-send only.");
     } catch {
       setNotice("Launch interest review status could not be saved.");
     } finally {
@@ -358,6 +374,30 @@ function QueueItem({
           <div className="rounded-lg bg-[#f8fafc] px-3 py-2 text-xs leading-5 text-[var(--brand-slate)]">
             Updated: <LocalTimestamp value={item.updated_at || item.created_at} fallback="Unknown" />
           </div>
+          <label className="block text-sm font-medium text-[var(--brand-navy)]">
+            Invite approval gate
+            <select
+              value={draft.invite_approval_status}
+              onChange={(event) =>
+                onDraftChange({ invite_approval_status: event.target.value as LaunchInviteApprovalStatus })
+              }
+              className="mt-2 w-full rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm text-[var(--brand-navy)] outline-none focus:border-[var(--brand-teal)]"
+            >
+              {inviteApprovalOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="rounded-lg bg-[#f8fafc] px-3 py-2 text-xs leading-5 text-[var(--brand-slate)]">
+            <div className="font-semibold text-[var(--brand-navy)]">Future-send approval only</div>
+            <div>
+              Approval reviewed:{" "}
+              <LocalTimestamp value={item.invite_approval_reviewed_at} fallback="Not recorded" />
+            </div>
+            <div>Reviewer: {item.invite_approval_reviewer || "Not recorded"}</div>
+          </div>
         </div>
 
         <div className="space-y-3">
@@ -371,9 +411,20 @@ function QueueItem({
               placeholder="Operator note for manual review"
             />
           </label>
+          <label className="block text-sm font-medium text-[var(--brand-navy)]">
+            Invite approval note
+            <textarea
+              value={draft.invite_approval_note}
+              maxLength={1000}
+              onChange={(event) => onDraftChange({ invite_approval_note: event.target.value })}
+              className="mt-2 min-h-20 w-full resize-y rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm leading-6 text-[var(--brand-navy)] outline-none focus:border-[var(--brand-teal)]"
+              placeholder="Reason for approval, revision, or block"
+            />
+          </label>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs text-[var(--brand-slate)]">
-              {formatNumber(draft.internal_note.length)} / 2,000
+            <span className="text-xs leading-5 text-[var(--brand-slate)]">
+              Notes {formatNumber(draft.internal_note.length)} / 2,000; approval{" "}
+              {formatNumber(draft.invite_approval_note.length)} / 1,000
             </span>
             <button
               type="button"
@@ -387,9 +438,55 @@ function QueueItem({
           </div>
         </div>
       </div>
+      <InviteApprovalGatePanel item={item} />
       <PrepPackPanel item={item} />
       <InviteTemplatePanel item={item} />
     </article>
+  );
+}
+
+function InviteApprovalGatePanel({ item }: { item: LaunchInterestQueueItemRecord }) {
+  return (
+    <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            <ShieldCheck className="h-3.5 w-3.5 text-[var(--brand-teal)]" />
+            Founding Access Invite Approval Gate
+          </div>
+          <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--brand-slate)]">
+            Future-send approval only. Approval state is operator-only and audited; no email sends or notifications are triggered.
+          </p>
+        </div>
+        <span className={inviteApprovalBadgeClassName(item.invite_approval_status)}>
+          {formatInviteApprovalStatus(item.invite_approval_status)}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 lg:grid-cols-3">
+        <PrepMetric label="Approval Status" value={formatInviteApprovalStatus(item.invite_approval_status)} />
+        <PrepMetric
+          label="Approval Reviewed"
+          value={item.invite_approval_reviewed_at ? formatTimestampText(item.invite_approval_reviewed_at) : "Not recorded"}
+        />
+        <PrepMetric label="Reviewer" value={item.invite_approval_reviewer || "Not recorded"} />
+      </div>
+
+      {item.invite_approval_note ? (
+        <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2">
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            Approval Note
+          </p>
+          <p className="mt-1 text-sm leading-6 text-[var(--brand-navy)]">{item.invite_approval_note}</p>
+        </div>
+      ) : null}
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        <SafetyStatusPill label="Future-send approval only" enabled={item.invite_approval_future_send_only} />
+        <SafetyStatusPill label="No send triggered" enabled={item.invite_approval_no_send_triggered} />
+        <SafetyStatusPill label="No notification created" enabled={item.invite_approval_no_notification_created} />
+      </div>
+    </div>
   );
 }
 
@@ -665,6 +762,27 @@ function formatStatus(value: LaunchInterestStatus) {
     .join(" ");
 }
 
+function formatInviteApprovalStatus(value: LaunchInviteApprovalStatus) {
+  switch (value) {
+    case "approved_for_future_send":
+      return "Approve preview";
+    case "needs_revision":
+      return "Needs revision";
+    case "blocked":
+      return "Blocked";
+    default:
+      return "Not reviewed";
+  }
+}
+
+function formatTimestampText(value: string) {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return "Recorded";
+  }
+  return parsed.toLocaleString();
+}
+
 function statusBadgeClassName(value: LaunchInterestStatus) {
   const base = "rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em]";
   switch (value) {
@@ -676,6 +794,20 @@ function statusBadgeClassName(value: LaunchInterestStatus) {
       return `${base} border-slate-200 bg-slate-50 text-slate-700`;
     case "reviewed":
       return `${base} border-cyan-200 bg-cyan-50 text-cyan-900`;
+    default:
+      return `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
+  }
+}
+
+function inviteApprovalBadgeClassName(value: LaunchInviteApprovalStatus) {
+  const base = "rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em]";
+  switch (value) {
+    case "approved_for_future_send":
+      return `${base} border-emerald-200 bg-emerald-50 text-emerald-800`;
+    case "needs_revision":
+      return `${base} border-amber-200 bg-amber-50 text-amber-900`;
+    case "blocked":
+      return `${base} border-rose-200 bg-rose-50 text-rose-800`;
     default:
       return `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
   }

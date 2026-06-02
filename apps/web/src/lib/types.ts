@@ -1257,6 +1257,11 @@ export interface ProductEventSummaryRecord {
 }
 
 export type LaunchInterestStatus = "new" | "reviewed" | "invited" | "waitlisted" | "archived";
+export type LaunchInviteApprovalStatus =
+  | "not_reviewed"
+  | "approved_for_future_send"
+  | "needs_revision"
+  | "blocked";
 
 export interface LaunchInterestRecentSubmissionRecord {
   id: number;
@@ -1340,6 +1345,13 @@ export interface LaunchInterestQueueItemRecord extends LaunchInterestRecentSubmi
   launch_invite_template: LaunchInterestInviteTemplateRecord;
   internal_note: string | null;
   reviewed_at: string | null;
+  invite_approval_status: LaunchInviteApprovalStatus;
+  invite_approval_note: string | null;
+  invite_approval_reviewed_at: string | null;
+  invite_approval_reviewer: string | null;
+  invite_approval_future_send_only: boolean;
+  invite_approval_no_send_triggered: boolean;
+  invite_approval_no_notification_created: boolean;
 }
 
 export interface LaunchInterestListRecord {

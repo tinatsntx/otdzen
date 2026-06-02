@@ -24,6 +24,7 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 - operator founding access queue management with review status and internal notes, without outbound communication or payment runtime
 - operator launch outreach prep packs derived from launch-interest rows for manual review only, without invite sending, email drafts, checkout, payment, or dealer outreach
 - founding access invite templates rendered as design-gated previews only, without editing, sending, notification records, provider integration, Stripe runtime, checkout, payment, subscription, or dealer outreach
+- founding access invite approval gate state for future-send review only, without sending invites, creating notifications, starting checkout, collecting payment, or contacting dealers
 
 The current preservation boundary for those live/proven channel surfaces is in
 [`docs/channel-runtime-preservation-map.md`](docs/channel-runtime-preservation-map.md).
@@ -682,6 +683,20 @@ send invites, create notification records, integrate with an email provider,
 execute queues, start Stripe runtime, start checkout, collect payment, start
 subscriptions, change entitlements, run automation, or contact dealers.
 
+Queue rows also include Founding Access Invite Approval Gate v1 for durable
+future-send approval review. Operators can mark `invite_approval_status` as
+`not_reviewed`, `approved_for_future_send`, `needs_revision`, or `blocked`, add
+an `invite_approval_note`, and preserve `invite_approval_reviewed_at` plus
+`invite_approval_reviewer` evidence. The operator copy stays calm and bounded:
+`Approve preview`, `Needs revision`, `Blocked`, and `Future-send approval only`.
+`approved_for_future_send` is accepted only for launch-ready reviewed rows;
+archived, waitlisted, invited, and incomplete rows can be revised or blocked but
+cannot be future-send approved.
+Changes write the `launch_interest.invite_approval_changed` audit event with
+no-send evidence. Approval state does not send invites, create notifications,
+start checkout, collect payment, start subscriptions, enable Stripe runtime, or
+contact dealers; Stripe remains future/design-gated billing only.
+
 The billing/checkout boundary gate is read-only and can be run locally with:
 
 ```powershell
@@ -711,10 +726,11 @@ with the launch pricing catalog and structured-data URLs.
 The public conversion smoke now checks the full demo path: homepage CTA, public
 audit upload/workbench CTA, audit link/workspace creation copy, imported audit
 context on `/app/requests/new`, request-detail Autopilot readiness entry, current
-one-time pricing copy, founding access interest capture, and channel-runtime
-boundary language. It is deterministic and source-read-only; it does not submit
-a quote, create a request, send dealer messages, start Autopilot, call Stripe, or
-touch provider credentials.
+one-time pricing copy, founding access interest capture, durable invite approval
+gate markers, and channel-runtime boundary language. It is deterministic and
+source-read-only; it does not submit a quote, create a request, send dealer
+messages, start Autopilot, call Stripe, create notifications, start checkout,
+collect payment, or touch provider credentials.
 
 Run the read-only public conversion audit with:
 

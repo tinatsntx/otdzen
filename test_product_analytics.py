@@ -67,11 +67,15 @@ def test_product_event_sanitizer_removes_sensitive_keys_and_coerces_values():
             "object": NotJson(),
             "raw_text": "full quote text",
             "document_type": "buyers_order",
+            "email_draft_created": False,
+            "email_provider_called": False,
             "webhook_payload": {"anything": True},
         }
     )
 
     assert sanitized["safe_count"] == 2
+    assert sanitized["email_draft_created"] is False
+    assert sanitized["email_provider_called"] is False
     assert sanitized["nested"] == {"safe_label": "kept"}
     assert sanitized["items"] == [{"name": "quote"}]
     assert sanitized["bad_float"] is None

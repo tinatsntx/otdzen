@@ -244,6 +244,24 @@ notification records, integrate with an email provider, send invites, execute
 queue work, start Stripe runtime, create checkout sessions, collect payment,
 start subscriptions, change entitlements, run automation, or contact dealers.
 
+Founding Access Invite Approval Gate v1 is durable operator review state on the
+same protected queue rows. It stores `invite_approval_status`,
+`invite_approval_note`, `invite_approval_reviewed_at`, and
+`invite_approval_reviewer`; the allowed statuses are `not_reviewed`,
+`approved_for_future_send`, `needs_revision`, and `blocked`. Operator-facing
+copy stays calm and bounded: `Approve preview`, `Needs revision`, `Blocked`, and
+`Future-send approval only`. Changes are written through the existing protected
+queue update route and record the audit event
+`launch_interest.invite_approval_changed` with no-send/no-notification evidence.
+`approved_for_future_send` is accepted only when the final row is launch-ready
+and reviewed; archived, waitlisted, invited, and incomplete rows can be marked
+`needs_revision` or `blocked` but cannot be future-send approved. The approved
+state is approval state only: it does not send invites, create email drafts,
+create notification records, run email providers, execute queues, start
+checkout, collect payment, start subscriptions, enable Stripe runtime, change
+entitlements, run automation, or contact dealers. Stripe remains
+future/design-gated billing only, not runtime checkout or payment collection.
+
 Existing `subscription_tier` values remain compatibility fields for buyer records
 and operational entitlement limits. They are not OIDC claims and they do not move
 approval, consent, policy, quote, request, conversation, closing, or audit state

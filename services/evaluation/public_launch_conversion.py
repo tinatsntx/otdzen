@@ -53,6 +53,7 @@ def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLa
         _run_check("public_launch_copy_guardrails", _check_public_launch_copy_guardrails, root),
         _run_check("founding_interest_capture", _check_founding_interest_capture, root),
         _run_check("founding_interest_operator_visibility", _check_founding_interest_operator_visibility, root),
+        _run_check("founding_interest_invite_approval_gate", _check_founding_interest_invite_approval_gate, root),
         _run_check("conversion_documentation", _check_conversion_documentation, root),
     ]
     return PublicLaunchConversionReport(
@@ -591,6 +592,132 @@ def _check_founding_interest_operator_visibility(repo_root: Path) -> PublicLaunc
     )
 
 
+def _check_founding_interest_invite_approval_gate(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    api = _read_text(repo_root / "services" / "api" / "main.py", failures)
+    models = _read_text(repo_root / "packages" / "db" / "models.py", failures)
+    schemas = _read_text(repo_root / "packages" / "schemas" / "core.py", failures)
+    types = _read_text(repo_root / "apps" / "web" / "src" / "lib" / "types.ts", failures)
+    queue_component = _read_text(repo_root / "apps" / "web" / "src" / "components" / "OperatorLaunchInterestQueue.tsx", failures)
+    tests = _read_text(repo_root / "test_launch_interest.py", failures)
+
+    for status in ("not_reviewed", "approved_for_future_send", "needs_revision", "blocked"):
+        _expect(status in api, failures, f"launch invite approval API missing status: {status}")
+        _expect(status in schemas, failures, f"launch invite approval schema missing status: {status}")
+        _expect(status in types, failures, f"launch invite approval web type missing status: {status}")
+        _expect(status in queue_component, failures, f"launch invite approval UI missing status: {status}")
+
+    for required in (
+        "invite_approval_status = Column(String, nullable=False, default=\"not_reviewed\"",
+        "invite_approval_note = Column(String, nullable=True)",
+        "invite_approval_reviewed_at = Column(DateTime, nullable=True)",
+        "invite_approval_reviewed_by = Column(String, nullable=True)",
+    ):
+        _expect(required in models, failures, f"launch interest model missing durable approval field: {required}")
+
+    for required in (
+        "LaunchInviteApprovalStatus = Literal",
+        "invite_approval_status: LaunchInviteApprovalStatus | None = None",
+        "invite_approval_note: str | None = Field(default=None, max_length=1000)",
+        "invite_approval_status: LaunchInviteApprovalStatus = \"not_reviewed\"",
+        "invite_approval_note: str | None = None",
+        "invite_approval_reviewed_at: datetime | None = None",
+        "invite_approval_reviewer: str | None = None",
+        "invite_approval_future_send_only: bool = True",
+        "invite_approval_no_send_triggered: bool = True",
+        "invite_approval_no_notification_created: bool = True",
+    ):
+        _expect(required in schemas, failures, f"launch interest schema missing approval marker: {required}")
+
+    for required in (
+        "LAUNCH_INVITE_APPROVAL_ALLOWED_STATUSES",
+        "LAUNCH_INVITE_APPROVAL_NOTE_MAX_LENGTH = 1000",
+        "launch_invite_approval_status",
+        "require_launch_invite_approval_status",
+        "normalize_launch_invite_approval_note",
+        "\"invite_approval_status\" in updates",
+        "\"invite_approval_note\" in updates",
+        "interest.invite_approval_reviewed_at = now",
+        "interest.invite_approval_reviewed_by = operator_name or operator_email",
+        "Invite approval requires a launch-ready reviewed interest",
+        "event_type=\"launch_interest.invite_approval_changed\"",
+        "\"previous_invite_approval_status\"",
+        "\"next_invite_approval_status\"",
+        "\"next_invite_approval_note_length\"",
+        "\"invite_sent\": False",
+        "\"email_draft_created\": False",
+        "\"email_provider_called\": False",
+        "\"notification_created\": False",
+        "\"queue_executed\": False",
+        "\"payment_collected\": False",
+        "\"checkout_session_created\": False",
+        "\"subscription_started\": False",
+        "\"dealer_outreach_started\": False",
+    ):
+        _expect(required in api, failures, f"launch interest API missing approval gate marker: {required}")
+
+    for required in (
+        "export type LaunchInviteApprovalStatus",
+        "invite_approval_status: LaunchInviteApprovalStatus",
+        "invite_approval_note: string | null",
+        "invite_approval_reviewed_at: string | null",
+        "invite_approval_reviewer: string | null",
+        "invite_approval_future_send_only: boolean",
+        "invite_approval_no_send_triggered: boolean",
+        "invite_approval_no_notification_created: boolean",
+    ):
+        _expect(required in types, failures, f"launch interest web types missing approval marker: {required}")
+
+    for required in (
+        "Invite approval gate",
+        "Approve preview",
+        "Needs revision",
+        "Blocked",
+        "Future-send approval only",
+        "Founding Access Invite Approval Gate",
+        "Approval state is operator-only and audited",
+        "Invite approval note",
+        "No send triggered",
+        "No notification created",
+        "method: \"PATCH\"",
+        "invite_approval_status: draft.invite_approval_status",
+        "invite_approval_note: draft.invite_approval_note.trim()",
+    ):
+        _expect(required in queue_component, failures, f"launch interest queue UI missing approval marker: {required}")
+
+    for required in (
+        "invite_approval_status\"] == \"not_reviewed\"",
+        "invite_approval_status\"] == \"approved_for_future_send\"",
+        "test_admin_launch_interest_invite_approval_requires_launch_ready",
+        "Invite approval requires a launch-ready reviewed interest",
+        "json={\"invite_approval_status\": \"send_now\"}",
+        "json={\"invite_approval_note\": \"x\" * 1001}",
+        "interest.invite_approval_reviewed_at is not None",
+        "interest.invite_approval_reviewed_by == \"Operator\"",
+        "\"launch_interest.invite_approval_changed\"",
+        "previous_invite_approval_status\"] == \"not_reviewed\"",
+        "next_invite_approval_status\"] == \"approved_for_future_send\"",
+        "invite_approval_audit.payload_json[\"invite_sent\"] is False",
+        "invite_approval_audit.payload_json[\"email_draft_created\"] is False",
+        "invite_approval_audit.payload_json[\"notification_created\"] is False",
+        "\"payment_collected\": False",
+        "\"checkout_session_created\": False",
+        "\"dealer_outreach_started\": False",
+    ):
+        _expect(required in tests, failures, f"launch interest tests missing approval gate marker: {required}")
+
+    return PublicLaunchConversionCheck(
+        name="founding_interest_invite_approval_gate",
+        passed=not failures,
+        summary="Founding access invite approval is durable, operator-only, future-send-only, and guarded from send, notification, payment, checkout, and dealer side effects.",
+        failures=failures,
+        details={
+            "audit_event": "launch_interest.invite_approval_changed",
+            "statuses": ["not_reviewed", "approved_for_future_send", "needs_revision", "blocked"],
+        },
+    )
+
+
 def _check_conversion_documentation(repo_root: Path) -> PublicLaunchConversionCheck:
     failures: list[str] = []
     demo = _read_text(repo_root / "docs" / "demo-readiness.md", failures)
@@ -600,6 +727,7 @@ def _check_conversion_documentation(repo_root: Path) -> PublicLaunchConversionCh
     for required in (
         "Show how the audit imports into a buyer workspace request without contacting",
         "Phase 2: public launch UX and conversion polish.",
+        "Founding Access Invite Approval Gate v1",
     ):
         _expect(required in demo, failures, f"demo readiness missing public conversion marker: {required}")
 
@@ -607,15 +735,18 @@ def _check_conversion_documentation(repo_root: Path) -> PublicLaunchConversionCh
         "public_quote_audit_conversion_started",
         "public_quote_audit_converted_to_request",
         "public_quote_audit_conversion_failed",
+        "Founding Access Invite Approval Gate v1",
+        "launch_interest.invite_approval_changed",
     ):
         _expect(required in vertical_notes, failures, f"vertical notes missing conversion event marker: {required}")
 
     _expect("Codex continuation notes" in handoff, failures, "handoff ledger must exist for autonomous loop reporting")
+    _expect("Founding Access Invite Approval Gate v1" in handoff, failures, "handoff ledger missing invite approval gate marker")
 
     return PublicLaunchConversionCheck(
         name="conversion_documentation",
         passed=not failures,
-        summary="Docs still identify the public audit-to-workspace conversion flow and related product events.",
+        summary="Docs still identify the public audit-to-workspace conversion flow, founding access approval gate, and related product/audit events.",
         failures=failures,
     )
 

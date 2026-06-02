@@ -66,6 +66,19 @@ from moving without explicit buyer approval.
   not create editable email drafts, send invites, create notifications,
   integrate with an email provider, execute queues, start Stripe runtime,
   start checkout, collect payment, start subscriptions, or contact dealers.
+- Founding Access Invite Approval Gate v1 on founding access queue rows, storing
+  `invite_approval_status`, `invite_approval_note`,
+  `invite_approval_reviewed_at`, and `invite_approval_reviewer` for durable
+  future-send review only. Statuses are `not_reviewed`,
+  `approved_for_future_send`, `needs_revision`, and `blocked`; operator copy is
+  `Approve preview`, `Needs revision`, `Blocked`, and
+  `Future-send approval only`. `approved_for_future_send` requires a
+  launch-ready reviewed row; archived, waitlisted, invited, and incomplete rows
+  can be marked `needs_revision` or `blocked` but cannot be future-send
+  approved. Changes write
+  `launch_interest.invite_approval_changed` audit evidence without sending
+  invites, creating notifications, starting checkout, collecting payment,
+  enabling runtime Stripe billing, or contacting dealers.
 
 This package documents the current runtime boundaries and the latest verified
 launch-readiness surfaces.
@@ -149,6 +162,13 @@ is committed, pushed, deployed, and smoked.
   records, call an email provider, send an invite, execute queues, start Stripe
   runtime, start checkout, collect payment, start subscriptions, run automation,
   or contact dealers.
+- Founding access invite approval state is a durable operator review gate for
+  future-send approval only. It records approval status, note, reviewer, and
+  reviewed-at evidence plus `launch_interest.invite_approval_changed`; it does
+  not send an invite, create a notification, start checkout, collect payment,
+  start a subscription, run Stripe runtime, execute a queue, or contact dealers.
+  The approved-for-future-send state is rejected unless the row is launch-ready
+  and reviewed.
 - The operator subscriber API excludes internal/demo/QA buyer records before
   applying the requested list limit, so demo accounts do not crowd out live
   subscriber rows.
@@ -202,6 +222,11 @@ is committed, pushed, deployed, and smoked.
   send surface, editable email composer, notification job, provider integration,
   campaign, drip sequence, urgency tactic, payment prompt, or dealer outreach
   instruction.
+- Founding Access Invite Approval Gate v1 is approval state only, not a send
+  command or billing step. `approved_for_future_send` means future-send approval
+  only and only applies to launch-ready reviewed rows; it does not notify
+  buyers, send email, start checkout, collect payment, enable Stripe runtime, or
+  contact dealers.
 - No used-car workflow is added.
 - No dealer CRM is added.
 - No loan marketplace is added.
@@ -224,7 +249,10 @@ with route/model/source-file proof in the channel runtime smoke.
 3. Open `/app/admin/analytics` and show the founding access queue as manual
    review only: New, Reviewed, Invited, Waitlisted, Archived, Internal notes,
    Launch Readiness Score, the read-only Launch Outreach Prep Pack, and the
-   design-gated Founding Access Invite Template preview.
+   design-gated Founding Access Invite Template preview. Show Founding Access
+   Invite Approval Gate v1 as future-send approval only with `Approve preview`,
+   `Needs revision`, and `Blocked` controls that create audit evidence but no
+   send, notification, checkout, payment, or dealer action.
 4. Open `https://otdzen.app/audit` and run a quote teardown example.
 5. Show how the audit imports into a buyer workspace request without contacting
    a dealer from the public audit.
@@ -245,8 +273,8 @@ with route/model/source-file proof in the channel runtime smoke.
   `services.evaluation.public_launch_conversion`, which now checks the homepage
   CTA, public audit workbench, audit-to-workspace import context, request-detail
   Autopilot readiness entry, current pricing copy, founding access interest
-  capture, operator queue readiness/prep-pack markers, and channel-runtime
-  boundary language.
+  capture, operator queue readiness/prep-pack markers, durable invite approval
+  gate markers, and channel-runtime boundary language.
 - Phase 3: billing / checkout design gate only, with no payment collection.
   Covered by `services.evaluation.billing_checkout_boundary`. It records the
   Stripe future-path contract without checkout sessions, payment collection, webhooks, or entitlement enforcement.

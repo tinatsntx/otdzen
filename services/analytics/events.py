@@ -35,11 +35,20 @@ SENSITIVE_PROPERTY_KEY_FRAGMENTS = (
     "webhook_payload",
 )
 
+SAFE_SENSITIVE_PROPERTY_KEYS = frozenset(
+    {
+        "email_draft_created",
+        "email_provider_called",
+    }
+)
+
 MAX_ANALYTICS_STRING_LENGTH = 500
 
 
 def _is_sensitive_key(key: str) -> bool:
     normalized = key.lower()
+    if normalized in SAFE_SENSITIVE_PROPERTY_KEYS:
+        return False
     return any(fragment in normalized for fragment in SENSITIVE_PROPERTY_KEY_FRAGMENTS)
 
 
