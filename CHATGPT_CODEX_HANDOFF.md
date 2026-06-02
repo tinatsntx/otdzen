@@ -4264,3 +4264,76 @@ Safety confirmations:
 - No Phase 5 live-provider implementation was added.
 - Stripe remains recorded as the planned billing provider only; no checkout or
   payment collection runtime was added.
+
+## Codex continuation notes 68
+
+Codex completed the ChatGPT Pro recommended step: Public Launch Conversion Path
+Polish + Smoke v1. The ChatGPT Pro window was used through Computer Use to
+submit the prior preservation-smoke report, and Pro returned this next bounded
+Phase 2 public launch/demo-readiness step.
+
+Changes implemented:
+
+- Added a visible five-step public launch path on the homepage and `/audit`:
+  upload quote, see clean OTD, save audit link, create workspace, start
+  Autopilot when ready.
+- Tightened public audit result copy so workspace creation is clearly separate
+  from audit-link copy and Autopilot remains buyer-approval gated.
+- Updated request creation copy so imported public audit context is explicit:
+  clean OTD, fee flags, clarification state, and evidence stay attached to the
+  workspace request before the request detail Autopilot readiness entry.
+- Expanded `services.evaluation.public_launch_conversion` from 4 checks to 6
+  checks. It now covers homepage, `/audit`, `/app/requests/new?public_audit=...`,
+  request detail Autopilot readiness, canonical pricing CTAs, and stale
+  public-copy guardrails.
+- Tightened `services.evaluation.production_public_smoke` so production homepage
+  smoke requires both the hero `Upload my quote` CTA and canonical pricing CTAs.
+- Added regression coverage for the public conversion path, copy guardrails, and
+  the `/api/vehicle-catalog/models` route-segment false-positive case.
+- Updated README, demo readiness, and vertical-slice notes to document the
+  stronger source-read public conversion smoke.
+
+Verification:
+
+- `.\.venv\Scripts\python.exe -m pytest -q test_public_launch_conversion.py`:
+  6 passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.public_launch_conversion
+  --compact`: passed, 6/6 checks.
+- `pnpm audit:public-launch-conversion -- --compact`: passed, 6/6 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.production_public_smoke
+  --compact`: passed, 4/4 production probes with the stricter `Upload my quote`
+  homepage marker.
+- `pnpm smoke:production-public -- --compact`: passed, 4/4 production probes.
+- `.\.venv\Scripts\python.exe -m pytest -q`: 470 passed.
+- `pnpm --dir apps/web lint`: passed.
+- `pnpm --dir apps/web build`: passed.
+- `.\.venv\Scripts\python.exe -m services.evaluation.quote_parser --fixtures
+  tests/fixtures/quotes/golden_quotes.json`: passed, 10/10 fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures
+  tests/fixtures/closing/golden_closing_audits.json`: passed, 15/15 fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation
+  --fixtures tests/fixtures/autopilot/noop_simulations.json`: passed, 8/8
+  fixtures.
+- `.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation`:
+  passed, 5/5 scenarios with zero forbidden side-effect deltas.
+- `.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation
+  --compact`: passed, 7/7 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate
+  --compact`: passed, 5/5 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.billing_checkout_boundary
+  --compact`: passed, 6/6 checks.
+- `.\.venv\Scripts\python.exe -m services.evaluation.launch_readiness --compact`:
+  passed, 5/5 checks.
+- `git diff --check`: passed with only Git CRLF warnings.
+
+Safety confirmations:
+
+- No live provider, production email send, dealer outreach execution, webform
+  submit, SMS send, voice call, live chat start, contact-discovery run,
+  outbound Autopilot provider call, checkout, payment, Stripe runtime, OIDC
+  rework, used-car workflow, dealer CRM, loan marketplace, or human-negotiator
+  fallback was added.
+- Existing channel runtime preservation remains guarded by
+  `services.evaluation.channel_runtime_preservation`.
+- Stripe remains the planned billing provider only; no checkout or payment
+  collection runtime was added.

@@ -65,6 +65,14 @@ const workflowSteps = [
   },
 ];
 
+const launchPathSteps = [
+  "Upload quote",
+  "See clean OTD",
+  "Save audit link",
+  "Create workspace",
+  "Start Autopilot when ready",
+];
+
 const trustModules = [
   {
     title: "Clean OTD, not gimmick pricing",
@@ -125,6 +133,20 @@ export default async function LandingPage() {
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
+
+            <Surface tone="muted" padding="md">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+                Public launch path
+              </p>
+              <ol className="mt-4 grid gap-3 text-sm leading-7 text-[var(--brand-slate)] sm:grid-cols-5">
+                {launchPathSteps.map((step, index) => (
+                  <li key={step} className="flex items-start gap-2">
+                    <span className="font-semibold text-[var(--brand-navy)]">{index + 1}.</span>
+                    <span>{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </Surface>
 
             <div className="grid gap-3 sm:grid-cols-3">
               {proofBullets.map((bullet) => (

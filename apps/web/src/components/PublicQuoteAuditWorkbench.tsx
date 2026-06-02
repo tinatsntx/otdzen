@@ -440,7 +440,7 @@ export default function PublicQuoteAuditWorkbench() {
                   </div>
                   <div className="rounded-[1rem] border border-[var(--border-soft)] bg-white/70 px-3 py-3">
                     <p className="font-semibold text-[var(--brand-navy)]">Start Autopilot when ready</p>
-                    <p>No dealer outreach happens until the workspace flow is created.</p>
+                    <p>Autopilot starts from the saved workspace after buyer approval gates stay visible.</p>
                   </div>
                 </div>
                 <ul className="mt-4 grid gap-2 text-sm leading-6 text-[var(--brand-slate)] sm:grid-cols-3">

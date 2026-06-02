@@ -180,12 +180,17 @@ with route/model/source-file proof in the channel runtime smoke.
 ## Next Milestone Options
 
 - Phase 2: public launch UX and conversion polish. Covered by
-  `services.evaluation.public_launch_conversion`.
+  `services.evaluation.public_launch_conversion`, which now checks the homepage
+  CTA, public audit workbench, audit-to-workspace import context, request-detail
+  Autopilot readiness entry, current pricing copy, and channel-runtime boundary
+  language.
 - Phase 3: billing / checkout design gate only, with no payment collection.
   Covered by `services.evaluation.billing_checkout_boundary`.
 - Phase 4: live email provider design gate only, with no provider enablement.
   Covered by `services.evaluation.live_email_provider_design_gate`.
 - Phase 5: live provider implementation only after explicit approval.
 
-Recommended next focus: review Phase 4 with ChatGPT Pro, then require explicit
-approval before any Phase 5 live-provider implementation.
+Recommended next focus: ask ChatGPT Pro for the next bounded phase decision
+after the public launch conversion smoke is committed, pushed, deployed, and
+production-smoked. Phase 5 live-provider implementation still requires explicit
+approval.

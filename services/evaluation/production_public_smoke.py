@@ -125,7 +125,7 @@ def _endpoint_specs(config: ProductionPublicSmokeConfig) -> list[EndpointSpec]:
             name="public_home",
             url=_url_for(web_base, "/"),
             expected_status_code=200,
-            required_texts=("Audit my quote", "Start Autopilot Buy", "Start deal check"),
+            required_texts=("Upload my quote", "Audit my quote", "Start Autopilot Buy", "Start deal check"),
         ),
         EndpointSpec(
             name="public_quote_audit",

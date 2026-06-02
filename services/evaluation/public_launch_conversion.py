@@ -48,7 +48,9 @@ def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLa
     checks = [
         _run_check("public_audit_first_value", _check_public_audit_first_value, root),
         _run_check("post_audit_conversion_path", _check_post_audit_conversion_path, root),
+        _run_check("public_conversion_path_smoke", _check_public_conversion_path_smoke, root),
         _run_check("public_marketing_entrypoints", _check_public_marketing_entrypoints, root),
+        _run_check("public_launch_copy_guardrails", _check_public_launch_copy_guardrails, root),
         _run_check("conversion_documentation", _check_conversion_documentation, root),
     ]
     return PublicLaunchConversionReport(
@@ -146,6 +148,84 @@ def _check_post_audit_conversion_path(repo_root: Path) -> PublicLaunchConversion
     )
 
 
+def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    home = _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures)
+    audit_page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "audit" / "page.tsx", failures)
+    workbench = _read_text(repo_root / "apps" / "web" / "src" / "components" / "PublicQuoteAuditWorkbench.tsx", failures)
+    request_new = _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "requests" / "new" / "page.tsx", failures)
+    request_detail = _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "requests" / "[id]" / "page.tsx", failures)
+
+    for required in (
+        "Let AI haggle. You drive.",
+        "Upload my quote",
+        "Public launch path",
+        "Upload quote",
+        "See clean OTD",
+        "Save audit link",
+        "Create workspace",
+        "Start Autopilot when ready",
+    ):
+        _expect(required in home, failures, f"homepage missing public conversion path marker: {required}")
+
+    for required in (
+        "From teardown to workspace",
+        "Upload quote",
+        "See clean OTD",
+        "Save audit link",
+        "Create workspace",
+        "Start Autopilot when ready",
+        "No buyer login required for the first teardown.",
+    ):
+        _expect(required in audit_page, failures, f"audit page missing public conversion path marker: {required}")
+
+    for required in (
+        "Create buyer workspace from this audit",
+        "Create workspace from this audit",
+        "Copy audit link",
+        "Nothing has been sent to a dealer yet.",
+        "Start Autopilot when ready",
+        "No subscription required.",
+        "No dealer kickbacks.",
+    ):
+        _expect(required in workbench, failures, f"public audit workbench missing conversion path marker: {required}")
+
+    for required in (
+        "public_audit",
+        "Imported public audit",
+        "Audit context carried forward",
+        "Clean OTD from public audit",
+        "Nothing has been sent to a dealer yet.",
+        "Start Autopilot only when you are ready.",
+        "Autopilot readiness becomes visible on the request detail page",
+        "buildPublicAuditImportNote",
+    ):
+        _expect(required in request_new, failures, f"request import page missing audit context marker: {required}")
+
+    for required in (
+        "getAutopilotReadiness",
+        "AutopilotReadinessPanel",
+        "initialReadiness={autopilotReadiness}",
+        "initialAuthorization={autopilotAuthorization}",
+    ):
+        _expect(required in request_detail, failures, f"request detail missing Autopilot readiness marker: {required}")
+
+    return PublicLaunchConversionCheck(
+        name="public_conversion_path_smoke",
+        passed=not failures,
+        summary="Homepage, audit, workspace import, and request detail still form the public launch conversion path.",
+        failures=failures,
+        details={
+            "routes": [
+                "/",
+                "/audit",
+                "/app/requests/new?public_audit=...",
+                "/app/requests/[id]",
+            ],
+        },
+    )
+
+
 def _check_public_marketing_entrypoints(repo_root: Path) -> PublicLaunchConversionCheck:
     failures: list[str] = []
     home = _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures)
@@ -193,6 +273,58 @@ def _check_public_marketing_entrypoints(repo_root: Path) -> PublicLaunchConversi
         summary="Homepage, header, mobile menu, and footer keep visible paths into the public audit and buyer workspace.",
         failures=failures,
         details={"pricing_ctas": pricing_ctas},
+    )
+
+
+def _check_public_launch_copy_guardrails(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    checked_sources = {
+        "page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures),
+        "audit/page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "audit" / "page.tsx", failures),
+        "PublicQuoteAuditWorkbench.tsx": _read_text(
+            repo_root / "apps" / "web" / "src" / "components" / "PublicQuoteAuditWorkbench.tsx",
+            failures,
+        ),
+        "requests/new/page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "requests" / "new" / "page.tsx", failures),
+        "requests/[id]/page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "requests" / "[id]" / "page.tsx", failures),
+        "launch_pricing.json": _read_text(repo_root / "packages" / "core" / "launch_pricing.json", failures),
+    }
+
+    forbidden_phrases = (
+        "$299",
+        "per month",
+        "monthly subscription",
+        "monthly plan",
+        "subscription is required",
+        "subscription-first",
+        "guaranteed savings",
+        "black-box chatbot",
+        "broker/concierge",
+        "disabled channels",
+        "channels are globally disabled",
+        "all channels disabled",
+        "production email disabled",
+        "fully autonomous live negotiation",
+        "sends to dealers",
+    )
+    for label, source in checked_sources.items():
+        lowered = source.lower()
+        for forbidden in forbidden_phrases:
+            _expect(forbidden.lower() not in lowered, failures, f"{label} contains forbidden public launch copy: {forbidden}")
+
+    for required in (
+        "No subscription required.",
+        "No dealer kickbacks.",
+    ):
+        _expect(required in checked_sources["launch_pricing.json"], failures, f"launch pricing missing brand/pricing guardrail: {required}")
+        _expect(required in checked_sources["PublicQuoteAuditWorkbench.tsx"], failures, f"public audit workbench missing brand/pricing guardrail: {required}")
+
+    return PublicLaunchConversionCheck(
+        name="public_launch_copy_guardrails",
+        passed=not failures,
+        summary="Public launch copy stays aligned with brand language, current pricing, and the channel-runtime boundary.",
+        failures=failures,
+        details={"forbidden_phrase_count": len(forbidden_phrases)},
     )
 
 

@@ -59,6 +59,14 @@ The authenticated request form displays the imported audit's quoted OTD, clean
 OTD, suspicious-flag count, confidence/clarification state, and explicit copy
 that nothing has been sent to a dealer yet.
 
+`services.evaluation.public_launch_conversion` is the deterministic source-read
+smoke for this path. It checks homepage and `/audit` CTAs, post-audit workspace
+creation and audit-link copy, imported audit context on the request form,
+Autopilot readiness visibility on request detail, current no-subscription
+pricing language, and the absence of stale monthly-pricing or global
+disabled-channel copy. It does not create requests, submit quotes, send messages,
+start Autopilot, or call payment/provider systems.
+
 ## Autopilot readiness
 
 Autopilot readiness is the buyer-scoped, non-binding activation-intent check on

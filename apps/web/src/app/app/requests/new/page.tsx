@@ -744,7 +744,8 @@ export default function NewRequestPage() {
         </h1>
         <p className="max-w-3xl text-lg leading-8 text-[var(--brand-slate)]">
           Define the exact new vehicle, your clean target OTD, and the search radius. OTDZEN will
-          bootstrap dealer threads, rescue incoming quotes, and compute a deterministic strategy.
+          carry any imported public audit context into the buyer workspace before dealer work,
+          quote rescue, and strategy decisions begin.
         </p>
       </div>
 
@@ -788,6 +789,10 @@ export default function NewRequestPage() {
             <p className="mt-3 leading-7">
               Nothing has been sent to a dealer yet. Creating this request saves the audit evidence,
               imports the normalized quote context, and lets you track this quote against other dealers.
+            </p>
+            <p className="mt-2 leading-7">
+              Audit context carried forward: clean OTD, fee flags, clarification state, and evidence
+              remain attached to this workspace request.
             </p>
             {publicAudit.clarification ? (
               <p className="mt-2 leading-7">Open clarification: {publicAudit.clarification.question}</p>
@@ -1499,9 +1504,9 @@ export default function NewRequestPage() {
           <div className="rounded-[1.5rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-4 text-sm text-[var(--brand-slate)]">
             <p className="font-semibold text-[var(--brand-navy)]">What happens next</p>
             <ul className="mt-3 space-y-2 text-[var(--brand-slate)]">
-              <li>OTDZEN creates dealer conversations and policy-safe opening outreach.</li>
-              <li>Uploads and inbound replies get parsed into a clean OTD compare table.</li>
-              <li>The strategy engine computes a target range, strong-deal threshold, walk-away line, and next counter.</li>
+              <li>The imported public audit stays attached as evidence and fills the first target clean OTD.</li>
+              <li>Dealer conversations and outreach stay policy-gated, with buyer approval required for money, credit, title, trade, or signature moments.</li>
+              <li>Autopilot readiness becomes visible on the request detail page so you can decide when to proceed.</li>
             </ul>
           </div>
 

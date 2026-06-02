@@ -646,6 +646,13 @@ Homepage pricing cards render the canonical `cta_label` and `href` values from
 `packages/core/launch_pricing.json`, so the visible package actions stay aligned
 with the launch pricing catalog and structured-data URLs.
 
+The public conversion smoke now checks the full demo path: homepage CTA, public
+audit upload/workbench CTA, audit link/workspace creation copy, imported audit
+context on `/app/requests/new`, request-detail Autopilot readiness entry, current
+one-time pricing copy, and channel-runtime boundary language. It is deterministic
+and source-read-only; it does not submit a quote, create a request, send dealer
+messages, start Autopilot, call Stripe, or touch provider credentials.
+
 Run the read-only public conversion audit with:
 
 ```powershell

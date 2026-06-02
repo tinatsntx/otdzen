@@ -9,6 +9,14 @@ import { buildPageMetadata } from "@/lib/seo";
 import { buildBreadcrumbJsonLd, buildServiceJsonLd } from "@/lib/structured-data";
 import { ButtonLink, Surface } from "@otdzen/ui";
 
+const auditPathSteps = [
+  "Upload quote",
+  "See clean OTD",
+  "Save audit link",
+  "Create workspace",
+  "Start Autopilot when ready",
+];
+
 export const metadata: Metadata = buildPageMetadata({
   description:
     "Upload a dealer quote or screenshot and see the clean out-the-door number, suspicious fees, and what to push back on next.",
@@ -57,6 +65,19 @@ export default function PublicQuoteAuditPage() {
               you can send back immediately. No buyer login required for the first teardown.
             </p>
           </div>
+          <Surface tone="muted" padding="md" className="mt-8">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+              From teardown to workspace
+            </p>
+            <ol className="mt-4 grid gap-3 text-sm leading-7 text-[var(--brand-slate)] sm:grid-cols-5">
+              {auditPathSteps.map((step, index) => (
+                <li key={step} className="flex items-start gap-2">
+                  <span className="font-semibold text-[var(--brand-navy)]">{index + 1}.</span>
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ol>
+          </Surface>
           <div className="mt-10">
             <Suspense fallback={<AuditWorkbenchFallback />}>
               <PublicQuoteAuditWorkbench />

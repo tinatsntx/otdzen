@@ -30,7 +30,7 @@ def test_production_public_smoke_passes_get_only_public_and_denial_probes() -> N
             "api.example.test/health": PublicSmokeHttpResponse(status_code=200, payload={"status": "ok"}, text='{"status":"ok"}'),
             "www.example.test/": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Audit my quote Start Autopilot Buy Start deal check</html>",
+                text="<html>Upload my quote Audit my quote Start Autopilot Buy Start deal check</html>",
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
@@ -94,7 +94,7 @@ def test_production_public_smoke_fails_on_missing_public_copy() -> None:
     assert report.status == "failed"
     assert report.passed is False
     home = next(endpoint for endpoint in report.endpoints if endpoint.name == "public_home")
-    assert home.missing_texts == ["Start Autopilot Buy", "Start deal check"]
+    assert home.missing_texts == ["Upload my quote", "Start Autopilot Buy", "Start deal check"]
     assert any("public_home" in failure for failure in report.failures)
 
 
@@ -104,7 +104,7 @@ def test_production_public_smoke_fails_when_admin_endpoint_is_public() -> None:
             "api.example.test/health": PublicSmokeHttpResponse(status_code=200, payload={"status": "ok"}, text='{"status":"ok"}'),
             "www.example.test/": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Audit my quote Start Autopilot Buy Start deal check</html>",
+                text="<html>Upload my quote Audit my quote Start Autopilot Buy Start deal check</html>",
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,

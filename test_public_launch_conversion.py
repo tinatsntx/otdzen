@@ -47,3 +47,35 @@ def test_public_launch_conversion_uses_canonical_pricing_ctas():
             "href": "/audit",
         },
     }
+
+
+def test_public_launch_conversion_covers_full_public_path():
+    report = evaluate_public_launch_conversion(REPO_ROOT)
+    path_check = next(check for check in report.checks if check.name == "public_conversion_path_smoke")
+
+    assert path_check.passed
+    assert path_check.details["routes"] == [
+        "/",
+        "/audit",
+        "/app/requests/new?public_audit=...",
+        "/app/requests/[id]",
+    ]
+
+
+def test_public_launch_conversion_copy_guardrails_hold():
+    report = evaluate_public_launch_conversion(REPO_ROOT)
+    guardrail_check = next(check for check in report.checks if check.name == "public_launch_copy_guardrails")
+
+    assert guardrail_check.passed
+    assert guardrail_check.details["forbidden_phrase_count"] >= 10
+
+
+def test_public_launch_conversion_copy_guardrails_ignore_route_segments():
+    request_page = REPO_ROOT / "apps" / "web" / "src" / "app" / "app" / "requests" / "new" / "page.tsx"
+    assert "/api/vehicle-catalog/models" in request_page.read_text(encoding="utf-8")
+
+    report = evaluate_public_launch_conversion(REPO_ROOT)
+    guardrail_check = next(check for check in report.checks if check.name == "public_launch_copy_guardrails")
+
+    assert guardrail_check.passed
+    assert not any("/api/vehicle-catalog/models" in failure for failure in guardrail_check.failures)
