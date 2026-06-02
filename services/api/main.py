@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from email.policy import default as email_default_policy
 from email.parser import BytesParser
+import hashlib
 import json
 import logging
 import os
@@ -77,6 +78,7 @@ from packages.db.models import (
     InventorySource,
     InventoryUnit,
     LaunchInterest,
+    LaunchInterestEvidenceSnapshot,
     MaskedNumberBinding,
     MarketComparableSet,
     Message,
@@ -170,6 +172,8 @@ from packages.schemas.core import (
     NormalizedQuoteOut,
     LeaderboardRowOut,
     LaunchInterestCreate,
+    LaunchInterestEvidenceSnapshotListOut,
+    LaunchInterestEvidenceSnapshotOut,
     LaunchInterestListOut,
     LaunchInterestOut,
     LaunchInterestQueueItemOut,
@@ -1030,6 +1034,276 @@ def launch_interest_duplicate_metadata(interest: LaunchInterest) -> dict[str, An
         "duplicate_submission_count": duplicate_count,
         "last_duplicate_submission_at": utc_now().isoformat(),
     }
+
+
+LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION = "founding-access-invite-evidence-snapshot-v1"
+
+
+def canonical_launch_interest_snapshot_json(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def launch_interest_snapshot_hash(value: Any) -> str:
+    return hashlib.sha256(canonical_launch_interest_snapshot_json(value).encode("utf-8")).hexdigest()
+
+
+def launch_interest_snapshot_timestamp(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def launch_interest_evidence_safety_boundaries() -> dict[str, Any]:
+    return {
+        "copy": "Immutable no-send evidence snapshot.",
+        "read_only": True,
+        "immutable": True,
+        "privacy_safe": True,
+        "non_executing": True,
+        "no_email_draft_created": True,
+        "no_invite_sent": True,
+        "no_email_provider_called": True,
+        "no_notification_created": True,
+        "no_queue_execution": True,
+        "no_checkout_started": True,
+        "no_payment_collected": True,
+        "no_subscription_started": True,
+        "no_dealer_outreach_started": True,
+        "no_stripe_runtime_used": True,
+        "raw_email_included": False,
+        "full_zip_included": False,
+        "internal_note_text_included": False,
+        "approval_note_text_included": False,
+    }
+
+
+def build_launch_interest_evidence_snapshot_payload(
+    interest: LaunchInterest,
+    *,
+    created_at: datetime | None = None,
+) -> dict[str, Any]:
+    created_at = created_at or utc_now()
+    readiness = evaluate_launch_interest_readiness(interest)
+    recent = serialize_launch_interest_recent_submission(interest)
+    prep_pack = build_launch_interest_prep_pack(interest, readiness)
+    invite_template = build_launch_interest_invite_template(interest, readiness)
+    approval_status = launch_invite_approval_status(interest.invite_approval_status)
+    source_record = {
+        **recent,
+        "created_at": launch_interest_snapshot_timestamp(interest.created_at),
+        "updated_at": launch_interest_snapshot_timestamp(interest.updated_at),
+        "reviewed_at": launch_interest_snapshot_timestamp(interest.reviewed_at),
+        "internal_note_present": bool(interest.internal_note),
+        "internal_note_length": len(interest.internal_note or ""),
+    }
+    readiness_snapshot = {
+        "launch_ready": bool(readiness["launch_ready"]),
+        "launch_readiness_score": int(readiness["launch_readiness_score"]),
+        "launch_readiness_reasons": list(readiness["launch_readiness_reasons"]),
+        "source_status": launch_interest_status(interest.status),
+        "source_updated_at": launch_interest_snapshot_timestamp(interest.updated_at),
+        "stale_readiness_instruction": (
+            "Snapshot is immutable. Create a new snapshot after status, approval, or readiness changes."
+        ),
+    }
+    approval_snapshot = {
+        "invite_approval_status": approval_status,
+        "approved_for_future_send": approval_status == "approved_for_future_send",
+        "approval_requires_launch_ready_reviewed": True,
+        "future_send_approval_only": True,
+        "approval_note_present": bool(interest.invite_approval_note),
+        "approval_note_length": len(interest.invite_approval_note or ""),
+        "approval_reviewed_at": launch_interest_snapshot_timestamp(interest.invite_approval_reviewed_at),
+        "approval_reviewer": redact_launch_interest_operator_text(
+            interest.invite_approval_reviewed_by,
+            max_length=80,
+        ),
+    }
+    safety_boundaries = launch_interest_evidence_safety_boundaries()
+    snapshot_payload = {
+        "snapshot_version": LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION,
+        "launch_interest_id": interest.id,
+        "snapshot_created_at": launch_interest_snapshot_timestamp(created_at),
+        "source_record": source_record,
+        "readiness_snapshot": readiness_snapshot,
+        "prep_pack_snapshot": prep_pack,
+        "invite_template_snapshot": invite_template,
+        "approval_snapshot": approval_snapshot,
+        "safety_boundaries": safety_boundaries,
+    }
+    fingerprint_basis = {
+        "snapshot_version": LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION,
+        "launch_interest_id": interest.id,
+        "source_record": source_record,
+        "readiness_snapshot": readiness_snapshot,
+        "prep_pack_snapshot": prep_pack,
+        "invite_template_snapshot": invite_template,
+        "approval_snapshot": approval_snapshot,
+        "safety_boundaries": safety_boundaries,
+    }
+    fingerprint = launch_interest_snapshot_hash(fingerprint_basis)
+    snapshot_key = f"launch-interest-evidence-{interest.id}-{fingerprint[:16]}"
+    return {
+        "launch_interest_id": interest.id,
+        "snapshot_key": snapshot_key,
+        "snapshot_version": LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION,
+        "status": launch_interest_status(interest.status),
+        "launch_ready": bool(readiness["launch_ready"]),
+        "launch_readiness_score": int(readiness["launch_readiness_score"]),
+        "invite_approval_status": approval_status,
+        "source_updated_at": interest.updated_at,
+        "snapshot_payload_json": snapshot_payload,
+        "readiness_snapshot_json": readiness_snapshot,
+        "prep_pack_snapshot_json": prep_pack,
+        "invite_template_snapshot_json": invite_template,
+        "approval_snapshot_json": approval_snapshot,
+        "safety_boundaries_json": safety_boundaries,
+        "fingerprint": fingerprint,
+        "read_only": True,
+        "immutable": True,
+        "privacy_safe": True,
+        "no_email_draft_created": True,
+        "no_invite_sent": True,
+        "no_email_provider_called": True,
+        "no_notification_created": True,
+        "no_queue_execution": True,
+        "no_checkout_started": True,
+        "no_payment_collected": True,
+        "no_subscription_started": True,
+        "no_dealer_outreach_started": True,
+        "no_stripe_runtime_used": True,
+        "created_at": created_at,
+    }
+
+
+def serialize_launch_interest_evidence_snapshot(
+    snapshot: LaunchInterestEvidenceSnapshot,
+    *,
+    current_fingerprint: str | None = None,
+) -> dict[str, Any]:
+    state_fingerprint_match = current_fingerprint is None or current_fingerprint == snapshot.fingerprint
+    return {
+        "id": snapshot.id,
+        "launch_interest_id": snapshot.launch_interest_id,
+        "snapshot_key": snapshot.snapshot_key,
+        "snapshot_version": snapshot.snapshot_version or LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION,
+        "status": launch_interest_status(snapshot.status),
+        "launch_ready": bool(snapshot.launch_ready),
+        "launch_readiness_score": int(snapshot.launch_readiness_score or 0),
+        "invite_approval_status": launch_invite_approval_status(snapshot.invite_approval_status),
+        "source_updated_at": snapshot.source_updated_at,
+        "snapshot_payload_json": snapshot.snapshot_payload_json or {},
+        "readiness_snapshot_json": snapshot.readiness_snapshot_json or {},
+        "prep_pack_snapshot_json": snapshot.prep_pack_snapshot_json or {},
+        "invite_template_snapshot_json": snapshot.invite_template_snapshot_json or {},
+        "approval_snapshot_json": snapshot.approval_snapshot_json or {},
+        "safety_boundaries_json": snapshot.safety_boundaries_json or {},
+        "fingerprint": snapshot.fingerprint,
+        "read_only": bool(snapshot.read_only),
+        "immutable": bool(snapshot.immutable),
+        "privacy_safe": bool(snapshot.privacy_safe),
+        "no_email_draft_created": bool(snapshot.no_email_draft_created),
+        "no_invite_sent": bool(snapshot.no_invite_sent),
+        "no_email_provider_called": bool(snapshot.no_email_provider_called),
+        "no_notification_created": bool(snapshot.no_notification_created),
+        "no_queue_execution": bool(snapshot.no_queue_execution),
+        "no_checkout_started": bool(snapshot.no_checkout_started),
+        "no_payment_collected": bool(snapshot.no_payment_collected),
+        "no_subscription_started": bool(snapshot.no_subscription_started),
+        "no_dealer_outreach_started": bool(snapshot.no_dealer_outreach_started),
+        "no_stripe_runtime_used": bool(snapshot.no_stripe_runtime_used),
+        "current_fingerprint": current_fingerprint,
+        "state_fingerprint_match": state_fingerprint_match,
+        "stale_readiness": not state_fingerprint_match,
+        "created_by_operator_id": snapshot.created_by_operator_id,
+        "created_at": snapshot.created_at,
+    }
+
+
+async def serialize_launch_interest_evidence_snapshot_with_current_state(
+    db: AsyncSession,
+    snapshot: LaunchInterestEvidenceSnapshot,
+) -> dict[str, Any]:
+    current_interest = await db.get(LaunchInterest, snapshot.launch_interest_id)
+    current_fingerprint: str | None = None
+    if current_interest is not None:
+        current_fingerprint = str(build_launch_interest_evidence_snapshot_payload(current_interest)["fingerprint"])
+    return serialize_launch_interest_evidence_snapshot(snapshot, current_fingerprint=current_fingerprint)
+
+
+async def create_launch_interest_evidence_snapshot(
+    db: AsyncSession,
+    interest: LaunchInterest,
+    *,
+    operator_user_id: int | None = None,
+) -> tuple[dict[str, Any], bool]:
+    payload = build_launch_interest_evidence_snapshot_payload(interest)
+    existing = (
+        await db.execute(
+            select(LaunchInterestEvidenceSnapshot).where(
+                LaunchInterestEvidenceSnapshot.fingerprint == str(payload["fingerprint"])
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return serialize_launch_interest_evidence_snapshot(
+            existing,
+            current_fingerprint=str(payload["fingerprint"]),
+        ), False
+
+    snapshot = LaunchInterestEvidenceSnapshot(
+        launch_interest_id=int(payload["launch_interest_id"]),
+        snapshot_key=str(payload["snapshot_key"]),
+        snapshot_version=str(payload["snapshot_version"]),
+        status=str(payload["status"]),
+        launch_ready=bool(payload["launch_ready"]),
+        launch_readiness_score=int(payload["launch_readiness_score"]),
+        invite_approval_status=str(payload["invite_approval_status"]),
+        source_updated_at=payload.get("source_updated_at"),
+        snapshot_payload_json=payload["snapshot_payload_json"],
+        readiness_snapshot_json=payload["readiness_snapshot_json"],
+        prep_pack_snapshot_json=payload["prep_pack_snapshot_json"],
+        invite_template_snapshot_json=payload["invite_template_snapshot_json"],
+        approval_snapshot_json=payload["approval_snapshot_json"],
+        safety_boundaries_json=payload["safety_boundaries_json"],
+        fingerprint=str(payload["fingerprint"]),
+        read_only=True,
+        immutable=True,
+        privacy_safe=True,
+        no_email_draft_created=True,
+        no_invite_sent=True,
+        no_email_provider_called=True,
+        no_notification_created=True,
+        no_queue_execution=True,
+        no_checkout_started=True,
+        no_payment_collected=True,
+        no_subscription_started=True,
+        no_dealer_outreach_started=True,
+        no_stripe_runtime_used=True,
+        created_by_operator_id=operator_user_id,
+        created_at=payload["created_at"],
+    )
+    db.add(snapshot)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        reconciled = (
+            await db.execute(
+                select(LaunchInterestEvidenceSnapshot).where(
+                    LaunchInterestEvidenceSnapshot.fingerprint == str(payload["fingerprint"])
+                )
+            )
+        ).scalar_one_or_none()
+        if reconciled is None:
+            logger.exception("Launch interest evidence snapshot unique conflict could not be reconciled")
+            raise HTTPException(status_code=409, detail="Launch interest evidence snapshot could not be reconciled")
+        return serialize_launch_interest_evidence_snapshot(
+            reconciled,
+            current_fingerprint=str(payload["fingerprint"]),
+        ), False
+    return serialize_launch_interest_evidence_snapshot(
+        snapshot,
+        current_fingerprint=str(payload["fingerprint"]),
+    ), True
 
 
 def serialize_launch_interest_recent_submission(interest: LaunchInterest) -> dict[str, Any]:
@@ -12916,6 +13190,107 @@ async def operator_user_id_for_email(db: AsyncSession, email: str) -> int | None
         return None
     result = await db.execute(select(OperatorUser.id).where(OperatorUser.email == normalized, OperatorUser.active.is_(True)).limit(1))
     return result.scalar_one_or_none()
+
+
+@app.get("/api/admin/launch-interest-evidence-snapshots", response_model=LaunchInterestEvidenceSnapshotListOut)
+async def list_admin_launch_interest_evidence_snapshots(
+    request: Request,
+    launch_interest_id: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> LaunchInterestEvidenceSnapshotListOut:
+    require_operator(request)
+    query = select(LaunchInterestEvidenceSnapshot).order_by(
+        LaunchInterestEvidenceSnapshot.created_at.desc(),
+        LaunchInterestEvidenceSnapshot.id.desc(),
+    )
+    if launch_interest_id is not None:
+        query = query.where(LaunchInterestEvidenceSnapshot.launch_interest_id == launch_interest_id)
+    result = await db.execute(query.limit(limit))
+    snapshots = [
+        await serialize_launch_interest_evidence_snapshot_with_current_state(db, snapshot)
+        for snapshot in result.scalars().all()
+    ]
+    return LaunchInterestEvidenceSnapshotListOut.model_validate({"snapshots": snapshots})
+
+
+@app.get(
+    "/api/admin/launch-interest-evidence-snapshots/{snapshot_id}",
+    response_model=LaunchInterestEvidenceSnapshotOut,
+)
+async def get_admin_launch_interest_evidence_snapshot(
+    snapshot_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> LaunchInterestEvidenceSnapshotOut:
+    require_operator(request)
+    snapshot = await db.get(LaunchInterestEvidenceSnapshot, snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Launch interest evidence snapshot not found")
+    return LaunchInterestEvidenceSnapshotOut.model_validate(
+        await serialize_launch_interest_evidence_snapshot_with_current_state(db, snapshot)
+    )
+
+
+@app.post(
+    "/api/admin/launch-interest/{interest_id}/evidence-snapshots",
+    response_model=LaunchInterestEvidenceSnapshotOut,
+)
+async def create_admin_launch_interest_evidence_snapshot(
+    interest_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> LaunchInterestEvidenceSnapshotOut:
+    operator_email, _, _ = require_operator(request)
+    interest = await db.get(LaunchInterest, interest_id)
+    if interest is None:
+        raise HTTPException(status_code=404, detail="Launch interest not found")
+
+    operator_user_id = await operator_user_id_for_email(db, operator_email)
+    snapshot_payload, created = await create_launch_interest_evidence_snapshot(
+        db,
+        interest,
+        operator_user_id=operator_user_id,
+    )
+    if created:
+        await record_audit_event(
+            db,
+            actor_type="operator",
+            actor_id=operator_email,
+            event_type="launch_interest.evidence_snapshot_created",
+            entity_type="launch_interest_evidence_snapshot",
+            entity_id=str(snapshot_payload["id"]),
+            payload={
+                "launch_interest_id": interest.id,
+                "snapshot_key": snapshot_payload["snapshot_key"],
+                "fingerprint": snapshot_payload["fingerprint"],
+                "status": snapshot_payload["status"],
+                "launch_ready": snapshot_payload["launch_ready"],
+                "launch_readiness_score": snapshot_payload["launch_readiness_score"],
+                "invite_approval_status": snapshot_payload["invite_approval_status"],
+                "ui_copy": "Immutable no-send evidence snapshot.",
+                "read_only": True,
+                "immutable": True,
+                "privacy_safe": True,
+                "raw_email_included": False,
+                "full_zip_included": False,
+                "internal_note_text_included": False,
+                "approval_note_text_included": False,
+                "email_draft_created": False,
+                "invite_sent": False,
+                "email_provider_called": False,
+                "notification_created": False,
+                "queue_executed": False,
+                "checkout_started": False,
+                "payment_collected": False,
+                "subscription_started": False,
+                "dealer_outreach_started": False,
+                "stripe_runtime_used": False,
+            },
+        )
+        await db.commit()
+
+    return LaunchInterestEvidenceSnapshotOut.model_validate(snapshot_payload)
 
 
 @app.get("/api/admin/autopilot-activations", response_model=list[AutopilotActivationListItemOut])

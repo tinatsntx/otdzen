@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 import services.api.main as api_main
 from packages.core.time import utc_now
 from packages.db.database import Base, get_db
-from packages.db.models import AuditEvent, LaunchInterest, ProductEvent
+from packages.db.models import AuditEvent, LaunchInterest, LaunchInterestEvidenceSnapshot, ProductEvent
 from services.api.main import app
 
 
@@ -615,6 +615,291 @@ def test_admin_launch_interest_invite_approval_requires_launch_ready(monkeypatch
                 assert persisted["waitlisted-approval@example.com"].invite_approval_status == "not_reviewed"
                 assert persisted["invited-approval@example.com"].invite_approval_status == "not_reviewed"
                 assert persisted["incomplete-approval@example.com"].invite_approval_status == "needs_revision"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_admin_launch_interest_evidence_snapshots_are_operator_only_immutable_and_privacy_safe(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        now = utc_now()
+        internal_note = "Raw internal dispatch note must never leak."
+        approval_note = "Raw approval note must stay out of immutable evidence."
+
+        try:
+            async with session_factory() as session:
+                ready = LaunchInterest(
+                    email="snapshot@example.com",
+                    normalized_email="snapshot@example.com",
+                    package_id="autopilot_buy",
+                    zip_or_state="TX",
+                    vehicle_year_make_model="2026 Toyota Camry",
+                    timing="This month",
+                    source="homepage",
+                    status="reviewed",
+                    internal_note=internal_note,
+                    reviewed_at=now - timedelta(minutes=10),
+                    invite_approval_status="approved_for_future_send",
+                    invite_approval_note=approval_note,
+                    invite_approval_reviewed_at=now - timedelta(minutes=9),
+                    invite_approval_reviewed_by="Operator Reviewer",
+                    metadata_json={"form_version": "founding-access-v1"},
+                    created_at=now - timedelta(minutes=10),
+                    updated_at=now - timedelta(minutes=10),
+                )
+                not_ready = LaunchInterest(
+                    email="not-ready-snapshot@example.com",
+                    normalized_email="not-ready-snapshot@example.com",
+                    package_id="",
+                    zip_or_state="75201",
+                    vehicle_year_make_model=None,
+                    timing=None,
+                    source="homepage",
+                    status="new",
+                    metadata_json={"form_version": "founding-access-v1"},
+                    created_at=now - timedelta(minutes=8),
+                    updated_at=now - timedelta(minutes=8),
+                )
+                archived = LaunchInterest(
+                    email="archived-snapshot@example.com",
+                    normalized_email="archived-snapshot@example.com",
+                    package_id="autopilot_buy",
+                    zip_or_state="TX",
+                    vehicle_year_make_model="2026 Toyota Camry",
+                    timing="This month",
+                    source="homepage",
+                    status="archived",
+                    reviewed_at=now - timedelta(minutes=7),
+                    metadata_json={"form_version": "founding-access-v1"},
+                    created_at=now - timedelta(minutes=7),
+                    updated_at=now - timedelta(minutes=7),
+                )
+                blocked = LaunchInterest(
+                    email="blocked-snapshot@example.com",
+                    normalized_email="blocked-snapshot@example.com",
+                    package_id="autopilot_buy",
+                    zip_or_state="TX",
+                    vehicle_year_make_model="2026 Toyota Camry",
+                    timing="This month",
+                    source="homepage",
+                    status="reviewed",
+                    reviewed_at=now - timedelta(minutes=6),
+                    invite_approval_status="blocked",
+                    invite_approval_note="Blocked note must not leak.",
+                    invite_approval_reviewed_at=now - timedelta(minutes=5),
+                    invite_approval_reviewed_by="Operator Reviewer",
+                    metadata_json={"form_version": "founding-access-v1"},
+                    created_at=now - timedelta(minutes=6),
+                    updated_at=now - timedelta(minutes=6),
+                )
+                session.add_all([ready, not_ready, archived, blocked])
+                await session.commit()
+                ids = {
+                    "ready": ready.id,
+                    "not_ready": not_ready.id,
+                    "archived": archived.id,
+                    "blocked": blocked.id,
+                }
+
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+
+            blocked_without_operator = client.get(
+                "/api/admin/launch-interest-evidence-snapshots",
+                headers={"x-otdzen-internal-key": "topsecret"},
+            )
+            blocked_buyer_list = client.get(
+                "/api/admin/launch-interest-evidence-snapshots",
+                headers=_buyer_headers(),
+            )
+            blocked_buyer_create = client.post(
+                f"/api/admin/launch-interest/{ids['ready']}/evidence-snapshots",
+                headers=_buyer_headers(),
+            )
+            assert blocked_without_operator.status_code == 403
+            assert blocked_buyer_list.status_code == 403
+            assert blocked_buyer_create.status_code == 403
+
+            created_response = client.post(
+                f"/api/admin/launch-interest/{ids['ready']}/evidence-snapshots",
+                headers=_operator_headers(),
+            )
+            assert created_response.status_code == 200
+            created_payload = created_response.json()
+            assert created_payload["snapshot_version"] == "founding-access-invite-evidence-snapshot-v1"
+            assert created_payload["snapshot_key"].startswith(f"launch-interest-evidence-{ids['ready']}-")
+            assert len(created_payload["fingerprint"]) == 64
+            assert created_payload["current_fingerprint"] == created_payload["fingerprint"]
+            assert created_payload["state_fingerprint_match"] is True
+            assert created_payload["stale_readiness"] is False
+            assert created_payload["status"] == "reviewed"
+            assert created_payload["launch_ready"] is True
+            assert created_payload["launch_readiness_score"] == 100
+            assert created_payload["invite_approval_status"] == "approved_for_future_send"
+            assert created_payload["read_only"] is True
+            assert created_payload["immutable"] is True
+            assert created_payload["privacy_safe"] is True
+            assert created_payload["no_email_draft_created"] is True
+            assert created_payload["no_invite_sent"] is True
+            assert created_payload["no_email_provider_called"] is True
+            assert created_payload["no_notification_created"] is True
+            assert created_payload["no_queue_execution"] is True
+            assert created_payload["no_checkout_started"] is True
+            assert created_payload["no_payment_collected"] is True
+            assert created_payload["no_subscription_started"] is True
+            assert created_payload["no_dealer_outreach_started"] is True
+            assert created_payload["no_stripe_runtime_used"] is True
+            assert created_payload["safety_boundaries_json"]["copy"] == "Immutable no-send evidence snapshot."
+            assert created_payload["approval_snapshot_json"]["approval_note_present"] is True
+            assert created_payload["approval_snapshot_json"]["approval_note_length"] == len(approval_note)
+            assert created_payload["snapshot_payload_json"]["prep_pack_snapshot"]["package_interest"] == "Autopilot Buy"
+            assert "invite_template_snapshot" in created_payload["snapshot_payload_json"]
+            created_text = str(created_payload)
+            assert "snapshot@example.com" not in created_text
+            assert "75201" not in created_text
+            assert internal_note not in created_text
+            assert approval_note not in created_text
+
+            duplicate_response = client.post(
+                f"/api/admin/launch-interest/{ids['ready']}/evidence-snapshots",
+                headers=_operator_headers(),
+            )
+            assert duplicate_response.status_code == 200
+            duplicate_payload = duplicate_response.json()
+            assert duplicate_payload["id"] == created_payload["id"]
+            assert duplicate_payload["fingerprint"] == created_payload["fingerprint"]
+
+            list_response = client.get(
+                f"/api/admin/launch-interest-evidence-snapshots?launch_interest_id={ids['ready']}",
+                headers=_operator_headers(),
+            )
+            assert list_response.status_code == 200
+            list_payload = list_response.json()
+            assert list_payload["read_only"] is True
+            assert list_payload["immutable"] is True
+            assert list_payload["privacy_safe"] is True
+            assert list_payload["non_executing"] is True
+            assert list_payload["no_outbound_actions"] is True
+            assert list_payload["no_checkout_started"] is True
+            assert list_payload["no_payment_collected"] is True
+            assert list_payload["no_dealer_outreach_started"] is True
+            assert [snapshot["id"] for snapshot in list_payload["snapshots"]] == [created_payload["id"]]
+
+            detail_response = client.get(
+                f"/api/admin/launch-interest-evidence-snapshots/{created_payload['id']}",
+                headers=_operator_headers(),
+            )
+            assert detail_response.status_code == 200
+            assert detail_response.json()["fingerprint"] == created_payload["fingerprint"]
+
+            async with session_factory() as session:
+                ready_interest = await session.get(LaunchInterest, ids["ready"])
+                assert ready_interest is not None
+                ready_interest.status = "waitlisted"
+                ready_interest.invite_approval_status = "needs_revision"
+                ready_interest.updated_at = now + timedelta(minutes=5)
+                await session.commit()
+
+            stale_detail = client.get(
+                f"/api/admin/launch-interest-evidence-snapshots/{created_payload['id']}",
+                headers=_operator_headers(),
+            )
+            assert stale_detail.status_code == 200
+            stale_payload = stale_detail.json()
+            assert stale_payload["fingerprint"] == created_payload["fingerprint"]
+            assert stale_payload["current_fingerprint"] != created_payload["fingerprint"]
+            assert stale_payload["state_fingerprint_match"] is False
+            assert stale_payload["stale_readiness"] is True
+            assert stale_payload["status"] == "reviewed"
+
+            refreshed_response = client.post(
+                f"/api/admin/launch-interest/{ids['ready']}/evidence-snapshots",
+                headers=_operator_headers(),
+            )
+            assert refreshed_response.status_code == 200
+            refreshed_payload = refreshed_response.json()
+            assert refreshed_payload["id"] != created_payload["id"]
+            assert refreshed_payload["fingerprint"] != created_payload["fingerprint"]
+            assert refreshed_payload["status"] == "waitlisted"
+            assert refreshed_payload["launch_ready"] is False
+            assert refreshed_payload["invite_approval_status"] == "needs_revision"
+            assert refreshed_payload["state_fingerprint_match"] is True
+            assert refreshed_payload["stale_readiness"] is False
+
+            edge_payloads = {}
+            for key in ("not_ready", "archived", "blocked"):
+                response = client.post(
+                    f"/api/admin/launch-interest/{ids[key]}/evidence-snapshots",
+                    headers=_operator_headers(),
+                )
+                assert response.status_code == 200
+                edge_payloads[key] = response.json()
+                assert edge_payloads[key]["immutable"] is True
+                assert edge_payloads[key]["privacy_safe"] is True
+                assert edge_payloads[key]["no_invite_sent"] is True
+                assert edge_payloads[key]["no_email_provider_called"] is True
+                assert edge_payloads[key]["no_checkout_started"] is True
+                assert edge_payloads[key]["no_payment_collected"] is True
+                assert edge_payloads[key]["no_dealer_outreach_started"] is True
+
+            assert edge_payloads["not_ready"]["launch_ready"] is False
+            assert edge_payloads["not_ready"]["status"] == "new"
+            assert edge_payloads["archived"]["launch_ready"] is False
+            assert edge_payloads["archived"]["status"] == "archived"
+            assert edge_payloads["blocked"]["invite_approval_status"] == "blocked"
+            assert "Blocked note must not leak." not in str(edge_payloads["blocked"])
+
+            async with session_factory() as session:
+                snapshots = (
+                    await session.execute(select(LaunchInterestEvidenceSnapshot).order_by(LaunchInterestEvidenceSnapshot.id))
+                ).scalars().all()
+                assert len(snapshots) == 5
+                assert snapshots[0].fingerprint == created_payload["fingerprint"]
+                assert snapshots[0].status == "reviewed"
+                assert snapshots[1].status == "waitlisted"
+
+                audits = (await session.execute(select(AuditEvent).order_by(AuditEvent.id))).scalars().all()
+                assert [audit.event_type for audit in audits] == [
+                    "launch_interest.evidence_snapshot_created",
+                    "launch_interest.evidence_snapshot_created",
+                    "launch_interest.evidence_snapshot_created",
+                    "launch_interest.evidence_snapshot_created",
+                    "launch_interest.evidence_snapshot_created",
+                ]
+                audit_payload_text = str([audit.payload_json for audit in audits])
+                assert "snapshot@example.com" not in audit_payload_text
+                assert "75201" not in audit_payload_text
+                assert internal_note not in audit_payload_text
+                assert approval_note not in audit_payload_text
+                assert "Blocked note must not leak." not in audit_payload_text
+                first_audit = audits[0].payload_json
+                assert first_audit["ui_copy"] == "Immutable no-send evidence snapshot."
+                assert first_audit["read_only"] is True
+                assert first_audit["immutable"] is True
+                assert first_audit["privacy_safe"] is True
+                assert first_audit["raw_email_included"] is False
+                assert first_audit["full_zip_included"] is False
+                assert first_audit["internal_note_text_included"] is False
+                assert first_audit["approval_note_text_included"] is False
+                assert first_audit["email_draft_created"] is False
+                assert first_audit["invite_sent"] is False
+                assert first_audit["email_provider_called"] is False
+                assert first_audit["notification_created"] is False
+                assert first_audit["queue_executed"] is False
+                assert first_audit["checkout_started"] is False
+                assert first_audit["payment_collected"] is False
+                assert first_audit["subscription_started"] is False
+                assert first_audit["dealer_outreach_started"] is False
+                assert first_audit["stripe_runtime_used"] is False
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

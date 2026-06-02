@@ -1354,6 +1354,55 @@ export interface LaunchInterestQueueItemRecord extends LaunchInterestRecentSubmi
   invite_approval_no_notification_created: boolean;
 }
 
+export interface LaunchInterestEvidenceSnapshotRecord {
+  id: number;
+  launch_interest_id: number;
+  snapshot_key: string;
+  snapshot_version: string;
+  status: LaunchInterestStatus;
+  launch_ready: boolean;
+  launch_readiness_score: number;
+  invite_approval_status: LaunchInviteApprovalStatus;
+  source_updated_at: string | null;
+  snapshot_payload_json: Record<string, unknown>;
+  readiness_snapshot_json: Record<string, unknown>;
+  prep_pack_snapshot_json: Record<string, unknown>;
+  invite_template_snapshot_json: Record<string, unknown>;
+  approval_snapshot_json: Record<string, unknown>;
+  safety_boundaries_json: Record<string, unknown>;
+  fingerprint: string;
+  read_only: boolean;
+  immutable: boolean;
+  privacy_safe: boolean;
+  no_email_draft_created: boolean;
+  no_invite_sent: boolean;
+  no_email_provider_called: boolean;
+  no_notification_created: boolean;
+  no_queue_execution: boolean;
+  no_checkout_started: boolean;
+  no_payment_collected: boolean;
+  no_subscription_started: boolean;
+  no_dealer_outreach_started: boolean;
+  no_stripe_runtime_used: boolean;
+  current_fingerprint: string | null;
+  state_fingerprint_match: boolean;
+  stale_readiness: boolean;
+  created_by_operator_id: number | null;
+  created_at: string;
+}
+
+export interface LaunchInterestEvidenceSnapshotListRecord {
+  snapshots: LaunchInterestEvidenceSnapshotRecord[];
+  read_only: boolean;
+  immutable: boolean;
+  privacy_safe: boolean;
+  non_executing: boolean;
+  no_outbound_actions: boolean;
+  no_payment_collected: boolean;
+  no_checkout_started: boolean;
+  no_dealer_outreach_started: boolean;
+}
+
 export interface LaunchInterestListRecord {
   generated_at: string;
   total_count: number;

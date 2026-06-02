@@ -262,6 +262,24 @@ checkout, collect payment, start subscriptions, enable Stripe runtime, change
 entitlements, run automation, or contact dealers. Stripe remains
 future/design-gated billing only, not runtime checkout or payment collection.
 
+Founding Access Invite Evidence Snapshot v1 is the immutable evidence layer for
+the same protected queue rows. Operators create snapshots with
+`POST /api/admin/launch-interest/{id}/evidence-snapshots` and read them through
+`GET /api/admin/launch-interest-evidence-snapshots` or
+`GET /api/admin/launch-interest-evidence-snapshots/{snapshot_id}`. Each snapshot
+stores privacy-safe prep-pack, invite-template, approval, readiness, and
+safety-boundary JSON plus `snapshot_key`, timestamp, and SHA-256 `fingerprint`.
+Duplicate creation returns the existing fingerprinted row. Detail/list responses
+compare the saved fingerprint to the current privacy-safe source fingerprint and
+return `current_fingerprint`, `state_fingerprint_match`, and `stale_readiness`
+without mutating prior records. The snapshot copy is `Immutable no-send evidence
+snapshot.` and the audit event is `launch_interest.evidence_snapshot_created`.
+Snapshots do not store raw email, full ZIP, internal note text, or approval note
+text; they only store note presence and length. They do not create drafts, send
+invites, call providers, create notifications, execute queues, start checkout,
+collect payment, start subscriptions, run Stripe runtime, change entitlements,
+run automation, or contact dealers.
+
 Existing `subscription_tier` values remain compatibility fields for buyer records
 and operational entitlement limits. They are not OIDC claims and they do not move
 approval, consent, policy, quote, request, conversation, closing, or audit state

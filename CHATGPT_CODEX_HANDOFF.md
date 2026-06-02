@@ -4769,6 +4769,41 @@ Safety confirmations:
   path only; no runtime checkout, payment collection, webhook, payment intent,
   card collection, or entitlement enforcement was added.
 
+## Codex continuation notes 71
+
+Scope: Founding Access Invite Evidence Snapshot v1.
+
+Changes implemented in the current working pass:
+
+- Added durable `LaunchInterestEvidenceSnapshot` rows and an Alembic migration
+  for immutable, fingerprinted founding-access invite evidence.
+- Added operator-only create/list/detail API surfaces:
+  `POST /api/admin/launch-interest/{id}/evidence-snapshots`,
+  `GET /api/admin/launch-interest-evidence-snapshots`, and
+  `GET /api/admin/launch-interest-evidence-snapshots/{snapshot_id}`.
+- Snapshot payloads store prep-pack, invite-template, approval, readiness, and
+  safety-boundary evidence with SHA-256 fingerprints and stale-state fields:
+  `current_fingerprint`, `state_fingerprint_match`, and `stale_readiness`.
+- Snapshot payloads and audit events exclude raw email, full ZIP, internal note
+  text, and approval note text; they store only note presence/length.
+- Added operator UI controls for `Immutable no-send evidence snapshot.`, create,
+  view, fingerprint, current/stale state, and no-send/no-checkout/no-payment/
+  no-dealer-outreach safety pills.
+- Extended `test_launch_interest.py` and
+  `services.evaluation.public_launch_conversion` to cover operator-only access,
+  duplicate creation, immutable stale-state evidence, edge statuses, privacy,
+  audit payloads, and no-send/no-billing/no-outreach guarantees.
+
+Safety confirmations:
+
+- The snapshot flow does not create email drafts, send invites, call email
+  providers, create notifications, execute queues, start checkout, collect
+  payment, start subscriptions, run Stripe runtime, change entitlements, or
+  contact dealers.
+- Stripe remains the planned billing provider only and future/design-gated;
+  this pass does not add runtime checkout, payment collection, webhook,
+  payment intent, card collection, or entitlement enforcement.
+
 ## Codex continuation notes 70
 
 Scope: documentation/readiness artifacts and the public launch conversion

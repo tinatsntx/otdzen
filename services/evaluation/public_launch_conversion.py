@@ -54,6 +54,7 @@ def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLa
         _run_check("founding_interest_capture", _check_founding_interest_capture, root),
         _run_check("founding_interest_operator_visibility", _check_founding_interest_operator_visibility, root),
         _run_check("founding_interest_invite_approval_gate", _check_founding_interest_invite_approval_gate, root),
+        _run_check("founding_interest_evidence_snapshot", _check_founding_interest_evidence_snapshot, root),
         _run_check("conversion_documentation", _check_conversion_documentation, root),
     ]
     return PublicLaunchConversionReport(
@@ -718,6 +719,151 @@ def _check_founding_interest_invite_approval_gate(repo_root: Path) -> PublicLaun
     )
 
 
+def _check_founding_interest_evidence_snapshot(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    api = _read_text(repo_root / "services" / "api" / "main.py", failures)
+    models = _read_text(repo_root / "packages" / "db" / "models.py", failures)
+    migration = _read_text(
+        repo_root / "packages" / "db" / "alembic" / "versions" / "c3f4a5b6d7e8_add_launch_interest_evidence_snapshots.py",
+        failures,
+    )
+    schemas = _read_text(repo_root / "packages" / "schemas" / "core.py", failures)
+    types = _read_text(repo_root / "apps" / "web" / "src" / "lib" / "types.ts", failures)
+    queue_component = _read_text(repo_root / "apps" / "web" / "src" / "components" / "OperatorLaunchInterestQueue.tsx", failures)
+    tests = _read_text(repo_root / "test_launch_interest.py", failures)
+
+    for required in (
+        "class LaunchInterestEvidenceSnapshot",
+        "__tablename__ = \"launch_interest_evidence_snapshots\"",
+        "snapshot_key",
+        "snapshot_payload_json",
+        "readiness_snapshot_json",
+        "prep_pack_snapshot_json",
+        "invite_template_snapshot_json",
+        "approval_snapshot_json",
+        "safety_boundaries_json",
+        "fingerprint",
+        "read_only",
+        "immutable",
+        "privacy_safe",
+        "no_email_draft_created",
+        "no_invite_sent",
+        "no_email_provider_called",
+        "no_notification_created",
+        "no_queue_execution",
+        "no_checkout_started",
+        "no_payment_collected",
+        "no_subscription_started",
+        "no_dealer_outreach_started",
+        "no_stripe_runtime_used",
+    ):
+        _expect(required in models, failures, f"launch interest evidence snapshot model missing marker: {required}")
+
+    for required in (
+        "launch_interest_evidence_snapshots",
+        "uq_launch_interest_evidence_snap_fingerprint",
+        "snapshot_key",
+        "fingerprint",
+        "created_by_operator_id",
+    ):
+        _expect(required in migration, failures, f"launch interest evidence snapshot migration missing marker: {required}")
+
+    for required in (
+        "LaunchInterestEvidenceSnapshotOut",
+        "LaunchInterestEvidenceSnapshotListOut",
+        "snapshot_payload_json: Dict[str, Any]",
+        "current_fingerprint: str | None = None",
+        "state_fingerprint_match: bool = True",
+        "stale_readiness: bool = False",
+        "no_outbound_actions: bool = True",
+    ):
+        _expect(required in schemas, failures, f"launch interest evidence snapshot schema missing marker: {required}")
+
+    for required in (
+        "LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION",
+        "Immutable no-send evidence snapshot.",
+        "canonical_launch_interest_snapshot_json",
+        "launch_interest_snapshot_hash",
+        "build_launch_interest_evidence_snapshot_payload",
+        "serialize_launch_interest_evidence_snapshot_with_current_state",
+        "create_launch_interest_evidence_snapshot",
+        "/api/admin/launch-interest-evidence-snapshots",
+        "/api/admin/launch-interest-evidence-snapshots/{snapshot_id}",
+        "/api/admin/launch-interest/{interest_id}/evidence-snapshots",
+        "event_type=\"launch_interest.evidence_snapshot_created\"",
+        "\"raw_email_included\": False",
+        "\"full_zip_included\": False",
+        "\"internal_note_text_included\": False",
+        "\"approval_note_text_included\": False",
+        "\"email_draft_created\": False",
+        "\"invite_sent\": False",
+        "\"email_provider_called\": False",
+        "\"notification_created\": False",
+        "\"queue_executed\": False",
+        "\"checkout_started\": False",
+        "\"payment_collected\": False",
+        "\"dealer_outreach_started\": False",
+        "\"stripe_runtime_used\": False",
+    ):
+        _expect(required in api, failures, f"launch interest evidence snapshot API missing marker: {required}")
+
+    for required in (
+        "LaunchInterestEvidenceSnapshotRecord",
+        "LaunchInterestEvidenceSnapshotListRecord",
+        "current_fingerprint: string | null",
+        "state_fingerprint_match: boolean",
+        "stale_readiness: boolean",
+        "no_stripe_runtime_used: boolean",
+    ):
+        _expect(required in types, failures, f"launch interest evidence snapshot web types missing marker: {required}")
+
+    for required in (
+        "Founding Access Invite Evidence Snapshot",
+        "Immutable no-send evidence snapshot.",
+        "Create snapshot",
+        "View snapshots",
+        "/api/admin/launch-interest-evidence-snapshots",
+        "/api/admin/launch-interest/${item.id}/evidence-snapshots",
+        "Stale state",
+        "Current state",
+        "No outbound actions",
+        "No checkout/payment",
+        "No dealer outreach",
+        "No Stripe runtime",
+    ):
+        _expect(required in queue_component, failures, f"launch interest evidence snapshot UI missing marker: {required}")
+
+    for required in (
+        "test_admin_launch_interest_evidence_snapshots_are_operator_only_immutable_and_privacy_safe",
+        "blocked_buyer_create.status_code == 403",
+        "duplicate_payload[\"id\"] == created_payload[\"id\"]",
+        "stale_payload[\"state_fingerprint_match\"] is False",
+        "refreshed_payload[\"id\"] != created_payload[\"id\"]",
+        "\"snapshot@example.com\" not in created_text",
+        "\"75201\" not in created_text",
+        "internal_note not in created_text",
+        "approval_note not in created_text",
+        "LaunchInterestEvidenceSnapshot",
+        "launch_interest.evidence_snapshot_created",
+        "first_audit[\"email_draft_created\"] is False",
+        "first_audit[\"invite_sent\"] is False",
+        "first_audit[\"payment_collected\"] is False",
+        "first_audit[\"stripe_runtime_used\"] is False",
+    ):
+        _expect(required in tests, failures, f"launch interest evidence snapshot tests missing marker: {required}")
+
+    return PublicLaunchConversionCheck(
+        name="founding_interest_evidence_snapshot",
+        passed=not failures,
+        summary="Founding access invite evidence snapshots are durable, immutable, privacy-safe, stale-aware, audited, and no-send/no-billing/no-outreach.",
+        failures=failures,
+        details={
+            "audit_event": "launch_interest.evidence_snapshot_created",
+            "copy": "Immutable no-send evidence snapshot.",
+        },
+    )
+
+
 def _check_conversion_documentation(repo_root: Path) -> PublicLaunchConversionCheck:
     failures: list[str] = []
     demo = _read_text(repo_root / "docs" / "demo-readiness.md", failures)
@@ -728,6 +874,7 @@ def _check_conversion_documentation(repo_root: Path) -> PublicLaunchConversionCh
         "Show how the audit imports into a buyer workspace request without contacting",
         "Phase 2: public launch UX and conversion polish.",
         "Founding Access Invite Approval Gate v1",
+        "Founding Access Invite Evidence Snapshot v1",
     ):
         _expect(required in demo, failures, f"demo readiness missing public conversion marker: {required}")
 
@@ -736,12 +883,15 @@ def _check_conversion_documentation(repo_root: Path) -> PublicLaunchConversionCh
         "public_quote_audit_converted_to_request",
         "public_quote_audit_conversion_failed",
         "Founding Access Invite Approval Gate v1",
+        "Founding Access Invite Evidence Snapshot v1",
         "launch_interest.invite_approval_changed",
+        "launch_interest.evidence_snapshot_created",
     ):
         _expect(required in vertical_notes, failures, f"vertical notes missing conversion event marker: {required}")
 
     _expect("Codex continuation notes" in handoff, failures, "handoff ledger must exist for autonomous loop reporting")
     _expect("Founding Access Invite Approval Gate v1" in handoff, failures, "handoff ledger missing invite approval gate marker")
+    _expect("Founding Access Invite Evidence Snapshot v1" in handoff, failures, "handoff ledger missing invite evidence snapshot marker")
 
     return PublicLaunchConversionCheck(
         name="conversion_documentation",

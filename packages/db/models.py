@@ -1070,6 +1070,46 @@ class LaunchInterest(Base):
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
+class LaunchInterestEvidenceSnapshot(Base):
+    __tablename__ = "launch_interest_evidence_snapshots"
+    __table_args__ = (
+        UniqueConstraint("fingerprint", name="uq_launch_interest_evidence_snap_fingerprint"),
+        Index("ix_launch_interest_evidence_snapshots_operator", "created_by_operator_id"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    launch_interest_id = Column(Integer, ForeignKey("launch_interests.id"), nullable=False, index=True)
+    snapshot_key = Column(String, nullable=False, unique=True, index=True)
+    snapshot_version = Column(String, nullable=False, default="founding-access-invite-evidence-snapshot-v1", server_default="founding-access-invite-evidence-snapshot-v1")
+    status = Column(String, nullable=False, index=True)
+    launch_ready = Column(Boolean, default=False, index=True)
+    launch_readiness_score = Column(Integer, default=0)
+    invite_approval_status = Column(String, nullable=False, default="not_reviewed", server_default="not_reviewed", index=True)
+    source_updated_at = Column(DateTime, nullable=True, index=True)
+    snapshot_payload_json = Column(JSON, default=dict)
+    readiness_snapshot_json = Column(JSON, default=dict)
+    prep_pack_snapshot_json = Column(JSON, default=dict)
+    invite_template_snapshot_json = Column(JSON, default=dict)
+    approval_snapshot_json = Column(JSON, default=dict)
+    safety_boundaries_json = Column(JSON, default=dict)
+    fingerprint = Column(String, nullable=False)
+    read_only = Column(Boolean, default=True)
+    immutable = Column(Boolean, default=True)
+    privacy_safe = Column(Boolean, default=True)
+    no_email_draft_created = Column(Boolean, default=True)
+    no_invite_sent = Column(Boolean, default=True)
+    no_email_provider_called = Column(Boolean, default=True)
+    no_notification_created = Column(Boolean, default=True)
+    no_queue_execution = Column(Boolean, default=True)
+    no_checkout_started = Column(Boolean, default=True)
+    no_payment_collected = Column(Boolean, default=True)
+    no_subscription_started = Column(Boolean, default=True)
+    no_dealer_outreach_started = Column(Boolean, default=True)
+    no_stripe_runtime_used = Column(Boolean, default=True)
+    created_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
+
+
 class BenchmarkSnapshot(Base):
     __tablename__ = "benchmark_snapshots"
     id = Column(Integer, primary_key=True, index=True)

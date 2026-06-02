@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { FileText, Filter, Gauge, ListChecks, RefreshCw, Save, ShieldCheck } from "lucide-react";
+import { Archive, FileText, Filter, Gauge, ListChecks, RefreshCw, Save, ShieldCheck } from "lucide-react";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import { getApiUrl } from "@/lib/api";
 import type {
   LaunchInterestListRecord,
+  LaunchInterestEvidenceSnapshotListRecord,
+  LaunchInterestEvidenceSnapshotRecord,
   LaunchInterestQueueItemRecord,
   LaunchInviteApprovalStatus,
   LaunchInterestStatus,
@@ -60,6 +62,11 @@ export default function OperatorLaunchInterestQueue({
     timing: "",
   });
   const [drafts, setDrafts] = useState<Record<number, DraftState>>({});
+  const [snapshotsByInterest, setSnapshotsByInterest] = useState<
+    Record<number, LaunchInterestEvidenceSnapshotRecord[]>
+  >({});
+  const [snapshotLoadedByInterest, setSnapshotLoadedByInterest] = useState<Record<number, boolean>>({});
+  const [snapshotBusyByInterest, setSnapshotBusyByInterest] = useState<Record<number, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(
@@ -105,6 +112,9 @@ export default function OperatorLaunchInterestQueue({
       const nextQueue = (await response.json()) as LaunchInterestListRecord;
       setQueue(nextQueue);
       setDrafts((current) => pruneDrafts(current, nextQueue.submissions));
+      setSnapshotsByInterest((current) => pruneSnapshotLists(current, nextQueue.submissions));
+      setSnapshotLoadedByInterest((current) => pruneBooleanState(current, nextQueue.submissions));
+      setSnapshotBusyByInterest((current) => pruneBooleanState(current, nextQueue.submissions));
     } catch {
       setNotice("Launch interest queue could not be refreshed.");
     } finally {
@@ -183,6 +193,65 @@ export default function OperatorLaunchInterestQueue({
     } finally {
       setSavingId(null);
     }
+  }
+
+  async function loadEvidenceSnapshots(item: LaunchInterestQueueItemRecord) {
+    setSnapshotBusy(item.id, true);
+    setNotice(null);
+
+    try {
+      const response = await fetch(
+        getApiUrl(`/api/admin/launch-interest-evidence-snapshots?launch_interest_id=${item.id}`),
+        {
+          cache: "no-store",
+          credentials: "same-origin",
+        },
+      );
+
+      if (!response.ok) {
+        throw new Error(`Launch interest evidence snapshots returned ${response.status}`);
+      }
+
+      const payload = (await response.json()) as LaunchInterestEvidenceSnapshotListRecord;
+      setSnapshotsByInterest((current) => ({ ...current, [item.id]: payload.snapshots }));
+      setSnapshotLoadedByInterest((current) => ({ ...current, [item.id]: true }));
+    } catch {
+      setNotice("Evidence snapshots could not be loaded.");
+    } finally {
+      setSnapshotBusy(item.id, false);
+    }
+  }
+
+  async function createEvidenceSnapshot(item: LaunchInterestQueueItemRecord) {
+    setSnapshotBusy(item.id, true);
+    setNotice(null);
+
+    try {
+      const response = await fetch(getApiUrl(`/api/admin/launch-interest/${item.id}/evidence-snapshots`), {
+        method: "POST",
+        credentials: "same-origin",
+      });
+
+      if (!response.ok) {
+        throw new Error(`Launch interest evidence snapshot returned ${response.status}`);
+      }
+
+      const snapshot = (await response.json()) as LaunchInterestEvidenceSnapshotRecord;
+      setSnapshotsByInterest((current) => ({
+        ...current,
+        [item.id]: upsertSnapshot(current[item.id] ?? [], snapshot),
+      }));
+      setSnapshotLoadedByInterest((current) => ({ ...current, [item.id]: true }));
+      setNotice("Immutable no-send evidence snapshot saved.");
+    } catch {
+      setNotice("Evidence snapshot could not be saved.");
+    } finally {
+      setSnapshotBusy(item.id, false);
+    }
+  }
+
+  function setSnapshotBusy(interestId: number, isBusy: boolean) {
+    setSnapshotBusyByInterest((current) => ({ ...current, [interestId]: isBusy }));
   }
 
   return (
@@ -303,8 +372,13 @@ export default function OperatorLaunchInterestQueue({
               item={submission}
               draft={getDraft(submission)}
               saving={savingId === submission.id}
+              snapshots={snapshotsByInterest[submission.id] ?? []}
+              snapshotsLoaded={snapshotLoadedByInterest[submission.id] ?? false}
+              snapshotsBusy={snapshotBusyByInterest[submission.id] ?? false}
               onDraftChange={(patch) => updateDraft(submission, patch)}
               onSave={() => saveItem(submission)}
+              onLoadSnapshots={() => loadEvidenceSnapshots(submission)}
+              onCreateSnapshot={() => createEvidenceSnapshot(submission)}
             />
           ))}
         </div>
@@ -317,14 +391,24 @@ function QueueItem({
   item,
   draft,
   saving,
+  snapshots,
+  snapshotsLoaded,
+  snapshotsBusy,
   onDraftChange,
   onSave,
+  onLoadSnapshots,
+  onCreateSnapshot,
 }: {
   item: LaunchInterestQueueItemRecord;
   draft: DraftState;
   saving: boolean;
+  snapshots: LaunchInterestEvidenceSnapshotRecord[];
+  snapshotsLoaded: boolean;
+  snapshotsBusy: boolean;
   onDraftChange: (patch: Partial<DraftState>) => void;
   onSave: () => void;
+  onLoadSnapshots: () => void;
+  onCreateSnapshot: () => void;
 }) {
   return (
     <article className="rounded-xl border border-[var(--border-soft)] bg-white p-5">
@@ -439,9 +523,128 @@ function QueueItem({
         </div>
       </div>
       <InviteApprovalGatePanel item={item} />
+      <EvidenceSnapshotPanel
+        snapshots={snapshots}
+        loaded={snapshotsLoaded}
+        busy={snapshotsBusy}
+        onLoad={onLoadSnapshots}
+        onCreate={onCreateSnapshot}
+      />
       <PrepPackPanel item={item} />
       <InviteTemplatePanel item={item} />
     </article>
+  );
+}
+
+function EvidenceSnapshotPanel({
+  snapshots,
+  loaded,
+  busy,
+  onLoad,
+  onCreate,
+}: {
+  snapshots: LaunchInterestEvidenceSnapshotRecord[];
+  loaded: boolean;
+  busy: boolean;
+  onLoad: () => void;
+  onCreate: () => void;
+}) {
+  return (
+    <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-white p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            <Archive className="h-3.5 w-3.5 text-[var(--brand-teal)]" />
+            Founding Access Invite Evidence Snapshot
+          </div>
+          <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--brand-slate)]">
+            Immutable no-send evidence snapshot.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onLoad}
+            disabled={busy}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm font-semibold text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+          >
+            <RefreshCw className="h-4 w-4" />
+            View snapshots
+          </button>
+          <button
+            type="button"
+            onClick={onCreate}
+            disabled={busy}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+          >
+            <Archive className="h-4 w-4" />
+            Create snapshot
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        <SafetyStatusPill label="Read only" enabled />
+        <SafetyStatusPill label="Immutable" enabled />
+        <SafetyStatusPill label="Privacy safe" enabled />
+        <SafetyStatusPill label="No outbound actions" enabled />
+        <SafetyStatusPill label="No checkout/payment" enabled />
+        <SafetyStatusPill label="No dealer outreach" enabled />
+      </div>
+
+      {loaded && snapshots.length === 0 ? (
+        <p className="mt-4 rounded-lg border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2 text-sm leading-6 text-[var(--brand-slate)]">
+          No evidence snapshots saved for this submission.
+        </p>
+      ) : null}
+
+      {snapshots.length > 0 ? (
+        <div className="mt-4 space-y-3">
+          {snapshots.map((snapshot) => (
+            <div
+              key={snapshot.id}
+              className="rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-[var(--brand-navy)]">
+                    Snapshot {formatNumber(snapshot.id)}
+                  </p>
+                  <p className="mt-1 break-all text-xs leading-5 text-[var(--brand-slate)]">
+                    {snapshot.snapshot_key}
+                  </p>
+                </div>
+                <span className={readinessBadgeClassName(!snapshot.stale_readiness)}>
+                  {snapshot.stale_readiness ? "Stale state" : "Current state"}
+                </span>
+              </div>
+              <div className="mt-3 grid gap-3 lg:grid-cols-4">
+                <PrepMetric label="Created" value={formatTimestampText(snapshot.created_at)} />
+                <PrepMetric label="Status" value={formatStatus(snapshot.status)} />
+                <PrepMetric
+                  label="Approval"
+                  value={formatInviteApprovalStatus(snapshot.invite_approval_status)}
+                />
+                <PrepMetric label="Fingerprint" value={formatFingerprint(snapshot.fingerprint)} />
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <SafetyStatusPill label={`Readiness ${formatNumber(snapshot.launch_readiness_score)}/100`} enabled={snapshot.launch_ready} />
+                <SafetyStatusPill label="Immutable" enabled={snapshot.immutable} />
+                <SafetyStatusPill label="Privacy safe" enabled={snapshot.privacy_safe} />
+                <SafetyStatusPill label="No invite sent" enabled={snapshot.no_invite_sent} />
+                <SafetyStatusPill label="No email draft" enabled={snapshot.no_email_draft_created} />
+                <SafetyStatusPill label="No provider call" enabled={snapshot.no_email_provider_called} />
+                <SafetyStatusPill label="No notification" enabled={snapshot.no_notification_created} />
+                <SafetyStatusPill label="No queue execution" enabled={snapshot.no_queue_execution} />
+                <SafetyStatusPill label="No checkout/payment" enabled={snapshot.no_checkout_started && snapshot.no_payment_collected} />
+                <SafetyStatusPill label="No dealer outreach" enabled={snapshot.no_dealer_outreach_started} />
+                <SafetyStatusPill label="No Stripe runtime" enabled={snapshot.no_stripe_runtime_used} />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -737,6 +940,30 @@ function pruneDrafts(
   return Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(Number(id))));
 }
 
+function pruneSnapshotLists(
+  current: Record<number, LaunchInterestEvidenceSnapshotRecord[]>,
+  submissions: LaunchInterestQueueItemRecord[],
+): Record<number, LaunchInterestEvidenceSnapshotRecord[]> {
+  const ids = new Set(submissions.map((submission) => submission.id));
+  return Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(Number(id))));
+}
+
+function pruneBooleanState(
+  current: Record<number, boolean>,
+  submissions: LaunchInterestQueueItemRecord[],
+): Record<number, boolean> {
+  const ids = new Set(submissions.map((submission) => submission.id));
+  return Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(Number(id))));
+}
+
+function upsertSnapshot(
+  snapshots: LaunchInterestEvidenceSnapshotRecord[],
+  snapshot: LaunchInterestEvidenceSnapshotRecord,
+): LaunchInterestEvidenceSnapshotRecord[] {
+  const withoutExisting = snapshots.filter((item) => item.id !== snapshot.id);
+  return [snapshot, ...withoutExisting].sort((left, right) => right.id - left.id);
+}
+
 function formatPackage(value: string) {
   return value
     .split("_")
@@ -781,6 +1008,10 @@ function formatTimestampText(value: string) {
     return "Recorded";
   }
   return parsed.toLocaleString();
+}
+
+function formatFingerprint(value: string) {
+  return value.length > 16 ? `${value.slice(0, 16)}...` : value;
 }
 
 function statusBadgeClassName(value: LaunchInterestStatus) {

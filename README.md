@@ -25,6 +25,7 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 - operator launch outreach prep packs derived from launch-interest rows for manual review only, without invite sending, email drafts, checkout, payment, or dealer outreach
 - founding access invite templates rendered as design-gated previews only, without editing, sending, notification records, provider integration, Stripe runtime, checkout, payment, subscription, or dealer outreach
 - founding access invite approval gate state for future-send review only, without sending invites, creating notifications, starting checkout, collecting payment, or contacting dealers
+- founding access invite evidence snapshots as immutable, privacy-safe, no-send records with fingerprints and stale-state indicators, without raw emails, raw ZIPs, note text, Stripe runtime, checkout, payment, or dealer outreach
 
 The current preservation boundary for those live/proven channel surfaces is in
 [`docs/channel-runtime-preservation-map.md`](docs/channel-runtime-preservation-map.md).
@@ -696,6 +697,25 @@ Changes write the `launch_interest.invite_approval_changed` audit event with
 no-send evidence. Approval state does not send invites, create notifications,
 start checkout, collect payment, start subscriptions, enable Stripe runtime, or
 contact dealers; Stripe remains future/design-gated billing only.
+
+Founding Access Invite Evidence Snapshot v1 lets operators create immutable
+evidence records through `POST /api/admin/launch-interest/{id}/evidence-snapshots`
+and review them through `GET /api/admin/launch-interest-evidence-snapshots` or
+`GET /api/admin/launch-interest-evidence-snapshots/{snapshot_id}`. Each snapshot
+stores a prep-pack snapshot, invite-template snapshot, approval snapshot,
+readiness snapshot, safety boundaries, timestamp, and SHA-256 fingerprint. It
+uses the operator copy `Immutable no-send evidence snapshot.` and is deliberately
+privacy-safe: it stores masked contact/location evidence plus note
+presence/length, but not raw email, full ZIP, internal note text, or approval
+note text. Duplicate creation returns the existing fingerprinted snapshot; if
+the source row later changes, detail/list responses expose
+`current_fingerprint`, `state_fingerprint_match`, and `stale_readiness` without
+mutating the old record. New snapshots write
+`launch_interest.evidence_snapshot_created` audit events with no-send/no-checkout/
+no-payment/no-dealer-outreach evidence only. The snapshot flow does not create
+email drafts, send invites, call email providers, create notifications, execute
+queues, start checkout, collect payment, start subscriptions, run Stripe
+runtime, change entitlements, or contact dealers.
 
 The billing/checkout boundary gate is read-only and can be run locally with:
 

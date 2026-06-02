@@ -79,6 +79,18 @@ from moving without explicit buyer approval.
   `launch_interest.invite_approval_changed` audit evidence without sending
   invites, creating notifications, starting checkout, collecting payment,
   enabling runtime Stripe billing, or contacting dealers.
+- Founding Access Invite Evidence Snapshot v1 on founding access queue rows,
+  creating immutable operator-only records with prep-pack, invite-template,
+  approval, readiness, safety-boundary, timestamp, and SHA-256 fingerprint
+  evidence. The UI copy is `Immutable no-send evidence snapshot.` Detail/list
+  responses report stale-state drift with `current_fingerprint`,
+  `state_fingerprint_match`, and `stale_readiness`. Snapshots store note
+  presence/length instead of internal or approval note text and do not include
+  raw email or full ZIP. Creation writes
+  `launch_interest.evidence_snapshot_created` audit evidence without email
+  drafts, invite sends, provider calls, notification records, queue execution,
+  checkout, payment collection, runtime Stripe billing, subscriptions, or
+  dealer outreach.
 
 This package documents the current runtime boundaries and the latest verified
 launch-readiness surfaces.
@@ -227,6 +239,11 @@ is committed, pushed, deployed, and smoked.
   only and only applies to launch-ready reviewed rows; it does not notify
   buyers, send email, start checkout, collect payment, enable Stripe runtime, or
   contact dealers.
+- Founding Access Invite Evidence Snapshot v1 is immutable no-send evidence,
+  not an export, send command, billing step, or outreach step. Snapshots preserve
+  prep-pack, invite-template, approval, readiness, and safety-boundary evidence
+  without raw email, full ZIP, internal note text, or approval note text, and
+  they report stale source state without mutating old records.
 - No used-car workflow is added.
 - No dealer CRM is added.
 - No loan marketplace is added.
@@ -252,7 +269,10 @@ with route/model/source-file proof in the channel runtime smoke.
    design-gated Founding Access Invite Template preview. Show Founding Access
    Invite Approval Gate v1 as future-send approval only with `Approve preview`,
    `Needs revision`, and `Blocked` controls that create audit evidence but no
-   send, notification, checkout, payment, or dealer action.
+   send, notification, checkout, payment, or dealer action. Show Founding Access
+   Invite Evidence Snapshot v1 with `Immutable no-send evidence snapshot.`,
+   create/view snapshot controls, fingerprint, current/stale state, and
+   no-checkout/no-payment/no-dealer-outreach safety pills.
 4. Open `https://otdzen.app/audit` and run a quote teardown example.
 5. Show how the audit imports into a buyer workspace request without contacting
    a dealer from the public audit.
