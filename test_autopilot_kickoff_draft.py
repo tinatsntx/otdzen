@@ -99,12 +99,13 @@ def test_prepare_kickoff_draft_persists_policy_checked_packet_without_outbound_r
             audit_events = (await session.execute(select(AuditEvent))).scalars().all()
 
             assert after_counts == before_counts
-            assert [event.event_name for event in product_events].count("autopilot_kickoff_draft_prepared") == 1
-            assert [event.event_type for event in audit_events].count("autopilot.kickoff_draft_prepared") == 1
+            assert [event.event_name for event in product_events].count("autopilot_automated_policy_review_policy_safe") == 1
+            assert [event.event_name for event in product_events].count("autopilot_kickoff_draft_prepared") == 0
+            assert [event.event_type for event in audit_events].count("autopilot.automated_policy_review_policy_safe") == 1
             product_payload = [
                 event.properties_json
                 for event in product_events
-                if event.event_name == "autopilot_kickoff_draft_prepared"
+                if event.event_name == "autopilot_automated_policy_review_policy_safe"
             ][0]
             assert "body_text" not in product_payload
             assert product_payload["template_id"] == AUTOPILOT_KICKOFF_TEMPLATE_ID
@@ -174,8 +175,8 @@ def test_prepare_kickoff_draft_records_policy_block_without_outbound_records(mon
             product_events = (await session.execute(select(ProductEvent))).scalars().all()
             audit_events = (await session.execute(select(AuditEvent))).scalars().all()
             assert after_counts == before_counts
-            assert "autopilot_kickoff_draft_blocked" in [event.event_name for event in product_events]
-            assert "autopilot.kickoff_draft_blocked" in [event.event_type for event in audit_events]
+            assert "autopilot_automated_policy_review_blocked" in [event.event_name for event in product_events]
+            assert "autopilot.automated_policy_review_blocked" in [event.event_type for event in audit_events]
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 

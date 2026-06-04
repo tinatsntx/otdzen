@@ -19,6 +19,7 @@ from packages.db.database import Base, get_db
 from packages.db.models import (
     ApprovalGate,
     AuditEvent,
+    AutopilotActivationRequest,
     Buyer,
     Conversation,
     Dealer,
@@ -326,31 +327,49 @@ def test_ready_request_records_non_binding_activation_intent_without_outbound_ac
             assert activation_payload["ready"] is True
             assert activation_payload["status"] == "requested"
             assert activation_payload["activation_requested"] is True
-            assert activation_payload["recommended_next_action"].startswith("Autopilot intent is already recorded. AI policy checks")
+            assert activation_payload["activation"]["status"] == "kickoff_plan_prepared"
+            assert activation_payload["activation"]["kickoff_plan_prepared"] is True
 
             duplicate = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
             assert duplicate.status_code == 200
             assert duplicate.json()["status"] == "requested"
+            assert duplicate.json()["activation"]["status"] == "kickoff_plan_prepared"
 
             async with session_factory() as session:
+                activations = (await session.execute(select(AutopilotActivationRequest))).scalars().all()
                 product_events = (await session.execute(select(ProductEvent).order_by(ProductEvent.id.asc()))).scalars().all()
                 audit_events = (await session.execute(select(AuditEvent).order_by(AuditEvent.id.asc()))).scalars().all()
+                conversations = (await session.execute(select(Conversation))).scalars().all()
                 messages = (await session.execute(select(Message))).scalars().all()
                 webforms = (await session.execute(select(WebformAttempt))).scalars().all()
                 voice_calls = (await session.execute(select(VoiceCallAttempt))).scalars().all()
+                gates = (await session.execute(select(ApprovalGate))).scalars().all()
 
-                assert [event.event_name for event in product_events] == [
-                    "autopilot_readiness_viewed",
-                    "autopilot_activation_requested",
-                    "autopilot_activation_queued",
-                ]
+                event_names = [event.event_name for event in product_events]
+                event_types = [event.event_type for event in audit_events]
+                assert event_names.count("autopilot_readiness_viewed") == 1
+                assert event_names.count("autopilot_activation_requested") == 1
+                assert event_names.count("autopilot_activation_queued") == 1
+                assert event_names.count("autopilot_automated_policy_review_policy_safe") == 1
                 activation_audits = [event for event in audit_events if event.event_type == "autopilot.activation_requested"]
                 queued_audits = [event for event in audit_events if event.event_type == "autopilot.activation_queued"]
                 assert len(activation_audits) == 1
                 assert len(queued_audits) == 1
+                assert event_types.count("autopilot.automated_policy_review_policy_safe") == 1
                 assert activation_audits[0].payload_json["non_binding"] is True
                 assert activation_audits[0].payload_json["outreach_triggered"] is False
+                assert len(activations) == 1
+                activation_record = activations[0]
+                assert activation_record.status == "kickoff_plan_prepared"
+                assert activation_record.reviewed_by_operator_id is None
+                plan = activation_record.kickoff_plan_json
+                assert plan["kickoff_draft_packet"]["draft_status"] == "prepared"
+                assert plan["automated_policy_review"]["status"] == "policy_safe_outreach_ready"
+                assert plan["autopilot_authorization"]["status"] == "policy_safe_outreach_ready"
+                assert plan["autopilot_authorization"]["approval_gate_id"] is None
+                assert len(conversations) == 1
                 assert len(messages) == 1
+                assert len(gates) == 1
                 assert webforms == []
                 assert voice_calls == []
         finally:

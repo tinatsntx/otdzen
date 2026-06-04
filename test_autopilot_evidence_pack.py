@@ -135,10 +135,10 @@ def test_evidence_pack_missing_sections_degrade_gracefully(monkeypatch):
         )
         assert response.status_code == 200
         payload = response.json()
-        assert payload["kickoff_plan_summary"]["status"] == "missing"
-        assert payload["kickoff_plan_summary"]["reason"] == "not_available_yet"
-        assert payload["kickoff_draft_summary"]["status"] == "missing"
-        assert payload["authorization_summary"]["status"] == "missing"
+        assert payload["kickoff_plan_summary"]["status"] == "available"
+        assert payload["kickoff_draft_summary"]["status"] == "available"
+        assert payload["authorization_summary"]["status"] == "available"
+        assert payload["authorization_summary"]["authorization_status"] == "policy_safe_outreach_ready"
         assert payload["final_preflight_summary"]["status"] == "missing"
         assert payload["staged_run_summary"]["status"] == "missing"
         assert payload["launch_eligibility_summary"]["status"] == "missing"

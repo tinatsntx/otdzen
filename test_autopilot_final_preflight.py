@@ -5,6 +5,7 @@ from sqlalchemy import select
 import services.api.main as api_main
 from packages.db.models import (
     AuditEvent,
+    AutopilotActivationRequest,
     AutopilotPreflightReport,
     ProductEvent,
 )
@@ -122,7 +123,7 @@ def test_final_preflight_requires_buyer_authorization(monkeypatch):
         report = response.json()["report"]
         assert report["status"] == "authorization_required"
         assert report["readiness_snapshot_json"]["checks"]["buyer_authorization_approved"] is False
-        assert "Buyer authorization is not approved." in report["blocked_reasons_json"]
+        assert "Autopilot outreach authorization is not satisfied." in report["blocked_reasons_json"]
         assert report["forbidden_side_effects_confirmed"] is True
 
         async with session_factory() as session:
@@ -187,6 +188,12 @@ def test_final_preflight_missing_context_when_draft_is_absent(monkeypatch):
         activation_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
         assert activation_response.status_code == 200
         activation_id = activation_response.json()["activation"]["id"]
+
+        async with session_factory() as session:
+            activation = await session.get(AutopilotActivationRequest, activation_id)
+            activation.kickoff_plan_json = {}
+            activation.status = "requested"
+            await session.commit()
 
         async with session_factory() as session:
             before_counts = await _channel_record_counts(session)

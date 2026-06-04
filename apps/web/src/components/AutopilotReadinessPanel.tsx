@@ -507,6 +507,8 @@ function AutopilotAuthorizationPanel({
   const forbiddenSideEffects = asStringArray(scope.forbidden_side_effects);
   const isPending = authorization.authorization_status === "pending_buyer_authorization";
   const isApproved = authorization.authorization_status === "approved_no_outreach_started";
+  const isPolicySafe = authorization.authorization_status === "policy_safe_outreach_ready";
+  const needsPolicyBuyerApproval = authorization.authorization_status === "pending_policy_buyer_approval";
   const isRejected = authorization.authorization_status === "rejected_or_on_hold";
 
   return (
@@ -545,7 +547,7 @@ function AutopilotAuthorizationPanel({
               <p>Proposed channels: {channels.length > 0 ? channels.join(", ") : "not ready yet"}</p>
             </div>
             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-              <p className="font-semibold">This approval does not authorize:</p>
+              <p className="font-semibold">{isPolicySafe ? "This review does not authorize:" : "This approval does not authorize:"}</p>
               <ul className="mt-2 space-y-1">
                 {(forbiddenSideEffects.length > 0
                   ? forbiddenSideEffects
@@ -558,6 +560,20 @@ function AutopilotAuthorizationPanel({
           </div>
         </div>
       )}
+
+      {isPolicySafe ? (
+        <p className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm leading-6 text-emerald-800">
+          Automated AI/policy review cleared a policy-safe dealer outreach strategy. No dealer outreach has been started by that
+          review, and sensitive actions still need explicit buyer approval.
+        </p>
+      ) : null}
+
+      {needsPolicyBuyerApproval ? (
+        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-800">
+          Buyer approval is required because policy detected a sensitive action in the proposed outreach strategy. No dealer outreach
+          has been started.
+        </p>
+      ) : null}
 
       {isPending ? (
         <div className="mt-4 flex flex-col gap-3 sm:flex-row">
@@ -909,6 +925,12 @@ function authorizationStatusLabel(status: string) {
   if (status === "pending_buyer_authorization") {
     return "Pending buyer authorization";
   }
+  if (status === "policy_safe_outreach_ready") {
+    return "AI/policy reviewed - outreach ready";
+  }
+  if (status === "pending_policy_buyer_approval") {
+    return "Buyer approval required";
+  }
   if (status === "approved_no_outreach_started") {
     return "Approved - outreach not started";
   }
@@ -963,10 +985,10 @@ function statusBadgeClassName(status: string | undefined) {
 
 function authorizationBadgeClassName(status: string | undefined) {
   const base = "inline-flex rounded-full border px-3 py-1 text-xs font-semibold";
-  if (status === "approved_no_outreach_started" || status === "approved") {
+  if (status === "approved_no_outreach_started" || status === "approved" || status === "policy_safe_outreach_ready") {
     return `${base} border-emerald-200 bg-emerald-50 text-emerald-700`;
   }
-  if (status === "pending_buyer_authorization" || status === "pending_buyer") {
+  if (status === "pending_buyer_authorization" || status === "pending_buyer" || status === "pending_policy_buyer_approval") {
     return `${base} border-amber-200 bg-amber-50 text-amber-700`;
   }
   if (status === "rejected_or_on_hold" || status === "rejected") {

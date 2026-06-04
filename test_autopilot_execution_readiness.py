@@ -2,7 +2,10 @@ import asyncio
 
 import pytest
 
+import services.api.main as api_main
+from packages.core.enums import GateType
 from packages.db.models import AutopilotActivationRequest, AutopilotLaunchEligibilityRule
+from packages.schemas.core import PolicyEvalResponse
 from services.api.security import reset_rate_limit_store
 from test_autopilot_activation_queue import (
     _admin_headers,
@@ -11,7 +14,7 @@ from test_autopilot_activation_queue import (
     _run_with_db,
     _seed_ready_context,
 )
-from test_autopilot_authorization import _channel_record_counts, _prepare_draft_and_authorization
+from test_autopilot_authorization import _channel_record_counts
 from test_autopilot_final_preflight import _prepare_approved_activation
 from test_autopilot_outreach_staging import _run_preflight
 
@@ -104,15 +107,24 @@ def test_execution_readiness_passes_for_staged_run_without_side_effects(monkeypa
 def test_execution_readiness_missing_sections_are_not_ready_without_side_effects(monkeypatch):
     async def scenario(session_factory):
         client = _client()
-        activation_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
-        assert activation_response.status_code == 200
-        activation_id = activation_response.json()["activation"]["id"]
 
         async with session_factory() as session:
+            session.add(
+                AutopilotActivationRequest(
+                    id=99,
+                    buyer_id=1,
+                    vehicle_request_id=1,
+                    status="ready_for_operator_review",
+                    readiness_snapshot_json={"ready": True, "blocking_reasons": [], "warnings": []},
+                    requested_by_buyer_id=1,
+                    kickoff_plan_json={},
+                )
+            )
+            await session.commit()
             before_counts = await _channel_record_counts(session)
 
         response = client.get(
-            f"/api/admin/autopilot-activations/{activation_id}/execution-readiness",
+            "/api/admin/autopilot-activations/99/execution-readiness",
             headers=_admin_headers(),
         )
 
@@ -170,12 +182,30 @@ def test_execution_readiness_blocks_when_policy_fingerprint_differs(monkeypatch)
 
 
 def test_execution_readiness_blocks_pending_buyer_authorization(monkeypatch):
+    async def policy_requires_buyer_approval(*_args, **_kwargs):
+        return PolicyEvalResponse(
+            allowed=True,
+            requires_buyer_approval=True,
+            gate_required=GateType.DEPOSIT.value,
+            reason="Buyer approval required by policy test.",
+            severity="review",
+            matched_terms=["policy sensitive"],
+            blocked_terms=[],
+            reasons=["buyer_approval_required"],
+        )
+
+    monkeypatch.setattr(api_main.policy_service, "evaluate_outbound_message", policy_requires_buyer_approval)
+
     async def scenario(session_factory):
         client = _client()
-        activation_id, _gate_id = _prepare_draft_and_authorization(client)
+        activation_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
+        assert activation_response.status_code == 200
+        activation_id = activation_response.json()["activation"]["id"]
 
         async with session_factory() as session:
             before_counts = await _channel_record_counts(session)
+            activation = await session.get(AutopilotActivationRequest, activation_id)
+            assert activation.kickoff_plan_json["autopilot_authorization"]["status"] == "pending_policy_buyer_approval"
 
         response = client.get(
             f"/api/admin/autopilot-activations/{activation_id}/execution-readiness",

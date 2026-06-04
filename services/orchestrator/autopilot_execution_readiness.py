@@ -38,6 +38,7 @@ from services.orchestrator.autopilot_evidence import (
 AUTOPILOT_AUTHORIZATION_KIND = "autopilot_outreach_authorization"
 AUTOPILOT_TARGET_SET_REVIEW_KIND = "autopilot_dealer_target_set_review"
 AUTOPILOT_TARGET_ENVELOPE_REVIEW_KIND = "autopilot_target_envelope_review"
+AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS = "policy_safe_outreach_ready"
 READY_STATUS = "ready_for_future_execution_review"
 
 FINAL_OUTREACH_SIDE_EFFECT_MODELS: dict[str, Any] = {
@@ -262,6 +263,33 @@ def _review_status(gate: ApprovalGate | None) -> str:
     return status or "pending"
 
 
+def _autopilot_authorization_snapshot(activation: AutopilotActivationRequest) -> dict[str, Any]:
+    plan = _json_dict(activation.kickoff_plan_json)
+    return _json_dict(plan.get("autopilot_authorization"))
+
+
+def _autopilot_outreach_authorization_status(
+    *,
+    activation: AutopilotActivationRequest,
+    gate: ApprovalGate | None,
+) -> str:
+    if gate is not None:
+        gate_status = _status_value(gate.status)
+        if gate_status == GateStatus.APPROVED.value:
+            return "approved_no_outreach_started"
+        if gate_status == GateStatus.PENDING.value:
+            return "pending_buyer_authorization"
+        if gate_status == GateStatus.REJECTED.value:
+            return "rejected_or_on_hold"
+        return gate_status or "authorization_not_requested"
+    snapshot_status = str(_autopilot_authorization_snapshot(activation).get("status") or "").strip()
+    return snapshot_status or "authorization_not_requested"
+
+
+def _autopilot_outreach_authorization_satisfied(status: str | None) -> bool:
+    return status in {AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS, "approved_no_outreach_started"}
+
+
 def _final_status(
     *,
     activation: AutopilotActivationRequest,
@@ -313,6 +341,8 @@ async def build_autopilot_execution_readiness(
     preflight = await latest_autopilot_preflight_report(db, activation_id=activation.id)
     run = staged_run or await latest_autopilot_outreach_run(db, activation_id=activation.id)
     gate = await _autopilot_authorization_gate(db, activation=activation)
+    authorization_status = _autopilot_outreach_authorization_status(activation=activation, gate=gate)
+    authorization_satisfied = _autopilot_outreach_authorization_satisfied(authorization_status)
     readiness_snapshot = _json_dict(activation.readiness_snapshot_json)
     launch_eligibility = _launch_eligibility_payload(preflight, run)
 
@@ -419,11 +449,13 @@ async def build_autopilot_execution_readiness(
     items.append(
         _item(
             "buyer_authorization_approved",
-            "Buyer authorization",
-            "pass" if gate is not None and gate.status == GateStatus.APPROVED else "blocked" if gate is not None else "missing",
-            "Buyer authorization gate is approved."
-            if gate is not None and gate.status == GateStatus.APPROVED
-            else "Buyer authorization is missing or not approved.",
+            "Outreach authorization",
+            "pass" if authorization_satisfied else "blocked" if gate is not None or authorization_status != "authorization_not_requested" else "missing",
+            "Automated policy review cleared policy-safe outreach."
+            if authorization_status == AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS
+            else "Buyer authorization gate is approved."
+            if authorization_status == "approved_no_outreach_started"
+            else "Autopilot outreach authorization is missing or not satisfied.",
             source_entity_type="approval_gate" if gate is not None else None,
             source_entity_id=gate.id if gate is not None else None,
         )

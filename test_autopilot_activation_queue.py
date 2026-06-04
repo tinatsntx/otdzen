@@ -10,6 +10,7 @@ from packages.core.enums import FinanceMode, QuoteStatus, RequestStatus
 from packages.core.time import utc_now
 from packages.db.database import Base, get_db
 from packages.db.models import (
+    ApprovalGate,
     AuditEvent,
     AutopilotActivationRequest,
     AutopilotLaunchEligibilityRule,
@@ -17,12 +18,16 @@ from packages.db.models import (
     ContactDiscoveryAttempt,
     Conversation,
     Dealer,
+    EmailDeliveryEvent,
+    MaskedNumberBinding,
     Message,
     ProductEvent,
     Quote,
+    SmsBridgeState,
     SourcingJob,
     VehicleRequest,
     VoiceCallAttempt,
+    WebchatTranscript,
     WebformAttempt,
 )
 from services.api.main import app
@@ -47,6 +52,24 @@ def _admin_headers() -> dict[str, str]:
         "x-otdzen-operator-email": "admin@otdzen.app",
         "x-otdzen-operator-name": "Admin",
         "x-otdzen-operator-role": "admin",
+    }
+
+
+async def _autopilot_side_effect_record_counts(session) -> dict[str, int]:
+    models = {
+        "conversations": Conversation,
+        "messages": Message,
+        "webforms": WebformAttempt,
+        "sms_bridge_states": SmsBridgeState,
+        "masked_number_bindings": MaskedNumberBinding,
+        "voice_calls": VoiceCallAttempt,
+        "contact_discovery": ContactDiscoveryAttempt,
+        "webchat_transcripts": WebchatTranscript,
+        "email_delivery_events": EmailDeliveryEvent,
+    }
+    return {
+        name: len((await session.execute(select(model))).scalars().all())
+        for name, model in models.items()
     }
 
 
@@ -215,6 +238,9 @@ def test_ready_autopilot_request_creates_idempotent_activation_queue_record(monk
     async def scenario(session_factory):
         client = _client()
 
+        async with session_factory() as session:
+            before_counts = await _autopilot_side_effect_record_counts(session)
+
         first = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
         second = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
 
@@ -222,20 +248,41 @@ def test_ready_autopilot_request_creates_idempotent_activation_queue_record(monk
         assert second.status_code == 200
         first_payload = first.json()
         second_payload = second.json()
-        assert first_payload["activation"]["status"] == "ready_for_operator_review"
+        assert first_payload["activation"]["status"] == "kickoff_plan_prepared"
+        assert first_payload["activation"]["kickoff_plan_prepared"] is True
         assert second_payload["activation"]["id"] == first_payload["activation"]["id"]
+        assert second_payload["activation"]["status"] == "kickoff_plan_prepared"
+        assert second_payload["activation"]["kickoff_plan_prepared"] is True
 
         async with session_factory() as session:
+            after_counts = await _autopilot_side_effect_record_counts(session)
             activations = (await session.execute(select(AutopilotActivationRequest))).scalars().all()
+            gates = (await session.execute(select(ApprovalGate))).scalars().all()
             product_events = (await session.execute(select(ProductEvent).order_by(ProductEvent.id.asc()))).scalars().all()
             audit_events = (await session.execute(select(AuditEvent).order_by(AuditEvent.id.asc()))).scalars().all()
 
+            assert after_counts == before_counts
+            assert gates == []
             assert len(activations) == 1
-            assert activations[0].buyer_id == 1
-            assert activations[0].vehicle_request_id == 1
-            assert activations[0].readiness_snapshot_json["ready"] is True
+            activation = activations[0]
+            assert activation.buyer_id == 1
+            assert activation.vehicle_request_id == 1
+            assert activation.status == "kickoff_plan_prepared"
+            assert activation.reviewed_by_operator_id is None
+            assert activation.readiness_snapshot_json["ready"] is True
+            plan = activation.kickoff_plan_json
+            assert plan["kickoff_draft_packet"]["draft_status"] == "prepared"
+            assert plan["automated_policy_review"]["status"] == "policy_safe_outreach_ready"
+            assert plan["automated_policy_review"]["reviewed_by"] == "ai_policy_pipeline"
+            assert plan["automated_policy_review"]["approval_gate_id"] is None
+            assert plan["autopilot_authorization"]["status"] == "policy_safe_outreach_ready"
+            assert plan["autopilot_authorization"]["approval_gate_id"] is None
+            assert plan["autopilot_authorization"]["scope_summary"]["automated_policy_review"] is True
+            assert plan["autopilot_authorization"]["outreach_triggered"] is False
             assert [event.event_name for event in product_events].count("autopilot_activation_queued") == 1
+            assert [event.event_name for event in product_events].count("autopilot_automated_policy_review_policy_safe") == 1
             assert [event.event_type for event in audit_events].count("autopilot.activation_queued") == 1
+            assert [event.event_type for event in audit_events].count("autopilot.automated_policy_review_policy_safe") == 1
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
