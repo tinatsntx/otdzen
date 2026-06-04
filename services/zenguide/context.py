@@ -10,7 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.core.enums import GateStatus, QuoteStatus, RequestStatus
 from packages.db.models import (
     ApprovalGate,
+    Artifact,
     Buyer,
+    ClosingAudit,
+    ClosingDriftItem,
     Conversation,
     Dealer,
     FeeLine,
@@ -42,6 +45,8 @@ class ZenGuideContextBuilder:
             return await self._dashboard()
         if normalized == "vehicle_request":
             return await self._vehicle_request(_required_int(context_id, "vehicle request"))
+        if normalized == "upload":
+            return await self._upload(context_id)
         if normalized == "quote":
             return await self._quote(_required_int(context_id, "quote"))
         if normalized == "leaderboard":
@@ -50,6 +55,10 @@ class ZenGuideContextBuilder:
             return await self._conversation(_required_int(context_id, "conversation"))
         if normalized == "approval_gate":
             return await self._approval_gate(_required_int(context_id, "approval gate"))
+        if normalized == "close_readiness":
+            return await self._close_readiness(_optional_int(context_id))
+        if normalized == "support":
+            return await self._support(context_id)
         raise HTTPException(status_code=400, detail="Unsupported ZenGuide context type")
 
     async def latest_quote_for_context(self, context_type: str | None, context_id: str | None) -> Quote | None:
@@ -62,7 +71,22 @@ class ZenGuideContextBuilder:
         if normalized == "conversation":
             conversation = await self._get_owned_conversation(_required_int(context_id, "conversation"))
             return await self._latest_quote_for_conversation(conversation.id)
+        if normalized in {"upload", "close_readiness", "support"} and context_id and str(context_id).isdigit():
+            return await self._latest_quote_for_request(int(context_id))
         return await self._latest_quote_for_buyer()
+
+    async def _current_request(self) -> VehicleRequest | None:
+        return (
+            await self.db.execute(
+                select(VehicleRequest)
+                .where(
+                    VehicleRequest.buyer_id == self.buyer.id,
+                    VehicleRequest.status.notin_([RequestStatus.COMPLETED, RequestStatus.ABANDONED]),
+                )
+                .order_by(VehicleRequest.updated_at.desc().nullslast(), VehicleRequest.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
 
     async def _dashboard(self) -> ZenGuideContext:
         request_rows = (
@@ -115,6 +139,76 @@ class ZenGuideContextBuilder:
                 "What should I do next?",
                 "Explain my current buying status",
                 "Show anything that needs my approval",
+            ],
+        )
+
+    async def _upload(self, context_id: str | None) -> ZenGuideContext:
+        artifact: Artifact | None = None
+        vehicle_request: VehicleRequest | None = None
+        if context_id and not str(context_id).isdigit():
+            artifact = await self.db.get(Artifact, context_id)
+            if artifact is None:
+                raise HTTPException(status_code=404, detail="Upload artifact not found")
+            if artifact.buyer_id is not None and artifact.buyer_id != self.buyer.id:
+                raise HTTPException(status_code=404, detail="Upload artifact not found")
+            if artifact.vehicle_request_id:
+                vehicle_request = await self._get_owned_request(artifact.vehicle_request_id)
+            elif artifact.buyer_id != self.buyer.id:
+                raise HTTPException(status_code=404, detail="Upload artifact not found")
+        elif context_id:
+            vehicle_request = await self._get_owned_request(int(context_id))
+        else:
+            vehicle_request = await self._current_request()
+
+        artifacts: list[Artifact] = []
+        if vehicle_request:
+            artifacts = (
+                await self.db.execute(
+                    select(Artifact)
+                    .where(Artifact.vehicle_request_id == vehicle_request.id)
+                    .order_by(Artifact.created_at.desc(), Artifact.id.desc())
+                    .limit(5)
+                )
+            ).scalars().all()
+        elif artifact:
+            artifacts = [artifact]
+
+        quote_ids = [item.id for item in (await self._recent_quotes_for_request(vehicle_request.id, limit=5))] if vehicle_request else []
+        refs = []
+        if vehicle_request:
+            refs.append(_ref("vehicle_request", vehicle_request.id, _vehicle_label(vehicle_request)))
+        refs.extend(_ref("upload_artifact", item.id, item.filename) for item in artifacts[:3])
+        snapshot = {
+            "vehicle_request": _request_payload(vehicle_request) if vehicle_request else None,
+            "artifacts": [_artifact_payload(item) for item in artifacts],
+            "recent_quote_ids": quote_ids,
+            "parseable_requirements": [
+                "VIN or stock number",
+                "selling price",
+                "doc fee",
+                "tax",
+                "title/registration",
+                "mandatory add-ons",
+                "final OTD total",
+            ],
+        }
+        summary = (
+            f"Upload context for {_vehicle_label(vehicle_request)} with {len(artifacts)} recent artifact"
+            f"{'s' if len(artifacts) != 1 else ''}."
+            if vehicle_request
+            else "Upload context. A quote file should include itemized OTD, VIN or stock, fees, taxes, and add-ons."
+        )
+        return ZenGuideContext(
+            context_type="upload",
+            context_id=str(vehicle_request.id) if vehicle_request else artifact.id if artifact else None,
+            summary=summary,
+            snapshot=snapshot,
+            source_refs=refs,
+            suggested_actions=[
+                "What should I upload?",
+                "Is this enough to compare?",
+                "Ask the dealer for an itemized OTD quote",
+                "Why did parsing confidence come back low?",
             ],
         )
 
@@ -178,6 +272,110 @@ class ZenGuideContextBuilder:
                 "Is my request specific enough for dealers?",
                 "Explain the latest quote in plain English",
                 "Draft a safe dealer clarification",
+            ],
+        )
+
+    async def _close_readiness(self, request_id: int | None) -> ZenGuideContext:
+        vehicle_request = await self._get_owned_request(request_id) if request_id is not None else await self._current_request()
+        if vehicle_request is None:
+            raise HTTPException(status_code=404, detail="No active request is available for close readiness")
+        latest_quote = await self._latest_quote_for_request(vehicle_request.id)
+        pending_approvals = (
+            await self.db.execute(
+                select(ApprovalGate)
+                .where(
+                    ApprovalGate.buyer_id == self.buyer.id,
+                    ApprovalGate.vehicle_request_id == vehicle_request.id,
+                    ApprovalGate.status == GateStatus.PENDING,
+                )
+                .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
+                .limit(5)
+            )
+        ).scalars().all()
+        closing_audits = (
+            await self.db.execute(
+                select(ClosingAudit)
+                .where(
+                    ClosingAudit.buyer_id == self.buyer.id,
+                    ClosingAudit.vehicle_request_id == vehicle_request.id,
+                )
+                .order_by(ClosingAudit.created_at.desc(), ClosingAudit.id.desc())
+                .limit(3)
+            )
+        ).scalars().all()
+        drift_counts: dict[int, int] = {}
+        if closing_audits:
+            audit_ids = [item.id for item in closing_audits]
+            rows = (
+                await self.db.execute(
+                    select(ClosingDriftItem.closing_audit_id, func.count(ClosingDriftItem.id))
+                    .where(ClosingDriftItem.closing_audit_id.in_(audit_ids))
+                    .group_by(ClosingDriftItem.closing_audit_id)
+                )
+            ).all()
+            drift_counts = {int(audit_id): int(count) for audit_id, count in rows}
+        refs = [_ref("vehicle_request", vehicle_request.id, _vehicle_label(vehicle_request))]
+        if latest_quote:
+            refs.append(_ref("quote", latest_quote.id, "Latest close-readiness quote"))
+        refs.extend(_ref("approval_gate", gate.id, gate.summary) for gate in pending_approvals)
+        refs.extend(_ref("closing_audit", audit.id, f"Closing audit {audit.id}") for audit in closing_audits)
+        checklist = [
+            {"label": "Final VIN/stock matches request", "status": "needs_review"},
+            {"label": "Clean OTD total matches latest verified quote", "status": "complete" if latest_quote else "missing"},
+            {"label": "Pending approval gates resolved", "status": "complete" if not pending_approvals else "needs_approval"},
+            {"label": "Add-ons removed or disclosed", "status": "needs_review"},
+            {"label": "Taxes/title/registration separated", "status": "complete" if latest_quote and latest_quote.registration is not None and latest_quote.tax is not None else "missing"},
+        ]
+        return ZenGuideContext(
+            context_type="close_readiness",
+            context_id=str(vehicle_request.id),
+            summary=(
+                f"Close-readiness check for {_vehicle_label(vehicle_request)}. "
+                f"{len(pending_approvals)} pending approval{'s' if len(pending_approvals) != 1 else ''}."
+            ),
+            snapshot={
+                "vehicle_request": _request_payload(vehicle_request),
+                "latest_quote": _quote_payload(latest_quote) if latest_quote else None,
+                "pending_approvals": [_gate_payload(item) for item in pending_approvals],
+                "closing_audits": [_closing_audit_payload(item, drift_counts.get(item.id, 0)) for item in closing_audits],
+                "checklist": checklist,
+            },
+            source_refs=refs,
+            suggested_actions=[
+                "Am I close-ready?",
+                "What should I verify before going in?",
+                "Compare buyer's order to quote",
+                "What should I watch for in the finance office?",
+                "Create my close checklist",
+            ],
+        )
+
+    async def _support(self, context_id: str | None) -> ZenGuideContext:
+        dashboard = await self._dashboard()
+        snapshot = {
+            **dashboard.snapshot,
+            "support_context_id": context_id,
+            "support_topics": [
+                "quote upload",
+                "quote pending status",
+                "message blocked by policy",
+                "approval pending",
+                "missing data",
+                "workflow status",
+            ],
+        }
+        return ZenGuideContext(
+            context_type="support",
+            context_id=context_id,
+            summary="ZenGuide support context for the buyer workspace.",
+            snapshot=snapshot,
+            source_refs=dashboard.source_refs,
+            suggested_actions=[
+                "Why is my quote pending?",
+                "Why did ZenGuide block this?",
+                "What do I do next?",
+                "Where do I upload another quote?",
+                "What does this status mean?",
             ],
         )
 
@@ -401,6 +599,20 @@ class ZenGuideContextBuilder:
             )
         ).scalar_one_or_none()
 
+    async def _recent_quotes_for_request(self, request_id: int, *, limit: int) -> list[Quote]:
+        return (
+            await self.db.execute(
+                select(Quote)
+                .where(
+                    Quote.buyer_id == self.buyer.id,
+                    Quote.vehicle_request_id == request_id,
+                    Quote.status != QuoteStatus.SUPERSEDED,
+                )
+                .order_by(Quote.created_at.desc().nullslast(), Quote.id.desc())
+                .limit(limit)
+            )
+        ).scalars().all()
+
     async def _fee_lines(self, quote_id: int) -> list[FeeLine]:
         return (
             await self.db.execute(select(FeeLine).where(FeeLine.quote_id == quote_id).order_by(FeeLine.id.asc()))
@@ -475,7 +687,6 @@ def _fee_payload(fee: FeeLine) -> dict[str, Any]:
         "is_mandatory": bool(fee.is_mandatory),
         "is_suspicious": bool(fee.is_suspicious),
         "needs_clarification": bool(fee.needs_clarification),
-        "raw_text": fee.raw_text,
         "notes": fee.notes,
         "flag_reason": _fee_flag_reason(fee),
         "dealer_controlled": _value(fee.line_type) not in {"tax", "registration", "rebate"},
@@ -533,6 +744,38 @@ def _gate_payload(gate: ApprovalGate) -> dict[str, Any]:
         "summary": gate.summary,
         "status": _value(gate.status),
         "metadata_json": gate.metadata_json or {},
+    }
+
+
+def _artifact_payload(artifact: Artifact) -> dict[str, Any]:
+    return {
+        "id": artifact.id,
+        "vehicle_request_id": artifact.vehicle_request_id,
+        "conversation_id": artifact.conversation_id,
+        "filename": artifact.filename,
+        "content_type": artifact.content_type,
+        "size_bytes": artifact.size_bytes,
+        "artifact_type": artifact.artifact_type,
+        "status": artifact.status,
+        "created_at": artifact.created_at,
+    }
+
+
+def _closing_audit_payload(audit: ClosingAudit, drift_count: int) -> dict[str, Any]:
+    return {
+        "id": audit.id,
+        "quote_id": audit.quote_id,
+        "conversation_id": audit.conversation_id,
+        "upload_artifact_id": audit.upload_artifact_id,
+        "document_type": _value(audit.document_type),
+        "status": _value(audit.status),
+        "expected_total_otd": audit.expected_total_otd,
+        "detected_total_due": audit.detected_total_due,
+        "material_drift": bool(audit.material_drift),
+        "drift_summary": audit.drift_summary,
+        "confidence_score": audit.confidence_score,
+        "needs_buyer_review": bool(audit.needs_buyer_review),
+        "drift_count": drift_count,
     }
 
 

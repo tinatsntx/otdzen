@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileWarning, Loader2, ShieldCheck } from "lucide-react";
+import { FileWarning, Loader2, ShieldCheck, Sparkles } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
 import type { ClosingAuditRecord, ConversationRecord } from "@/lib/types";
 
@@ -175,9 +175,21 @@ export default function ClosingAuditPanel({
     }
   }
 
+  function openCloseGuide() {
+    window.dispatchEvent(
+      new CustomEvent("zenguide:open", {
+        detail: {
+          context_type: "close_readiness",
+          context_id: requestId,
+          selected_action: "Am I close-ready?",
+        },
+      }),
+    );
+  }
+
   return (
     <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
-      <div className="mb-5 flex items-center gap-3">
+      <div className="mb-5 flex flex-wrap items-center gap-3">
         <div className="rounded-xl bg-[var(--brand-teal)]/10 p-3 text-[var(--brand-teal)]">
           <FileWarning className="h-5 w-5" />
         </div>
@@ -187,6 +199,14 @@ export default function ClosingAuditPanel({
             Upload the buyer worksheet, purchase order, or finance paperwork before signature.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={openCloseGuide}
+          className="ml-auto inline-flex min-h-10 items-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/40 hover:bg-[#f7fdfe]"
+        >
+          <Sparkles className="h-4 w-4 text-[var(--brand-teal)]" />
+          Ask ZenGuide
+        </button>
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[0.95fr_1.05fr]">

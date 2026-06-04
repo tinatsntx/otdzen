@@ -48,3 +48,26 @@ def test_zenguide_surfaces_curated_new_car_article_recommendations():
 
     assert "used-car-inspection-checklist-before-you-buy" not in drawer
     assert "new-vs-used-car-how-to-decide-with-total-cost-in-mind" not in drawer
+
+
+def test_zenguide_extended_workflows_have_contextual_ui_entry_points():
+    drawer = (REPO_ROOT / "apps/web/src/components/ZenGuideDrawer.tsx").read_text(encoding="utf-8")
+    upload = (REPO_ROOT / "apps/web/src/components/ArtifactUploadPanel.tsx").read_text(encoding="utf-8")
+    closing = (REPO_ROOT / "apps/web/src/components/ClosingAuditPanel.tsx").read_text(encoding="utf-8")
+    approval = (REPO_ROOT / "apps/web/src/components/ApprovalCard.tsx").read_text(encoding="utf-8")
+    request_page = (REPO_ROOT / "apps/web/src/app/app/requests/[id]/page.tsx").read_text(encoding="utf-8")
+    context_button = (REPO_ROOT / "apps/web/src/components/ZenGuideContextButton.tsx").read_text(encoding="utf-8")
+
+    assert "ZenGuide cards" in drawer
+    assert "Fee translator" in drawer
+    assert "Offer comparison" in drawer
+    assert "If approved:" in drawer
+    assert "upload" in drawer
+    assert "close_readiness" in drawer
+    assert "support" in drawer
+    assert "Ask ZenGuide about uploads" in upload
+    assert "context_type: \"upload\"" in upload
+    assert "context_type: \"close_readiness\"" in closing
+    assert "context_type: \"approval_gate\"" in approval
+    assert "contextType=\"conversation\"" in request_page
+    assert "zenguide:open" in context_button

@@ -10,6 +10,7 @@ from packages.core.enums import ConversationChannel, ConversationState, FeeLineT
 from packages.db.database import Base, get_db
 from packages.db.models import (
     ApprovalGate,
+    Artifact,
     AuditEvent,
     Buyer,
     Conversation,
@@ -19,6 +20,8 @@ from packages.db.models import (
     Quote,
     VehicleRequest,
     ZenGuideActionDraft,
+    ZenGuideContextSnapshot,
+    ZenGuideInsightCard,
     ZenGuideRecommendation,
 )
 from seed_db import seed_zenguide_demo_data
@@ -320,11 +323,21 @@ def test_zenguide_context_is_buyer_scoped_and_explain_quote_is_structured(monkey
             assert payload["quote_explanation"]["total_otd"] == 43000
             assert payload["quote_explanation"]["fee_flags"][0]["label"] == "Protection package"
             assert payload["recommendations"][0]["recommendation_type"] == "explain_quote"
+            recommendation_id = payload["recommendations"][0]["id"]
+
+            accepted = client.post(f"/api/zenguide/recommendations/{recommendation_id}/accept", headers=_buyer_headers(1))
+            assert accepted.status_code == 200
+            assert accepted.json()["recommendation"]["status"] == "accepted"
+            dismissed = client.post(f"/api/zenguide/recommendations/{recommendation_id}/dismiss", headers=_buyer_headers(1))
+            assert dismissed.status_code == 200
+            assert dismissed.json()["recommendation"]["status"] == "dismissed"
 
             async with session_factory() as session:
                 audit_types = {row.event_type for row in (await session.execute(select(AuditEvent))).scalars().all()}
                 assert "zenguide.recommendation_created" in audit_types
                 assert "zenguide.assistant_message_created" in audit_types
+                assert "zenguide.recommendation_accepted" in audit_types
+                assert "zenguide.recommendation_dismissed" in audit_types
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
@@ -564,6 +577,37 @@ def test_zenguide_counter_respects_walkaway_and_blocks_forbidden_policy_actions(
             )
             assert cross_buyer_policy.status_code == 404
 
+            for action_type, expected_gate in {
+                "purchase_order": "contract",
+                "signature": "contract",
+                "legal_commitment": "contract",
+                "identity_release": "identity_release",
+                "title_commitment": "title_registration",
+                "registration_commitment": "title_registration",
+                "trade": "trade",
+            }.items():
+                protected = client.post(
+                    "/api/zenguide/actions/check-policy",
+                    headers=_buyer_headers(1),
+                    json={
+                        "action_type": action_type,
+                        "target_entity_type": "vehicle_request",
+                        "target_entity_id": "1",
+                    },
+                )
+                assert protected.status_code == 200
+                assert protected.json()["decision"] == "requires_buyer_approval"
+                assert protected.json()["required_approval_gate_type"] == expected_gate
+
+            direct_send = client.post(
+                "/api/zenguide/actions/check-policy",
+                headers=_buyer_headers(1),
+                json={"action_type": "outbound_send", "target_entity_type": "conversation", "target_entity_id": "1"},
+            )
+            assert direct_send.status_code == 200
+            assert direct_send.json()["decision"] == "block"
+            assert "no_direct_outbound_send" in direct_send.json()["reasons"]
+
             unsupported_savings = client.post(
                 "/api/zenguide/actions/check-policy",
                 headers=_buyer_headers(1),
@@ -599,6 +643,156 @@ def test_zenguide_counter_respects_walkaway_and_blocks_forbidden_policy_actions(
                 audits = {row.event_type for row in (await session.execute(select(AuditEvent))).scalars().all()}
                 assert "zenguide.policy_decision_created" in audits
                 assert recommendations == []
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_zenguide_context_fee_compare_and_approval_actions(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with session_factory() as session:
+                await _seed(session)
+                session.add_all(
+                    [
+                        Dealer(
+                            id=3,
+                            rooftop_name="Clarify Toyota",
+                            group_name="Clarify Auto",
+                            state="TX",
+                            city="Austin",
+                            franchise_brand="Toyota",
+                            primary_domain="clarify.example",
+                            contact_email="sales@clarify.example",
+                            active=True,
+                        ),
+                        Conversation(
+                            id=3,
+                            buyer_id=1,
+                            dealer_id=3,
+                            vehicle_request_id=1,
+                            channel=ConversationChannel.EMAIL,
+                            state=ConversationState.AWAITING_BUYER,
+                            subject_line="OTD request",
+                            dealer_email="sales@clarify.example",
+                            disclosure_version="email-v1",
+                        ),
+                        Quote(
+                            id=3,
+                            conversation_id=3,
+                            buyer_id=1,
+                            vehicle_request_id=1,
+                            dealer_id=3,
+                            source_type="email",
+                            vehicle_price=40000,
+                            dealer_discount=0,
+                            manufacturer_incentives=0,
+                            dealer_addons_total=0,
+                            doc_fee=0,
+                            tax=0,
+                            registration=0,
+                            other_fees_total=0,
+                            out_the_door_total=40000,
+                            clean_out_the_door_total=None,
+                            comparability_status="non_comparable",
+                            non_comparable_reason_codes_json=["missing_taxes_registration", "missing_vin_stock"],
+                            comparable_score=0.25,
+                            parse_confidence=0.45,
+                            needs_clarification=True,
+                            clarification_reason="Taxes, registration, and VIN are missing.",
+                            status=QuoteStatus.DRAFT,
+                        ),
+                        Artifact(
+                            id="artifact-upload-1",
+                            buyer_id=1,
+                            vehicle_request_id=1,
+                            filename="dealer-quote.pdf",
+                            content_type="application/pdf",
+                            size_bytes=24,
+                            sha256="abc123",
+                            extracted_text="raw quote text should not appear in ZenGuide context",
+                            artifact_type="quote_upload",
+                            status="parsed",
+                            blob_bytes=b"%PDF-raw-bytes",
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            reset_rate_limit_store()
+            client = _client()
+
+            context = client.get("/api/zenguide/context?context_type=upload&context_id=1", headers=_buyer_headers(1))
+            assert context.status_code == 200
+            context_payload = context.json()
+            assert context_payload["context_type"] == "upload"
+            assert "dealer-quote.pdf" in str(context_payload["context_snapshot"])
+            assert "raw quote text should not appear" not in str(context_payload["context_snapshot"])
+            assert context_payload["insight_cards"]
+
+            translated = client.post(
+                "/api/zenguide/actions/translate-fees",
+                headers=_buyer_headers(1),
+                json={"quote_id": 1},
+            )
+            assert translated.status_code == 200
+            translation = translated.json()
+            assert translation["lines"][0]["control_type"] == "dealer"
+            assert translation["lines"][0]["clarification_request"]
+
+            compared = client.post(
+                "/api/zenguide/actions/compare-offers",
+                headers=_buyer_headers(1),
+                json={"context_type": "leaderboard", "context_id": "1"},
+            )
+            assert compared.status_code == 200
+            comparison = compared.json()
+            assert comparison["best_clean_otd"] == 41800
+            assert any(not row["comparable"] for row in comparison["rows"])
+
+            deposit = client.post(
+                "/api/zenguide/actions/check-policy",
+                headers=_buyer_headers(1),
+                json={
+                    "action_type": "deposit",
+                    "target_entity_type": "vehicle_request",
+                    "target_entity_id": "1",
+                },
+            )
+            assert deposit.status_code == 200
+            approval_gate_id = deposit.json()["approval_gate_id"]
+
+            approval = client.post(
+                "/api/zenguide/actions/explain-approval",
+                headers=_buyer_headers(1),
+                json={"approval_gate_id": approval_gate_id},
+            )
+            assert approval.status_code == 200
+            approval_payload = approval.json()
+            assert approval_payload["approval_gate_id"] == approval_gate_id
+            assert "cannot approve" in approval_payload["answer"].lower()
+            assert "money" in approval_payload["protected_topics"]
+
+            async with session_factory() as session:
+                snapshots = (await session.execute(select(ZenGuideContextSnapshot))).scalars().all()
+                cards = (await session.execute(select(ZenGuideInsightCard))).scalars().all()
+                audit_types = {row.event_type for row in (await session.execute(select(AuditEvent))).scalars().all()}
+                assert snapshots
+                assert cards
+                assert "raw quote text should not appear" not in str(snapshots[0].summary_json)
+                assert "zenguide.fees_translated" in audit_types
+                assert "zenguide.offers_compared" in audit_types
+                assert "zenguide.approval_gate_explained" in audit_types
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

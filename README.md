@@ -91,8 +91,12 @@ ZenGuide by OTDZEN is the buyer-facing in-app AI guide for new-car workflows.
 It is available from the authenticated buyer shell as `Ask ZenGuide` and can:
 
 - summarize the current dashboard/request/quote/compare/conversation/approval context
+- guide upload, close-readiness, and support contexts from embedded app surfaces
 - explain normalized quote economics and fee flags
+- translate fee lines into dealer-controlled, government, manufacturer, or ambiguous buckets
+- compare offers on clean OTD and call out non-comparable rows
 - draft dealer clarification or counter messages without sending them
+- explain approval gates without approving for the buyer
 - run policy checks and create approval gates for protected steps
 - write audit events for meaningful ZenGuide actions
 
@@ -113,8 +117,9 @@ is approved for a different OpenAI model such as `gpt-5.5`, set
 `OTDZEN_ZENGUIDE_MODEL` to that model ID in the environment rather than changing
 code.
 
-Run the migration and seed data to populate the demo buyer, request, three
-request-scoped dealer quotes, a pending approval gate, and starter ZenGuide
+Run the migration and seed data to populate the legacy buyer fixture plus a
+`demo@otdzen.test` RAV4 Hybrid buyer, three request-scoped dealer quotes, a
+pending approval gate, upload/context records, and starter ZenGuide
 recommendations:
 
 ```bash
@@ -130,7 +135,8 @@ Focused ZenGuide tests:
 
 Then sign in as the seeded buyer or send local API requests with
 `x-otdzen-buyer-id: 1`. In the web app, open `/app/compare?request_id=1`,
-select a quote, and use `Ask ZenGuide` or `Safe counter`.
+select a quote, and use `Ask ZenGuide` or `Safe counter`. The richer seeded
+RAV4 demo is available through the seeded buyer record for `demo@otdzen.test`.
 
 ## Public quote audit and trust center
 
@@ -1330,12 +1336,18 @@ Production worker rollout:
 ## API endpoints
 
 - `POST /api/zenguide/sessions`
+- `GET /api/zenguide/context`
 - `GET /api/zenguide/sessions/:id`
 - `POST /api/zenguide/sessions/:id/messages`
 - `POST /api/zenguide/actions/draft-dealer-message`
 - `POST /api/zenguide/actions/explain-quote`
+- `POST /api/zenguide/actions/translate-fees`
+- `POST /api/zenguide/actions/compare-offers`
 - `POST /api/zenguide/actions/recommend-counter`
+- `POST /api/zenguide/actions/explain-approval`
 - `POST /api/zenguide/actions/check-policy`
+- `POST /api/zenguide/recommendations/:id/accept`
+- `POST /api/zenguide/recommendations/:id/dismiss`
 - `POST /api/conversations/bootstrap`
 - `GET /api/conversations/:id`
 - `POST /api/conversations/:id/send-next`

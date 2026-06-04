@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, ShieldCheck } from "lucide-react";
+import { Loader2, ShieldCheck, Sparkles } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
 import type { ApprovalRecord } from "@/lib/types";
 import { buttonClassName, StatusChip, Surface } from "@otdzen/ui";
@@ -33,6 +33,18 @@ export default function ApprovalCard({ approval }: { approval: ApprovalRecord })
     }
     setLoadingAction(null);
   };
+
+  function openApprovalGuide() {
+    window.dispatchEvent(
+      new CustomEvent("zenguide:open", {
+        detail: {
+          context_type: "approval_gate",
+          context_id: approval.id,
+          selected_action: "Explain why approval is required",
+        },
+      }),
+    );
+  }
 
   if (status === "resolved") {
     return null;
@@ -71,6 +83,15 @@ export default function ApprovalCard({ approval }: { approval: ApprovalRecord })
           ) : null}
 
           <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={openApprovalGuide}
+              disabled={loadingAction !== null}
+              className={buttonClassName({ tone: "secondary", size: "sm" })}
+            >
+              <Sparkles className="h-4 w-4" />
+              Ask ZenGuide
+            </button>
             <button
               onClick={() => handleResolve("approve")}
               disabled={loadingAction !== null}

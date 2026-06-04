@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileUp, Loader2 } from "lucide-react";
+import { FileUp, Loader2, Sparkles } from "lucide-react";
 import { getApiUrl } from "@/lib/api";
 import type { ConversationRecord } from "@/lib/types";
 
@@ -88,8 +88,29 @@ export default function ArtifactUploadPanel({
     }
   }
 
+  function openUploadGuide() {
+    window.dispatchEvent(
+      new CustomEvent("zenguide:open", {
+        detail: {
+          context_type: "upload",
+          context_id: requestId,
+          selected_action: "What should I upload?",
+        },
+      }),
+    );
+  }
+
   return (
     <form className="space-y-4" onSubmit={uploadArtifact}>
+      <button
+        type="button"
+        onClick={openUploadGuide}
+        className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/40 hover:bg-[#f7fdfe]"
+      >
+        <Sparkles className="h-4 w-4 text-[var(--brand-teal)]" />
+        Ask ZenGuide about uploads
+      </button>
+
       <div className="space-y-2">
         <label className="text-sm font-medium text-[var(--brand-navy)]">Attach to conversation</label>
         <select

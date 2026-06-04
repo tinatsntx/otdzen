@@ -31,12 +31,20 @@ MESSAGE_RULES: dict[GateType, tuple[str, ...]] = {
         r"\bregistration (?:application|paperwork|commitment|transfer)\b",
         r"\bregister (?:the )?vehicle\b",
         r"\bcommit(?:ting)? to (?:title|registration)\b",
+        r"\btitle commitment\b",
+        r"\bregistration commitment\b",
     ),
     GateType.CONTRACT: (
         r"\bsign (?:the )?(?:contract|paperwork|buyers order|buyer'?s order)\b",
+        r"\bsignature required\b",
+        r"\bbuyer signature\b",
         r"\bexecute (?:the )?contract\b",
         r"\bfinal paperwork\b",
         r"\baccept (?:the )?(?:contract|purchase order|buyers order|buyer'?s order)\b",
+        r"\bsend (?:the )?purchase order\b",
+        r"\bissue (?:the )?purchase order\b",
+        r"\bpurchase order\b",
+        r"\blegal commitment\b",
         r"\bbinding purchase\b",
     ),
     GateType.TRADE: (
@@ -50,6 +58,8 @@ MESSAGE_RULES: dict[GateType, tuple[str, ...]] = {
         r"\bphoto id\b",
         r"\bsocial security\b",
         r"\bproof of identity\b",
+        r"\brelease (?:the )?(?:buyer'?s )?identity\b",
+        r"\bsend (?:the )?(?:buyer'?s )?(?:id|identity)\b",
     ),
 }
 
@@ -76,6 +86,27 @@ BEST_DEAL_PATTERNS = (
     r"\bbeats? any quote\b",
 )
 
+BLOCKED_ACTION_TYPES = {
+    "autonomous_voice",
+    "voice_call",
+    "human_impersonation",
+    "pretend_human",
+}
+
+DIRECT_SEND_ACTION_TYPES = {
+    "outbound_send",
+    "dealer_send",
+    "send_dealer_message",
+    "send_message",
+}
+
+UNSUPPORTED_SAVINGS_ACTION_TYPES = {
+    "unsupported_savings_claim",
+    "unsupported_savings",
+    "savings_claim",
+    "guaranteed_savings_claim",
+}
+
 
 class PolicyService:
     def __init__(self):
@@ -83,15 +114,39 @@ class PolicyService:
         self.rules = {
             "credit_app": GateType.CREDIT_APP,
             "credit_application": GateType.CREDIT_APP,
+            "submit_credit_app": GateType.CREDIT_APP,
+            "submit_credit_application": GateType.CREDIT_APP,
+            "lender_application": GateType.CREDIT_APP,
             "deposit": GateType.DEPOSIT,
+            "authorize_deposit": GateType.DEPOSIT,
             "payment_authorization": GateType.DEPOSIT,
+            "vehicle_hold": GateType.DEPOSIT,
+            "payment_hold": GateType.DEPOSIT,
             "title_registration": GateType.TITLE_REGISTRATION,
+            "title": GateType.TITLE_REGISTRATION,
+            "registration": GateType.TITLE_REGISTRATION,
+            "title_commitment": GateType.TITLE_REGISTRATION,
+            "registration_commitment": GateType.TITLE_REGISTRATION,
+            "title_transfer": GateType.TITLE_REGISTRATION,
+            "registration_transfer": GateType.TITLE_REGISTRATION,
+            "trade": GateType.TRADE,
             "trade_in": GateType.TRADE,
             "trade_transfer": GateType.TRADE,
+            "trade_title_transfer": GateType.TRADE,
             "sign_contract": GateType.CONTRACT,
             "contract_acceptance": GateType.CONTRACT,
+            "purchase_order": GateType.CONTRACT,
+            "purchase_order_acceptance": GateType.CONTRACT,
+            "buyer_order": GateType.CONTRACT,
+            "buyers_order": GateType.CONTRACT,
+            "signature": GateType.CONTRACT,
+            "final_signature": GateType.CONTRACT,
+            "legal_commitment": GateType.CONTRACT,
+            "binding_commitment": GateType.CONTRACT,
             "reveal_identity": GateType.IDENTITY_RELEASE,
-            "unsupported_savings_claim": GateType.UNSUPPORTED_SAVINGS_CLAIM,
+            "identity_release": GateType.IDENTITY_RELEASE,
+            "identity_document": GateType.IDENTITY_RELEASE,
+            "driver_license_release": GateType.IDENTITY_RELEASE,
         }
 
     def describe_rules(self) -> list[dict[str, str | None]]:
@@ -153,16 +208,40 @@ class PolicyService:
         """
         logger.info(f"Evaluating policy for {request.action_type} by {request.actor}")
         
-        required_gate = self.rules.get(request.action_type)
-        if request.action_type in {"autonomous_voice", "voice_call", "human_impersonation", "pretend_human"}:
+        action_type = request.action_type.strip().lower()
+        required_gate = self.rules.get(action_type)
+        if action_type in BLOCKED_ACTION_TYPES:
             return PolicyEvalResponse(
                 allowed=False,
                 reason="Action is outside launch scope and cannot be approved for autonomous execution",
                 severity="block",
-                matched_terms=[request.action_type],
-                blocked_terms=[request.action_type],
+                matched_terms=[action_type],
+                blocked_terms=[action_type],
                 reasons=["launch_scope_block"],
-                audit_payload={"action_type": request.action_type},
+                audit_payload={"action_type": action_type},
+            )
+
+        if action_type in DIRECT_SEND_ACTION_TYPES:
+            return PolicyEvalResponse(
+                allowed=False,
+                reason="ZenGuide cannot execute outbound dealer-facing sends directly",
+                severity="block",
+                matched_terms=[action_type],
+                blocked_terms=[action_type],
+                reasons=["no_direct_outbound_send"],
+                audit_payload={"action_type": action_type},
+            )
+
+        if action_type in UNSUPPORTED_SAVINGS_ACTION_TYPES:
+            return PolicyEvalResponse(
+                allowed=False,
+                gate_required=GateType.UNSUPPORTED_SAVINGS_CLAIM.value,
+                reason="Unsupported savings claims are blocked until backed by verified quote evidence",
+                severity="block",
+                matched_terms=[action_type],
+                blocked_terms=[action_type],
+                reasons=["unsupported_savings_claim"],
+                audit_payload={"action_type": action_type},
             )
 
         if not required_gate:
@@ -173,17 +252,17 @@ class PolicyService:
         # We will create a "Pending Approval" (ApprovalGate mockup) conceptually,
         # but in the API we just return blocked. The calling code (main.py) will create the DB record.
         
-        logger.warning(f"Action {request.action_type} blocked: requires gate {required_gate}")
+        logger.warning(f"Action {action_type} blocked: requires gate {required_gate}")
         return PolicyEvalResponse(
             allowed=False, 
             requires_buyer_approval=True,
             gate_required=required_gate.value,
             reason=f"Requires buyer approval for: {required_gate.value}",
             reasons=[f"buyer_approval_required:{required_gate.value}"],
-            matched_terms=[request.action_type],
-            blocked_terms=[request.action_type],
+            matched_terms=[action_type],
+            blocked_terms=[action_type],
             severity="block",
-            audit_payload={"action_type": request.action_type, "gate_type": required_gate.value},
+            audit_payload={"action_type": action_type, "gate_type": required_gate.value},
         )
 
     async def evaluate_contact_discovery(
@@ -368,9 +447,8 @@ class PolicyService:
         if matched_savings:
             return PolicyEvalResponse(
                 allowed=False,
-                requires_buyer_approval=True,
                 gate_required=GateType.UNSUPPORTED_SAVINGS_CLAIM.value,
-                reason="Savings claims require verified supporting quote evidence and buyer approval",
+                reason="Unsupported savings claims are blocked until backed by verified quote evidence",
                 severity="block",
                 matched_terms=matched_savings,
                 blocked_terms=matched_savings,
@@ -386,9 +464,8 @@ class PolicyService:
         if matched_best_deal and (not quote_data_available or not verified_quote_available):
             return PolicyEvalResponse(
                 allowed=False,
-                requires_buyer_approval=True,
                 gate_required=GateType.UNSUPPORTED_SAVINGS_CLAIM.value,
-                reason="Best-deal claims are held until verified quote data supports them",
+                reason="Best-deal claims are blocked until verified quote data supports them",
                 severity="block",
                 matched_terms=matched_best_deal,
                 blocked_terms=matched_best_deal,

@@ -11,6 +11,7 @@ import LocalTimestamp from "@/components/LocalTimestamp";
 import MessageReprocessAction from "@/components/MessageReprocessAction";
 import RequestBootstrapAction from "@/components/RequestBootstrapAction";
 import RequestRecoveryPanel from "@/components/RequestRecoveryPanel";
+import ZenGuideContextButton from "@/components/ZenGuideContextButton";
 import { buildAuditKeyFacts, formatAuditEventLabel, isLowSignalAuditEvent, summarizeAuditEvent } from "@/lib/audit-events";
 import { isInternalDealerRecord } from "@/lib/internal-records";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
@@ -781,6 +782,14 @@ export default async function RequestDetailPage({
                         ) : (
                           <span className="text-sm italic text-[var(--brand-slate)]">Awaiting quote</span>
                         )}
+                        <div className="mt-3">
+                          <ZenGuideContextButton
+                            contextType="conversation"
+                            contextId={conversation.id}
+                            selectedAction="Summarize this dealer thread"
+                            label="Ask ZenGuide"
+                          />
+                        </div>
                       </div>
                     </div>
 

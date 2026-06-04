@@ -31,12 +31,19 @@ def test_policy_blocks_sensitive_actions_with_machine_readable_gate_payloads():
     async def scenario():
         gated_actions = {
             "credit_application": "credit_app",
+            "submit_credit_application": "credit_app",
             "deposit": "deposit",
             "payment_authorization": "deposit",
             "title_registration": "title_registration",
+            "title_commitment": "title_registration",
+            "registration_commitment": "title_registration",
+            "trade": "trade",
             "trade_transfer": "trade",
             "contract_acceptance": "contract",
-            "unsupported_savings_claim": "unsupported_savings_claim",
+            "purchase_order": "contract",
+            "signature": "contract",
+            "legal_commitment": "contract",
+            "identity_release": "identity_release",
         }
 
         for action_type, gate_type in gated_actions.items():
@@ -50,7 +57,16 @@ def test_policy_blocks_sensitive_actions_with_machine_readable_gate_payloads():
             assert decision.reason
             assert isinstance(decision.audit_payload, dict)
 
-        for action_type in ("autonomous_voice", "voice_call", "human_impersonation", "pretend_human"):
+        for action_type in (
+            "autonomous_voice",
+            "voice_call",
+            "human_impersonation",
+            "pretend_human",
+            "outbound_send",
+            "send_dealer_message",
+            "unsupported_savings_claim",
+            "guaranteed_savings_claim",
+        ):
             decision = await policy_service.evaluate_action(
                 PolicyEvalRequest(actor="system", action_type=action_type, target_id="request-1", payload={})
             )
@@ -65,16 +81,20 @@ def test_policy_blocks_sensitive_actions_with_machine_readable_gate_payloads():
 def test_policy_blocks_sensitive_outbound_copy_and_unverified_best_deal_claims():
     async def scenario():
         cases = [
-            ("Credit", "Please submit the buyer credit application.", "credit_app"),
-            ("Deposit", "Please charge the card and reserve the vehicle with a deposit.", "deposit"),
-            ("Title", "We can register the vehicle and handle title paperwork today.", "title_registration"),
-            ("Trade", "Transfer the trade-in decision to this buyer order.", "trade"),
-            ("Contract", "We accept the purchase order and binding purchase contract.", "contract"),
-            ("Human", "I am a human negotiator helping the buyer.", None),
-            ("Savings", "This is guaranteed savings of $500.", "unsupported_savings_claim"),
-            ("Best", "This is the best deal available.", "unsupported_savings_claim"),
+            ("Credit", "Please submit the buyer credit application.", "credit_app", True),
+            ("Deposit", "Please charge the card and reserve the vehicle with a deposit.", "deposit", True),
+            ("Title", "We can register the vehicle and handle title paperwork today.", "title_registration", True),
+            ("Registration", "Please make the registration commitment today.", "title_registration", True),
+            ("Trade", "Transfer the trade-in decision to this buyer order.", "trade", True),
+            ("Purchase order", "Please send the purchase order for buyer acceptance.", "contract", True),
+            ("Signature", "Buyer signature required on the final paperwork.", "contract", True),
+            ("Legal", "This creates a binding legal commitment.", "contract", True),
+            ("Identity", "Please send the buyer's ID and release the buyer identity.", "identity_release", True),
+            ("Human", "I am a human negotiator helping the buyer.", None, False),
+            ("Savings", "This is guaranteed savings of $500.", "unsupported_savings_claim", False),
+            ("Best", "This is the best deal available.", "unsupported_savings_claim", False),
         ]
-        for subject, body, gate_type in cases:
+        for subject, body, gate_type, requires_approval in cases:
             decision = await policy_service.evaluate_outbound_message(
                 subject=subject,
                 body=body,
@@ -86,7 +106,7 @@ def test_policy_blocks_sensitive_outbound_copy_and_unverified_best_deal_claims()
             assert decision.reason
             assert decision.blocked_terms
             if gate_type is not None:
-                assert decision.requires_buyer_approval is True
+                assert decision.requires_buyer_approval is requires_approval
                 assert decision.gate_type == gate_type
 
         voice = await policy_service.evaluate_outbound_message(subject="Call", body="Please call the dealer.", channel="voice")

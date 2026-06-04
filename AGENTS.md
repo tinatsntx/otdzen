@@ -13,6 +13,12 @@
 - Web build: `pnpm --dir apps/web build`
 - Before release-sensitive work, inspect `render.yaml` for deployment and environment expectations.
 
+## Main-branch shipping
+- The user prefers direct `main` work for OTDZEN unless they explicitly ask for a PR or branch.
+- Confirm the branch is `main`, fast-forward from `origin/main`, stage only intended files, and push to `origin/main`.
+- After push, verify GitHub checks and Render deploys when the change is production-facing.
+- Leave unrelated dirty files and generated output alone unless the user explicitly asks to clean them up.
+
 ## Project conventions
 - Inventory hook work must preserve dealer domain policy/rate limits, keep public VDP ingestion disabled by default unless explicitly enabled, and respect the market-gap minimum comparable/dealer thresholds in `render.yaml` / `.env.example`.
 - Dealer outreach paths must not advertise SMS opt-in unless a matching `MaskedNumberBinding` exists or is created first; sourcing jobs that accept `radius_miles` must enforce the request search area before making inventory/outreach candidates eligible.
@@ -20,6 +26,7 @@
 - Closing Shield changes must keep closing audits and drift items durable, buyer-scoped, and approval-safe: acknowledgements cannot resolve approval gates, clarification requests must remain policy-checked stub/draft flows, and audit payloads must not store raw document blobs.
 - ZenGuide changes must stay new-car, digital-first, draft-first, and auditable: no used-car underwriting, no autonomous voice, no human impersonation, no unsupported savings claims, no outbound dealer-facing action without policy middleware, and no deposit, credit, identity, title/registration, trade, purchase-order, signature, or legal-commitment step without explicit buyer approval.
 - ZenGuide context builders and records must remain buyer-scoped and privacy-safe: never expose another buyer's data through `context_id`, never log provider secrets or raw uploaded document blobs, and prefer structured record references over large raw text.
+- ZenGuide provider defaults should follow the rest of the program's OpenAI API model convention from `render.yaml`/environment; keep deterministic fake-provider behavior available for local dev and tests.
 
 ## Review guidelines
 - Focus review comments on correctness, security, data handling, deployment, migration, and test risks.

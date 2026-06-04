@@ -30,9 +30,14 @@ from packages.db.models import (
     Dealer,
     EmailDeliveryEvent,
     FeeLine,
+    InventoryUnit,
     Message,
     MessageAttachment,
     ProductEvent,
+    ZenGuideActionDraft,
+    ZenGuideContextSnapshot,
+    ZenGuideInsightCard,
+    ZenGuideMessage,
     ZenGuideRecommendation,
     ZenGuideSession,
     Quote,
@@ -282,6 +287,7 @@ async def seed_zenguide_demo_data(db) -> None:
     request = await db.get(VehicleRequest, 1)
     buyer = await db.get(Buyer, 1)
     if request is None or buyer is None or request.buyer_id != 1:
+        await _seed_zenguide_rav4_demo(db)
         return
 
     if await db.get(Dealer, 1) is None:
@@ -708,6 +714,432 @@ async def seed_zenguide_demo_data(db) -> None:
                 entity_id=str(existing_session.id),
                 payload_json={"seed": True, "quote_ids": [1, 2, 4], "approval_gate_id": 5},
             )
+        )
+
+    await _seed_zenguide_rav4_demo(db)
+
+
+async def _seed_zenguide_rav4_demo(db) -> None:
+    buyer = (
+        await db.execute(select(Buyer).where(Buyer.email == "demo@otdzen.test"))
+    ).scalar_one_or_none()
+    if buyer is None:
+        buyer = Buyer(
+            email="demo@otdzen.test",
+            legal_name="ZenGuide Demo Buyer",
+            home_state="TX",
+            account_status="active",
+            subscription_tier="founding",
+            active=True,
+        )
+        db.add(buyer)
+        await db.flush()
+
+    vehicle_request = (
+        await db.execute(
+            select(VehicleRequest).where(
+                VehicleRequest.buyer_id == buyer.id,
+                VehicleRequest.make == "Toyota",
+                VehicleRequest.model == "RAV4 Hybrid",
+                VehicleRequest.year_range == "2026",
+            )
+        )
+    ).scalar_one_or_none()
+    if vehicle_request is None:
+        vehicle_request = VehicleRequest(
+            buyer_id=buyer.id,
+            purchase_state="TX",
+            search_city="Dallas",
+            registration_zip="75201",
+            registration_state="TX",
+            make="Toyota",
+            model="RAV4 Hybrid",
+            trim="XLE Premium",
+            year_range="2026",
+            drivetrain="AWD",
+            color_preferences=["Blueprint", "Silver", "White"],
+            option_constraints=["XLE Premium package", "No mandatory dealer add-ons"],
+            msrp_cap=43000.0,
+            target_otd=41400.0,
+            walk_away_otd=42800.0,
+            finance_mode=FinanceMode.CASH,
+            radius_miles=125,
+            status=RequestStatus.AWAITING_QUOTES,
+            notes="ZenGuide demo: new-car workflow only; buyer wants clean itemized OTD.",
+        )
+        db.add(vehicle_request)
+        await db.flush()
+
+    dealer_specs = [
+        ("North Metro Toyota", "northmetrotoyota.example", "Dallas", 0.94),
+        ("Clear Lake Toyota", "clearlaketoyota.example", "Plano", 0.81),
+        ("Trinity Toyota", "trinitytoyota.example", "Fort Worth", 0.73),
+    ]
+    dealers: list[Dealer] = []
+    for name, domain, city, score in dealer_specs:
+        dealer = (await db.execute(select(Dealer).where(Dealer.primary_domain == domain))).scalar_one_or_none()
+        if dealer is None:
+            dealer = Dealer(
+                rooftop_name=name,
+                group_name="ZenGuide Demo Group",
+                state="TX",
+                city=city,
+                franchise_brand="Toyota",
+                primary_domain=domain,
+                contact_name="Internet Sales",
+                contact_email=f"quotes@{domain}",
+                response_score=score,
+                active=True,
+            )
+            db.add(dealer)
+            await db.flush()
+        dealers.append(dealer)
+
+    for index, dealer in enumerate(dealers, start=1):
+        existing_unit = (
+            await db.execute(
+                select(InventoryUnit).where(
+                    InventoryUnit.vehicle_request_id == vehicle_request.id,
+                    InventoryUnit.dealer_id == dealer.id,
+                    InventoryUnit.stock_number == f"ZG-RAV4-{index}",
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_unit is None:
+            db.add(
+                InventoryUnit(
+                    dealer_id=dealer.id,
+                    vehicle_request_id=vehicle_request.id,
+                    year_range="2026",
+                    make="Toyota",
+                    model="RAV4 Hybrid",
+                    trim="XLE Premium",
+                    drivetrain="AWD",
+                    vin=f"JTMRWRFV{index:08d}",
+                    stock_number=f"ZG-RAV4-{index}",
+                    advertised_price=41000.0 + index * 350,
+                    msrp=42995.0,
+                    availability_status="available",
+                    listing_url=f"https://{dealer.primary_domain}/inventory/ZG-RAV4-{index}",
+                    source="zenguide_seed_demo",
+                    source_metadata={"policy_status": "eligible", "freshness_hours": 4.0, "confidence_score": 0.88},
+                )
+            )
+    await db.flush()
+
+    quote_specs = [
+        {
+            "dealer": dealers[0],
+            "body": "VIN JTMRWRFV00000001. Selling price $39,900. Doc fee $150. Tax $3,292. Title/registration $156. Clean OTD $43,498.",
+            "vehicle_price": 39900.0,
+            "discount": 2995.0,
+            "addons": 0.0,
+            "doc": 150.0,
+            "tax": 3292.0,
+            "registration": 156.0,
+            "otd": 43498.0,
+            "clean": 43498.0,
+            "score": 0.96,
+            "confidence": 0.95,
+            "clarification": None,
+            "status": QuoteStatus.VERIFIED,
+            "fees": [
+                (FeeLineType.DOC, "Doc fee", 150.0, True, False, False),
+                (FeeLineType.TAX, "Sales tax", 3292.0, True, False, False),
+                (FeeLineType.REGISTRATION, "Title and registration", 156.0, True, False, False),
+            ],
+        },
+        {
+            "dealer": dealers[1],
+            "body": "Selling price $39,500. Mandatory tint $599, nitrogen $199, protection package $1,295. Doc fee $225. Tax $3,350. Registration $160. OTD $45,729.",
+            "vehicle_price": 39500.0,
+            "discount": 3495.0,
+            "addons": 2093.0,
+            "doc": 225.0,
+            "tax": 3350.0,
+            "registration": 160.0,
+            "otd": 45729.0,
+            "clean": 43636.0,
+            "score": 0.76,
+            "confidence": 0.83,
+            "clarification": "Mandatory dealer add-ons need confirmation before comparison.",
+            "status": QuoteStatus.DRAFT,
+            "fees": [
+                (FeeLineType.ADDON, "Mandatory tint", 599.0, True, True, True),
+                (FeeLineType.ADDON, "Nitrogen", 199.0, True, True, True),
+                (FeeLineType.ADDON, "Protection package", 1295.0, True, True, True),
+                (FeeLineType.DOC, "Doc fee", 225.0, True, False, False),
+            ],
+        },
+        {
+            "dealer": dealers[2],
+            "body": "RAV4 Hybrid XLE Premium for $40,100 plus TTL. Finance rebate may apply. VIN/stock not listed.",
+            "vehicle_price": 40100.0,
+            "discount": 2895.0,
+            "addons": 0.0,
+            "doc": 0.0,
+            "tax": 0.0,
+            "registration": 0.0,
+            "otd": 40100.0,
+            "clean": None,
+            "score": 0.28,
+            "confidence": 0.42,
+            "clarification": "Taxes, registration, VIN/stock, and rebate conditions are missing.",
+            "status": QuoteStatus.DRAFT,
+            "fees": [
+                (FeeLineType.FINANCE_CONDITION, "Finance-conditioned rebate", 1000.0, False, True, True),
+            ],
+        },
+    ]
+    quotes: list[Quote] = []
+    for spec in quote_specs:
+        dealer = spec["dealer"]
+        conversation = (
+            await db.execute(
+                select(Conversation).where(
+                    Conversation.buyer_id == buyer.id,
+                    Conversation.vehicle_request_id == vehicle_request.id,
+                    Conversation.dealer_id == dealer.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if conversation is None:
+            conversation = Conversation(
+                buyer_id=buyer.id,
+                dealer_id=dealer.id,
+                vehicle_request_id=vehicle_request.id,
+                channel=ConversationChannel.EMAIL,
+                state=ConversationState.COUNTERING,
+                subject_line="OTD request: 2026 Toyota RAV4 Hybrid XLE Premium",
+                thread_token=f"zenguide-demo-{buyer.id}-{dealer.id}",
+                external_thread_key=f"zenguide-demo-{buyer.id}-{dealer.id}",
+                dealer_email=dealer.contact_email,
+                disclosure_version="email-v1-2026-03",
+                policy_snapshot_id="zenguide-demo",
+                policy_snapshot_json={"seed": True, "no_send": True},
+                last_message_at=utc_now(),
+            )
+            db.add(conversation)
+            await db.flush()
+        message = (
+            await db.execute(
+                select(Message).where(
+                    Message.conversation_id == conversation.id,
+                    Message.subject == "Re: OTD request: 2026 Toyota RAV4 Hybrid XLE Premium",
+                )
+            )
+        ).scalar_one_or_none()
+        if message is None:
+            message = Message(
+                conversation_id=conversation.id,
+                buyer_id=buyer.id,
+                provider="seed",
+                direction=MessageDirection.INBOUND,
+                channel=ConversationChannel.EMAIL,
+                subject="Re: OTD request: 2026 Toyota RAV4 Hybrid XLE Premium",
+                body_text=str(spec["body"]),
+                from_address=dealer.contact_email,
+                to_address=f"demo+{dealer.id}@reply.otdzen.test",
+                delivery_status="received",
+                parse_status="parsed" if spec["confidence"] >= 0.8 else "needs_clarification",
+                policy_status="ingested",
+                received_at=utc_now(),
+            )
+            db.add(message)
+            await db.flush()
+        quote = (
+            await db.execute(
+                select(Quote).where(
+                    Quote.buyer_id == buyer.id,
+                    Quote.vehicle_request_id == vehicle_request.id,
+                    Quote.dealer_id == dealer.id,
+                    Quote.source_message_id == message.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if quote is None:
+            quote = Quote(
+                conversation_id=conversation.id,
+                buyer_id=buyer.id,
+                vehicle_request_id=vehicle_request.id,
+                dealer_id=dealer.id,
+                source_message_id=message.id,
+                source_type="email",
+                vehicle_price=spec["vehicle_price"],
+                dealer_discount=spec["discount"],
+                manufacturer_incentives=0.0,
+                dealer_addons_total=spec["addons"],
+                doc_fee=spec["doc"],
+                tax=spec["tax"],
+                registration=spec["registration"],
+                other_fees_total=0.0,
+                out_the_door_total=spec["otd"],
+                clean_out_the_door_total=spec["clean"],
+                comparability_status="comparable" if spec["clean"] else "non_comparable",
+                non_comparable_reason_codes_json=[] if spec["clean"] else ["missing_taxes_registration", "missing_vin_stock"],
+                comparable_score=spec["score"],
+                parse_confidence=spec["confidence"],
+                needs_clarification=spec["clarification"] is not None,
+                clarification_reason=spec["clarification"],
+                raw_parser_output={"seed": True, "zenguide_demo": True},
+                status=spec["status"],
+            )
+            db.add(quote)
+            await db.flush()
+        existing_fee_labels = {
+            fee.label for fee in (await db.execute(select(FeeLine).where(FeeLine.quote_id == quote.id))).scalars().all()
+        }
+        for line_type, label, amount, mandatory, suspicious, clarify in spec["fees"]:
+            if label not in existing_fee_labels:
+                db.add(
+                    FeeLine(
+                        quote_id=quote.id,
+                        line_type=line_type,
+                        label=label,
+                        amount=amount,
+                        is_mandatory=mandatory,
+                        is_suspicious=suspicious,
+                        needs_clarification=clarify,
+                    )
+                )
+        quotes.append(quote)
+    await db.flush()
+
+    approval_gate = (
+        await db.execute(
+            select(ApprovalGate).where(
+                ApprovalGate.buyer_id == buyer.id,
+                ApprovalGate.vehicle_request_id == vehicle_request.id,
+                ApprovalGate.gate_type == GateType.DEPOSIT,
+                ApprovalGate.status == GateStatus.PENDING,
+            )
+        )
+    ).scalar_one_or_none()
+    if approval_gate is None:
+        approval_gate = ApprovalGate(
+            buyer_id=buyer.id,
+            vehicle_request_id=vehicle_request.id,
+            conversation_id=quotes[0].conversation_id if quotes else None,
+            gate_type=GateType.DEPOSIT,
+            summary="Buyer approval required before any dealer deposit or vehicle hold.",
+            status=GateStatus.PENDING,
+            metadata_json={
+                "source": "zenguide_demo",
+                "what_happens_if_approved": "OTDZEN may prepare the deposit step for buyer review; no payment is sent from ZenGuide.",
+                "what_happens_if_rejected": "No deposit or vehicle hold will be authorized.",
+            },
+        )
+        db.add(approval_gate)
+        await db.flush()
+
+    focus_quote = quotes[1] if len(quotes) > 1 else quotes[0] if quotes else None
+    if focus_quote is None:
+        return
+    session = (
+        await db.execute(
+            select(ZenGuideSession).where(
+                ZenGuideSession.buyer_id == buyer.id,
+                ZenGuideSession.context_type == "quote",
+                ZenGuideSession.context_id == str(focus_quote.id),
+            )
+        )
+    ).scalar_one_or_none()
+    if session is None:
+        session = ZenGuideSession(
+            buyer_id=buyer.id,
+            context_type="quote",
+            context_id=str(focus_quote.id),
+            status="active",
+        )
+        db.add(session)
+        await db.flush()
+        refs = [
+            {"record_type": "quote", "record_id": str(focus_quote.id), "label": "Mandatory add-on quote"},
+            {"record_type": "approval_gate", "record_id": str(approval_gate.id), "label": "Deposit approval gate"},
+        ]
+        db.add_all(
+            [
+                ZenGuideMessage(
+                    session_id=session.id,
+                    buyer_id=buyer.id,
+                    role="buyer",
+                    content="Explain this quote in plain English",
+                    structured_payload={"selected_action": "Explain this quote in plain English"},
+                    source_record_refs=refs,
+                ),
+                ZenGuideMessage(
+                    session_id=session.id,
+                    buyer_id=buyer.id,
+                    role="assistant",
+                    content="This quote includes dealer-controlled add-ons that should be clarified before clean OTD comparison.",
+                    structured_payload={"seed": True, "draft_first": True},
+                    source_record_refs=refs,
+                    model_trace_id="seed-zenguide-demo",
+                ),
+                ZenGuideRecommendation(
+                    session_id=session.id,
+                    buyer_id=buyer.id,
+                    context_type="quote",
+                    context_id=str(focus_quote.id),
+                    recommendation_type="clarify_fee",
+                    title="ZenGuide found a fee flag",
+                    summary="Tint, nitrogen, and protection package appear dealer-controlled and need clarification.",
+                    rationale="These are not government taxes/title/registration and are marked mandatory in the quote.",
+                    severity="caution",
+                    confidence=0.91,
+                    status="suggested",
+                    source_record_refs=refs,
+                ),
+                ZenGuideInsightCard(
+                    buyer_id=buyer.id,
+                    context_type="quote",
+                    context_id=str(focus_quote.id),
+                    card_type="fee_flag",
+                    title="ZenGuide found a fee flag",
+                    body="This quote includes $2,093 in dealer-controlled add-ons. Ask whether they are mandatory or removable.",
+                    severity="caution",
+                    action_label="Translate these fees",
+                    action_payload={"selected_action": "Translate these fees"},
+                    source_record_refs=refs,
+                    status="active",
+                ),
+                ZenGuideContextSnapshot(
+                    buyer_id=buyer.id,
+                    session_id=session.id,
+                    context_type="quote",
+                    context_id=str(focus_quote.id),
+                    summary_json={
+                        "summary": "Demo quote with mandatory dealer add-ons.",
+                        "quote_id": focus_quote.id,
+                        "approval_gate_id": approval_gate.id,
+                    },
+                    source_record_refs=refs,
+                ),
+                ZenGuideActionDraft(
+                    buyer_id=buyer.id,
+                    session_id=session.id,
+                    action_type="clarification_request",
+                    target_entity_type="quote",
+                    target_entity_id=str(focus_quote.id),
+                    draft_subject="Itemized OTD clarification for 2026 Toyota RAV4 Hybrid XLE Premium",
+                    draft_body=(
+                        "Hello, OTDZEN is assisting the buyer as an authorized automated purchase agent. "
+                        "Please confirm whether tint, nitrogen, and protection package are mandatory, removable, "
+                        "or already included in the quoted OTD. This draft has not been sent."
+                    ),
+                    structured_payload={"seed": True, "not_sent": True},
+                    status="draft",
+                ),
+                AuditEvent(
+                    actor_type=ActorType.SYSTEM,
+                    actor_id="seed",
+                    buyer_id=buyer.id,
+                    event_type="zenguide.demo_seeded",
+                    entity_type="zenguide_session",
+                    entity_id=str(session.id),
+                    payload_json={"seed": True, "quote_ids": [quote.id for quote in quotes], "approval_gate_id": approval_gate.id},
+                ),
+            ]
         )
 
 

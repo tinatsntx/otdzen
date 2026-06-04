@@ -422,10 +422,13 @@ export interface AuditEventRecord {
 export type ZenGuideContextType =
   | "dashboard"
   | "vehicle_request"
+  | "upload"
   | "quote"
   | "conversation"
   | "approval_gate"
-  | "leaderboard";
+  | "leaderboard"
+  | "close_readiness"
+  | "support";
 
 export interface SourceRecordRef {
   record_type: string;
@@ -453,6 +456,7 @@ export interface ZenGuideRecommendation {
   title: string;
   summary: string;
   rationale?: string | null;
+  severity?: "info" | "caution" | "important" | "blocked" | string;
   confidence: number;
   status: string;
   source_record_refs: SourceRecordRef[];
@@ -464,7 +468,24 @@ export interface ZenGuideMessage {
   role: "buyer" | "assistant" | "system" | "tool";
   content: string;
   structured_payload: Record<string, unknown>;
+  source_record_refs?: SourceRecordRef[];
+  model_trace_id?: string | null;
+  policy_decision_id?: number | null;
   created_at?: string | null;
+}
+
+export interface ZenGuideInsightCard {
+  id?: number | null;
+  card_type: string;
+  title: string;
+  body: string;
+  severity: "info" | "caution" | "important" | "blocked" | string;
+  action_label?: string | null;
+  action_payload?: Record<string, unknown> | null;
+  status: string;
+  source_record_refs: SourceRecordRef[];
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface ZenGuideQuoteFeeFlag {
@@ -492,6 +513,58 @@ export interface ZenGuideQuoteExplanation {
   missing_fields: string[];
   comparable_summary: string;
   source_record_refs: SourceRecordRef[];
+}
+
+export interface ZenGuideFeeTranslationLine {
+  fee_line_id?: number | null;
+  label: string;
+  amount: number;
+  control_type: "dealer" | "government" | "manufacturer" | "ambiguous" | string;
+  status: "optional" | "mandatory" | "unclear" | string;
+  explanation: string;
+  clarification_request?: string | null;
+  source_record_refs: SourceRecordRef[];
+}
+
+export interface ZenGuideFeeTranslation {
+  quote_id: number;
+  answer: string;
+  lines: ZenGuideFeeTranslationLine[];
+  source_record_refs: SourceRecordRef[];
+}
+
+export interface ZenGuideOfferComparisonRow {
+  quote_id: number;
+  rank: number;
+  dealer_name?: string | null;
+  total_otd: number;
+  clean_otd?: number | null;
+  comparable: boolean;
+  comparable_score: number;
+  non_comparable_reasons: string[];
+  fee_flag_count: number;
+  source_record_refs: SourceRecordRef[];
+}
+
+export interface ZenGuideOfferComparison {
+  context_type: ZenGuideContextType;
+  context_id?: string | null;
+  answer: string;
+  best_clean_otd?: number | null;
+  rows: ZenGuideOfferComparisonRow[];
+  source_record_refs: SourceRecordRef[];
+}
+
+export interface ZenGuideApprovalExplanation {
+  approval_gate_id: number;
+  answer: string;
+  why_required: string;
+  what_happens_if_approved: string;
+  what_happens_if_rejected: string;
+  what_happens_if_waits: string;
+  protected_topics: string[];
+  source_record_refs: SourceRecordRef[];
+  policy_decision?: ZenGuidePolicyDecision | null;
 }
 
 export interface ZenGuideCounterRecommendation {
@@ -525,6 +598,7 @@ export interface ZenGuideSession {
   context_snapshot: Record<string, unknown>;
   suggested_actions: string[];
   source_record_refs: SourceRecordRef[];
+  insight_cards: ZenGuideInsightCard[];
   messages: ZenGuideMessage[];
   recommendations: ZenGuideRecommendation[];
   created_at?: string | null;
@@ -537,7 +611,11 @@ export interface ZenGuideMessageResponse {
   policy_decision?: ZenGuidePolicyDecision | null;
   suggested_actions: string[];
   referenced_app_records: SourceRecordRef[];
+  insight_cards: ZenGuideInsightCard[];
   quote_explanation?: ZenGuideQuoteExplanation | null;
+  fee_translation?: ZenGuideFeeTranslation | null;
+  offer_comparison?: ZenGuideOfferComparison | null;
+  approval_explanation?: ZenGuideApprovalExplanation | null;
   counter_recommendation?: ZenGuideCounterRecommendation | null;
   dealer_message_draft?: ZenGuideDealerMessageDraft | null;
 }

@@ -7,9 +7,13 @@ import { AlertTriangle, BookOpen, CheckCircle2, FileText, Loader2, MessageSquare
 import { usePathname, useSearchParams } from "next/navigation";
 import type {
   ZenGuideContextType,
+  ZenGuideApprovalExplanation,
   ZenGuideDealerMessageDraft,
+  ZenGuideFeeTranslation,
+  ZenGuideInsightCard,
   ZenGuideMessage,
   ZenGuideMessageResponse,
+  ZenGuideOfferComparison,
   ZenGuidePolicyDecision,
   ZenGuideQuoteExplanation,
   ZenGuideRecommendation,
@@ -184,6 +188,7 @@ export default function ZenGuideDrawer({ buyerSessionPresent }: { buyerSessionPr
     () => articleSuggestionsForContext(context, hash, lastResponse),
     [context, hash, lastResponse],
   );
+  const insightCards = lastResponse?.insight_cards ?? session?.insight_cards ?? [];
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -280,6 +285,8 @@ export default function ZenGuideDrawer({ buyerSessionPresent }: { buyerSessionPr
                 ) : null}
               </section>
 
+              <InsightCards cards={insightCards} onAction={(action) => void sendAction(action, action)} disabled={!session || sending} />
+
               <section className="mt-5 space-y-3">
                 <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">Quick actions</h3>
                 <div className="grid gap-2">
@@ -355,6 +362,47 @@ export default function ZenGuideDrawer({ buyerSessionPresent }: { buyerSessionPr
   );
 }
 
+function InsightCards({
+  cards,
+  onAction,
+  disabled,
+}: {
+  cards: ZenGuideInsightCard[];
+  onAction: (action: string) => void;
+  disabled: boolean;
+}) {
+  if (cards.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className="mt-5 space-y-3">
+      <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">ZenGuide cards</h3>
+      {cards.slice(0, 4).map((card) => (
+        <div key={card.id ?? `${card.card_type}-${card.title}`} className={`rounded-xl border px-4 py-3 ${insightCardClassName(card.severity)}`}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-semibold text-[var(--brand-navy)]">{card.title}</p>
+              <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">{card.body}</p>
+            </div>
+            <StatusChip tone={insightTone(card.severity)}>{card.severity}</StatusChip>
+          </div>
+          {card.action_label ? (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onAction(cardAction(card))}
+              className="mt-3 inline-flex min-h-9 items-center rounded-full border border-[var(--border-soft)] bg-white px-3 text-xs font-semibold text-[var(--brand-navy)] transition hover:border-[rgba(18,181,203,0.35)] disabled:pointer-events-none disabled:opacity-60"
+            >
+              {card.action_label}
+            </button>
+          ) : null}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function RecommendedArticles({ articles }: { articles: ZenGuideArticleSuggestion[] }) {
   if (articles.length === 0) {
     return null;
@@ -389,6 +437,9 @@ function StructuredResponse({ response }: { response: ZenGuideMessageResponse })
     <>
       {response.policy_decision ? <PolicyDecisionBlock decision={response.policy_decision} /> : null}
       {response.quote_explanation ? <QuoteExplanationBlock explanation={response.quote_explanation} /> : null}
+      {response.fee_translation ? <FeeTranslationBlock translation={response.fee_translation} /> : null}
+      {response.offer_comparison ? <OfferComparisonBlock comparison={response.offer_comparison} /> : null}
+      {response.approval_explanation ? <ApprovalExplanationBlock explanation={response.approval_explanation} /> : null}
       {response.counter_recommendation ? (
         <div className="rounded-xl border border-[var(--border-soft)] bg-white px-4 py-4">
           <div className="flex items-start gap-3">
@@ -413,6 +464,75 @@ function StructuredResponse({ response }: { response: ZenGuideMessageResponse })
         <RecommendationBlock key={item.id ?? item.title} recommendation={item} />
       ))}
     </>
+  );
+}
+
+function FeeTranslationBlock({ translation }: { translation: ZenGuideFeeTranslation }) {
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-white px-4 py-4">
+      <h3 className="font-semibold text-[var(--brand-navy)]">Fee translator</h3>
+      <p className="mt-2 text-sm leading-6 text-[var(--brand-slate)]">{translation.answer}</p>
+      <div className="mt-3 space-y-2">
+        {translation.lines.slice(0, 6).map((line) => (
+          <div key={`${line.fee_line_id ?? line.label}-${line.label}`} className="rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2">
+            <div className="flex items-start justify-between gap-3">
+              <p className="font-medium text-[var(--brand-navy)]">{line.label}</p>
+              <span className="shrink-0 text-sm font-semibold text-[var(--brand-navy)]">{formatMoney(line.amount)}</span>
+            </div>
+            <p className="mt-1 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">
+              {line.control_type} controlled | {line.status}
+            </p>
+            <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">{line.explanation}</p>
+            {line.clarification_request ? (
+              <p className="mt-1 text-sm leading-6 text-amber-800">{line.clarification_request}</p>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function OfferComparisonBlock({ comparison }: { comparison: ZenGuideOfferComparison }) {
+  return (
+    <div className="rounded-xl border border-[var(--border-soft)] bg-white px-4 py-4">
+      <h3 className="font-semibold text-[var(--brand-navy)]">Offer comparison</h3>
+      <p className="mt-2 text-sm leading-6 text-[var(--brand-slate)]">{comparison.answer}</p>
+      <div className="mt-3 grid gap-2">
+        {comparison.rows.slice(0, 5).map((row) => (
+          <div key={row.quote_id} className="rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="font-medium text-[var(--brand-navy)]">Quote #{row.quote_id}{row.dealer_name ? ` | ${row.dealer_name}` : ""}</p>
+                <p className="mt-1 text-xs text-[var(--brand-slate)]">
+                  {row.comparable ? "Comparable on clean OTD" : "This offer is not comparable yet"}
+                </p>
+              </div>
+              <span className="shrink-0 font-semibold text-[var(--brand-navy)]">{formatMoney(row.clean_otd ?? row.total_otd)}</span>
+            </div>
+            {row.non_comparable_reasons.length ? (
+              <p className="mt-1 text-sm leading-6 text-amber-800">{row.non_comparable_reasons.join(", ")}</p>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ApprovalExplanationBlock({ explanation }: { explanation: ZenGuideApprovalExplanation }) {
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-4">
+      <StatusChip tone="warning">Buyer approval required</StatusChip>
+      <h3 className="mt-3 font-semibold text-amber-950">Approval #{explanation.approval_gate_id}</h3>
+      <p className="mt-2 text-sm leading-6 text-amber-900">{explanation.answer}</p>
+      <div className="mt-3 space-y-2 text-sm leading-6 text-amber-900">
+        <p><strong>Why:</strong> {explanation.why_required}</p>
+        <p><strong>If approved:</strong> {explanation.what_happens_if_approved}</p>
+        <p><strong>If rejected:</strong> {explanation.what_happens_if_rejected}</p>
+        <p><strong>If waiting:</strong> {explanation.what_happens_if_waits}</p>
+      </div>
+    </div>
   );
 }
 
@@ -563,6 +683,12 @@ function Metric({ label, value }: { label: string; value: string }) {
 function deriveContext(pathname: string, searchParams: { get(name: string): string | null }, hash: string): ZenGuideContext {
   const requestMatch = pathname.match(/^\/app\/requests\/(\d+)$/);
   if (requestMatch) {
+    if (hash.includes("closing-audit")) {
+      return { context_type: "close_readiness", context_id: requestMatch[1], label: "Close-readiness review" };
+    }
+    if (hash.includes("upload") || hash.includes("quote-artifacts")) {
+      return { context_type: "upload", context_id: requestMatch[1], label: "Quote upload coach" };
+    }
     if (hash.includes("compare-board")) {
       return { context_type: "leaderboard", context_id: requestMatch[1], label: "Compare table for this request" };
     }
@@ -575,10 +701,22 @@ function deriveContext(pathname: string, searchParams: { get(name: string): stri
       label: "Compare offers",
     };
   }
+  if (pathname.startsWith("/app/activity")) {
+    return { context_type: "support", context_id: "activity", label: "App support context" };
+  }
   return { context_type: "dashboard", context_id: null, label: "Buyer dashboard" };
 }
 
 function routeQuickActions(context: ZenGuideContext, hash: string) {
+  if (context.context_type === "upload") {
+    return ["What should I upload?", "Is this enough to compare?", "Ask the dealer for an itemized OTD quote", "Why did parsing confidence come back low?"];
+  }
+  if (context.context_type === "close_readiness") {
+    return ["Am I close-ready?", "What should I verify before going in?", "Compare buyer's order to quote", "Create my close checklist"];
+  }
+  if (context.context_type === "support") {
+    return ["Why is my quote pending?", "Why did ZenGuide block this?", "Where do I upload another quote?", "What does this status mean?"];
+  }
   if (context.context_type === "leaderboard") {
     return ["Which offer is best on clean OTD?", "Why is this offer not comparable?", "Draft a safe counter using verified data"];
   }
@@ -621,10 +759,13 @@ const ZENGUIDE_ARTICLES = {
 const ARTICLE_KEYS_BY_CONTEXT: Record<ZenGuideContextType, Array<keyof typeof ZENGUIDE_ARTICLES>> = {
   dashboard: ["firstTime", "otdEmail"],
   vehicle_request: ["firstTime", "otdEmail"],
+  upload: ["otdEmail", "firstTime"],
   quote: ["financeFlags", "otdEmail"],
   leaderboard: ["otdEmail", "financeFlags"],
   conversation: ["otdEmail", "financeFlags"],
   approval_gate: ["financeFlags", "firstTime"],
+  close_readiness: ["financeFlags", "firstTime"],
+  support: ["firstTime", "otdEmail"],
 };
 
 function articleSuggestionsForContext(
@@ -669,6 +810,35 @@ function draftLabel(draft: ZenGuideDealerMessageDraft) {
     return "Disclosure included";
   }
   return "Draft only";
+}
+
+function cardAction(card: ZenGuideInsightCard) {
+  const payload = card.action_payload ?? {};
+  const selected = payload.selected_action;
+  return typeof selected === "string" && selected.trim() ? selected : card.action_label ?? "What should I do next?";
+}
+
+function insightTone(severity: string) {
+  if (severity === "blocked") {
+    return "danger" as const;
+  }
+  if (severity === "important" || severity === "caution") {
+    return "warning" as const;
+  }
+  return "info" as const;
+}
+
+function insightCardClassName(severity: string) {
+  if (severity === "blocked") {
+    return "border-red-200 bg-red-50";
+  }
+  if (severity === "important") {
+    return "border-amber-200 bg-amber-50";
+  }
+  if (severity === "caution") {
+    return "border-[rgba(245,158,11,0.28)] bg-[#fffbeb]";
+  }
+  return "border-[var(--border-soft)] bg-white";
 }
 
 async function fetchJson<T>(path: string, init: RequestInit): Promise<T> {
