@@ -464,6 +464,8 @@ export default async function RequestDetailPage({
         initialAuthorization={autopilotAuthorization}
         initialTargetSetReview={autopilotTargetSetReview}
         initialTargetEnvelopeReview={autopilotTargetEnvelopeReview}
+        initialWalkAwayOtd={request.walk_away_otd}
+        initialTargetOtd={request.target_otd}
       />
 
       {strategy ? (

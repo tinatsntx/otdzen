@@ -68,7 +68,7 @@ def build_autopilot_kickoff_plan(
     if missing_items:
         recommended_next_internal_action = "Resolve readiness blockers before drafting any dealer contact."
     else:
-        recommended_next_internal_action = "Operator reviews dealer set and prepares only policy-checked draft strategy."
+        recommended_next_internal_action = "Automation reviews the dealer set and prepares only policy-checked draft strategy."
 
     return {
         "plan_only": True,

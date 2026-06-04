@@ -602,6 +602,7 @@ class AutopilotReadinessChecklistItemOut(BaseModel):
     status: str
     required: bool = True
     message: str
+    value: float | str | None = None
 
 
 class AutopilotActivationSummaryOut(BaseModel):

@@ -40,10 +40,14 @@ export default function AutopilotReadinessPanel({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const [walkAwayOtd, setWalkAwayOtd] = useState<string>(
-    initialWalkAwayOtd !== null && initialWalkAwayOtd !== undefined ? String(initialWalkAwayOtd) : ""
+    initialWalkAwayOtd !== null && initialWalkAwayOtd !== undefined
+      ? String(initialWalkAwayOtd)
+      : stringifyMoneyInput(checklistMoneyValue(initialReadiness, "walkaway_otd"))
   );
   const [targetOtd, setTargetOtd] = useState<string>(
-    initialTargetOtd !== null && initialTargetOtd !== undefined ? String(initialTargetOtd) : ""
+    initialTargetOtd !== null && initialTargetOtd !== undefined
+      ? String(initialTargetOtd)
+      : stringifyMoneyInput(checklistMoneyValue(initialReadiness, "target_otd"))
   );
   const [isEditingWalkaway, setIsEditingWalkaway] = useState(false);
   const [isEditingTarget, setIsEditingTarget] = useState(false);
@@ -116,6 +120,8 @@ export default function AutopilotReadinessPanel({
   const isRequested = readiness?.activation_requested === true || Boolean(activation) || readiness?.status === "requested";
   const missingItems = readiness?.checklist.filter((item) => item.required && item.status !== "complete") ?? [];
   const warnings = readiness?.warnings ?? [];
+  const targetDisplayOtd = checklistMoneyValue(readiness, "target_otd") ?? asNumber(initialTargetOtd);
+  const walkAwayDisplayOtd = checklistMoneyValue(readiness, "walkaway_otd") ?? asNumber(initialWalkAwayOtd);
 
   async function requestAutopilot() {
     if (!readiness || !isReady || isRequested) {
@@ -328,17 +334,18 @@ export default function AutopilotReadinessPanel({
                     ) : (
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-medium text-[var(--brand-slate)]">
-                          {initialWalkAwayOtd ? formatMoney(initialWalkAwayOtd) : "Not set"}
+                          {formatMoney(walkAwayDisplayOtd)}
                         </span>
                         <button
                           type="button"
                           onClick={() => {
+                            setWalkAwayOtd(stringifyMoneyInput(walkAwayDisplayOtd));
                             setIsEditingWalkaway(true);
                             setFieldError(null);
                           }}
                           className="text-[var(--brand-teal)] hover:underline font-semibold"
                         >
-                          {initialWalkAwayOtd ? "Edit" : "Set price"}
+                          {walkAwayDisplayOtd !== null ? "Edit" : "Set price"}
                         </button>
                       </div>
                     )}
@@ -380,17 +387,18 @@ export default function AutopilotReadinessPanel({
                     ) : (
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-medium text-[var(--brand-slate)]">
-                          {initialTargetOtd ? formatMoney(initialTargetOtd) : "Not set"}
+                          {formatMoney(targetDisplayOtd)}
                         </span>
                         <button
                           type="button"
                           onClick={() => {
+                            setTargetOtd(stringifyMoneyInput(targetDisplayOtd));
                             setIsEditingTarget(true);
                             setFieldError(null);
                           }}
                           className="text-[var(--brand-teal)] hover:underline font-semibold"
                         >
-                          {initialTargetOtd ? "Edit" : "Set price"}
+                          {targetDisplayOtd !== null ? "Edit" : "Set price"}
                         </button>
                       </div>
                     )}
@@ -426,8 +434,8 @@ export default function AutopilotReadinessPanel({
             <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
               <p className="font-semibold">Activation queue status: {formatStatusLabel(activation.status)}</p>
               <p className="mt-1 leading-6">
-                Your request is queued for internal operator review only. No dealer email, webform, SMS, call, live chat, or
-                contact discovery has started from this action.
+                Your request is queued for automated policy review. No dealer email, webform, SMS, call, live chat, or contact
+                discovery has started from this action.
               </p>
             </div>
           ) : null}
@@ -515,7 +523,7 @@ function AutopilotAuthorizationPanel({
 
       {authorization.authorization_status === "no_draft_yet" ? (
         <p className="mt-3 rounded-lg border border-dashed border-[var(--border-soft)] bg-white p-3 text-sm text-[var(--brand-slate)]">
-          A policy-checked draft must be prepared before you can review Autopilot outreach authorization.
+          A policy-checked draft must be generated before you can review Autopilot outreach authorization.
         </p>
       ) : (
         <div className="mt-4 grid gap-3 lg:grid-cols-2">
@@ -879,6 +887,9 @@ function formatStatusLabel(status: string) {
   if (status === "requested") {
     return "Requested";
   }
+  if (status === "ready_for_operator_review") {
+    return "Ready for automated policy review";
+  }
   if (status === "ready") {
     return "Ready";
   }
@@ -981,6 +992,15 @@ function asNumber(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
+}
+
+function checklistMoneyValue(readiness: AutopilotReadinessRecord | null, key: string): number | null {
+  const item = readiness?.checklist.find((entry) => entry.key === key);
+  return asNumber(item?.value);
+}
+
+function stringifyMoneyInput(value: number | null) {
+  return value !== null ? String(value) : "";
 }
 
 function formatMoney(value: number | null) {

@@ -471,6 +471,7 @@ export interface AutopilotReadinessChecklistItem {
   status: "complete" | "missing" | "warning" | string;
   required: boolean;
   message: string;
+  value?: number | string | null;
 }
 
 export interface AutopilotReadinessRecord {

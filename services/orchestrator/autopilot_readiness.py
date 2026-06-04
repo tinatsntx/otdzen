@@ -23,23 +23,25 @@ def _enum_value(value: Any) -> str:
     return value.value if hasattr(value, "value") else str(value)
 
 
-def _complete(key: str, label: str, message: str, *, required: bool = True) -> dict[str, Any]:
+def _complete(key: str, label: str, message: str, *, required: bool = True, value: Any | None = None) -> dict[str, Any]:
     return {
         "key": key,
         "label": label,
         "status": "complete",
         "required": required,
         "message": message,
+        "value": value,
     }
 
 
-def _missing(key: str, label: str, message: str, *, required: bool = True) -> dict[str, Any]:
+def _missing(key: str, label: str, message: str, *, required: bool = True, value: Any | None = None) -> dict[str, Any]:
     return {
         "key": key,
         "label": label,
         "status": "missing" if required else "warning",
         "required": required,
         "message": message,
+        "value": value,
     }
 
 
@@ -70,14 +72,19 @@ def evaluate_autopilot_readiness(
     )
 
     checklist.append(
-        _complete("target_otd", "Target OTD", "Target out-the-door price is set.")
+        _complete(
+            "target_otd",
+            "Target OTD",
+            "Target out-the-door price is set.",
+            value=vehicle_request.target_otd,
+        )
         if (vehicle_request.target_otd or 0) > 0
         else _missing("target_otd", "Target OTD", "Set a target OTD before requesting Autopilot.")
     )
 
     walkaway = getattr(vehicle_request, "walk_away_otd", None)
     checklist.append(
-        _complete("walkaway_otd", "Walk-away OTD", "Walk-away limit is set.")
+        _complete("walkaway_otd", "Walk-away OTD", "Walk-away limit is set.", value=walkaway)
         if walkaway is not None and walkaway > 0
         else _missing(
             "walkaway_otd",
@@ -191,7 +198,7 @@ def evaluate_autopilot_readiness(
     ready = not blocking_reasons
     status = "requested" if ready and signals.activation_requested else "ready" if ready else "needs_input"
     recommended_next_action = (
-        "Autopilot intent is already recorded. Review drafts and approval gates before any outbound action."
+        "Autopilot intent is already recorded. AI policy checks and buyer approval gates must clear before any outbound action."
         if status == "requested"
         else "Request Autopilot when you are ready. This records intent only and does not contact dealers."
         if ready

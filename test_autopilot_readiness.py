@@ -314,6 +314,11 @@ def test_ready_request_records_non_binding_activation_intent_without_outbound_ac
             assert ready_payload["status"] == "ready"
             assert ready_payload["activation_requested"] is False
             assert any("approval gate" in warning for warning in ready_payload["warnings"])
+            checklist_by_key = {item["key"]: item for item in ready_payload["checklist"]}
+            assert checklist_by_key["target_otd"]["status"] == "complete"
+            assert checklist_by_key["target_otd"]["value"] == 41000
+            assert checklist_by_key["walkaway_otd"]["status"] == "complete"
+            assert checklist_by_key["walkaway_otd"]["value"] == 42500
 
             activation = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
             assert activation.status_code == 200
@@ -321,6 +326,7 @@ def test_ready_request_records_non_binding_activation_intent_without_outbound_ac
             assert activation_payload["ready"] is True
             assert activation_payload["status"] == "requested"
             assert activation_payload["activation_requested"] is True
+            assert activation_payload["recommended_next_action"].startswith("Autopilot intent is already recorded. AI policy checks")
 
             duplicate = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
             assert duplicate.status_code == 200
