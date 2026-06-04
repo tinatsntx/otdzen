@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.core.enums import GateStatus, QuoteStatus
+from packages.core.enums import GateStatus, QuoteStatus, RequestStatus
 from packages.db.models import (
     ApprovalGate,
     Buyer,
@@ -68,11 +68,15 @@ class ZenGuideContextBuilder:
         request_rows = (
             await self.db.execute(
                 select(VehicleRequest)
-                .where(VehicleRequest.buyer_id == self.buyer.id)
+                .where(
+                    VehicleRequest.buyer_id == self.buyer.id,
+                    VehicleRequest.status.notin_([RequestStatus.COMPLETED, RequestStatus.ABANDONED]),
+                )
                 .order_by(VehicleRequest.updated_at.desc().nullslast(), VehicleRequest.id.desc())
-                .limit(5)
+                .limit(1)
             )
         ).scalars().all()
+        current_request = request_rows[0] if request_rows else None
         pending_approvals = (
             await self.db.execute(
                 select(ApprovalGate)
@@ -84,20 +88,23 @@ class ZenGuideContextBuilder:
         latest_quote = await self._latest_quote_for_buyer()
         snapshot = {
             "buyer_id": self.buyer.id,
+            "current_request": _request_payload(current_request) if current_request else None,
             "active_requests": [_request_payload(item) for item in request_rows],
             "pending_approval_count": len(pending_approvals),
             "pending_approvals": [_gate_payload(item) for item in pending_approvals],
             "latest_quote_id": latest_quote.id if latest_quote else None,
         }
         refs = [_ref("buyer", self.buyer.id, "Buyer workspace")]
-        refs.extend(_ref("vehicle_request", item.id, _vehicle_label(item)) for item in request_rows)
+        if current_request:
+            refs.append(_ref("vehicle_request", current_request.id, _vehicle_label(current_request)))
         refs.extend(_ref("approval_gate", item.id, item.summary) for item in pending_approvals)
         if latest_quote:
             refs.append(_ref("quote", latest_quote.id, "Latest normalized quote"))
-        summary = (
-            f"{len(request_rows)} active request{'s' if len(request_rows) != 1 else ''}, "
-            f"{len(pending_approvals)} pending approval{'s' if len(pending_approvals) != 1 else ''}."
-        )
+        approval_summary = f"{len(pending_approvals)} pending approval{'s' if len(pending_approvals) != 1 else ''}"
+        if current_request:
+            summary = f"Current request: {_vehicle_label(current_request)}. {approval_summary}."
+        else:
+            summary = f"No current active request. {approval_summary}."
         return ZenGuideContext(
             context_type="dashboard",
             context_id=None,

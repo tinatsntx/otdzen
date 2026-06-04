@@ -332,6 +332,106 @@ def test_zenguide_context_is_buyer_scoped_and_explain_quote_is_structured(monkey
     asyncio.run(scenario())
 
 
+def test_zenguide_dashboard_context_uses_current_active_request_not_history(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with session_factory() as session:
+                session.add_all(
+                    [
+                        Buyer(id=1, email="buyer@example.com", legal_name="Buyer One", home_state="TX", active=True),
+                        VehicleRequest(
+                            id=1,
+                            buyer_id=1,
+                            purchase_state="TX",
+                            search_city="Austin",
+                            make="Toyota",
+                            model="RAV4",
+                            trim="XLE",
+                            year_range="2026",
+                            drivetrain="AWD",
+                            msrp_cap=43000,
+                            target_otd=41000,
+                            walk_away_otd=42000,
+                            finance_mode=FinanceMode.CASH,
+                            radius_miles=100,
+                            status=RequestStatus.QUOTE_VERIFIED,
+                        ),
+                        VehicleRequest(
+                            id=2,
+                            buyer_id=1,
+                            purchase_state="TX",
+                            search_city="Dallas",
+                            make="Lexus",
+                            model="LX",
+                            trim="600",
+                            year_range="2026",
+                            drivetrain="AWD",
+                            msrp_cap=98000,
+                            target_otd=93000,
+                            walk_away_otd=96000,
+                            finance_mode=FinanceMode.CASH,
+                            radius_miles=100,
+                            status=RequestStatus.COMPLETED,
+                        ),
+                        VehicleRequest(
+                            id=3,
+                            buyer_id=1,
+                            purchase_state="TX",
+                            search_city="Houston",
+                            make="Toyota",
+                            model="Camry",
+                            trim="SE",
+                            year_range="2026",
+                            drivetrain="FWD",
+                            msrp_cap=36000,
+                            target_otd=34000,
+                            walk_away_otd=35000,
+                            finance_mode=FinanceMode.CASH,
+                            radius_miles=100,
+                            status=RequestStatus.ABANDONED,
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            reset_rate_limit_store()
+            client = _client()
+
+            created = client.post(
+                "/api/zenguide/sessions",
+                headers=_buyer_headers(1),
+                json={"context_type": "dashboard"},
+            )
+
+            assert created.status_code == 200
+            payload = created.json()
+            assert payload["context_summary"].startswith("Current request: 2026 Toyota RAV4 XLE")
+            assert "3 active requests" not in payload["context_summary"]
+            request_refs = [ref for ref in payload["source_record_refs"] if ref["record_type"] == "vehicle_request"]
+            assert request_refs == [
+                {
+                    "record_type": "vehicle_request",
+                    "record_id": "1",
+                    "label": "2026 Toyota RAV4 XLE",
+                    "field": None,
+                    "metadata": {},
+                }
+            ]
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_zenguide_drafts_do_not_send_and_policy_gates_deposit(monkeypatch):
     async def scenario():
         engine, session_factory = await _engine_session()
