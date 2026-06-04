@@ -18,12 +18,16 @@ export default function AutopilotReadinessPanel({
   initialAuthorization,
   initialTargetSetReview,
   initialTargetEnvelopeReview,
+  initialWalkAwayOtd,
+  initialTargetOtd,
 }: {
   requestId: number;
   initialReadiness: AutopilotReadinessRecord | null;
   initialAuthorization: AutopilotAuthorizationRecord | null;
   initialTargetSetReview: AutopilotDealerTargetSetReviewRecord | null;
   initialTargetEnvelopeReview: AutopilotTargetEnvelopeReviewRecord | null;
+  initialWalkAwayOtd?: number | null;
+  initialTargetOtd?: number | null;
 }) {
   const [readiness, setReadiness] = useState(initialReadiness);
   const [authorization, setAuthorization] = useState(initialAuthorization);
@@ -34,6 +38,78 @@ export default function AutopilotReadinessPanel({
   const [targetSetAction, setTargetSetAction] = useState<"approve" | "reject" | null>(null);
   const [targetEnvelopeAction, setTargetEnvelopeAction] = useState<"approve" | "reject" | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const [walkAwayOtd, setWalkAwayOtd] = useState<string>(
+    initialWalkAwayOtd !== null && initialWalkAwayOtd !== undefined ? String(initialWalkAwayOtd) : ""
+  );
+  const [targetOtd, setTargetOtd] = useState<string>(
+    initialTargetOtd !== null && initialTargetOtd !== undefined ? String(initialTargetOtd) : ""
+  );
+  const [isEditingWalkaway, setIsEditingWalkaway] = useState(false);
+  const [isEditingTarget, setIsEditingTarget] = useState(false);
+  const [isUpdatingField, setIsUpdatingField] = useState(false);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+
+  async function handleUpdateField(fieldName: "walk_away_otd" | "target_otd", value: string) {
+    const parsed = parseFloat(value);
+    if (isNaN(parsed) || parsed <= 0) {
+      setFieldError("Please enter a valid price greater than 0.");
+      return;
+    }
+
+    const currentTarget = parseFloat(targetOtd);
+    const currentWalkAway = parseFloat(walkAwayOtd);
+
+    if (fieldName === "walk_away_otd" && !isNaN(currentTarget) && parsed < currentTarget) {
+      setFieldError("Walk-away OTD must be greater than or equal to Target OTD.");
+      return;
+    }
+    if (fieldName === "target_otd" && !isNaN(currentWalkAway) && parsed > currentWalkAway) {
+      setFieldError("Target OTD must be less than or equal to Walk-away OTD.");
+      return;
+    }
+
+    setIsUpdatingField(true);
+    setFieldError(null);
+
+    try {
+      const response = await fetch(getApiUrl(`/api/vehicle-requests/${requestId}`), {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          [fieldName]: parsed,
+        }),
+      });
+
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as ApiErrorPayload | null;
+        setFieldError(payload?.detail ?? `Failed to update ${fieldName === "walk_away_otd" ? "walk-away" : "target"} price.`);
+        return;
+      }
+
+      const readinessRes = await fetch(getApiUrl(`/api/vehicle-requests/${requestId}/autopilot-readiness`));
+      if (readinessRes.ok) {
+        const readinessData = await readinessRes.json() as AutopilotReadinessRecord;
+        setReadiness(readinessData);
+      }
+
+      if (fieldName === "walk_away_otd") {
+        setIsEditingWalkaway(false);
+      } else {
+        setIsEditingTarget(false);
+      }
+
+      window.location.reload();
+    } catch (err) {
+      console.error(err);
+      setFieldError("A network error occurred while updating the price.");
+    } finally {
+      setIsUpdatingField(false);
+    }
+  }
 
   const isReady = readiness?.ready === true;
   const activation = readiness?.activation ?? null;
@@ -204,16 +280,122 @@ export default function AutopilotReadinessPanel({
         <>
           <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
             {readiness.checklist.map((item) => (
-              <div key={item.key} className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-3">
-                <div className="flex items-center gap-2">
-                  {item.status === "complete" ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                  ) : (
-                    <CircleAlert className="h-4 w-4 shrink-0 text-amber-600" />
-                  )}
-                  <p className="text-sm font-semibold text-[var(--brand-navy)]">{item.label}</p>
+              <div key={item.key} className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-3 flex flex-col justify-between min-h-[9rem]">
+                <div>
+                  <div className="flex items-center gap-2">
+                    {item.status === "complete" ? (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    ) : (
+                      <CircleAlert className="h-4 w-4 shrink-0 text-amber-600" />
+                    )}
+                    <p className="text-sm font-semibold text-[var(--brand-navy)]">{item.label}</p>
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-[var(--brand-slate)]">{item.message}</p>
                 </div>
-                <p className="mt-2 text-xs leading-5 text-[var(--brand-slate)]">{item.message}</p>
+
+                {item.key === "walkaway_otd" && (
+                  <div className="mt-3 pt-2 border-t border-[var(--border-soft)]">
+                    {isEditingWalkaway ? (
+                      <div className="flex flex-col gap-1.5">
+                        <input
+                          type="number"
+                          value={walkAwayOtd}
+                          onChange={(e) => setWalkAwayOtd(e.target.value)}
+                          placeholder="e.g. 42500"
+                          disabled={isUpdatingField}
+                          className="w-full rounded-lg border border-[var(--border-soft)] bg-white px-2 py-1 text-xs text-[var(--brand-navy)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateField("walk_away_otd", walkAwayOtd)}
+                            disabled={isUpdatingField}
+                            className="rounded bg-[var(--brand-navy)] px-2 py-1 text-[10px] font-semibold text-white hover:bg-[#17233a]"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingWalkaway(false)}
+                            disabled={isUpdatingField}
+                            className="rounded border border-[var(--border-soft)] px-2 py-1 text-[10px] font-semibold text-[var(--brand-slate)] hover:bg-white"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                        {fieldError && <p className="text-[10px] font-medium text-rose-600">{fieldError}</p>}
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-[var(--brand-slate)]">
+                          {initialWalkAwayOtd ? formatMoney(initialWalkAwayOtd) : "Not set"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsEditingWalkaway(true);
+                            setFieldError(null);
+                          }}
+                          className="text-[var(--brand-teal)] hover:underline font-semibold"
+                        >
+                          {initialWalkAwayOtd ? "Edit" : "Set price"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {item.key === "target_otd" && (
+                  <div className="mt-3 pt-2 border-t border-[var(--border-soft)]">
+                    {isEditingTarget ? (
+                      <div className="flex flex-col gap-1.5">
+                        <input
+                          type="number"
+                          value={targetOtd}
+                          onChange={(e) => setTargetOtd(e.target.value)}
+                          placeholder="e.g. 41000"
+                          disabled={isUpdatingField}
+                          className="w-full rounded-lg border border-[var(--border-soft)] bg-white px-2 py-1 text-xs text-[var(--brand-navy)] focus:outline-none focus:ring-1 focus:ring-[var(--brand-teal)]"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateField("target_otd", targetOtd)}
+                            disabled={isUpdatingField}
+                            className="rounded bg-[var(--brand-navy)] px-2 py-1 text-[10px] font-semibold text-white hover:bg-[#17233a]"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingTarget(false)}
+                            disabled={isUpdatingField}
+                            className="rounded border border-[var(--border-soft)] px-2 py-1 text-[10px] font-semibold text-[var(--brand-slate)] hover:bg-white"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                        {fieldError && <p className="text-[10px] font-medium text-rose-600">{fieldError}</p>}
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-[var(--brand-slate)]">
+                          {initialTargetOtd ? formatMoney(initialTargetOtd) : "Not set"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsEditingTarget(true);
+                            setFieldError(null);
+                          }}
+                          className="text-[var(--brand-teal)] hover:underline font-semibold"
+                        >
+                          {initialTargetOtd ? "Edit" : "Set price"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>

@@ -8303,6 +8303,15 @@ async def patch_vehicle_request(
     if not updates:
         return await serialize_vehicle_request_summary(db, vehicle_request)
 
+    if "walk_away_otd" in updates or "target_otd" in updates:
+        new_target = updates.get("target_otd", vehicle_request.target_otd)
+        new_walk_away = updates.get("walk_away_otd", vehicle_request.walk_away_otd)
+        if new_walk_away is not None and new_target is not None and new_walk_away < new_target:
+            raise HTTPException(
+                status_code=400,
+                detail="Walk-away OTD must be greater than or equal to Target OTD."
+            )
+
     if "purchase_state" in updates and updates["purchase_state"] is not None:
         updates["purchase_state"] = normalize_us_state_code(updates["purchase_state"])
     if "registration_state" in updates and updates["registration_state"] is not None:

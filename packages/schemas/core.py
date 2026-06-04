@@ -341,6 +341,12 @@ class VehicleRequestCreate(BaseModel):
     sms_opt_in_source_path: str | None = None
     notes: str | None = None
 
+    @model_validator(mode="after")
+    def validate_walk_away(self) -> "VehicleRequestCreate":
+        if self.walk_away_otd is not None and self.walk_away_otd < self.target_otd:
+            raise ValueError("Walk-away OTD must be greater than or equal to Target OTD.")
+        return self
+
 
 class VehicleRequestPatch(BaseModel):
     purchase_state: str | None = Field(default=None, min_length=2, max_length=2)
@@ -361,6 +367,12 @@ class VehicleRequestPatch(BaseModel):
     finance_mode: FinanceMode | None = None
     radius_miles: int | None = Field(default=None, ge=1, le=1000)
     notes: str | None = None
+
+    @model_validator(mode="after")
+    def validate_walk_away(self) -> "VehicleRequestPatch":
+        if self.walk_away_otd is not None and self.target_otd is not None and self.walk_away_otd < self.target_otd:
+            raise ValueError("Walk-away OTD must be greater than or equal to Target OTD.")
+        return self
 
 class VehicleRequestOut(VehicleRequestCreate):
     id: int

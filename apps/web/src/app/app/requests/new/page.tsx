@@ -114,6 +114,7 @@ export default function NewRequestPage() {
     option_constraints: "",
     msrp_cap: "",
     target_otd: "",
+    walk_away_otd: "",
     finance_mode: "",
     radius_miles: "100",
     buyer_sms_phone: "",
@@ -608,22 +609,22 @@ export default function NewRequestPage() {
       if (name === "make") {
         setModelEntryMode("suggested");
         setTrimEntryMode("suggested");
-        return { ...prev, make: value, model: "", trim: "", color_preferences: "", msrp_cap: "", target_otd: "" };
+        return { ...prev, make: value, model: "", trim: "", color_preferences: "", msrp_cap: "", target_otd: "", walk_away_otd: "" };
       }
       if (name === "model") {
         setModelEntryMode(modelOptions.includes(value) ? "suggested" : "custom");
         setTrimEntryMode("suggested");
-        return { ...prev, model: value, trim: "", color_preferences: "", msrp_cap: "", target_otd: "" };
+        return { ...prev, model: value, trim: "", color_preferences: "", msrp_cap: "", target_otd: "", walk_away_otd: "" };
       }
       if (name === "year_range") {
         setModelEntryMode("suggested");
         setTrimEntryMode("suggested");
-        return { ...prev, year_range: value, model: "", trim: "", color_preferences: "", msrp_cap: "", target_otd: "" };
+        return { ...prev, year_range: value, model: "", trim: "", color_preferences: "", msrp_cap: "", target_otd: "", walk_away_otd: "" };
       }
       if (name === "trim") {
         manualOverrideKeysRef.current.trimSelectionKey = trimSelectionKey;
         setTrimEntryMode(trimOptions.includes(value) ? "suggested" : "custom");
-        return { ...prev, trim: value, msrp_cap: "", target_otd: "" };
+        return { ...prev, trim: value, msrp_cap: "", target_otd: "", walk_away_otd: "" };
       }
       if (name === "msrp_cap") {
         manualOverrideKeysRef.current.msrpSelectionKey = pricingSelectionKey;
@@ -667,6 +668,10 @@ export default function NewRequestPage() {
       alert("Enter a mobile phone number before opting in to request text updates.");
       return;
     }
+    if (formData.walk_away_otd && Number.parseFloat(formData.walk_away_otd) < Number.parseFloat(formData.target_otd)) {
+      alert("Walk-away OTD must be greater than or equal to Target Clean OTD.");
+      return;
+    }
     setLoading(true);
 
     try {
@@ -684,6 +689,7 @@ export default function NewRequestPage() {
         option_constraints: parseConstraintInput(formData.option_constraints),
         msrp_cap: Number.parseFloat(formData.msrp_cap),
         target_otd: Number.parseFloat(formData.target_otd),
+        walk_away_otd: formData.walk_away_otd ? Number.parseFloat(formData.walk_away_otd) : null,
         finance_mode: formData.finance_mode,
         radius_miles: Number.parseInt(formData.radius_miles, 10),
         buyer_sms_phone: formData.buyer_sms_phone.trim() || null,
@@ -895,7 +901,7 @@ export default function NewRequestPage() {
                     key={option.value}
                     type="button"
                     onClick={() => {
-                      setFormData((prev) => ({ ...prev, finance_mode: option.value, msrp_cap: "", target_otd: "" }));
+                      setFormData((prev) => ({ ...prev, finance_mode: option.value, msrp_cap: "", target_otd: "", walk_away_otd: "" }));
                     }}
                     className={`min-h-28 rounded-2xl border p-4 text-left transition ${
                       selected
@@ -1000,6 +1006,7 @@ export default function NewRequestPage() {
                       trim: "",
                       msrp_cap: "",
                       target_otd: "",
+                      walk_away_otd: "",
                     }));
                   }}
                   disabled={modelsLoading || !formData.make}
@@ -1095,6 +1102,7 @@ export default function NewRequestPage() {
                         trim: value === "__custom__" ? "" : value,
                         msrp_cap: "",
                         target_otd: "",
+                        walk_away_otd: "",
                       }));
                     }}
                     disabled={trimsLoading || !formData.model}
@@ -1154,7 +1162,7 @@ export default function NewRequestPage() {
                             onClick={() => {
                               manualOverrideKeysRef.current.trimSelectionKey = "";
                               setTrimEntryMode("suggested");
-                              setFormData((prev) => ({ ...prev, trim: option, msrp_cap: "", target_otd: "" }));
+                              setFormData((prev) => ({ ...prev, trim: option, msrp_cap: "", target_otd: "", walk_away_otd: "" }));
                             }}
                             className={`rounded-full border px-3 py-1.5 text-xs transition ${
                               selected
@@ -1327,7 +1335,7 @@ export default function NewRequestPage() {
             </Field>
           </div>
 
-          <div className="grid grid-cols-1 gap-6">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <Field
               label="Target Clean OTD ($)"
               help={
@@ -1339,6 +1347,13 @@ export default function NewRequestPage() {
               }
             >
               <input required type="number" name="target_otd" value={formData.target_otd} onChange={handleChange} placeholder="52000" className={`${inputClassName} focus:border-emerald-300 focus:ring-emerald-300`} />
+            </Field>
+
+            <Field
+              label="Walk-away OTD ($) (Optional)"
+              help="The absolute ceiling price where you would walk away from the deal."
+            >
+              <input type="number" name="walk_away_otd" value={formData.walk_away_otd} onChange={handleChange} placeholder="53500" className={inputClassName} />
             </Field>
           </div>
           </StepSection>
