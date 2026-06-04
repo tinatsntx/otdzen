@@ -11,6 +11,16 @@ export const metadata: Metadata = {
   applicationName: SITE_NAME,
   description:
     "Buyer-side AI negotiation for car buyers, with clean out-the-door quote comparison, dealer fee flags, protected contact info, and approval controls.",
+  icons: {
+    apple: [{ sizes: "180x180", type: "image/png", url: "/apple-touch-icon.png" }],
+    icon: [
+      { url: "/favicon.ico" },
+      { type: "image/svg+xml", url: "/favicon.svg" },
+      { sizes: "32x32", type: "image/png", url: "/favicon-32x32.png" },
+      { sizes: "16x16", type: "image/png", url: "/favicon-16x16.png" },
+    ],
+  },
+  manifest: "/site.webmanifest",
   metadataBase: new URL(SITE_URL),
   openGraph: {
     description:
@@ -40,7 +50,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport = {
-  themeColor: "#0c1530",
+  themeColor: "#0F172A",
 };
 
 const siteJsonLd = buildSiteJsonLd();

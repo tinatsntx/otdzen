@@ -71,17 +71,12 @@ export default function WorkspaceSidebar({
   return (
     <AppSidebar
       brand={
-        <>
-          <BrandMark className="h-11 w-11" />
-          <div>
-            <p className="text-lg font-semibold tracking-tight text-[var(--brand-navy)]">
-              OTD<span className="text-[var(--brand-teal)]">ZEN</span>
-            </p>
-            <p className="text-xs uppercase tracking-[0.16em] text-[var(--brand-slate)]">
-              OTDZEN, LLC
-            </p>
-          </div>
-        </>
+        <BrandMark
+          className="h-14 w-auto max-w-full"
+          priority
+          title="OTDZEN workspace"
+          variant="horizontal"
+        />
       }
       caption={
         mode === "operator"

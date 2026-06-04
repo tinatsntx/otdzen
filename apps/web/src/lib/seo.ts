@@ -3,7 +3,8 @@ import type { Metadata } from "next";
 export const SITE_NAME = "OTDZEN";
 export const SITE_URL = normalizeSiteUrl(process.env.NEXT_PUBLIC_SITE_URL);
 export const SUPPORT_EMAIL = "quotes@otdzen.com";
-export const DEFAULT_OG_IMAGE_PATH = "/opengraph-image";
+export const BRAND_LOGO_PATH = "/otdzen-icon-mark-light.svg";
+export const DEFAULT_OG_IMAGE_PATH = "/og-image.png";
 
 const defaultTitle = "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes";
 const defaultDescription =

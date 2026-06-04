@@ -1,6 +1,6 @@
 import type { Article, ArticleFaqItem, ArticleSummary } from "@/lib/articles";
 import { publicLaunchPricingPackages } from "@/lib/launch-pricing";
-import { absoluteUrl, DEFAULT_OG_IMAGE_PATH, SITE_NAME, SITE_URL, SUPPORT_EMAIL } from "@/lib/seo";
+import { absoluteUrl, BRAND_LOGO_PATH, DEFAULT_OG_IMAGE_PATH, SITE_NAME, SITE_URL, SUPPORT_EMAIL } from "@/lib/seo";
 
 type JsonLdObject = Record<string, unknown>;
 
@@ -40,7 +40,7 @@ export function buildOrganizationJsonLd(): JsonLdObject {
     },
     email: SUPPORT_EMAIL,
     legalName: "OTDZEN LLC",
-    logo: absoluteUrl(DEFAULT_OG_IMAGE_PATH),
+    logo: absoluteUrl(BRAND_LOGO_PATH),
     name: SITE_NAME,
     url: SITE_URL,
   };

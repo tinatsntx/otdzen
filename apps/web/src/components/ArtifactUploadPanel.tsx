@@ -156,7 +156,7 @@ function statusMessageClassName(tone: "info" | "error" | "success") {
     return "border-rose-200 bg-rose-50 text-rose-700";
   }
   if (tone === "success") {
-    return "border-emerald-200 bg-emerald-50 text-emerald-700";
+    return "border-[rgba(34,197,94,0.22)] bg-[rgba(34,197,94,0.1)] text-[#166534]";
   }
   return "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]";
 }

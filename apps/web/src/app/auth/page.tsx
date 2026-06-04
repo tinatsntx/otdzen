@@ -44,7 +44,12 @@ export default async function AuthPage({
 
       <div className="w-full max-w-[30rem] space-y-6">
         <div className="flex flex-col items-center gap-4 text-center">
-          <BrandMark className="h-14 w-14" />
+          <BrandMark
+            className="h-20 w-auto max-w-full"
+            priority
+            title="OTDZEN - Let AI haggle. You drive."
+            variant="horizontal"
+          />
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">
               Buyer Access
@@ -76,7 +81,7 @@ export default async function AuthPage({
             ) : null}
 
             {noticeMessage ? (
-              <div className="rounded-[1.4rem] border border-[rgba(22,163,74,0.16)] bg-[rgba(22,163,74,0.08)] px-4 py-3 text-sm text-[#166534]">
+              <div className="rounded-[1.4rem] border border-[rgba(34,197,94,0.18)] bg-[rgba(34,197,94,0.1)] px-4 py-3 text-sm text-[#166534]">
                 {noticeMessage}
               </div>
             ) : null}

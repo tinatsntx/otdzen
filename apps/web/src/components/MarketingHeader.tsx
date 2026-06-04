@@ -13,16 +13,13 @@ export function MarketingHeader({
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--border-soft)] bg-[rgba(249,252,252,0.88)] backdrop-blur-xl">
       <div className="mx-auto flex max-w-[80rem] items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-        <Link href="/" className="flex items-center gap-3">
-          <BrandMark className="h-11 w-11" />
-          <div>
-            <p className="text-lg font-semibold tracking-tight text-[var(--brand-navy)]">
-              OTD<span className="text-[var(--brand-teal)]">ZEN</span>
-            </p>
-            <p className="text-xs uppercase tracking-[0.18em] text-[var(--brand-slate)]">
-              Buyer-side AI negotiation
-            </p>
-          </div>
+        <Link href="/" className="flex min-w-0 items-center">
+          <BrandMark
+            className="h-9 w-auto sm:h-12"
+            priority
+            title="OTDZEN - Let AI haggle. You drive."
+            variant="horizontal"
+          />
         </Link>
 
         <div className="flex items-center gap-2 lg:hidden">

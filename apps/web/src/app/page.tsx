@@ -12,6 +12,7 @@ import {
   Waypoints,
 } from "lucide-react";
 import { ArticleCard } from "@/components/ArticleCard";
+import BrandMark from "@/components/BrandMark";
 import { FoundingAccessForm } from "@/components/FoundingAccessForm";
 import { JsonLd } from "@/components/JsonLd";
 import { MarketingFooter } from "@/components/MarketingFooter";
@@ -108,7 +109,15 @@ export default async function LandingPage() {
       <main>
         <section className="mx-auto grid max-w-[80rem] gap-12 px-4 pb-16 pt-12 sm:px-6 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:px-8 lg:pb-24 lg:pt-20">
           <div className="space-y-8">
-            <StatusChip tone="info">Protected contact info. Clean OTD. Buyer approvals.</StatusChip>
+            <div className="space-y-5">
+              <BrandMark
+                className="h-20 w-auto max-w-full sm:h-24 lg:h-28"
+                priority
+                title="OTDZEN - Let AI haggle. You drive."
+                variant="horizontal"
+              />
+              <StatusChip tone="info">Protected contact info. Clean OTD. Buyer approvals.</StatusChip>
+            </div>
             <div className="space-y-6">
               <h1 className="max-w-3xl text-5xl font-semibold leading-[0.95] tracking-tight text-[var(--brand-navy)] sm:text-6xl lg:text-7xl">
                 Let AI haggle. You drive.
@@ -164,6 +173,10 @@ export default async function LandingPage() {
           <div className="relative">
             <div className="absolute inset-x-8 top-8 h-40 rounded-full bg-[rgba(18,181,203,0.12)] blur-3xl" />
             <Surface tone="accent" padding="lg" className="relative overflow-hidden">
+              <BrandMark
+                className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 opacity-[0.08] sm:h-44 sm:w-44"
+                title=""
+              />
               <div className="grid gap-4 sm:grid-cols-2">
                 <HeroSignal
                   icon={<Upload className="h-5 w-5" />}
