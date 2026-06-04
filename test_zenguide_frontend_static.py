@@ -28,3 +28,23 @@ def test_zenguide_quote_context_actions_and_policy_states_are_visible():
     assert "Ask ZenGuide" in compare
     assert "Safe counter" in compare
     assert "zenguide:open" in compare
+
+
+def test_zenguide_surfaces_curated_new_car_article_recommendations():
+    drawer = (REPO_ROOT / "apps/web/src/components/ZenGuideDrawer.tsx").read_text(encoding="utf-8")
+    prompt = (REPO_ROOT / "packages/prompts/zenguide/zenguide_system_v1.md").read_text(encoding="utf-8")
+    article_dir = REPO_ROOT / "apps/web/content/articles"
+    expected_slugs = [
+        "first-time-car-buyer-playbook",
+        "how-to-ask-for-an-out-the-door-price-by-email",
+        "finance-office-red-flags-rate-markups-and-add-ons",
+    ]
+
+    assert "Helpful articles" in drawer
+    assert "Do not invent OTDZEN article titles or URLs" in prompt
+    for slug in expected_slugs:
+        assert slug in drawer
+        assert (article_dir / f"{slug}.md").exists()
+
+    assert "used-car-inspection-checklist-before-you-buy" not in drawer
+    assert "new-vs-used-car-how-to-decide-with-total-cost-in-mind" not in drawer

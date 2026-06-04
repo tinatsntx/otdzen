@@ -2,7 +2,8 @@
 
 import type { FormEvent, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, FileText, Loader2, MessageSquareText, Send, ShieldCheck, Sparkles, X } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, BookOpen, CheckCircle2, FileText, Loader2, MessageSquareText, Send, ShieldCheck, Sparkles, X } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import type {
   ZenGuideContextType,
@@ -26,6 +27,12 @@ type ZenGuideOpenDetail = {
   context_type?: ZenGuideContextType;
   context_id?: string | number | null;
   selected_action?: string;
+};
+
+type ZenGuideArticleSuggestion = {
+  slug: string;
+  title: string;
+  reason: string;
 };
 
 export default function ZenGuideDrawer({ buyerSessionPresent }: { buyerSessionPresent: boolean }) {
@@ -173,6 +180,10 @@ export default function ZenGuideDrawer({ buyerSessionPresent }: { buyerSessionPr
     () => mergeActions(session?.suggested_actions ?? [], routeQuickActions(context, hash)),
     [context, hash, session?.suggested_actions],
   );
+  const articleSuggestions = useMemo(
+    () => articleSuggestionsForContext(context, hash, lastResponse),
+    [context, hash, lastResponse],
+  );
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -287,6 +298,8 @@ export default function ZenGuideDrawer({ buyerSessionPresent }: { buyerSessionPr
                 </div>
               </section>
 
+              <RecommendedArticles articles={articleSuggestions} />
+
               {lastResponse ? (
                 <section className="mt-5 space-y-3">
                   <StructuredResponse response={lastResponse} />
@@ -339,6 +352,35 @@ export default function ZenGuideDrawer({ buyerSessionPresent }: { buyerSessionPr
         </div>
       ) : null}
     </>
+  );
+}
+
+function RecommendedArticles({ articles }: { articles: ZenGuideArticleSuggestion[] }) {
+  if (articles.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className="mt-5 space-y-3">
+      <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">Helpful articles</h3>
+      <div className="grid gap-2">
+        {articles.map((article) => (
+          <Link
+            key={article.slug}
+            href={`/articles/${article.slug}`}
+            className="group flex items-start gap-3 rounded-xl border border-[var(--border-soft)] bg-white px-3 py-3 transition hover:border-[rgba(18,181,203,0.35)] hover:bg-[#f7fdfe]"
+          >
+            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[rgba(18,181,203,0.2)] bg-[#f7fdfe] text-[var(--brand-teal)]">
+              <BookOpen className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold leading-5 text-[var(--brand-navy)] group-hover:text-[#0f7f91]">{article.title}</span>
+              <span className="mt-1 block text-xs leading-5 text-[var(--brand-slate)]">{article.reason}</span>
+            </span>
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -556,6 +598,55 @@ function routeQuickActions(context: ZenGuideContext, hash: string) {
     return ["Review my target OTD", "What details are missing?", "Explain the latest quote in plain English", "Draft a safe dealer clarification"];
   }
   return ["What should I do next?", "Explain my current buying status", "Show anything that needs my approval"];
+}
+
+const ZENGUIDE_ARTICLES = {
+  firstTime: {
+    slug: "first-time-car-buyer-playbook",
+    title: "First-time car buyer playbook",
+    reason: "A buyer-first walkthrough for staying prepared before contacting dealers or signing anything.",
+  },
+  otdEmail: {
+    slug: "how-to-ask-for-an-out-the-door-price-by-email",
+    title: "How to ask for an out-the-door price by email",
+    reason: "Useful when a dealer quote is incomplete, monthly-payment focused, or missing itemized OTD.",
+  },
+  financeFlags: {
+    slug: "finance-office-red-flags-rate-markups-and-add-ons",
+    title: "Finance office red flags",
+    reason: "Helpful when ZenGuide flags dealer-controlled add-ons, markups, or pressure before signing.",
+  },
+} satisfies Record<string, ZenGuideArticleSuggestion>;
+
+const ARTICLE_KEYS_BY_CONTEXT: Record<ZenGuideContextType, Array<keyof typeof ZENGUIDE_ARTICLES>> = {
+  dashboard: ["firstTime", "otdEmail"],
+  vehicle_request: ["firstTime", "otdEmail"],
+  quote: ["financeFlags", "otdEmail"],
+  leaderboard: ["otdEmail", "financeFlags"],
+  conversation: ["otdEmail", "financeFlags"],
+  approval_gate: ["financeFlags", "firstTime"],
+};
+
+function articleSuggestionsForContext(
+  context: ZenGuideContext,
+  hash: string,
+  response: ZenGuideMessageResponse | null,
+): ZenGuideArticleSuggestion[] {
+  const keys: Array<keyof typeof ZENGUIDE_ARTICLES> = [];
+  if (response?.quote_explanation?.fee_flags.length || response?.policy_decision?.decision === "requires_buyer_approval") {
+    keys.push("financeFlags");
+  }
+  if (hash.includes("approval")) {
+    keys.push("financeFlags", "firstTime");
+  }
+  keys.push(...(ARTICLE_KEYS_BY_CONTEXT[context.context_type] ?? ARTICLE_KEYS_BY_CONTEXT.dashboard));
+  return mergeArticleKeys(keys)
+    .map((key) => ZENGUIDE_ARTICLES[key])
+    .slice(0, 3);
+}
+
+function mergeArticleKeys(keys: Array<keyof typeof ZENGUIDE_ARTICLES>) {
+  return Array.from(new Set(keys));
 }
 
 function mergeActions(primary: string[], secondary: string[]) {
