@@ -65,7 +65,7 @@ export function AppSidebar({
           data-active={item.active ? "true" : undefined}
           aria-current={item.active ? "page" : undefined}
           className={cn(
-            "app-sidebar__nav-item group relative flex shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-teal)]",
+            "app-sidebar__nav-item group relative flex min-w-0 shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-teal)]",
             item.active
               ? "bg-[#eef3f8] text-[var(--brand-navy)]"
               : "text-[var(--brand-slate)] hover:bg-[#f3f6f9] hover:text-[var(--brand-navy)]",
@@ -74,7 +74,7 @@ export function AppSidebar({
           {item.icon ? (
             <span
               className={cn(
-                "flex h-8 w-8 items-center justify-center rounded-lg border transition",
+                "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition",
                 item.active
                   ? "border-[rgba(18,181,203,0.28)] bg-white text-[var(--brand-teal)]"
                   : "border-transparent bg-transparent text-[#65758b] group-hover:bg-white group-hover:text-[var(--brand-teal)]",
@@ -83,7 +83,7 @@ export function AppSidebar({
               {item.icon}
             </span>
           ) : null}
-          <span>{item.label}</span>
+          <span className="min-w-0 break-words">{item.label}</span>
         </Link>
       </Fragment>
     ));
@@ -98,8 +98,8 @@ export function AppSidebar({
       </div>
       <details className="app-sidebar__mobile-menu">
         <summary>
-          <span>Menu</span>
-          <span>{activeItem?.label ?? "Open navigation"}</span>
+          <span className="shrink-0">Menu</span>
+          <span className="min-w-0 break-words text-right">{activeItem?.label ?? "Open navigation"}</span>
         </summary>
         <nav className="app-sidebar__mobile-nav">{renderItems("mobile")}</nav>
       </details>
@@ -128,8 +128,8 @@ export function TopStatusBar({
 }) {
   return (
     <header className="app-topbar border-b border-[var(--border-soft)] bg-white">
-      <div className="app-topbar__inner mx-auto flex w-full max-w-[104rem] flex-col gap-4 px-4 py-4 sm:px-6">
-        <div className="app-topbar__utility-row flex flex-col gap-3">
+      <div className="app-topbar__inner mx-auto flex w-full max-w-[104rem] min-w-0 flex-col gap-4 px-4 py-4 sm:px-6">
+        <div className="app-topbar__utility-row flex min-w-0 flex-col gap-3">
           <label className="relative block w-full max-w-[28rem]">
             <span className="sr-only">Search</span>
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#7b8798]">
@@ -153,21 +153,21 @@ export function TopStatusBar({
               type="search"
             />
           </label>
-          {actions ? <div className="flex shrink-0 items-center gap-3">{actions}</div> : null}
+          {actions ? <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-3">{actions}</div> : null}
         </div>
-        <div className="app-topbar__title-row flex flex-col gap-4">
-          <div className="space-y-2">
-            <h1 className="text-2xl font-semibold tracking-tight text-[var(--brand-navy)] sm:text-[2rem]">
+        <div className="app-topbar__title-row flex min-w-0 flex-col gap-4">
+          <div className="min-w-0 space-y-2">
+            <h1 className="break-words text-2xl font-semibold tracking-tight text-[var(--brand-navy)] sm:text-[2rem]">
               {title}
             </h1>
             {subtitle ? (
-              <p className="max-w-4xl text-sm leading-6 text-[var(--brand-slate)] sm:text-base">
+              <p className="max-w-4xl break-words text-sm leading-6 text-[var(--brand-slate)] sm:text-base">
                 {subtitle}
               </p>
             ) : null}
           </div>
           {status?.length ? (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex min-w-0 flex-wrap gap-2">
               {status.map((item) => (
                 <StatusChip key={item.label} tone={item.tone}>
                   {item.label}

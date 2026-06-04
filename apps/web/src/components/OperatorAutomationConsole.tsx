@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Activity, ClipboardCheck, RefreshCw, Route, ShieldCheck } from "lucide-react";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import { getApiUrl } from "@/lib/api";
@@ -103,6 +103,16 @@ const channels = ["", "email", "webform", "sms", "voice", "contact_discovery"];
 
 const inputClassName =
   "w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[#8a96a8] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]";
+const tableHeaderClassName =
+  "hidden gap-3 bg-[#f8fafc] px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)] lg:grid";
+const tableRowClassName =
+  "grid grid-cols-1 gap-3 border-t border-[var(--border-soft)] px-4 py-4 text-sm text-[var(--brand-slate)] lg:py-3";
+const healthGridClassName =
+  "lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1fr)]";
+const recoveryGridClassName =
+  "lg:grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_minmax(0,0.9fr)]";
+const mobileCellLabelClassName =
+  "text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)] lg:hidden";
 
 export default function OperatorAutomationConsole({
   initialHealth,
@@ -312,8 +322,8 @@ export default function OperatorAutomationConsole({
           <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
             <div className="flex flex-wrap items-center gap-2">
               <ModeBadge mode={selectedAction.mode} />
-              <span className="font-medium text-[var(--brand-navy)]">{selectedAction.label}:</span>
-              <span>{selectedAction.behavior}</span>
+              <span className="min-w-0 break-all font-medium text-[var(--brand-navy)]">{selectedAction.label}:</span>
+              <span className="min-w-0 break-words">{selectedAction.behavior}</span>
             </div>
           </div>
 
@@ -345,11 +355,11 @@ export default function OperatorAutomationConsole({
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge value={actionResult.status} />
                 <span>Action #{actionResult.id}</span>
-                <span>{actionResult.action_type}</span>
+                <span className="min-w-0 break-all">{actionResult.action_type}</span>
               </div>
-              <p className="mt-2">{actionResult.reason ?? "No reason recorded."}</p>
+              <p className="mt-2 break-words">{actionResult.reason ?? "No reason recorded."}</p>
               {actionResult.result_json?.blocked_reason ? (
-                <p className="mt-2 text-rose-700">{String(actionResult.result_json.blocked_reason)}</p>
+                <p className="mt-2 break-words text-rose-700">{String(actionResult.result_json.blocked_reason)}</p>
               ) : null}
             </div>
           ) : null}
@@ -397,20 +407,20 @@ function HealthOverview({
 
   return (
     <div className={compact ? "space-y-4" : "mt-6 space-y-5"}>
-      <div className="grid gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3">
         <Metric label="Scope" value={health.scope} />
         <Metric label="Requests" value={health.request_count} />
         <Metric label="Stuck" value={health.total_stuck_count} tone={health.total_stuck_count > 0 ? "warning" : "neutral"} />
         <Metric label="Policy blocked" value={health.total_policy_blocked_count} tone={health.total_policy_blocked_count > 0 ? "warning" : "neutral"} />
       </div>
       <div className="overflow-hidden rounded-xl border border-[var(--border-soft)]">
-        <div className="grid grid-cols-[1.1fr_0.9fr_0.8fr_0.8fr_0.8fr_1fr] gap-3 bg-[#f8fafc] px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
-          <span>Channel</span>
-          <span>Status</span>
-          <span>Pending</span>
-          <span>Blocked</span>
-          <span>Stuck</span>
-          <span>Next action</span>
+        <div className={`${tableHeaderClassName} ${healthGridClassName}`}>
+          <span className="min-w-0">Channel</span>
+          <span className="min-w-0">Status</span>
+          <span className="min-w-0">Pending</span>
+          <span className="min-w-0">Blocked</span>
+          <span className="min-w-0">Stuck</span>
+          <span className="min-w-0">Next action</span>
         </div>
         {health.channels.length === 0 ? (
           <div className="px-4 py-5 text-sm text-[var(--brand-slate)]">No channel records are available.</div>
@@ -427,22 +437,22 @@ function HealthOverview({
 
 function HealthRow({ channel }: { channel: AutomationChannelHealthRecord }) {
   return (
-    <div className="grid grid-cols-[1.1fr_0.9fr_0.8fr_0.8fr_0.8fr_1fr] gap-3 border-t border-[var(--border-soft)] px-4 py-3 text-sm text-[var(--brand-slate)]">
-      <div>
-        <p className="font-semibold text-[var(--brand-navy)]">{formatChannelLabel(channel.channel)}</p>
-        <p className="text-xs">{channel.provider ?? "provider unset"}</p>
-      </div>
-      <div>
+    <div className={`${tableRowClassName} ${healthGridClassName}`}>
+      <ResponsiveCell label="Channel">
+        <p className="break-words font-semibold text-[var(--brand-navy)]">{formatChannelLabel(channel.channel)}</p>
+        <p className="break-words text-xs">{channel.provider ?? "provider unset"}</p>
+      </ResponsiveCell>
+      <ResponsiveCell label="Status">
         <StatusBadge value={channel.configuration_status} />
         <p className="mt-1 text-xs">{channel.configured === false ? "not configured" : channel.enabled === false ? "disabled" : "enabled"}</p>
-      </div>
-      <span>{channel.pending_count}</span>
-      <span>{channel.blocked_count + channel.policy_blocked_count}</span>
-      <span>{channel.stuck_count}</span>
-      <div>
-        <p>{formatMachineLabel(channel.recommended_next_action)}</p>
+      </ResponsiveCell>
+      <ResponsiveCell label="Pending">{channel.pending_count}</ResponsiveCell>
+      <ResponsiveCell label="Blocked">{channel.blocked_count + channel.policy_blocked_count}</ResponsiveCell>
+      <ResponsiveCell label="Stuck">{channel.stuck_count}</ResponsiveCell>
+      <ResponsiveCell label="Next action">
+        <p className="break-words">{formatMachineLabel(channel.recommended_next_action)}</p>
         {channel.latest_error_reason ? <p className="mt-1 text-xs text-rose-700">{channel.latest_error_reason}</p> : null}
-      </div>
+      </ResponsiveCell>
     </div>
   );
 }
@@ -458,27 +468,52 @@ function RecoveryActionList({ actions }: { actions: AutomationRecoveryActionReco
 
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--border-soft)]">
-      <div className="grid grid-cols-[1fr_0.7fr_1fr_0.8fr_1.3fr_0.9fr] gap-3 bg-[#f8fafc] px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
-        <span>Created</span>
-        <span>Request</span>
-        <span>Action</span>
-        <span>Status</span>
-        <span>Reason</span>
-        <span>Key</span>
+      <div className={`${tableHeaderClassName} ${recoveryGridClassName}`}>
+        <span className="min-w-0">Created</span>
+        <span className="min-w-0">Request</span>
+        <span className="min-w-0">Action</span>
+        <span className="min-w-0">Status</span>
+        <span className="min-w-0">Reason</span>
+        <span className="min-w-0">Key</span>
       </div>
       {actions.map((action) => (
-        <div key={action.id} className="grid grid-cols-[1fr_0.7fr_1fr_0.8fr_1.3fr_0.9fr] gap-3 border-t border-[var(--border-soft)] px-4 py-3 text-sm text-[var(--brand-slate)]">
-          <LocalTimestamp value={action.created_at} fallback="Unknown" />
-          <span>{action.vehicle_request_id ?? "-"}</span>
-          <div>
-            <p className="font-medium text-[var(--brand-navy)]">{action.action_type}</p>
-            <p className="text-xs">{action.channel ?? "auto"}</p>
-          </div>
-          <StatusBadge value={action.status} />
-          <span>{action.reason ?? "-"}</span>
-          <span title={action.idempotency_key}>{shortKey(action.idempotency_key)}</span>
+        <div key={action.id} className={`${tableRowClassName} ${recoveryGridClassName}`}>
+          <ResponsiveCell label="Created">
+            <LocalTimestamp value={action.created_at} fallback="Unknown" />
+          </ResponsiveCell>
+          <ResponsiveCell label="Request">{action.vehicle_request_id ?? "-"}</ResponsiveCell>
+          <ResponsiveCell label="Action">
+            <p className="break-all font-medium text-[var(--brand-navy)]">{action.action_type}</p>
+            <p className="break-words text-xs">{action.channel ?? "auto"}</p>
+          </ResponsiveCell>
+          <ResponsiveCell label="Status">
+            <StatusBadge value={action.status} />
+          </ResponsiveCell>
+          <ResponsiveCell label="Reason" className="break-words">
+            {action.reason ?? "-"}
+          </ResponsiveCell>
+          <ResponsiveCell label="Key">
+            <span className="break-all" title={action.idempotency_key}>{shortKey(action.idempotency_key)}</span>
+          </ResponsiveCell>
         </div>
       ))}
+    </div>
+  );
+}
+
+function ResponsiveCell({
+  label,
+  children,
+  className = "",
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`min-w-0 space-y-1 ${className}`}>
+      <p className={mobileCellLabelClassName}>{label}</p>
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }
@@ -535,7 +570,7 @@ function SelectField({
   );
 }
 
-function InlineNote({ children }: { children: React.ReactNode }) {
+function InlineNote({ children }: { children: ReactNode }) {
   return (
     <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
       {children}
@@ -545,9 +580,9 @@ function InlineNote({ children }: { children: React.ReactNode }) {
 
 function Metric({ label, value, tone = "neutral" }: { label: string; value: string | number; tone?: "neutral" | "warning" }) {
   return (
-    <div className={`rounded-xl border px-4 py-3 ${tone === "warning" ? "border-amber-200 bg-amber-50" : "border-[var(--border-soft)] bg-[#f8fafc]"}`}>
+    <div className={`min-w-0 rounded-xl border px-4 py-3 ${tone === "warning" ? "border-amber-200 bg-amber-50" : "border-[var(--border-soft)] bg-[#f8fafc]"}`}>
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">{label}</p>
-      <p className="mt-1 text-lg font-semibold text-[var(--brand-navy)]">{value}</p>
+      <p className="mt-1 break-words text-lg font-semibold text-[var(--brand-navy)]">{value}</p>
     </div>
   );
 }
@@ -561,7 +596,7 @@ function StatusBadge({ value }: { value: string }) {
         ? "border-emerald-200 bg-emerald-50 text-emerald-700"
         : "border-[var(--border-soft)] bg-white text-[var(--brand-slate)]";
   return (
-    <span className={`inline-flex w-fit rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${tone}`}>
+    <span className={`inline-flex max-w-full rounded-full border px-3 py-1 text-left text-xs font-semibold uppercase leading-5 tracking-[0.12em] break-words whitespace-normal ${tone}`}>
       {formatMachineLabel(value)}
     </span>
   );

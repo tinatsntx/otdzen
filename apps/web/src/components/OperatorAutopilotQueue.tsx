@@ -834,15 +834,15 @@ export default function OperatorAutopilotQueue({
     <section className="grid gap-5 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.25fr)]">
       <div className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">Queue</p>
             <h2 className="mt-1 text-lg font-semibold text-[var(--brand-navy)]">Activation requests</h2>
           </div>
-          <div className="flex gap-2">
+          <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
             <select
               value={statusFilter}
               onChange={(event) => onStatusChange(event.target.value)}
-              className="rounded-xl border border-[var(--border-soft)] bg-white px-3 py-2 text-sm text-[var(--brand-navy)]"
+              className="min-w-0 rounded-xl border border-[var(--border-soft)] bg-white px-3 py-2 text-sm text-[var(--brand-navy)]"
             >
               {statusOptions.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -853,7 +853,7 @@ export default function OperatorAutopilotQueue({
             <button
               type="button"
               onClick={() => refreshQueue()}
-              className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-soft)] px-3 py-2 text-sm font-semibold text-[var(--brand-navy)]"
+              className="inline-flex min-w-0 items-center justify-center gap-2 rounded-xl border border-[var(--border-soft)] px-3 py-2 text-sm font-semibold text-[var(--brand-navy)]"
             >
               {busy === "refresh" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
               Refresh
@@ -907,7 +907,7 @@ export default function OperatorAutopilotQueue({
 
       <div className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">Plan-only review</p>
             <h2 className="mt-1 flex items-center gap-2 text-lg font-semibold text-[var(--brand-navy)]">
               <ClipboardList className="h-5 w-5 text-[var(--brand-teal)]" />
@@ -918,6 +918,7 @@ export default function OperatorAutopilotQueue({
               discovery, or dealer outreach.
             </p>
           </div>
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
           <button
             type="button"
             onClick={prepareKickoffPlan}
@@ -1081,6 +1082,7 @@ export default function OperatorAutopilotQueue({
             {busy === "targetEnvelopeReview" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
             Request buyer message-preview review
           </button>
+          </div>
         </div>
 
         {message ? (

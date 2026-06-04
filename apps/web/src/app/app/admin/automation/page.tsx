@@ -46,8 +46,8 @@ export default async function OperatorAutomationPage() {
         <SectionHeader
           eyebrow="Admin"
           title={
-            <span className="flex items-center gap-3">
-              <Activity className="h-7 w-7 text-[var(--brand-teal)]" />
+            <span className="flex min-w-0 flex-wrap items-center gap-3">
+              <Activity className="h-7 w-7 shrink-0 text-[var(--brand-teal)]" />
               Operator automation console
             </span>
           }
