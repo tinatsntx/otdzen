@@ -419,6 +419,129 @@ export interface AuditEventRecord {
   created_at: string | null;
 }
 
+export type ZenGuideContextType =
+  | "dashboard"
+  | "vehicle_request"
+  | "quote"
+  | "conversation"
+  | "approval_gate"
+  | "leaderboard";
+
+export interface SourceRecordRef {
+  record_type: string;
+  record_id: string;
+  label: string;
+  field?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ZenGuidePolicyDecision {
+  id?: number | null;
+  decision: "allow" | "inject_disclosure" | "requires_buyer_approval" | "block";
+  reasons: string[];
+  required_approval_gate_type?: string | null;
+  disclosure_required: boolean;
+  disclosure_text?: string | null;
+  safe_alternative?: string | null;
+  approval_gate_id?: number | null;
+  source_record_refs: SourceRecordRef[];
+}
+
+export interface ZenGuideRecommendation {
+  id?: number | null;
+  recommendation_type: string;
+  title: string;
+  summary: string;
+  rationale?: string | null;
+  confidence: number;
+  status: string;
+  source_record_refs: SourceRecordRef[];
+  created_at?: string | null;
+}
+
+export interface ZenGuideMessage {
+  id?: number | null;
+  role: "buyer" | "assistant" | "system" | "tool";
+  content: string;
+  structured_payload: Record<string, unknown>;
+  created_at?: string | null;
+}
+
+export interface ZenGuideQuoteFeeFlag {
+  fee_line_id?: number | null;
+  label: string;
+  amount: number;
+  reason: string;
+  dealer_controlled: boolean;
+  needs_clarification: boolean;
+  source_record_refs: SourceRecordRef[];
+}
+
+export interface ZenGuideQuoteExplanation {
+  quote_id: number;
+  answer: string;
+  sale_price?: number | null;
+  dealer_discount: number;
+  manufacturer_incentives: number;
+  dealer_controlled_fees: number;
+  government_fees: number;
+  total_otd: number;
+  clean_otd?: number | null;
+  confidence: number;
+  fee_flags: ZenGuideQuoteFeeFlag[];
+  missing_fields: string[];
+  comparable_summary: string;
+  source_record_refs: SourceRecordRef[];
+}
+
+export interface ZenGuideCounterRecommendation {
+  recommendation: string;
+  rationale: string;
+  proposed_counter_amount?: number | null;
+  verified_evidence_refs: SourceRecordRef[];
+  risks: string[];
+  requires_buyer_approval: boolean;
+  policy_decision?: ZenGuidePolicyDecision | null;
+}
+
+export interface ZenGuideDealerMessageDraft {
+  id?: number | null;
+  action_type: string;
+  subject: string;
+  body: string;
+  status: string;
+  safety_notes: string[];
+  policy_decision: ZenGuidePolicyDecision;
+  source_record_refs: SourceRecordRef[];
+  created_at?: string | null;
+}
+
+export interface ZenGuideSession {
+  session_id: number;
+  context_type: ZenGuideContextType;
+  context_id?: string | null;
+  status: string;
+  context_summary: string;
+  context_snapshot: Record<string, unknown>;
+  suggested_actions: string[];
+  source_record_refs: SourceRecordRef[];
+  messages: ZenGuideMessage[];
+  recommendations: ZenGuideRecommendation[];
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface ZenGuideMessageResponse {
+  assistant_message: ZenGuideMessage;
+  recommendations: ZenGuideRecommendation[];
+  policy_decision?: ZenGuidePolicyDecision | null;
+  suggested_actions: string[];
+  referenced_app_records: SourceRecordRef[];
+  quote_explanation?: ZenGuideQuoteExplanation | null;
+  counter_recommendation?: ZenGuideCounterRecommendation | null;
+  dealer_message_draft?: ZenGuideDealerMessageDraft | null;
+}
+
 export interface MessagingHealthRecord {
   provider: string;
   outbound_configured: boolean;

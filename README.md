@@ -85,6 +85,53 @@ pnpm --dir apps/web dev
 .\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
+## ZenGuide local slice
+
+ZenGuide by OTDZEN is the buyer-facing in-app AI guide for new-car workflows.
+It is available from the authenticated buyer shell as `Ask ZenGuide` and can:
+
+- summarize the current dashboard/request/quote/compare/conversation/approval context
+- explain normalized quote economics and fee flags
+- draft dealer clarification or counter messages without sending them
+- run policy checks and create approval gates for protected steps
+- write audit events for meaningful ZenGuide actions
+
+ZenGuide uses the same OpenAI SDK path as the rest of the service when
+`OTDZEN_ZENGUIDE_PROVIDER=openai` and `OPENAI_API_KEY` is configured. If the key
+or SDK is unavailable, it falls back to the deterministic provider so local
+tests and demos still run without paid external model calls. Use `fake` when you
+want to force deterministic offline responses.
+
+```bash
+OTDZEN_ZENGUIDE_PROVIDER=openai
+OTDZEN_ZENGUIDE_MODEL=gpt-5-mini
+```
+
+Use the API model identifier here. `gpt-5-mini` matches the current OTDZEN
+parser, catalog, dealer-discovery, and pricing-guidance defaults. If production
+is approved for a different OpenAI model such as `gpt-5.5`, set
+`OTDZEN_ZENGUIDE_MODEL` to that model ID in the environment rather than changing
+code.
+
+Run the migration and seed data to populate the demo buyer, request, three
+request-scoped dealer quotes, a pending approval gate, and starter ZenGuide
+recommendations:
+
+```bash
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe seed_db.py
+```
+
+Focused ZenGuide tests:
+
+```bash
+.\.venv\Scripts\python.exe -m pytest -q test_zenguide.py test_zenguide_frontend_static.py
+```
+
+Then sign in as the seeded buyer or send local API requests with
+`x-otdzen-buyer-id: 1`. In the web app, open `/app/compare?request_id=1`,
+select a quote, and use `Ask ZenGuide` or `Safe counter`.
+
 ## Public quote audit and trust center
 
 Wave 2 adds a real pre-auth buyer wedge on the public site:
@@ -1282,6 +1329,13 @@ Production worker rollout:
 
 ## API endpoints
 
+- `POST /api/zenguide/sessions`
+- `GET /api/zenguide/sessions/:id`
+- `POST /api/zenguide/sessions/:id/messages`
+- `POST /api/zenguide/actions/draft-dealer-message`
+- `POST /api/zenguide/actions/explain-quote`
+- `POST /api/zenguide/actions/recommend-counter`
+- `POST /api/zenguide/actions/check-policy`
 - `POST /api/conversations/bootstrap`
 - `GET /api/conversations/:id`
 - `POST /api/conversations/:id/send-next`

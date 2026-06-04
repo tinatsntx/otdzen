@@ -7,6 +7,10 @@ __pycache__/
 *.out.log
 otdzen.db
 .playwright-cli/
+.codex-local/
+.playwright-mcp/
+output/
+OTDZEN_logo_asset_pack/
 
 apps/web/.next/
 

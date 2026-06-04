@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import WorkspaceSidebar from "@/components/WorkspaceSidebar";
 import WorkspaceTopBar from "@/components/WorkspaceTopBar";
+import ZenGuideDrawer from "@/components/ZenGuideDrawer";
 import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 import { noIndexRobots } from "@/lib/seo";
@@ -60,6 +61,7 @@ export default async function BuyerLayout({
       topBar={<WorkspaceTopBar mode="buyer" buyerSessionPresent={Boolean(buyerSession)} stats={stats} />}
     >
       {children}
+      <ZenGuideDrawer buyerSessionPresent={Boolean(buyerSession)} />
     </PageShell>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Sparkles } from "lucide-react";
 import type { CompareBoardRow } from "@/lib/types";
 import { ConfidencePill, MetricStrip, SectionHeader, StatusChip, Surface } from "@otdzen/ui";
 
@@ -194,6 +195,25 @@ export default function CompareBoard({ rows }: { rows: CompareBoardRow[] }) {
                   ? "This quote should not be crowned as best until the flagged fees are clarified or removed."
                   : "This quote is currently structurally clean enough to compare directly against the rest of the board."}
               </p>
+
+              <div className="mt-5 grid gap-2">
+                <button
+                  type="button"
+                  onClick={() => openZenGuideForQuote(selectedRow.quote_id, "Explain this quote in plain English")}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[rgba(18,181,203,0.45)] hover:bg-[#f7fdfe]"
+                >
+                  <Sparkles className="h-4 w-4 text-[var(--brand-teal)]" />
+                  Ask ZenGuide
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openZenGuideForQuote(selectedRow.quote_id, "Recommend a safe counter using verified data")}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[rgba(18,181,203,0.35)] hover:bg-[#f7fdfe]"
+                >
+                  <Sparkles className="h-4 w-4 text-[var(--brand-teal)]" />
+                  Safe counter
+                </button>
+              </div>
             </>
           ) : null}
         </Surface>
@@ -243,4 +263,16 @@ function formatDelta(value: number) {
     return "$0";
   }
   return `${value > 0 ? "+" : "-"}$${Math.abs(value).toLocaleString()}`;
+}
+
+function openZenGuideForQuote(quoteId: number, selectedAction: string) {
+  window.dispatchEvent(
+    new CustomEvent("zenguide:open", {
+      detail: {
+        context_type: "quote",
+        context_id: String(quoteId),
+        selected_action: selectedAction,
+      },
+    }),
+  );
 }

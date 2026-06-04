@@ -33,6 +33,8 @@ from packages.db.models import (
     Message,
     MessageAttachment,
     ProductEvent,
+    ZenGuideRecommendation,
+    ZenGuideSession,
     Quote,
     VehicleRequest,
     Buyer,
@@ -276,6 +278,439 @@ async def seed_closing_audit_data(db) -> None:
     )
 
 
+async def seed_zenguide_demo_data(db) -> None:
+    request = await db.get(VehicleRequest, 1)
+    buyer = await db.get(Buyer, 1)
+    if request is None or buyer is None or request.buyer_id != 1:
+        return
+
+    if await db.get(Dealer, 1) is None:
+        db.add(
+            Dealer(
+                id=1,
+                rooftop_name="City Toyota",
+                group_name="City Auto Group",
+                state="TX",
+                city="Austin",
+                franchise_brand="Toyota",
+                primary_domain="citytoyota.com",
+                contact_name="Internet Sales",
+                contact_email="sales@citytoyota.com",
+                response_score=0.95,
+                active=True,
+            )
+        )
+    if await db.get(Dealer, 2) is None:
+        db.add(
+            Dealer(
+                id=2,
+                rooftop_name="Hill Country Toyota",
+                group_name="Hill Country Auto",
+                state="TX",
+                city="San Antonio",
+                franchise_brand="Toyota",
+                primary_domain="hillcountrytoyota.example",
+                contact_name="Internet Desk",
+                contact_email="quotes@hillcountrytoyota.example",
+                response_score=0.74,
+                active=True,
+            )
+        )
+    if await db.get(Conversation, 1) is None:
+        db.add(
+            Conversation(
+                id=1,
+                buyer_id=1,
+                dealer_id=1,
+                vehicle_request_id=1,
+                channel=ConversationChannel.EMAIL,
+                state=ConversationState.COUNTERING,
+                subject_line="OTD request: 2026 Toyota 4Runner",
+                thread_token="request-1-dealer-1",
+                external_thread_key="provider-seed-1",
+                dealer_email="sales@citytoyota.com",
+                disclosure_version="email-v1-2026-03",
+                last_message_at=utc_now(),
+            )
+        )
+    if await db.get(Conversation, 2) is None:
+        db.add(
+            Conversation(
+                id=2,
+                buyer_id=1,
+                dealer_id=2,
+                vehicle_request_id=1,
+                channel=ConversationChannel.EMAIL,
+                state=ConversationState.AWAITING_BUYER,
+                subject_line="OTD request: 2026 Toyota 4Runner",
+                thread_token="request-1-dealer-2",
+                external_thread_key="provider-seed-2",
+                dealer_email="quotes@hillcountrytoyota.example",
+                disclosure_version="email-v1-2026-03",
+                policy_snapshot_json={"seed": True, "delivery": "stub"},
+                last_message_at=utc_now(),
+            )
+        )
+    if await db.get(Message, 2) is None:
+        db.add(
+            Message(
+                id=2,
+                conversation_id=1,
+                provider="stub",
+                direction=MessageDirection.INBOUND,
+                channel=ConversationChannel.EMAIL,
+                subject="Re: OTD request: 2026 Toyota 4Runner",
+                body_text=(
+                    "MSRP is $54,900. Selling price is $52,300. Doc fee is $150. Tax is $3,215. "
+                    "Registration is $85. Optional protection package is $699. OTD is $56,449."
+                ),
+                from_address="sales@citytoyota.com",
+                to_address="dealer+1@reply.otdzen.com",
+                delivery_status="received",
+                parse_status="parsed",
+                policy_status="ingested",
+                received_at=utc_now(),
+            )
+        )
+    if await db.get(Message, 3) is None:
+        db.add(
+            Message(
+                id=3,
+                conversation_id=2,
+                provider="stub",
+                direction=MessageDirection.INBOUND,
+                channel=ConversationChannel.EMAIL,
+                subject="Re: OTD request: 2026 Toyota 4Runner",
+                body_text=(
+                    "Selling price $51,900. Finance rebate $1,000 only if financed through dealer. "
+                    "Doc fee $225. Tax $3,180. Title and registration $120. OTD $54,425."
+                ),
+                from_address="quotes@hillcountrytoyota.example",
+                to_address="dealer+2@reply.otdzen.com",
+                delivery_status="received",
+                parse_status="needs_clarification",
+                policy_status="ingested",
+                received_at=utc_now(),
+            )
+        )
+    if await db.get(Quote, 1) is None:
+        db.add(
+            Quote(
+                id=1,
+                conversation_id=1,
+                buyer_id=1,
+                vehicle_request_id=1,
+                dealer_id=1,
+                source_message_id=2,
+                source_type="email",
+                vehicle_price=52300.0,
+                dealer_discount=2600.0,
+                manufacturer_incentives=0.0,
+                dealer_addons_total=699.0,
+                doc_fee=150.0,
+                tax=3215.0,
+                registration=85.0,
+                other_fees_total=0.0,
+                out_the_door_total=56449.0,
+                clean_out_the_door_total=55750.0,
+                comparable_score=0.91,
+                parse_confidence=0.96,
+                needs_clarification=False,
+                raw_parser_output={"seed": True, "source": "email"},
+                status=QuoteStatus.VERIFIED,
+            )
+        )
+    if await db.get(Quote, 2) is None:
+        db.add(
+            Quote(
+                id=2,
+                conversation_id=2,
+                buyer_id=1,
+                vehicle_request_id=1,
+                dealer_id=2,
+                source_message_id=3,
+                source_type="email",
+                vehicle_price=51900.0,
+                dealer_discount=3000.0,
+                manufacturer_incentives=1000.0,
+                dealer_addons_total=0.0,
+                doc_fee=225.0,
+                tax=3180.0,
+                registration=120.0,
+                other_fees_total=0.0,
+                out_the_door_total=54425.0,
+                clean_out_the_door_total=54425.0,
+                comparable_score=0.62,
+                parse_confidence=0.58,
+                needs_clarification=True,
+                clarification_reason="Finance-conditioned rebate needs buyer review before comparing as cash OTD.",
+                raw_parser_output={"seed": True, "finance_conditioned_rebate": True},
+                status=QuoteStatus.DRAFT,
+            )
+        )
+    await db.flush()
+    existing_fee_labels = {
+        (fee.quote_id, fee.label)
+        for fee in (
+            await db.execute(select(FeeLine).where(FeeLine.quote_id.in_([1, 2])))
+        ).scalars().all()
+    }
+    base_fee_lines = [
+        FeeLine(
+            quote_id=1,
+            line_type=FeeLineType.ADDON,
+            label="Protection package",
+            amount=699.0,
+            is_mandatory=False,
+            is_suspicious=True,
+        ),
+        FeeLine(
+            quote_id=1,
+            line_type=FeeLineType.DOC,
+            label="Doc fee",
+            amount=150.0,
+            is_mandatory=True,
+            is_suspicious=False,
+        ),
+        FeeLine(
+            quote_id=1,
+            line_type=FeeLineType.TAX,
+            label="Sales tax",
+            amount=3215.0,
+            is_mandatory=True,
+            is_suspicious=False,
+        ),
+        FeeLine(
+            quote_id=1,
+            line_type=FeeLineType.REGISTRATION,
+            label="Registration",
+            amount=85.0,
+            is_mandatory=True,
+            is_suspicious=False,
+        ),
+        FeeLine(
+            quote_id=2,
+            line_type=FeeLineType.FINANCE_CONDITION,
+            label="Finance rebate only if financed through dealer",
+            amount=1000.0,
+            is_mandatory=False,
+            is_suspicious=True,
+            needs_clarification=True,
+            raw_text="Finance rebate $1,000 only if financed through dealer.",
+        ),
+        FeeLine(
+            quote_id=2,
+            line_type=FeeLineType.DOC,
+            label="Doc fee",
+            amount=225.0,
+            is_mandatory=True,
+            is_suspicious=False,
+        ),
+    ]
+    db.add_all([fee for fee in base_fee_lines if (fee.quote_id, fee.label) not in existing_fee_labels])
+
+    if await db.get(Dealer, 5) is None:
+        db.add(
+            Dealer(
+                id=5,
+                rooftop_name="Lone Star Toyota",
+                group_name="Lone Star Auto",
+                state="TX",
+                city="Round Rock",
+                franchise_brand="Toyota",
+                primary_domain="lonestartoyota.example",
+                contact_name="Internet Quote Desk",
+                contact_email="quotes@lonestartoyota.example",
+                response_score=0.88,
+                active=True,
+            )
+        )
+    if await db.get(Conversation, 5) is None:
+        db.add(
+            Conversation(
+                id=5,
+                buyer_id=1,
+                dealer_id=5,
+                vehicle_request_id=1,
+                channel=ConversationChannel.EMAIL,
+                state=ConversationState.AWAITING_BUYER,
+                subject_line="OTD request: 2026 Toyota 4Runner",
+                thread_token="request-1-dealer-5",
+                external_thread_key="provider-seed-5",
+                dealer_email="quotes@lonestartoyota.example",
+                disclosure_version="email-v1-2026-03",
+                policy_snapshot_json={"seed": True, "delivery": "stub"},
+                last_message_at=utc_now(),
+            )
+        )
+    if await db.get(Message, 6) is None:
+        db.add(
+            Message(
+                id=6,
+                conversation_id=5,
+                buyer_id=1,
+                provider="stub",
+                direction=MessageDirection.INBOUND,
+                channel=ConversationChannel.EMAIL,
+                subject="Re: OTD request: 2026 Toyota 4Runner",
+                body_text=(
+                    "Selling price $51,750. Dealer discount $3,150. Doc fee $150. "
+                    "Tax $3,180. Title and registration $90. OTD $55,170. VIN JTENU5JR0R6000001."
+                ),
+                from_address="quotes@lonestartoyota.example",
+                to_address="dealer+5@reply.otdzen.com",
+                delivery_status="received",
+                parse_status="parsed",
+                policy_status="ingested",
+                received_at=utc_now(),
+            )
+        )
+    if await db.get(Quote, 4) is None:
+        db.add(
+            Quote(
+                id=4,
+                conversation_id=5,
+                buyer_id=1,
+                vehicle_request_id=1,
+                dealer_id=5,
+                source_message_id=6,
+                source_type="email",
+                vehicle_price=51750.0,
+                dealer_discount=3150.0,
+                manufacturer_incentives=0.0,
+                dealer_addons_total=0.0,
+                doc_fee=150.0,
+                tax=3180.0,
+                registration=90.0,
+                other_fees_total=0.0,
+                out_the_door_total=55170.0,
+                clean_out_the_door_total=55170.0,
+                comparability_status="comparable",
+                non_comparable_reason_codes_json=[],
+                comparable_score=0.95,
+                parse_confidence=0.94,
+                needs_clarification=False,
+                raw_parser_output={"seed": True, "source": "email", "vin": "JTENU5JR0R6000001"},
+                status=QuoteStatus.VERIFIED,
+            )
+        )
+        await db.flush()
+        db.add_all(
+            [
+                FeeLine(
+                    quote_id=4,
+                    line_type=FeeLineType.DOC,
+                    label="Doc fee",
+                    amount=150.0,
+                    is_mandatory=True,
+                    is_suspicious=False,
+                ),
+                FeeLine(
+                    quote_id=4,
+                    line_type=FeeLineType.TAX,
+                    label="Sales tax",
+                    amount=3180.0,
+                    is_mandatory=True,
+                    is_suspicious=False,
+                ),
+                FeeLine(
+                    quote_id=4,
+                    line_type=FeeLineType.REGISTRATION,
+                    label="Title and registration",
+                    amount=90.0,
+                    is_mandatory=True,
+                    is_suspicious=False,
+                ),
+            ]
+        )
+
+    if await db.get(ApprovalGate, 5) is None:
+        db.add(
+            ApprovalGate(
+                id=5,
+                buyer_id=1,
+                vehicle_request_id=1,
+                conversation_id=5,
+                gate_type=GateType.DEPOSIT,
+                summary="Buyer approval required before any dealer deposit or vehicle hold.",
+                status=GateStatus.PENDING,
+                metadata_json={
+                    "seed": True,
+                    "source": "zenguide_demo",
+                    "why": "Deposits and payment holds involve money and require explicit buyer approval.",
+                    "what_happens_if_approved": "OTDZEN may prepare the approved deposit step, still subject to policy checks.",
+                    "what_happens_if_rejected": "No deposit or hold will be authorized.",
+                },
+            )
+        )
+
+    existing_session = (
+        await db.execute(
+            select(ZenGuideSession).where(
+                ZenGuideSession.buyer_id == 1,
+                ZenGuideSession.context_type == "quote",
+                ZenGuideSession.context_id == "1",
+            )
+        )
+    ).scalar_one_or_none()
+    if existing_session is None:
+        existing_session = ZenGuideSession(
+            buyer_id=1,
+            context_type="quote",
+            context_id="1",
+            status="active",
+        )
+        db.add(existing_session)
+        await db.flush()
+        db.add_all(
+            [
+                ZenGuideRecommendation(
+                    session_id=existing_session.id,
+                    buyer_id=1,
+                    context_type="quote",
+                    context_id="1",
+                    recommendation_type="clarify_fee",
+                    title="ZenGuide found a fee flag",
+                    summary="Protection package is dealer-controlled and should be clarified before clean OTD comparison.",
+                    rationale="The normalized fee line is suspicious and not a government tax, title, or registration charge.",
+                    confidence=0.9,
+                    status="suggested",
+                    source_record_refs=[
+                        {"record_type": "quote", "record_id": "1", "label": "City Toyota quote"},
+                        {"record_type": "fee_line", "record_id": "1", "label": "Protection package"},
+                    ],
+                ),
+                ZenGuideRecommendation(
+                    session_id=existing_session.id,
+                    buyer_id=1,
+                    context_type="quote",
+                    context_id="1",
+                    recommendation_type="next_step",
+                    title="ZenGuide recommends a clarification",
+                    summary="Ask the dealer to confirm whether the protection package is mandatory or removable.",
+                    rationale="The buyer can compare quote 1 against the clean Lone Star Toyota quote only after add-on treatment is clear.",
+                    confidence=0.86,
+                    status="suggested",
+                    source_record_refs=[
+                        {"record_type": "quote", "record_id": "1", "label": "Add-on quote"},
+                        {"record_type": "quote", "record_id": "4", "label": "Clean quote"},
+                    ],
+                ),
+            ]
+        )
+        db.add(
+            AuditEvent(
+                actor_type=ActorType.SYSTEM,
+                actor_id="seed",
+                buyer_id=1,
+                event_type="zenguide.demo_seeded",
+                entity_type="zenguide_session",
+                entity_id=str(existing_session.id),
+                payload_json={"seed": True, "quote_ids": [1, 2, 4], "approval_gate_id": 5},
+            )
+        )
+
+
 async def seed_data() -> None:
     async with AsyncSessionLocal() as db:
         existing_request = await db.execute(select(VehicleRequest).where(VehicleRequest.id == 1))
@@ -374,6 +809,7 @@ async def seed_data() -> None:
                 )
             await seed_autopilot_launch_eligibility_rules(db)
             await seed_closing_audit_data(db)
+            await seed_zenguide_demo_data(db)
             await db.commit()
             return
 
@@ -989,6 +1425,7 @@ async def seed_data() -> None:
 
         await seed_autopilot_launch_eligibility_rules(db)
         await seed_closing_audit_data(db)
+        await seed_zenguide_demo_data(db)
         await db.commit()
 
 

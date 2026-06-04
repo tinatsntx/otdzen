@@ -26,6 +26,10 @@ services:
         value: gpt-5-mini
       - key: OTDZEN_VISION_MODEL
         value: gpt-5-mini
+      - key: OTDZEN_ZENGUIDE_PROVIDER
+        value: openai
+      - key: OTDZEN_ZENGUIDE_MODEL
+        value: gpt-5-mini
       - key: OTDZEN_ENABLE_AI_CATALOG_MODELS
         value: "true"
       - key: OTDZEN_ENABLE_AI_CATALOG_TRIMS
@@ -282,6 +286,10 @@ services:
       - key: OTDZEN_PARSER_MODEL
         value: gpt-5-mini
       - key: OTDZEN_VISION_MODEL
+        value: gpt-5-mini
+      - key: OTDZEN_ZENGUIDE_PROVIDER
+        value: openai
+      - key: OTDZEN_ZENGUIDE_MODEL
         value: gpt-5-mini
       - key: OTDZEN_ENABLE_AI_CATALOG_MODELS
         value: "true"

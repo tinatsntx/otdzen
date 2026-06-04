@@ -1715,6 +1715,194 @@ class PolicyEvalResponse(BaseModel):
         return self
 
 
+ZenGuideContextType = Literal[
+    "dashboard",
+    "vehicle_request",
+    "quote",
+    "conversation",
+    "approval_gate",
+    "leaderboard",
+]
+ZenGuideRecommendationType = Literal[
+    "explain_quote",
+    "clarify_fee",
+    "draft_counter",
+    "ask_dealer_clarification",
+    "approval_required",
+    "compare_offers",
+    "next_step",
+    "policy_block",
+]
+ZenGuideDraftActionType = Literal[
+    "dealer_message",
+    "counter_message",
+    "clarification_request",
+    "approval_explanation",
+]
+ZenGuidePolicyDecision = Literal["allow", "inject_disclosure", "requires_buyer_approval", "block"]
+
+
+class SourceRecordRef(BaseModel):
+    record_type: str
+    record_id: str
+    label: str
+    field: str | None = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ZenGuideSessionCreateRequest(BaseModel):
+    context_type: ZenGuideContextType
+    context_id: str | None = Field(default=None, max_length=120)
+
+
+class ZenGuidePolicyDecisionDTO(BaseModel):
+    id: int | None = None
+    decision: ZenGuidePolicyDecision
+    reasons: List[str] = Field(default_factory=list)
+    required_approval_gate_type: str | None = None
+    disclosure_required: bool = False
+    disclosure_text: str | None = None
+    safe_alternative: str | None = None
+    approval_gate_id: int | None = None
+    source_record_refs: List[SourceRecordRef] = Field(default_factory=list)
+
+
+class ZenGuideRecommendationDTO(BaseModel):
+    id: int | None = None
+    recommendation_type: ZenGuideRecommendationType
+    title: str
+    summary: str
+    rationale: str | None = None
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    status: str = "suggested"
+    source_record_refs: List[SourceRecordRef] = Field(default_factory=list)
+    created_at: datetime | None = None
+
+
+class ZenGuideMessageDTO(BaseModel):
+    id: int | None = None
+    role: Literal["buyer", "assistant", "system", "tool"]
+    content: str
+    structured_payload: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime | None = None
+
+
+class QuoteFeeFlagDTO(BaseModel):
+    fee_line_id: int | None = None
+    label: str
+    amount: float
+    reason: str
+    dealer_controlled: bool = True
+    needs_clarification: bool = False
+    source_record_refs: List[SourceRecordRef] = Field(default_factory=list)
+
+
+class QuoteExplanationDTO(BaseModel):
+    quote_id: int
+    answer: str
+    sale_price: float | None = None
+    dealer_discount: float = 0
+    manufacturer_incentives: float = 0
+    dealer_controlled_fees: float = 0
+    government_fees: float = 0
+    total_otd: float = 0
+    clean_otd: float | None = None
+    confidence: float = 0
+    fee_flags: List[QuoteFeeFlagDTO] = Field(default_factory=list)
+    missing_fields: List[str] = Field(default_factory=list)
+    comparable_summary: str
+    source_record_refs: List[SourceRecordRef] = Field(default_factory=list)
+
+
+class CounterRecommendationDTO(BaseModel):
+    recommendation: str
+    rationale: str
+    proposed_counter_amount: float | None = None
+    verified_evidence_refs: List[SourceRecordRef] = Field(default_factory=list)
+    risks: List[str] = Field(default_factory=list)
+    requires_buyer_approval: bool = False
+    policy_decision: ZenGuidePolicyDecisionDTO | None = None
+
+
+class DealerMessageDraftDTO(BaseModel):
+    id: int | None = None
+    action_type: ZenGuideDraftActionType = "dealer_message"
+    subject: str
+    body: str
+    status: str = "draft"
+    safety_notes: List[str] = Field(default_factory=list)
+    policy_decision: ZenGuidePolicyDecisionDTO
+    source_record_refs: List[SourceRecordRef] = Field(default_factory=list)
+    created_at: datetime | None = None
+
+
+class ZenGuideSessionOut(BaseModel):
+    session_id: int
+    context_type: ZenGuideContextType
+    context_id: str | None = None
+    status: str
+    context_summary: str
+    context_snapshot: Dict[str, Any] = Field(default_factory=dict)
+    suggested_actions: List[str] = Field(default_factory=list)
+    source_record_refs: List[SourceRecordRef] = Field(default_factory=list)
+    messages: List[ZenGuideMessageDTO] = Field(default_factory=list)
+    recommendations: List[ZenGuideRecommendationDTO] = Field(default_factory=list)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class ZenGuideMessageCreateRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    selected_action: str | None = Field(default=None, max_length=160)
+    client_context: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ZenGuideMessageResponse(BaseModel):
+    assistant_message: ZenGuideMessageDTO
+    recommendations: List[ZenGuideRecommendationDTO] = Field(default_factory=list)
+    policy_decision: ZenGuidePolicyDecisionDTO | None = None
+    suggested_actions: List[str] = Field(default_factory=list)
+    referenced_app_records: List[SourceRecordRef] = Field(default_factory=list)
+    quote_explanation: QuoteExplanationDTO | None = None
+    counter_recommendation: CounterRecommendationDTO | None = None
+    dealer_message_draft: DealerMessageDraftDTO | None = None
+
+
+class ZenGuideExplainQuoteRequest(BaseModel):
+    quote_id: int | None = None
+    session_id: int | None = None
+    context_type: ZenGuideContextType | None = None
+    context_id: str | None = Field(default=None, max_length=120)
+
+
+class ZenGuideDealerMessageDraftRequest(BaseModel):
+    session_id: int | None = None
+    context_type: ZenGuideContextType
+    context_id: str | None = Field(default=None, max_length=120)
+    quote_id: int | None = None
+    conversation_id: int | None = None
+    buyer_intent: str = Field(default="Request itemized clarification", max_length=500)
+    verified_facts: Dict[str, Any] = Field(default_factory=dict)
+    proposed_body: str | None = Field(default=None, max_length=4000)
+
+
+class ZenGuideCounterRecommendationRequest(BaseModel):
+    session_id: int | None = None
+    quote_id: int | None = None
+    context_type: ZenGuideContextType | None = None
+    context_id: str | None = Field(default=None, max_length=120)
+
+
+class ZenGuidePolicyCheckRequest(BaseModel):
+    action_type: str = Field(min_length=1, max_length=120)
+    target_entity_type: str | None = Field(default=None, max_length=80)
+    target_entity_id: str | None = Field(default=None, max_length=120)
+    channel: str = Field(default="email", max_length=40)
+    proposed_subject: str | None = Field(default=None, max_length=300)
+    proposed_body: str | None = Field(default=None, max_length=4000)
+    create_approval_gate: bool = True
+
+
 class AutomationChannelHealthOut(BaseModel):
     channel: str
     configuration_status: str

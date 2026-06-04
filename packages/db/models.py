@@ -1026,6 +1026,76 @@ class AuditEvent(Base):
     created_at = Column(DateTime, default=utc_now)
 
 
+class PolicyDecision(Base):
+    __tablename__ = "policy_decisions"
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    action_type = Column(String, nullable=False, index=True)
+    target_entity_type = Column(String, nullable=True, index=True)
+    target_entity_id = Column(String, nullable=True, index=True)
+    decision = Column(String, nullable=False, index=True)
+    reasons = Column(JSON, default=list)
+    required_approval_gate_type = Column(String, nullable=True)
+    disclosure_text = Column(Text, nullable=True)
+    evaluated_payload = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=utc_now, index=True)
+
+
+class ZenGuideSession(Base):
+    __tablename__ = "zenguide_sessions"
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    context_type = Column(String, nullable=False, index=True)
+    context_id = Column(String, nullable=True, index=True)
+    status = Column(String, nullable=False, default="active", index=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class ZenGuideMessage(Base):
+    __tablename__ = "zenguide_messages"
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("zenguide_sessions.id"), nullable=False, index=True)
+    role = Column(String, nullable=False, index=True)
+    content = Column(Text, nullable=False)
+    structured_payload = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=utc_now, index=True)
+
+
+class ZenGuideRecommendation(Base):
+    __tablename__ = "zenguide_recommendations"
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("zenguide_sessions.id"), nullable=False, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    context_type = Column(String, nullable=False, index=True)
+    context_id = Column(String, nullable=True, index=True)
+    recommendation_type = Column(String, nullable=False, index=True)
+    title = Column(String, nullable=False)
+    summary = Column(Text, nullable=False)
+    rationale = Column(Text, nullable=True)
+    confidence = Column(Float, default=0.0)
+    status = Column(String, nullable=False, default="suggested", index=True)
+    source_record_refs = Column(JSON, default=list)
+    created_at = Column(DateTime, default=utc_now, index=True)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class ZenGuideActionDraft(Base):
+    __tablename__ = "zenguide_action_drafts"
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    session_id = Column(Integer, ForeignKey("zenguide_sessions.id"), nullable=True, index=True)
+    action_type = Column(String, nullable=False, index=True)
+    target_entity_type = Column(String, nullable=True, index=True)
+    target_entity_id = Column(String, nullable=True, index=True)
+    draft_body = Column(Text, nullable=False)
+    structured_payload = Column(JSON, default=dict)
+    policy_decision_id = Column(Integer, ForeignKey("policy_decisions.id"), nullable=True, index=True)
+    status = Column(String, nullable=False, default="draft", index=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
 class ProductEvent(Base):
     __tablename__ = "product_events"
 
