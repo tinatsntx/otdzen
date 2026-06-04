@@ -71,6 +71,7 @@ const ALLOWED_DELETE_PROXY_PATHS = [
 ];
 const ALLOWED_PATCH_PROXY_PATHS = [
   /^admin\/launch-interest\/\d+$/,
+  /^vehicle-requests\/\d+$/,
 ];
 const ALLOWED_GET_PROXY_PATHS = [
   /^audit-events$/,
