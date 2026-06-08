@@ -60,6 +60,118 @@ class AuthIdentity(Base):
     last_login_at = Column(DateTime, nullable=True)
 
 
+class BuyerIdentityVerification(Base):
+    __tablename__ = "buyer_identity_verifications"
+    __table_args__ = (
+        UniqueConstraint("buyer_id", "vehicle_request_id", name="uq_buyer_identity_verifications_buyer_request"),
+        UniqueConstraint("stripe_verification_session_id", name="uq_buyer_identity_verifications_stripe_session"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    provider = Column(String, nullable=False, default="stripe_identity")
+    status = Column(String, nullable=False, default="not_started", index=True)
+    stripe_verification_session_id = Column(String, nullable=True, index=True)
+    stripe_verification_flow_id = Column(String, nullable=True, index=True)
+    email_verified = Column(Boolean, nullable=False, default=False)
+    phone_verified = Column(Boolean, nullable=False, default=False)
+    verified_email_hash = Column(String, nullable=True)
+    verified_phone_hash = Column(String, nullable=True)
+    last_error_code = Column(String, nullable=True)
+    last_provider_event_id = Column(String, nullable=True, index=True)
+    provider_payload_summary_json = Column(JSON, default=dict)
+    status_history_json = Column(JSON, default=list)
+    metadata_json = Column(JSON, default=dict)
+    verified_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class BuyerContactMethod(Base):
+    __tablename__ = "buyer_contact_methods"
+    __table_args__ = (
+        UniqueConstraint("buyer_id", "contact_type", "value_hash", name="uq_buyer_contact_methods_buyer_type_hash"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    contact_type = Column(String, nullable=False, default="phone", index=True)
+    value_hash = Column(String, nullable=False, index=True)
+    value_last4 = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="active", index=True)
+    verified = Column(Boolean, nullable=False, default=False)
+    verified_source = Column(String, nullable=True)
+    verified_at = Column(DateTime, nullable=True)
+    metadata_json = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class BuyerCommunicationConsent(Base):
+    __tablename__ = "buyer_communication_consents"
+    __table_args__ = (
+        UniqueConstraint(
+            "buyer_id",
+            "vehicle_request_id",
+            "channel",
+            "purpose",
+            name="uq_buyer_communication_consents_buyer_request_channel_purpose",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    contact_method_id = Column(Integer, ForeignKey("buyer_contact_methods.id"), nullable=True, index=True)
+    channel = Column(String, nullable=False, default="sms", index=True)
+    purpose = Column(String, nullable=False, default="autopilot_status", index=True)
+    status = Column(String, nullable=False, default="not_set", index=True)
+    consent_text_version = Column(String, nullable=True)
+    consent_text = Column(Text, nullable=True)
+    source = Column(String, nullable=True)
+    source_path = Column(String, nullable=True)
+    ip_address = Column(String, nullable=True)
+    user_agent = Column(String, nullable=True)
+    consented_at = Column(DateTime, nullable=True)
+    declined_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class SmsMessage(Base):
+    __tablename__ = "sms_messages"
+    __table_args__ = (
+        UniqueConstraint("provider_message_id", name="uq_sms_messages_provider_message_id"),
+        Index("ix_sms_messages_buyer_request_direction", "buyer_id", "vehicle_request_id", "direction"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    contact_method_id = Column(Integer, ForeignKey("buyer_contact_methods.id"), nullable=True, index=True)
+    provider = Column(String, nullable=False, default="twilio", index=True)
+    provider_message_id = Column(String, nullable=True, index=True)
+    direction = Column(String, nullable=False, index=True)
+    channel = Column(String, nullable=False, default="sms", index=True)
+    from_hash = Column(String, nullable=True)
+    from_last4 = Column(String, nullable=True)
+    to_hash = Column(String, nullable=True)
+    to_last4 = Column(String, nullable=True)
+    body_template_key = Column(String, nullable=True)
+    body_redacted = Column(Text, nullable=True)
+    status = Column(String, nullable=False, default="received", index=True)
+    failure_code = Column(String, nullable=True)
+    raw_payload_summary_json = Column(JSON, default=dict)
+    metadata_json = Column(JSON, default=dict)
+    sent_at = Column(DateTime, nullable=True)
+    received_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
 class OperatorUser(Base):
     __tablename__ = "operator_users"
     id = Column(Integer, primary_key=True, index=True)

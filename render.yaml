@@ -90,11 +90,27 @@ services:
         value: disabled
       - key: OTDZEN_STRIPE_API_VERSION
         value: 2026-02-25.clover
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
       - key: OTDZEN_STRIPE_SECRET_KEY
         sync: false
       - key: OTDZEN_STRIPE_WEBHOOK_SECRET
         sync: false
       - key: OTDZEN_STRIPE_AUTOPILOT_PRICE_ID
+        sync: false
+      - key: OTDZEN_APP_URL
+        value: https://otdzen.app
+      - key: OTDZEN_STRIPE_IDENTITY_GATE_ENABLED
+        value: "true"
+      - key: OTDZEN_STRIPE_IDENTITY_MODE
+        value: live
+      - key: STRIPE_IDENTITY_VERIFICATION_FLOW_ID
+        value: vf_1Tfs8gKGmlcG4pMGPckT3Tl0
+      - key: STRIPE_IDENTITY_VERIFICATION_LINK
+        value: https://verify.stripe.com/v/14A5kE1vFcV26HTbHm7kc00
+      - key: STRIPE_IDENTITY_WEBHOOK_SECRET
         sync: false
       - key: OTDZEN_AUTOPILOT_BETA_AMOUNT_CENTS
         value: "9900"
@@ -417,11 +433,27 @@ services:
         value: disabled
       - key: OTDZEN_STRIPE_API_VERSION
         value: 2026-02-25.clover
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
       - key: OTDZEN_STRIPE_SECRET_KEY
         sync: false
       - key: OTDZEN_STRIPE_WEBHOOK_SECRET
         sync: false
       - key: OTDZEN_STRIPE_AUTOPILOT_PRICE_ID
+        sync: false
+      - key: OTDZEN_APP_URL
+        value: https://otdzen.app
+      - key: OTDZEN_STRIPE_IDENTITY_GATE_ENABLED
+        value: "true"
+      - key: OTDZEN_STRIPE_IDENTITY_MODE
+        value: live
+      - key: STRIPE_IDENTITY_VERIFICATION_FLOW_ID
+        value: vf_1Tfs8gKGmlcG4pMGPckT3Tl0
+      - key: STRIPE_IDENTITY_VERIFICATION_LINK
+        value: https://verify.stripe.com/v/14A5kE1vFcV26HTbHm7kc00
+      - key: STRIPE_IDENTITY_WEBHOOK_SECRET
         sync: false
       - key: OTDZEN_AUTOPILOT_BETA_AMOUNT_CENTS
         value: "9900"
@@ -579,6 +611,8 @@ services:
       - key: NEXT_PUBLIC_OTDZEN_API_URL
         value: https://api.otdzen.app
       - key: NEXT_PUBLIC_SITE_URL
+        value: https://otdzen.app
+      - key: OTDZEN_APP_URL
         value: https://otdzen.app
       - key: OTDZEN_API_URL
         value: https://api.otdzen.app

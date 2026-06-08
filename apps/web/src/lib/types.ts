@@ -721,6 +721,54 @@ export interface AutopilotActivationCheckoutRecord {
   blocked_reasons: string[];
 }
 
+export interface AutopilotIdentityGateRecord {
+  buyer_identity_verification_id: number | null;
+  provider: string;
+  identity_status: string;
+  label: string;
+  stripe_verification_session_id: string | null;
+  stripe_verification_flow_id: string | null;
+  email_verified: boolean;
+  phone_verified: boolean;
+  sms_consent_status: string;
+  sms_consent_decided: boolean;
+  autopilot_terms_accepted: boolean;
+  autopilot_activation_allowed: boolean;
+  session_available: boolean;
+  stripe_identity_enabled: boolean;
+  stripe_runtime_configured: boolean;
+  mode: string;
+  last_error_code: string | null;
+  verified_at: string | null;
+  updated_at: string | null;
+  blocked_reasons: string[];
+}
+
+export interface StripeIdentityStatusRecord {
+  identity_gate: AutopilotIdentityGateRecord;
+}
+
+export interface StripeIdentitySessionRecord {
+  identity_gate: AutopilotIdentityGateRecord;
+  verification_url: string | null;
+  verification_available: boolean;
+  external_provider_called: boolean;
+  blocked_reasons: string[];
+}
+
+export interface BuyerSmsConsentRecord {
+  consent_id: number;
+  buyer_id: number;
+  vehicle_request_id: number;
+  channel: string;
+  purpose: string;
+  status: string;
+  contact_method_id: number | null;
+  consent_text_version: string | null;
+  updated_at: string | null;
+  identity_gate: AutopilotIdentityGateRecord;
+}
+
 export interface AutopilotActivationSummaryRecord {
   id: number;
   vehicle_request_id: number;
@@ -730,6 +778,7 @@ export interface AutopilotActivationSummaryRecord {
   blocked_reason: string | null;
   kickoff_plan_prepared: boolean;
   payment_gate: AutopilotPaymentGateRecord;
+  identity_gate: AutopilotIdentityGateRecord;
 }
 
 export interface AutopilotActivationRecord {
@@ -749,6 +798,7 @@ export interface AutopilotActivationRecord {
   buyer_summary: Record<string, unknown>;
   vehicle_request_summary: Record<string, unknown>;
   payment_gate: AutopilotPaymentGateRecord;
+  identity_gate: AutopilotIdentityGateRecord;
 }
 
 export interface AutopilotActivationStatusRecord {

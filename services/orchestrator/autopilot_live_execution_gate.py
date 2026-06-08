@@ -12,6 +12,12 @@ from services.billing.autopilot_activation import (
     ensure_autopilot_activation_payment,
     payment_gate_summary,
 )
+from services.identity.stripe_identity import (
+    SMS_CONSENT_OPTED_IN,
+    get_identity_verification,
+    get_sms_consent,
+    identity_gate_summary,
+)
 from services.orchestrator.autopilot_execution_readiness import (
     READY_STATUS,
     evaluate_autopilot_final_outreach_readiness,
@@ -57,8 +63,11 @@ def autopilot_live_execution_gate_idempotency_key(
     activation_request_id: int,
     payment_gate_id: int | None,
     payment_status: str,
+    identity_verification_id: int | None = None,
+    identity_status: str = "not_started",
+    sms_consent_status: str = "not_set",
 ) -> str:
-    raw = f"{run_id}:{activation_request_id}:{payment_gate_id}:{payment_status}"
+    raw = f"{run_id}:{activation_request_id}:{payment_gate_id}:{payment_status}:{identity_verification_id}:{identity_status}:{sms_consent_status}"
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
     return f"autopilot_live_execution_gate:{run_id}:{digest}"
 
@@ -99,6 +108,17 @@ async def evaluate_autopilot_live_execution_gate(
     vehicle_request = await db.get(VehicleRequest, run.vehicle_request_id)
     payment = await ensure_autopilot_activation_payment(db, activation=activation, config=config)
     payment_gate = payment_gate_summary(payment, config=config)
+    identity_record = await get_identity_verification(
+        db,
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=run.vehicle_request_id,
+    )
+    sms_consent = await get_sms_consent(
+        db,
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=run.vehicle_request_id,
+    )
+    identity_gate = identity_gate_summary(identity_record, consent=sms_consent, activation=activation)
     final_readiness = await evaluate_autopilot_final_outreach_readiness(db, outreach_run_id=run.id)
     channels = _requested_channels(run, final_readiness)
 
@@ -111,6 +131,9 @@ async def evaluate_autopilot_live_execution_gate(
 
     if payment.status not in PAYMENT_LIVE_ELIGIBLE_STATUSES:
         blocking_reasons.append("Stripe activation payment must be authorized or paid before live Autopilot outreach.")
+    blocking_reasons.extend(identity_gate.get("blocked_reasons") or [])
+    if "sms" in channels and identity_gate.get("sms_consent_status") != SMS_CONSENT_OPTED_IN:
+        blocking_reasons.append("Buyer must opt in to SMS before live Autopilot SMS outreach.")
     if config.global_kill_switch:
         blocking_reasons.append("Autopilot global live-execution kill switch is on.")
     if not config.live_outreach_enabled:
@@ -160,6 +183,7 @@ async def evaluate_autopilot_live_execution_gate(
         "blocking_reasons": blocking_reasons,
         "warnings": warnings,
         "payment_gate": payment_gate,
+        "identity_gate": identity_gate,
         "final_readiness": final_readiness or {},
         "requested_channels": list(channels),
         "live_outreach_enabled": config.live_outreach_enabled,
@@ -176,6 +200,9 @@ async def evaluate_autopilot_live_execution_gate(
             activation_request_id=activation.id,
             payment_gate_id=payment.id,
             payment_status=payment.status,
+            identity_verification_id=identity_gate.get("buyer_identity_verification_id"),
+            identity_status=str(identity_gate.get("identity_status") or "not_started"),
+            sms_consent_status=str(identity_gate.get("sms_consent_status") or "not_set"),
         ),
         "recommended_next_action": (
             "Live execution gate passed, but provider execution still requires the separately approved execution adapter path."

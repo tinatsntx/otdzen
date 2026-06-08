@@ -25,6 +25,11 @@ WEBHOOK_PATHS = {
     "/api/webhooks/inbound-email",
     "/api/webhooks/sendgrid/events",
     "/api/webhooks/sendgrid/inbound",
+    "/api/webhooks/stripe",
+    "/api/webhooks/stripe/identity",
+    "/api/webhooks/stripe/autopilot-activation",
+    "/api/webhooks/sms",
+    "/api/webhooks/sms/status",
     "/api/webhooks/twilio/sms/inbound",
     "/api/webhooks/twilio/sms/status",
 }

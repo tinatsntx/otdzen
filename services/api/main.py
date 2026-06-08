@@ -64,6 +64,9 @@ from packages.db.models import (
     AuditEvent,
     BenchmarkSnapshot,
     Buyer,
+    BuyerCommunicationConsent,
+    BuyerContactMethod,
+    BuyerIdentityVerification,
     ClosingAudit,
     ClosingDriftItem,
     ContactDiscoveryAttempt,
@@ -89,6 +92,7 @@ from packages.db.models import (
     OutreachHook,
     Quote,
     RouteStrategy,
+    SmsMessage,
     SmsBridgeState,
     SourcingJob,
     VehicleRequest,
@@ -143,6 +147,7 @@ from packages.schemas.core import (
     AutopilotPreflightRunOut,
     AutopilotReadinessOut,
     AutopilotStripeWebhookOut,
+    AutopilotIdentityGateOut,
     AutopilotTargetEnvelopeOut,
     AutopilotTargetEnvelopeReviewOut,
     AutopilotTargetEnvelopeSetOut,
@@ -151,8 +156,13 @@ from packages.schemas.core import (
     AutomationRecoveryExecuteRequest,
     AutomationRecoveryPlanRequest,
     BuyerLoginRequest,
+    BuyerPhoneContactMethodOut,
+    BuyerPhoneContactMethodRequest,
     BuyerPasswordResetRequest,
     BuyerRegisterRequest,
+    BuyerSmsConsentOut,
+    BuyerSmsConsentRequest,
+    BuyerSmsWebhookOut,
     BootstrapInventoryHookRequest,
     ClosingAuditAcknowledgeRequest,
     ClosingAuditClarificationRequest,
@@ -200,6 +210,10 @@ from packages.schemas.core import (
     VehicleRequestPatch,
     SourcingJobCreate,
     SourcingJobOut,
+    StripeIdentityStatusOut,
+    StripeIdentityVerificationSessionOut,
+    StripeIdentityVerificationSessionRequest,
+    StripeIdentityWebhookOut,
     WebformPrepareRequest,
     WebformRecipeCreate,
     WebformSubmitRequest,
@@ -260,6 +274,19 @@ from services.billing.autopilot_activation import (
     verify_stripe_webhook_signature,
 )
 from services.catalog.vehicle_catalog import vehicle_catalog_service
+from services.identity.stripe_identity import (
+    apply_stripe_identity_webhook_event,
+    create_or_reuse_identity_verification_session,
+    default_identity_return_url,
+    get_autopilot_activation_for_identity_gate,
+    get_identity_verification,
+    get_sms_consent,
+    identity_gate_summary,
+    record_buyer_sms_message,
+    record_sms_consent_decision,
+    stripe_identity_config,
+    upsert_buyer_phone_contact_method,
+)
 from services.evaluation.benchmarking import DealCandidate, BenchmarkSnapshotValues, build_benchmark_snapshot
 from services.ingest.artifacts import artifact_size_limit_bytes, prepare_artifact
 from services.ingest.parser import (
@@ -7729,10 +7756,29 @@ async def get_autopilot_activation_for_request(
     return result.scalar_one_or_none()
 
 
+async def build_identity_gate_for_buyer_request(
+    db: AsyncSession,
+    *,
+    buyer_id: int,
+    vehicle_request_id: int,
+    activation: AutopilotActivationRequest | None = None,
+) -> dict[str, Any]:
+    identity_record = await get_identity_verification(db, buyer_id=buyer_id, vehicle_request_id=vehicle_request_id)
+    consent = await get_sms_consent(db, buyer_id=buyer_id, vehicle_request_id=vehicle_request_id)
+    if activation is None:
+        activation = await get_autopilot_activation_for_identity_gate(
+            db,
+            buyer_id=buyer_id,
+            vehicle_request_id=vehicle_request_id,
+        )
+    return identity_gate_summary(identity_record, consent=consent, activation=activation)
+
+
 def serialize_autopilot_activation_summary(
     activation: AutopilotActivationRequest | None,
     *,
     payment_gate: dict[str, Any] | None = None,
+    identity_gate: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     if activation is None:
         return None
@@ -7745,6 +7791,36 @@ def serialize_autopilot_activation_summary(
         "blocked_reason": activation.blocked_reason,
         "kickoff_plan_prepared": bool(activation.kickoff_plan_json),
         "payment_gate": payment_gate or payment_gate_summary(None),
+        "identity_gate": identity_gate or identity_gate_summary(None),
+    }
+
+
+def serialize_buyer_contact_method(contact_method: BuyerContactMethod) -> dict[str, Any]:
+    return {
+        "contact_method_id": contact_method.id,
+        "buyer_id": contact_method.buyer_id,
+        "vehicle_request_id": contact_method.vehicle_request_id,
+        "contact_type": contact_method.contact_type,
+        "status": contact_method.status,
+        "value_last4": contact_method.value_last4,
+        "verified": bool(contact_method.verified),
+        "verified_source": contact_method.verified_source,
+        "updated_at": contact_method.updated_at.isoformat() if contact_method.updated_at else None,
+    }
+
+
+def serialize_buyer_sms_consent(consent: BuyerCommunicationConsent, *, identity_gate: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "consent_id": consent.id,
+        "buyer_id": consent.buyer_id,
+        "vehicle_request_id": consent.vehicle_request_id,
+        "channel": consent.channel,
+        "purpose": consent.purpose,
+        "status": consent.status,
+        "contact_method_id": consent.contact_method_id,
+        "consent_text_version": consent.consent_text_version,
+        "updated_at": consent.updated_at.isoformat() if consent.updated_at else None,
+        "identity_gate": identity_gate,
     }
 
 
@@ -7789,6 +7865,12 @@ async def serialize_autopilot_activation(
     buyer = await db.get(Buyer, activation.buyer_id) if include_summaries else None
     vehicle_request = await db.get(VehicleRequest, activation.vehicle_request_id) if include_summaries else None
     payment = await get_autopilot_activation_payment(db, activation_request_id=activation.id)
+    identity_gate = await build_identity_gate_for_buyer_request(
+        db,
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=activation.vehicle_request_id,
+        activation=activation,
+    )
     return AutopilotActivationRequestOut(
         id=activation.id,
         buyer_id=activation.buyer_id,
@@ -7806,6 +7888,7 @@ async def serialize_autopilot_activation(
         buyer_summary=serialize_buyer_operator_summary(buyer),
         vehicle_request_summary=serialize_vehicle_request_operator_summary(vehicle_request),
         payment_gate=AutopilotActivationPaymentGateOut.model_validate(payment_gate_summary(payment)),
+        identity_gate=AutopilotIdentityGateOut.model_validate(identity_gate),
     )
 
 
@@ -7936,14 +8019,23 @@ async def build_autopilot_readiness_response(
             signals=signals,
         )
     )
-    readiness.activation = AutopilotActivationSummaryOut.model_validate(
-        serialize_autopilot_activation_summary(
-            activation,
-            payment_gate=payment_gate_summary(
-                await get_autopilot_activation_payment(db, activation_request_id=activation.id)
-            ),
+    if activation is not None:
+        activation_payment = await get_autopilot_activation_payment(db, activation_request_id=activation.id)
+        activation_identity_gate = await build_identity_gate_for_buyer_request(
+            db,
+            buyer_id=activation.buyer_id,
+            vehicle_request_id=activation.vehicle_request_id,
+            activation=activation,
         )
-    ) if activation is not None else None
+        readiness.activation = AutopilotActivationSummaryOut.model_validate(
+            serialize_autopilot_activation_summary(
+                activation,
+                payment_gate=payment_gate_summary(activation_payment),
+                identity_gate=activation_identity_gate,
+            )
+        )
+    else:
+        readiness.activation = None
     return readiness
 
 
@@ -8482,8 +8574,18 @@ async def request_autopilot(
                 route=request.url.path,
             )
             payment = await ensure_autopilot_activation_payment(db, activation=activation)
+            identity_gate = await build_identity_gate_for_buyer_request(
+                db,
+                buyer_id=activation.buyer_id,
+                vehicle_request_id=activation.vehicle_request_id,
+                activation=activation,
+            )
             readiness.activation = AutopilotActivationSummaryOut.model_validate(
-                serialize_autopilot_activation_summary(activation, payment_gate=payment_gate_summary(payment))
+                serialize_autopilot_activation_summary(
+                    activation,
+                    payment_gate=payment_gate_summary(payment),
+                    identity_gate=identity_gate,
+                )
             )
             await db.commit()
             return readiness
@@ -8513,8 +8615,18 @@ async def request_autopilot(
         route=request.url.path,
     )
     payment = await ensure_autopilot_activation_payment(db, activation=activation)
+    identity_gate = await build_identity_gate_for_buyer_request(
+        db,
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=activation.vehicle_request_id,
+        activation=activation,
+    )
     requested_readiness.activation = AutopilotActivationSummaryOut.model_validate(
-        serialize_autopilot_activation_summary(activation, payment_gate=payment_gate_summary(payment))
+        serialize_autopilot_activation_summary(
+            activation,
+            payment_gate=payment_gate_summary(payment),
+            identity_gate=identity_gate,
+        )
     )
     await record_audit_event(
         db,
@@ -8694,6 +8806,231 @@ async def create_vehicle_request_autopilot_activation_checkout(
         checkout_available=bool(checkout.get("checkout_available")),
         external_provider_called=bool(checkout.get("external_provider_called")),
         blocked_reasons=list(checkout.get("blocked_reasons") or []),
+    )
+
+
+def _safe_identity_return_url(vehicle_request_id: int, requested_url: str | None) -> str:
+    config = stripe_identity_config()
+    default_url = default_identity_return_url(vehicle_request_id, config=config)
+    candidate = (requested_url or "").strip()
+    if candidate and candidate.startswith(f"{config.app_url}/autopilot/identity/complete"):
+        return candidate
+    return default_url
+
+
+@app.post("/api/identity/verification-session", response_model=StripeIdentityVerificationSessionOut)
+async def create_identity_verification_session(
+    request: Request,
+    payload: StripeIdentityVerificationSessionRequest,
+    db: AsyncSession = Depends(get_db),
+) -> StripeIdentityVerificationSessionOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(db, request, payload.vehicle_request_id)
+    activation = await get_autopilot_activation_for_identity_gate(
+        db,
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+    )
+    if activation is None:
+        raise HTTPException(status_code=400, detail="Autopilot activation is required before Identity verification.")
+    if activation.status == "cancelled":
+        raise HTTPException(status_code=400, detail="Autopilot activation is cancelled.")
+    result = await create_or_reuse_identity_verification_session(
+        db,
+        buyer=buyer,
+        vehicle_request=vehicle_request,
+        return_url=_safe_identity_return_url(vehicle_request.id, payload.return_url),
+        activation=activation,
+    )
+    identity_record = result["record"]
+    gate = result["identity_gate"]
+    event_suffix = "created" if result.get("verification_available") else "blocked"
+    if result.get("blocked_reasons") == ["Stripe Identity is already verified."]:
+        event_suffix = "reused"
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type=f"autopilot.identity_verification_session_{event_suffix}",
+        entity_type="buyer_identity_verification",
+        entity_id=str(identity_record.id),
+        payload={
+            "buyer_id": buyer.id,
+            "vehicle_request_id": vehicle_request.id,
+            "identity_status": identity_record.status,
+            "stripe_verification_session_id": identity_record.stripe_verification_session_id,
+            "stripe_verification_flow_id": identity_record.stripe_verification_flow_id,
+            "verification_available": bool(result.get("verification_available")),
+            "external_provider_called": bool(result.get("external_provider_called")),
+            "blocked_reasons": list(result.get("blocked_reasons") or []),
+            "raw_sensitive_payload_stored": False,
+        },
+    )
+    await db.commit()
+    return StripeIdentityVerificationSessionOut(
+        identity_gate=AutopilotIdentityGateOut.model_validate(gate),
+        verification_url=result.get("verification_url"),
+        verification_available=bool(result.get("verification_available")),
+        external_provider_called=bool(result.get("external_provider_called")),
+        blocked_reasons=list(result.get("blocked_reasons") or []),
+    )
+
+
+@app.get("/api/identity/status", response_model=StripeIdentityStatusOut)
+async def get_identity_status(
+    request: Request,
+    vehicle_request_id: int = Query(..., ge=1),
+    db: AsyncSession = Depends(get_db),
+) -> StripeIdentityStatusOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(db, request, vehicle_request_id)
+    gate = await build_identity_gate_for_buyer_request(
+        db,
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+    )
+    return StripeIdentityStatusOut(identity_gate=AutopilotIdentityGateOut.model_validate(gate))
+
+
+@app.post("/api/buyer/contact-methods/phone", response_model=BuyerPhoneContactMethodOut)
+async def upsert_buyer_phone_contact_method_route(
+    request: Request,
+    payload: BuyerPhoneContactMethodRequest,
+    db: AsyncSession = Depends(get_db),
+) -> BuyerPhoneContactMethodOut:
+    buyer = await require_buyer(request, db)
+    vehicle_request = None
+    if payload.vehicle_request_id is not None:
+        access_buyer, vehicle_request = await ensure_buyer_request_access(db, request, payload.vehicle_request_id)
+        if access_buyer.id != buyer.id:
+            raise HTTPException(status_code=404, detail="Request not found")
+    try:
+        contact_method = await upsert_buyer_phone_contact_method(
+            db,
+            buyer=buyer,
+            vehicle_request=vehicle_request,
+            phone=payload.phone,
+            verified=False,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type="buyer.contact_method_phone_upserted",
+        entity_type="buyer_contact_method",
+        entity_id=str(contact_method.id),
+        payload={
+            "buyer_id": buyer.id,
+            "vehicle_request_id": vehicle_request.id if vehicle_request is not None else None,
+            "contact_type": contact_method.contact_type,
+            "value_last4": contact_method.value_last4,
+            "raw_phone_stored": False,
+        },
+    )
+    await db.commit()
+    return BuyerPhoneContactMethodOut.model_validate(serialize_buyer_contact_method(contact_method))
+
+
+@app.post("/api/buyer/sms-consent", response_model=BuyerSmsConsentOut)
+async def update_buyer_sms_consent(
+    request: Request,
+    payload: BuyerSmsConsentRequest,
+    db: AsyncSession = Depends(get_db),
+) -> BuyerSmsConsentOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(db, request, payload.vehicle_request_id)
+    try:
+        consent = await record_sms_consent_decision(
+            db,
+            buyer=buyer,
+            vehicle_request=vehicle_request,
+            status=payload.status,
+            phone=payload.phone,
+            source="buyer_workspace",
+            source_path=sanitize_source_path(payload.source_path),
+            ip_address=client_ip_from_request(request),
+            user_agent=user_agent_from_request(request),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    identity_gate = await build_identity_gate_for_buyer_request(
+        db,
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+    )
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type="buyer.sms_consent_updated",
+        entity_type="buyer_communication_consent",
+        entity_id=str(consent.id),
+        payload={
+            "buyer_id": buyer.id,
+            "vehicle_request_id": vehicle_request.id,
+            "status": consent.status,
+            "channel": consent.channel,
+            "purpose": consent.purpose,
+            "contact_method_id": consent.contact_method_id,
+            "raw_phone_stored": False,
+        },
+    )
+    await db.commit()
+    return BuyerSmsConsentOut.model_validate(serialize_buyer_sms_consent(consent, identity_gate=identity_gate))
+
+
+@app.post("/api/webhooks/stripe", response_model=StripeIdentityWebhookOut)
+@app.post("/api/webhooks/stripe/identity", response_model=StripeIdentityWebhookOut)
+async def stripe_identity_webhook(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> StripeIdentityWebhookOut:
+    config = stripe_identity_config()
+    payload = await request.body()
+    if not config.webhook_secret:
+        raise HTTPException(status_code=503, detail="Stripe Identity webhook secret is not configured")
+    if not verify_stripe_webhook_signature(payload, request.headers.get("Stripe-Signature"), config.webhook_secret):
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature")
+    try:
+        event = json.loads(payload.decode("utf-8"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload") from exc
+    if not isinstance(event, dict):
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload")
+
+    result = await apply_stripe_identity_webhook_event(db, event)
+    identity_record = result.get("identity_verification")
+    gate = None
+    if isinstance(identity_record, BuyerIdentityVerification):
+        gate = await build_identity_gate_for_buyer_request(
+            db,
+            buyer_id=identity_record.buyer_id,
+            vehicle_request_id=identity_record.vehicle_request_id,
+        )
+        await record_audit_event(
+            db,
+            actor_type="system",
+            actor_id="stripe_identity",
+            event_type="autopilot.identity_verification_webhook_processed",
+            entity_type="buyer_identity_verification",
+            entity_id=str(identity_record.id),
+            payload={
+                "buyer_id": identity_record.buyer_id,
+                "vehicle_request_id": identity_record.vehicle_request_id,
+                "identity_status": identity_record.status,
+                "previous_status": result.get("previous_status"),
+                "webhook_event_id": event.get("id"),
+                "webhook_event_type": event.get("type"),
+                "webhook_reason": result.get("reason"),
+                "email_verified": bool(identity_record.email_verified),
+                "phone_verified": bool(identity_record.phone_verified),
+                "raw_sensitive_payload_stored": False,
+            },
+        )
+    await db.commit()
+    return StripeIdentityWebhookOut(
+        processed=bool(result.get("processed")),
+        reason=str(result.get("reason") or "unknown"),
+        identity_gate=AutopilotIdentityGateOut.model_validate(gate) if gate is not None else None,
     )
 
 
@@ -12671,6 +13008,112 @@ async def activate_sms_opt_in_drafts(
     if activated:
         await db.flush()
     return activated
+
+
+def _sms_sensitive_action_mentioned(body_text: str) -> bool:
+    lowered = body_text.lower()
+    sensitive_terms = ("approve", "pay", "deposit", "credit", "finance", "title", "registration", "trade", "contract", "sign")
+    return any(term in lowered for term in sensitive_terms)
+
+
+@app.post("/api/webhooks/sms", include_in_schema=False)
+async def process_buyer_sms_inbound(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    raw_body = await request.body()
+    payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    message_sid = str(payload.get("MessageSid") or payload.get("SmsSid") or payload.get("message_sid") or "").strip()
+    from_number = normalize_sms_phone(payload.get("From") or payload.get("from"))
+    to_number = normalize_sms_phone(payload.get("To") or payload.get("to"))
+    body_text = str(payload.get("Body") or payload.get("body") or "").strip()
+    sms_message = await record_buyer_sms_message(
+        db,
+        provider_message_id=message_sid or None,
+        direction="inbound",
+        from_number=from_number,
+        to_number=to_number,
+        body_text=body_text,
+        status="received",
+        raw_payload_summary={
+            "payload_bytes": len(raw_body),
+            "message_sid": message_sid or None,
+            "num_media": str(payload.get("NumMedia") or "0"),
+            "request_url": public_webhook_url(request),
+            "raw_body_stored": False,
+        },
+    )
+    sensitive_mentioned = _sms_sensitive_action_mentioned(body_text)
+    await record_request_audit_event(
+        db,
+        None,
+        event_type="buyer.sms_message_received",
+        entity_type="sms_message",
+        entity_id=str(sms_message.id),
+        payload={
+            "buyer_id": sms_message.buyer_id,
+            "vehicle_request_id": sms_message.vehicle_request_id,
+            "message_sid": message_sid or None,
+            "direction": "inbound",
+            "from_last4": sms_message.from_last4,
+            "to_last4": sms_message.to_last4,
+            "sensitive_action_ignored": sensitive_mentioned,
+            "approval_or_purchase_action_taken": False,
+            "raw_body_stored": False,
+        },
+    )
+    await db.commit()
+    return twiml_xml_response(messaging_response_xml())
+
+
+@app.post("/api/webhooks/sms/status", include_in_schema=False)
+async def process_buyer_sms_status(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    raw_body = await request.body()
+    payload = await request_payload_from_form_or_json(request)
+    await validate_twilio_request_or_403(request, payload)
+    message_sid = str(payload.get("MessageSid") or payload.get("SmsSid") or payload.get("message_sid") or "").strip()
+    delivery_status = str(payload.get("SmsStatus") or payload.get("MessageStatus") or payload.get("sms_status") or "").strip().lower()
+    failure_code = str(payload.get("ErrorCode") or payload.get("error_code") or "").strip() or None
+    if not message_sid or not delivery_status:
+        await db.commit()
+        return {"status": "ignored"}
+    sms_message = await record_buyer_sms_message(
+        db,
+        provider_message_id=message_sid,
+        direction="outbound",
+        from_number=payload.get("From") or payload.get("from"),
+        to_number=payload.get("To") or payload.get("to"),
+        body_text=None,
+        status=delivery_status,
+        failure_code=failure_code,
+        raw_payload_summary={
+            "payload_bytes": len(raw_body),
+            "message_sid": message_sid,
+            "request_url": public_webhook_url(request),
+            "raw_body_stored": False,
+        },
+    )
+    await record_request_audit_event(
+        db,
+        None,
+        event_type="buyer.sms_delivery_status_updated",
+        entity_type="sms_message",
+        entity_id=str(sms_message.id),
+        payload={
+            "buyer_id": sms_message.buyer_id,
+            "vehicle_request_id": sms_message.vehicle_request_id,
+            "message_sid": message_sid,
+            "delivery_status": delivery_status,
+            "failure_code": failure_code,
+            "raw_body_stored": False,
+        },
+    )
+    await db.commit()
+    return {"status": "updated", "message_id": sms_message.id}
 
 
 async def load_sms_bridge_payload(db: AsyncSession, conversation: Conversation) -> dict[str, Any]:
@@ -17337,6 +17780,10 @@ async def run_admin_autopilot_live_execution_gate(
             "requested_channels": payload["requested_channels"],
             "payment_status": payload["payment_gate"].get("status"),
             "payment_gate_id": payload["payment_gate"].get("activation_payment_id"),
+            "identity_status": payload["identity_gate"].get("identity_status"),
+            "identity_gate_id": payload["identity_gate"].get("buyer_identity_verification_id"),
+            "sms_consent_status": payload["identity_gate"].get("sms_consent_status"),
+            "identity_gate_allowed": payload["identity_gate"].get("autopilot_activation_allowed"),
             "external_provider_called": False,
             "outbound_record_created": False,
             "outreach_triggered": False,
@@ -17359,6 +17806,9 @@ async def run_admin_autopilot_live_execution_gate(
             "blocking_reason_count": len(payload["blocking_reasons"]),
             "requested_channels": payload["requested_channels"],
             "payment_status": payload["payment_gate"].get("status"),
+            "identity_status": payload["identity_gate"].get("identity_status"),
+            "sms_consent_status": payload["identity_gate"].get("sms_consent_status"),
+            "identity_gate_allowed": payload["identity_gate"].get("autopilot_activation_allowed"),
             "external_provider_called": False,
             "outbound_record_created": False,
             "outreach_triggered": False,

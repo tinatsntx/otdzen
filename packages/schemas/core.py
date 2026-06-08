@@ -650,6 +650,94 @@ class AutopilotStripeWebhookOut(BaseModel):
     payment_gate: AutopilotActivationPaymentGateOut | None = None
 
 
+class AutopilotIdentityGateOut(BaseModel):
+    buyer_identity_verification_id: int | None = None
+    provider: str = "stripe_identity"
+    identity_status: str = "not_started"
+    label: str = "Not started"
+    stripe_verification_session_id: str | None = None
+    stripe_verification_flow_id: str | None = None
+    email_verified: bool = False
+    phone_verified: bool = False
+    sms_consent_status: str = "not_set"
+    sms_consent_decided: bool = False
+    autopilot_terms_accepted: bool = False
+    autopilot_activation_allowed: bool = False
+    session_available: bool = False
+    stripe_identity_enabled: bool = False
+    stripe_runtime_configured: bool = False
+    mode: str = "disabled"
+    last_error_code: str | None = None
+    verified_at: str | None = None
+    updated_at: str | None = None
+    blocked_reasons: list[str] = Field(default_factory=list)
+
+
+class StripeIdentityVerificationSessionRequest(BaseModel):
+    vehicle_request_id: int
+    return_url: str | None = Field(default=None, max_length=1000)
+
+
+class StripeIdentityVerificationSessionOut(BaseModel):
+    identity_gate: AutopilotIdentityGateOut
+    verification_url: str | None = None
+    verification_available: bool = False
+    external_provider_called: bool = False
+    blocked_reasons: list[str] = Field(default_factory=list)
+
+
+class StripeIdentityStatusOut(BaseModel):
+    identity_gate: AutopilotIdentityGateOut
+
+
+class StripeIdentityWebhookOut(BaseModel):
+    processed: bool
+    reason: str
+    identity_gate: AutopilotIdentityGateOut | None = None
+
+
+class BuyerPhoneContactMethodRequest(BaseModel):
+    vehicle_request_id: int | None = None
+    phone: str = Field(min_length=7, max_length=32)
+
+
+class BuyerPhoneContactMethodOut(BaseModel):
+    contact_method_id: int
+    buyer_id: int
+    vehicle_request_id: int | None = None
+    contact_type: str
+    status: str
+    value_last4: str | None = None
+    verified: bool = False
+    verified_source: str | None = None
+    updated_at: str | None = None
+
+
+class BuyerSmsConsentRequest(BaseModel):
+    vehicle_request_id: int
+    status: Literal["opted_in", "declined", "revoked"]
+    phone: str | None = Field(default=None, max_length=32)
+    source_path: str | None = Field(default=None, max_length=500)
+
+
+class BuyerSmsConsentOut(BaseModel):
+    consent_id: int
+    buyer_id: int
+    vehicle_request_id: int
+    channel: str = "sms"
+    purpose: str = "autopilot_status"
+    status: str
+    contact_method_id: int | None = None
+    consent_text_version: str | None = None
+    updated_at: str | None = None
+    identity_gate: AutopilotIdentityGateOut
+
+
+class BuyerSmsWebhookOut(BaseModel):
+    status: str
+    message_id: int | None = None
+
+
 class AutopilotActivationSummaryOut(BaseModel):
     id: int
     vehicle_request_id: int
@@ -659,6 +747,7 @@ class AutopilotActivationSummaryOut(BaseModel):
     blocked_reason: str | None = None
     kickoff_plan_prepared: bool = False
     payment_gate: AutopilotActivationPaymentGateOut = Field(default_factory=AutopilotActivationPaymentGateOut)
+    identity_gate: AutopilotIdentityGateOut = Field(default_factory=AutopilotIdentityGateOut)
 
 
 class AutopilotReadinessOut(BaseModel):
@@ -690,6 +779,7 @@ class AutopilotActivationRequestOut(BaseModel):
     buyer_summary: Dict[str, Any] = Field(default_factory=dict)
     vehicle_request_summary: Dict[str, Any] = Field(default_factory=dict)
     payment_gate: AutopilotActivationPaymentGateOut = Field(default_factory=AutopilotActivationPaymentGateOut)
+    identity_gate: AutopilotIdentityGateOut = Field(default_factory=AutopilotIdentityGateOut)
 
 
 class AutopilotActivationStatusOut(BaseModel):
@@ -799,6 +889,7 @@ class AutopilotLiveExecutionGateOut(BaseModel):
     blocking_reasons: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     payment_gate: AutopilotActivationPaymentGateOut
+    identity_gate: AutopilotIdentityGateOut
     final_readiness: Dict[str, Any] = Field(default_factory=dict)
     requested_channels: list[str] = Field(default_factory=list)
     live_outreach_enabled: bool = False

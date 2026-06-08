@@ -1,16 +1,18 @@
 "use client";
 
-import { useState } from "react";
-import { CheckCircle2, CircleAlert, Loader2, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CheckCircle2, CircleAlert, IdCard, Loader2, MessageSquareText, ShieldCheck } from "lucide-react";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import { getApiUrl } from "@/lib/api";
 import type {
   AutopilotActivationCheckoutRecord,
   AutopilotAuthorizationRecord,
   AutopilotDealerTargetSetReviewRecord,
+  AutopilotIdentityGateRecord,
   AutopilotPaymentGateRecord,
   AutopilotReadinessRecord,
   AutopilotTargetEnvelopeReviewRecord,
+  StripeIdentityStatusRecord,
 } from "@/lib/types";
 
 type ApiErrorPayload = { detail?: string };
@@ -44,6 +46,10 @@ export default function AutopilotReadinessPanel({
   const [paymentGateState, setPaymentGateState] = useState<AutopilotPaymentGateRecord | null>(
     asPaymentGate(initialReadiness?.activation?.payment_gate),
   );
+  const [identityGateState, setIdentityGateState] = useState<AutopilotIdentityGateRecord | null>(
+    asIdentityGate(initialReadiness?.activation?.identity_gate),
+  );
+  const [isLoadingIdentityGate, setIsLoadingIdentityGate] = useState(false);
   const [isStartingPayment, setIsStartingPayment] = useState(false);
 
   const [walkAwayOtd, setWalkAwayOtd] = useState<string>(
@@ -106,6 +112,7 @@ export default function AutopilotReadinessPanel({
         const readinessData = await readinessRes.json() as AutopilotReadinessRecord;
         setReadiness(readinessData);
         setPaymentGateState(asPaymentGate(readinessData.activation?.payment_gate));
+        setIdentityGateState(asIdentityGate(readinessData.activation?.identity_gate));
       }
 
       if (fieldName === "walk_away_otd") {
@@ -127,10 +134,36 @@ export default function AutopilotReadinessPanel({
   const activation = readiness?.activation ?? null;
   const isRequested = readiness?.activation_requested === true || Boolean(activation) || readiness?.status === "requested";
   const paymentGate = paymentGateState ?? asPaymentGate(activation?.payment_gate);
+  const identityGate = identityGateState ?? asIdentityGate(activation?.identity_gate);
   const missingItems = readiness?.checklist.filter((item) => item.required && item.status !== "complete") ?? [];
   const warnings = readiness?.warnings ?? [];
   const targetDisplayOtd = checklistMoneyValue(readiness, "target_otd") ?? asNumber(initialTargetOtd);
   const walkAwayDisplayOtd = checklistMoneyValue(readiness, "walkaway_otd") ?? asNumber(initialWalkAwayOtd);
+
+  useEffect(() => {
+    if (!isRequested) {
+      return;
+    }
+    void refreshIdentityGate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRequested, requestId]);
+
+  async function refreshIdentityGate() {
+    setIsLoadingIdentityGate(true);
+    try {
+      const response = await fetch(getApiUrl(`/api/identity/status?vehicle_request_id=${requestId}`), {
+        credentials: "same-origin",
+      });
+      if (response.ok) {
+        const payload = (await response.json()) as StripeIdentityStatusRecord;
+        setIdentityGateState(payload.identity_gate);
+      }
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setIsLoadingIdentityGate(false);
+    }
+  }
 
   async function requestAutopilot() {
     if (!readiness || !isReady || isRequested) {
@@ -153,6 +186,7 @@ export default function AutopilotReadinessPanel({
 
       setReadiness(payload);
       setPaymentGateState(asPaymentGate(payload.activation?.payment_gate));
+      setIdentityGateState(asIdentityGate(payload.activation?.identity_gate));
       setStatusMessage(
         payload.activation_requested
           ? "Autopilot intent recorded. No dealer outreach has started from this action."
@@ -496,6 +530,14 @@ export default function AutopilotReadinessPanel({
             />
           ) : null}
 
+          {activation ? (
+            <AutopilotIdentityGatePanel
+              requestId={requestId}
+              identityGate={identityGate}
+              isLoading={isLoadingIdentityGate}
+            />
+          ) : null}
+
           {authorization ? (
             <AutopilotAuthorizationPanel
               authorization={authorization}
@@ -617,6 +659,114 @@ function AutopilotPaymentGatePanel({
               ? "Start beta activation"
               : "Stripe activation disabled until beta opens"}
         </button>
+      </div>
+    </div>
+  );
+}
+
+function AutopilotIdentityGatePanel({
+  requestId,
+  identityGate,
+  isLoading,
+}: {
+  requestId: number;
+  identityGate: AutopilotIdentityGateRecord | null;
+  isLoading: boolean;
+}) {
+  if (!identityGate) {
+    return (
+      <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm text-[var(--brand-slate)]">
+        {isLoading ? "Loading Identity gate..." : "Identity gate status is not available yet."}
+      </div>
+    );
+  }
+
+  const rows = [
+    {
+      key: "identity",
+      label: "Identity",
+      value: identityGate.label,
+      complete: identityGate.identity_status === "verified",
+      icon: <IdCard className="h-4 w-4" />,
+    },
+    {
+      key: "email",
+      label: "Email",
+      value: identityGate.email_verified ? "Verified" : "Pending",
+      complete: identityGate.email_verified,
+      icon: <ShieldCheck className="h-4 w-4" />,
+    },
+    {
+      key: "phone",
+      label: "Phone",
+      value: identityGate.phone_verified ? "Verified" : "Pending",
+      complete: identityGate.phone_verified,
+      icon: <ShieldCheck className="h-4 w-4" />,
+    },
+    {
+      key: "sms",
+      label: "SMS",
+      value: formatStatusLabel(identityGate.sms_consent_status),
+      complete: identityGate.sms_consent_decided,
+      icon: <MessageSquareText className="h-4 w-4" />,
+    },
+  ];
+  const badgeClassName = identityGate.autopilot_activation_allowed
+    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+    : "border-amber-200 bg-amber-50 text-amber-700";
+
+  return (
+    <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-[var(--brand-navy)]">Identity and SMS gate</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
+            Live dealer outreach remains blocked until Identity verification and SMS preference are recorded.
+          </p>
+        </div>
+        <span className={`inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${badgeClassName}`}>
+          {identityGate.autopilot_activation_allowed ? "Gate complete" : "Gate pending"}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {rows.map((row) => (
+          <div key={row.key} className="min-h-[5.75rem] rounded-lg border border-[var(--border-soft)] bg-white p-3">
+            <div className={`flex items-center gap-2 text-xs font-semibold ${row.complete ? "text-emerald-700" : "text-amber-700"}`}>
+              {row.complete ? <CheckCircle2 className="h-4 w-4" /> : row.icon}
+              {row.label}
+            </div>
+            <p className="mt-2 text-sm font-semibold text-[var(--brand-navy)]">{row.value}</p>
+          </div>
+        ))}
+      </div>
+
+      {identityGate.blocked_reasons.length > 0 ? (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          <p className="font-semibold">Still needed</p>
+          <ul className="mt-2 space-y-1">
+            {identityGate.blocked_reasons.slice(0, 4).map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+        <a
+          href={`/autopilot/identity/start?request_id=${requestId}`}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a]"
+        >
+          <IdCard className="h-4 w-4" />
+          Verify Identity
+        </a>
+        <a
+          href={`/autopilot/sms-preferences?request_id=${requestId}`}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-navy)]"
+        >
+          <MessageSquareText className="h-4 w-4" />
+          SMS preference
+        </a>
       </div>
     </div>
   );
@@ -1137,6 +1287,14 @@ function asPaymentGate(value: unknown): AutopilotPaymentGateRecord | null {
     return null;
   }
   return record as unknown as AutopilotPaymentGateRecord;
+}
+
+function asIdentityGate(value: unknown): AutopilotIdentityGateRecord | null {
+  const record = asRecord(value);
+  if (!record.identity_status) {
+    return null;
+  }
+  return record as unknown as AutopilotIdentityGateRecord;
 }
 
 function asStringArray(value: unknown): string[] {
