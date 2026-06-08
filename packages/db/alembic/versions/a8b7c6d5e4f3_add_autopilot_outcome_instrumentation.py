@@ -111,7 +111,7 @@ def upgrade() -> None:
     inspector = sa.inspect(bind)
     for table_name, indexes in {
         "autopilot_activation_payments": (
-            ("ix_autopilot_activation_payments_refund_credit_eligibility_status", ["refund_credit_eligibility_status"]),
+            ("ix_autopilot_payments_refund_credit_status", ["refund_credit_eligibility_status"]),
         ),
         "autopilot_dealer_targets": (
             ("ix_autopilot_dealer_targets_outbound_message_id", ["outbound_message_id"]),
@@ -165,7 +165,7 @@ def downgrade() -> None:
             "ix_autopilot_dealer_targets_outbound_message_id",
         ),
         "autopilot_activation_payments": (
-            "ix_autopilot_activation_payments_refund_credit_eligibility_status",
+            "ix_autopilot_payments_refund_credit_status",
         ),
     }.items():
         for index_name in index_names:

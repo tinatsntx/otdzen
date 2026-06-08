@@ -215,6 +215,7 @@ class AutopilotActivationPayment(Base):
     __table_args__ = (
         UniqueConstraint("activation_request_id", name="uq_autopilot_activation_payments_activation"),
         UniqueConstraint("idempotency_key", name="uq_autopilot_activation_payments_idempotency_key"),
+        Index("ix_autopilot_payments_refund_credit_status", "refund_credit_eligibility_status"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -237,7 +238,7 @@ class AutopilotActivationPayment(Base):
     status_history_json = Column(JSON, default=list)
     metadata_json = Column(JSON, default=dict)
     refund_or_credit_window_ends_at = Column(DateTime, nullable=True)
-    refund_credit_eligibility_status = Column(String, nullable=True, default="not_evaluated", index=True)
+    refund_credit_eligibility_status = Column(String, nullable=True, default="not_evaluated")
     refund_credit_basis_json = Column(JSON, default=dict)
     eligibility_checked_at = Column(DateTime, nullable=True)
     checkout_created_at = Column(DateTime, nullable=True)
