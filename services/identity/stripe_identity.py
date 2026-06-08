@@ -630,6 +630,49 @@ def _verified_output_evidence(obj: dict[str, Any]) -> tuple[str | None, str | No
     return email_hash, phone_hash, bool(email_hash), bool(phone_hash)
 
 
+async def refresh_identity_verification_from_stripe(
+    db: AsyncSession,
+    record: BuyerIdentityVerification,
+    *,
+    config: StripeIdentityConfig | None = None,
+) -> bool:
+    config = config or stripe_identity_config()
+    if config.mode not in {"test", "live"} or not config.runtime_configured or not record.stripe_verification_session_id:
+        return False
+    try:
+        session_payload = _retrieve_stripe_identity_session(
+            config=config,
+            session_id=record.stripe_verification_session_id,
+        )
+    except Exception:
+        return False
+
+    status = _identity_status_for_event(
+        f"identity.verification_session.{session_payload.get('status')}",
+        session_payload,
+    )
+    if status is None:
+        return False
+
+    record.stripe_verification_session_id = str(session_payload.get("id") or "") or record.stripe_verification_session_id
+    record.stripe_verification_flow_id = str(session_payload.get("verification_flow") or "") or record.stripe_verification_flow_id
+    email_hash, phone_hash, email_verified, phone_verified = _verified_output_evidence(session_payload)
+    last_error = session_payload.get("last_error") if isinstance(session_payload.get("last_error"), dict) else {}
+    update_identity_verification_status(
+        record,
+        status=status,
+        reason="stripe_identity_session_refreshed",
+        provider_summary=_stripe_identity_summary(session_payload, external_provider_called=True),
+        email_verified=email_verified if status == IDENTITY_STATUS_VERIFIED else None,
+        phone_verified=phone_verified if status == IDENTITY_STATUS_VERIFIED else None,
+        verified_email_hash=email_hash,
+        verified_phone_hash=phone_hash,
+        last_error_code=str(last_error.get("code") or "") or None,
+    )
+    await db.flush()
+    return True
+
+
 async def apply_stripe_identity_webhook_event(
     db: AsyncSession,
     event: dict[str, Any],
@@ -914,6 +957,7 @@ __all__ = [
     "phone_last4",
     "record_buyer_sms_message",
     "record_sms_consent_decision",
+    "refresh_identity_verification_from_stripe",
     "stripe_identity_config",
     "upsert_buyer_phone_contact_method",
     "verify_stripe_webhook_signature",

@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Loader2, MessageSquareText, Phone, ShieldCheck } from "lucide-react";
+import { parseRequestId, rememberIdentityRequestId } from "@/lib/autopilot-identity-context";
 import { getApiUrl } from "@/lib/api";
 import type { BuyerSmsConsentRecord, StripeIdentityStatusRecord } from "@/lib/types";
 
@@ -23,21 +24,24 @@ export default function AutopilotSmsPreferencesPage() {
 
 function AutopilotSmsPreferencesContent() {
   const searchParams = useSearchParams();
-  const requestId = useMemo(() => Number(searchParams.get("request_id") ?? searchParams.get("vehicle_request_id") ?? ""), [searchParams]);
+  const requestId = useMemo(() => parseRequestId(searchParams.get("request_id") ?? searchParams.get("vehicle_request_id")), [searchParams]);
   const [phone, setPhone] = useState("");
   const [status, setStatus] = useState<"opted_in" | "declined">("opted_in");
   const [currentStatus, setCurrentStatus] = useState("not_set");
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
+  const [preferenceSaved, setPreferenceSaved] = useState(false);
+  const requestHref = requestId === null ? "/app/requests" : `/app/requests/${requestId}`;
 
   useEffect(() => {
+    rememberIdentityRequestId(requestId);
     void loadStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestId]);
 
   async function loadStatus() {
-    if (!Number.isFinite(requestId) || requestId <= 0) {
+    if (requestId === null) {
       setMessage("Missing request.");
       setLoading(false);
       return;
@@ -65,7 +69,7 @@ function AutopilotSmsPreferencesContent() {
   }
 
   async function savePreference() {
-    if (!Number.isFinite(requestId) || requestId <= 0) {
+    if (requestId === null) {
       setMessage("Missing request.");
       return;
     }
@@ -106,6 +110,7 @@ function AutopilotSmsPreferencesContent() {
         return;
       }
       setCurrentStatus(consentPayload.status);
+      setPreferenceSaved(true);
       setMessage(consentPayload.status === "opted_in" ? "SMS preference saved." : "SMS declined for this Autopilot request.");
     } catch (error) {
       console.error(error);
@@ -143,7 +148,10 @@ function AutopilotSmsPreferencesContent() {
                 name="sms_status"
                 value="opted_in"
                 checked={status === "opted_in"}
-                onChange={() => setStatus("opted_in")}
+                onChange={() => {
+                  setStatus("opted_in");
+                  setPreferenceSaved(false);
+                }}
                 className="sr-only"
               />
               <span className="flex items-center gap-2 text-sm font-semibold text-[var(--brand-navy)]">
@@ -163,7 +171,10 @@ function AutopilotSmsPreferencesContent() {
                 name="sms_status"
                 value="declined"
                 checked={status === "declined"}
-                onChange={() => setStatus("declined")}
+                onChange={() => {
+                  setStatus("declined");
+                  setPreferenceSaved(false);
+                }}
                 className="sr-only"
               />
               <span className="flex items-center gap-2 text-sm font-semibold text-[var(--brand-navy)]">
@@ -182,7 +193,10 @@ function AutopilotSmsPreferencesContent() {
               <input
                 type="tel"
                 value={phone}
-                onChange={(event) => setPhone(event.target.value)}
+                onChange={(event) => {
+                  setPhone(event.target.value);
+                  setPreferenceSaved(false);
+                }}
                 placeholder="+12145550123"
                 className="mt-2 w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm text-[var(--brand-navy)] outline-none transition focus:border-[var(--brand-teal)] focus:ring-2 focus:ring-[var(--brand-teal)]/20"
               />
@@ -196,17 +210,27 @@ function AutopilotSmsPreferencesContent() {
           ) : null}
 
           <div className="mt-5 flex flex-col gap-3 sm:flex-row">
-            <button
-              type="button"
-              onClick={savePreference}
-              disabled={saving}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-              Save preference
-            </button>
+            {preferenceSaved ? (
+              <Link
+                href={requestHref}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a]"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                Continue to request
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={savePreference}
+                disabled={saving}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                Save preference
+              </button>
+            )}
             <Link
-              href={Number.isFinite(requestId) && requestId > 0 ? `/app/requests/${requestId}` : "/app/requests"}
+              href={requestHref}
               className="inline-flex items-center justify-center rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-navy)]"
             >
               Back to request

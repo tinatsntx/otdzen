@@ -284,6 +284,7 @@ from services.identity.stripe_identity import (
     identity_gate_summary,
     record_buyer_sms_message,
     record_sms_consent_decision,
+    refresh_identity_verification_from_stripe,
     stripe_identity_config,
     upsert_buyer_phone_contact_method,
 )
@@ -7774,6 +7775,49 @@ async def build_identity_gate_for_buyer_request(
     return identity_gate_summary(identity_record, consent=consent, activation=activation)
 
 
+async def resolve_latest_identity_vehicle_request_for_buyer(
+    db: AsyncSession,
+    *,
+    buyer: Buyer,
+) -> tuple[VehicleRequest, AutopilotActivationRequest | None]:
+    identity_result = await db.execute(
+        select(BuyerIdentityVerification)
+        .where(BuyerIdentityVerification.buyer_id == buyer.id)
+        .order_by(
+            BuyerIdentityVerification.updated_at.desc().nullslast(),
+            BuyerIdentityVerification.created_at.desc().nullslast(),
+            BuyerIdentityVerification.id.desc(),
+        )
+        .limit(5)
+    )
+    for identity_record in identity_result.scalars().all():
+        vehicle_request = await db.get(VehicleRequest, identity_record.vehicle_request_id)
+        if vehicle_request is not None and vehicle_request.buyer_id == buyer.id:
+            activation = await get_autopilot_activation_for_identity_gate(
+                db,
+                buyer_id=buyer.id,
+                vehicle_request_id=vehicle_request.id,
+            )
+            return vehicle_request, activation
+
+    activation_result = await db.execute(
+        select(AutopilotActivationRequest)
+        .where(AutopilotActivationRequest.buyer_id == buyer.id)
+        .order_by(
+            AutopilotActivationRequest.requested_at.desc().nullslast(),
+            AutopilotActivationRequest.created_at.desc().nullslast(),
+            AutopilotActivationRequest.id.desc(),
+        )
+        .limit(5)
+    )
+    for activation in activation_result.scalars().all():
+        vehicle_request = await db.get(VehicleRequest, activation.vehicle_request_id)
+        if vehicle_request is not None and vehicle_request.buyer_id == buyer.id:
+            return vehicle_request, activation
+
+    raise HTTPException(status_code=404, detail="No Autopilot Identity request found.")
+
+
 def serialize_autopilot_activation_summary(
     activation: AutopilotActivationRequest | None,
     *,
@@ -8878,16 +8922,39 @@ async def create_identity_verification_session(
 @app.get("/api/identity/status", response_model=StripeIdentityStatusOut)
 async def get_identity_status(
     request: Request,
-    vehicle_request_id: int = Query(..., ge=1),
+    vehicle_request_id: int | None = Query(default=None, ge=1),
     db: AsyncSession = Depends(get_db),
 ) -> StripeIdentityStatusOut:
-    buyer, vehicle_request = await ensure_buyer_request_access(db, request, vehicle_request_id)
-    gate = await build_identity_gate_for_buyer_request(
+    if vehicle_request_id is None:
+        buyer = await require_buyer(request, db)
+        vehicle_request, activation = await resolve_latest_identity_vehicle_request_for_buyer(db, buyer=buyer)
+    else:
+        buyer, vehicle_request = await ensure_buyer_request_access(db, request, vehicle_request_id)
+        activation = await get_autopilot_activation_for_identity_gate(
+            db,
+            buyer_id=buyer.id,
+            vehicle_request_id=vehicle_request.id,
+        )
+    identity_record = await get_identity_verification(
         db,
         buyer_id=buyer.id,
         vehicle_request_id=vehicle_request.id,
     )
-    return StripeIdentityStatusOut(identity_gate=AutopilotIdentityGateOut.model_validate(gate))
+    refreshed = False
+    if identity_record is not None:
+        refreshed = await refresh_identity_verification_from_stripe(db, identity_record)
+    gate = await build_identity_gate_for_buyer_request(
+        db,
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+        activation=activation,
+    )
+    if refreshed:
+        await db.commit()
+    return StripeIdentityStatusOut(
+        vehicle_request_id=vehicle_request.id,
+        identity_gate=AutopilotIdentityGateOut.model_validate(gate),
+    )
 
 
 @app.post("/api/buyer/contact-methods/phone", response_model=BuyerPhoneContactMethodOut)

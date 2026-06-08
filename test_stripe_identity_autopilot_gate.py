@@ -19,6 +19,7 @@ from packages.db.models import (
 )
 from services.api.security import reset_rate_limit_store
 from services.billing.autopilot_activation import PAYMENT_STATUS_AUTHORIZED
+from services.identity import stripe_identity as stripe_identity_service
 from test_autopilot_activation_queue import (
     _admin_headers,
     _buyer_headers,
@@ -143,7 +144,7 @@ def test_identity_webhook_verifies_signature_updates_gate_and_stores_safe_summar
                     "object": "identity.verification_session",
                     "id": session_id,
                     "status": "verified",
-                    "type": "document",
+                    "type": "verification_flow",
                     "verification_flow": "vf_test_autopilot",
                     "metadata": {
                         "buyer_identity_verification_id": str(identity_id),
@@ -286,6 +287,97 @@ def test_identity_webhook_requires_verified_email_and_phone_outputs(monkeypatch)
         assert "buyer1@example.com" not in stored_summary
         assert "+15551234567" not in stored_summary
         assert "ivs_secret_should_not_be_stored" not in stored_summary
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_identity_status_refreshes_late_stripe_verification_session(monkeypatch):
+    _enable_identity_mock(monkeypatch)
+
+    async def scenario(session_factory):
+        client = _client()
+        activation = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
+        assert activation.status_code == 200, activation.text
+
+        created = client.post(
+            "/api/identity/verification-session",
+            headers=_buyer_headers(1),
+            json={"vehicle_request_id": 1},
+        )
+        assert created.status_code == 200, created.text
+        identity_id = created.json()["identity_gate"]["buyer_identity_verification_id"]
+        session_id = created.json()["identity_gate"]["stripe_verification_session_id"]
+
+        monkeypatch.setenv("OTDZEN_STRIPE_IDENTITY_MODE", "test")
+        monkeypatch.setenv("OTDZEN_STRIPE_SECRET_KEY", "sk_test_identity_refresh")
+
+        def fake_retrieve_session(*, config, session_id: str):
+            assert config.runtime_configured is True
+            return {
+                "object": "identity.verification_session",
+                "id": session_id,
+                "status": "verified",
+                "type": "document",
+                "verification_flow": "vf_test_autopilot",
+                "metadata": {
+                    "buyer_identity_verification_id": str(identity_id),
+                    "buyer_id": "1",
+                    "vehicle_request_id": "1",
+                },
+                "verified_outputs": {"email": "buyer1@example.com", "phone": "+15551234567"},
+                "url": None,
+                "client_secret": "ivs_secret_should_not_be_stored",
+            }
+
+        monkeypatch.setattr(stripe_identity_service, "_retrieve_stripe_identity_session", fake_retrieve_session)
+
+        refreshed = client.get("/api/identity/status?vehicle_request_id=1", headers=_buyer_headers(1))
+        assert refreshed.status_code == 200, refreshed.text
+        payload = refreshed.json()
+        assert payload["identity_gate"]["identity_status"] == "verified"
+        assert payload["identity_gate"]["email_verified"] is True
+        assert payload["identity_gate"]["phone_verified"] is True
+
+        async with session_factory() as session:
+            record = await session.get(BuyerIdentityVerification, identity_id)
+
+        assert record.status == "verified"
+        assert record.email_verified is True
+        assert record.phone_verified is True
+        assert record.verified_email_hash is not None
+        assert record.verified_phone_hash is not None
+        stored_summary = json.dumps(record.provider_payload_summary_json, sort_keys=True)
+        assert "buyer1@example.com" not in stored_summary
+        assert "+15551234567" not in stored_summary
+        assert "ivs_secret_should_not_be_stored" not in stored_summary
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_identity_status_without_request_id_resolves_latest_buyer_context(monkeypatch):
+    _enable_identity_mock(monkeypatch)
+
+    async def scenario(session_factory):
+        client = _client()
+        activation = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
+        assert activation.status_code == 200, activation.text
+
+        created = client.post(
+            "/api/identity/verification-session",
+            headers=_buyer_headers(1),
+            json={"vehicle_request_id": 1},
+        )
+        assert created.status_code == 200, created.text
+
+        resolved = client.get("/api/identity/status", headers=_buyer_headers(1))
+        assert resolved.status_code == 200, resolved.text
+        payload = resolved.json()
+        assert payload["vehicle_request_id"] == 1
+        assert payload["identity_gate"]["buyer_identity_verification_id"] == created.json()["identity_gate"]["buyer_identity_verification_id"]
+        assert payload["identity_gate"]["identity_status"] == "requires_input"
+
+        missing = client.get("/api/identity/status", headers=_buyer_headers(2))
+        assert missing.status_code == 404
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 

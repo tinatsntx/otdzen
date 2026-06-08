@@ -745,6 +745,7 @@ export interface AutopilotIdentityGateRecord {
 }
 
 export interface StripeIdentityStatusRecord {
+  vehicle_request_id: number | null;
   identity_gate: AutopilotIdentityGateRecord;
 }
 

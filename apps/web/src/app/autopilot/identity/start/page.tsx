@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { IdCard, Loader2, ShieldCheck } from "lucide-react";
+import { parseRequestId, rememberIdentityRequestId } from "@/lib/autopilot-identity-context";
 import { getApiUrl } from "@/lib/api";
 import type { AutopilotIdentityGateRecord, StripeIdentitySessionRecord, StripeIdentityStatusRecord } from "@/lib/types";
 
@@ -23,19 +24,20 @@ export default function AutopilotIdentityStartPage() {
 
 function AutopilotIdentityStartContent() {
   const searchParams = useSearchParams();
-  const requestId = useMemo(() => Number(searchParams.get("request_id") ?? searchParams.get("vehicle_request_id") ?? ""), [searchParams]);
+  const requestId = useMemo(() => parseRequestId(searchParams.get("request_id") ?? searchParams.get("vehicle_request_id")), [searchParams]);
   const [identityGate, setIdentityGate] = useState<AutopilotIdentityGateRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    rememberIdentityRequestId(requestId);
     void loadStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestId]);
 
   async function loadStatus() {
-    if (!Number.isFinite(requestId) || requestId <= 0) {
+    if (requestId === null) {
       setMessage("Missing request.");
       setLoading(false);
       return;
@@ -60,10 +62,11 @@ function AutopilotIdentityStartContent() {
   }
 
   async function startVerification() {
-    if (!Number.isFinite(requestId) || requestId <= 0) {
+    if (requestId === null) {
       setMessage("Missing request.");
       return;
     }
+    rememberIdentityRequestId(requestId);
     setStarting(true);
     setMessage(null);
     try {
@@ -132,7 +135,7 @@ function AutopilotIdentityStartContent() {
               {identityGate?.identity_status === "verified" ? "Identity verified" : "Start verification"}
             </button>
             <Link
-              href={Number.isFinite(requestId) && requestId > 0 ? `/app/requests/${requestId}` : "/app/requests"}
+              href={requestId === null ? "/app/requests" : `/app/requests/${requestId}`}
               className="inline-flex items-center justify-center rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-navy)]"
             >
               Back to request

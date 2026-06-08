@@ -687,6 +687,7 @@ class StripeIdentityVerificationSessionOut(BaseModel):
 
 
 class StripeIdentityStatusOut(BaseModel):
+    vehicle_request_id: int | None = None
     identity_gate: AutopilotIdentityGateOut
 
 
