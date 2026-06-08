@@ -4,10 +4,11 @@ import { useMemo, useState } from "react";
 import { BarChart3, RefreshCw, ShieldCheck, TrendingUp } from "lucide-react";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import { getApiUrl } from "@/lib/api";
-import type { ProductEventSummaryRecord } from "@/lib/types";
+import type { AutopilotQuoteYieldGroupRecord, AutopilotQuoteYieldSummaryRecord, ProductEventSummaryRecord } from "@/lib/types";
 
 type OperatorProductAnalyticsProps = {
   initialSummary: ProductEventSummaryRecord | null;
+  initialAutopilotQuoteYieldSummary: AutopilotQuoteYieldSummaryRecord | null;
   initialWindowHours: AnalyticsWindowHours;
 };
 
@@ -131,9 +132,11 @@ const funnels: FunnelDefinition[] = [
 
 export default function OperatorProductAnalytics({
   initialSummary,
+  initialAutopilotQuoteYieldSummary,
   initialWindowHours,
 }: OperatorProductAnalyticsProps) {
   const [summary, setSummary] = useState(initialSummary);
+  const [autopilotQuoteYieldSummary, setAutopilotQuoteYieldSummary] = useState(initialAutopilotQuoteYieldSummary);
   const [windowHours, setWindowHours] = useState<AnalyticsWindowHours>(initialWindowHours);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(
@@ -145,6 +148,9 @@ export default function OperatorProductAnalytics({
     [summary?.counts_by_day],
   );
   const hasEvents = Boolean(summary && summary.total_count > 0);
+  const hasAutopilotAttempts = Boolean(
+    autopilotQuoteYieldSummary && autopilotQuoteYieldSummary.dealer_targets_attempted > 0,
+  );
 
   async function loadSummary(nextWindowHours: AnalyticsWindowHours) {
     setBusy(true);
@@ -152,19 +158,32 @@ export default function OperatorProductAnalytics({
     setWindowHours(nextWindowHours);
 
     try {
-      const response = await fetch(
-        getApiUrl(`/api/admin/product-events/summary?since_hours=${nextWindowHours}`),
-        {
-          cache: "no-store",
-          credentials: "same-origin",
-        },
-      );
+      const [response, autopilotResponse] = await Promise.all([
+        fetch(
+          getApiUrl(`/api/admin/product-events/summary?since_hours=${nextWindowHours}`),
+          {
+            cache: "no-store",
+            credentials: "same-origin",
+          },
+        ),
+        fetch(
+          getApiUrl(`/api/admin/autopilot/quote-yield-summary?since_hours=${nextWindowHours}`),
+          {
+            cache: "no-store",
+            credentials: "same-origin",
+          },
+        ),
+      ]);
 
       if (!response.ok) {
         throw new Error(`Summary request returned ${response.status}`);
       }
+      if (!autopilotResponse.ok) {
+        throw new Error(`Autopilot summary request returned ${autopilotResponse.status}`);
+      }
 
       setSummary((await response.json()) as ProductEventSummaryRecord);
+      setAutopilotQuoteYieldSummary((await autopilotResponse.json()) as AutopilotQuoteYieldSummaryRecord);
     } catch {
       setStatus("Product event summary could not be refreshed.");
     } finally {
@@ -236,6 +255,76 @@ export default function OperatorProductAnalytics({
             No product events in this window yet.
           </div>
         ) : null}
+      </section>
+
+      <section className="space-y-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+              Founding Autopilot Beta
+            </p>
+            <h3 className="mt-1 text-xl font-semibold text-[var(--brand-navy)]">Response and quote yield</h3>
+          </div>
+          <span className="text-sm text-[var(--brand-slate)]">
+            Refund window: {formatNumber(autopilotQuoteYieldSummary?.refund_or_credit_window_hours ?? 72)} hours
+          </span>
+        </div>
+
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <KpiCard
+            label="Dealer targets attempted"
+            value={autopilotQuoteYieldSummary?.dealer_targets_attempted ?? 0}
+            helper="Approved envelope attempts represented in durable Autopilot records"
+            muted={!hasAutopilotAttempts}
+          />
+          <KpiCard
+            label="First responses"
+            value={autopilotQuoteYieldSummary?.first_response_count ?? 0}
+            helper={`${formatPercent(autopilotQuoteYieldSummary?.first_response_rate ?? null)} response rate`}
+            muted={!hasAutopilotAttempts}
+          />
+          <KpiCard
+            label="Usable quotes"
+            value={autopilotQuoteYieldSummary?.usable_quote_count ?? 0}
+            helper={`${formatPercent(autopilotQuoteYieldSummary?.usable_quote_yield_rate ?? null)} usable quote yield`}
+            muted={!hasAutopilotAttempts}
+          />
+          <KpiCard
+            label="Refund or credit reviews"
+            value={autopilotQuoteYieldSummary?.refund_or_credit_eligible_count ?? 0}
+            helper="Authorized or paid activations past the beta window without a usable response"
+            muted={!hasAutopilotAttempts}
+          />
+        </section>
+
+        <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+          <AutopilotOutcomeTable
+            title="Yield by channel"
+            rows={autopilotQuoteYieldSummary?.groups.channel ?? []}
+          />
+          <AutopilotOutcomeTable
+            title="Yield by state"
+            rows={autopilotQuoteYieldSummary?.groups.state ?? []}
+          />
+        </section>
+
+        <section className="grid gap-6 xl:grid-cols-3">
+          <AutopilotOutcomeList
+            title="Dealer tactic tags"
+            values={autopilotQuoteYieldSummary?.dealer_tactic_tags ?? {}}
+            emptyLabel="No tactic tags recorded"
+          />
+          <AutopilotOutcomeList
+            title="Channel attempts"
+            values={autopilotQuoteYieldSummary?.channel_attempts ?? {}}
+            emptyLabel="No channel attempts recorded"
+          />
+          <AutopilotOutcomeList
+            title="Quotes per run"
+            values={autopilotQuoteYieldSummary?.quote_count_per_run ?? {}}
+            emptyLabel="No quote counts recorded"
+          />
+        </section>
       </section>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -383,6 +472,96 @@ function FunnelRow({
       <p className="mt-2 text-xs uppercase tracking-[0.12em] text-[var(--brand-slate)]">
         {formatNumber(numerator)} / {formatNumber(denominator)}
       </p>
+    </div>
+  );
+}
+
+function AutopilotOutcomeTable({
+  title,
+  rows,
+}: {
+  title: string;
+  rows: AutopilotQuoteYieldGroupRecord[];
+}) {
+  const visibleRows = rows
+    .filter((row) => row.dealer_targets_attempted > 0)
+    .slice()
+    .sort((a, b) => b.dealer_targets_attempted - a.dealer_targets_attempted || a.value.localeCompare(b.value))
+    .slice(0, 8);
+
+  return (
+    <div className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:rounded-[1.35rem]">
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">
+            Autopilot
+          </p>
+          <h4 className="mt-1 text-lg font-semibold text-[var(--brand-navy)]">{title}</h4>
+        </div>
+      </div>
+      {visibleRows.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-4 py-6 text-sm text-[var(--brand-slate)]">
+          No Autopilot targets in this window.
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-[var(--border-soft)]">
+          <div className="grid grid-cols-[1fr_0.42fr_0.42fr_0.42fr] gap-2 bg-[#f8fafc] px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+            <span>Group</span>
+            <span className="text-right">Targets</span>
+            <span className="text-right">Response</span>
+            <span className="text-right">Quotes</span>
+          </div>
+          {visibleRows.map((row) => (
+            <div
+              key={`${row.dimension}-${row.value}`}
+              className="grid grid-cols-[1fr_0.42fr_0.42fr_0.42fr] gap-2 border-t border-[var(--border-soft)] px-4 py-3 text-sm text-[var(--brand-slate)]"
+            >
+              <span className="min-w-0 truncate font-medium text-[var(--brand-navy)]">{row.value}</span>
+              <span className="text-right tabular-nums">{formatNumber(row.dealer_targets_attempted)}</span>
+              <span className="text-right tabular-nums">{formatPercent(row.first_response_rate)}</span>
+              <span className="text-right tabular-nums">{formatPercent(row.usable_quote_yield_rate)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AutopilotOutcomeList({
+  title,
+  values,
+  emptyLabel,
+}: {
+  title: string;
+  values: Record<string, number>;
+  emptyLabel: string;
+}) {
+  const entries = Object.entries(values)
+    .filter(([, value]) => value > 0)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 8);
+
+  return (
+    <div className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:rounded-[1.35rem]">
+      <h4 className="text-lg font-semibold text-[var(--brand-navy)]">{title}</h4>
+      {entries.length === 0 ? (
+        <p className="mt-3 rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-4 py-5 text-sm text-[var(--brand-slate)]">
+          {emptyLabel}
+        </p>
+      ) : (
+        <div className="mt-3 space-y-2">
+          {entries.map(([label, value]) => (
+            <div
+              key={label}
+              className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm"
+            >
+              <span className="min-w-0 truncate font-medium text-[var(--brand-navy)]">{label}</span>
+              <span className="tabular-nums text-[var(--brand-slate)]">{formatNumber(value)}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -52,10 +52,10 @@ This may include:
 - vehicle preferences, target out-the-door price, financing mode, trade-in details you choose to provide, deal-breakers, and other request information;
 - communications you send to us or through the service;
 - support inquiries, survey responses, or feedback;
-- future billing details you provide only through an explicitly launched checkout or account management interface; and
+- billing details you provide only through an explicitly launched checkout or account management interface, including an approved Autopilot Beta activation checkout if enabled; and
 - any other information you choose to submit.
 
-No in-product checkout or payment collection is currently implemented. Stripe is the planned billing provider for a later explicitly approved checkout milestone.
+No general public-package checkout or subscription checkout is currently implemented. Stripe is the planned billing provider, and Founding Autopilot Beta may use an approved Stripe activation checkout only when explicitly enabled and disclosed in-product.
 
 B. Uploaded documents and files
 
@@ -110,7 +110,7 @@ We use information for the following purposes:
 - to manage, log, route, and document communications related to active vehicle quote requests;
 - to enforce buyer approval gates around deposits, financing applications, identity release, title actions, contract steps, and signatures;
 - to provide support, respond to questions, and communicate with you;
-- if a checkout milestone is explicitly launched, to process billing, one-time purchases, cancellations, and refunds;
+- if a checkout milestone is explicitly launched, including an approved Autopilot Beta activation checkout, to process billing, one-time purchases, cancellations, refunds, or beta credits;
 - to monitor security, detect abuse, prevent fraud, and enforce our Terms and Conditions;
 - to perform analytics, debugging, quality assurance, and product improvement;
 - to create audit trails, maintain business records, and support compliance obligations; and
@@ -329,9 +329,9 @@ If you authorize OTDZEN to assist with an active request, OTDZEN may facilitate 
 
 6. Fees, Billing, Cancellations, and Refunds
 
-No in-product checkout or payment collection is currently implemented. Stripe is the planned billing provider for a later explicitly approved checkout milestone.
+No general public-package checkout or subscription checkout is currently implemented. Stripe is the planned billing provider, and Founding Autopilot Beta may use an approved Stripe activation checkout only when explicitly enabled and disclosed in-product.
 
-Certain OTDZEN features may later require payment, one-time workflow fees, per-vehicle fees, or other charges. Current founding launch packages are intended to be one-time offers for a specific vehicle workflow, and no subscription is required unless a separate offer clearly says otherwise. If a paid checkout milestone is explicitly approved and launched, pricing, billing cadence, and any service-specific terms will be disclosed on the order page, checkout page, or product interface before purchase.
+Certain OTDZEN features may later require payment, one-time workflow fees, per-vehicle fees, or other charges. Current founding launch packages are intended to be one-time offers for a specific vehicle workflow, and no subscription is required unless a separate offer clearly says otherwise. If a paid checkout milestone is explicitly approved and launched, including Founding Autopilot Beta activation, pricing, billing cadence, and any service-specific terms will be disclosed on the order page, checkout page, or product interface before purchase.
 
 If you later purchase paid features through an approved checkout, you authorize OTDZEN and its payment processors to charge the amounts you agree to pay, plus applicable taxes and fees.
 

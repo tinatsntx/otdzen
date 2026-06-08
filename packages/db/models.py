@@ -210,6 +210,47 @@ class AutopilotActivationRequest(Base):
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
+class AutopilotActivationPayment(Base):
+    __tablename__ = "autopilot_activation_payments"
+    __table_args__ = (
+        UniqueConstraint("activation_request_id", name="uq_autopilot_activation_payments_activation"),
+        UniqueConstraint("idempotency_key", name="uq_autopilot_activation_payments_idempotency_key"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=False, index=True)
+    provider = Column(String, nullable=False, default="stripe", index=True)
+    status = Column(String, nullable=False, default="not_started", index=True)
+    mode = Column(String, nullable=False, default="disabled", index=True)
+    amount_cents = Column(Integer, nullable=True)
+    currency = Column(String, nullable=False, default="usd")
+    beta_policy_version = Column(String, nullable=False, default="founding-autopilot-beta-v1")
+    idempotency_key = Column(String, nullable=False, index=True)
+    checkout_session_id = Column(String, nullable=True, index=True)
+    payment_intent_id = Column(String, nullable=True, index=True)
+    customer_id = Column(String, nullable=True, index=True)
+    checkout_url = Column(Text, nullable=True)
+    last_provider_event_id = Column(String, nullable=True, index=True)
+    provider_payload_summary_json = Column(JSON, default=dict)
+    status_history_json = Column(JSON, default=list)
+    metadata_json = Column(JSON, default=dict)
+    refund_or_credit_window_ends_at = Column(DateTime, nullable=True)
+    refund_credit_eligibility_status = Column(String, nullable=True, default="not_evaluated", index=True)
+    refund_credit_basis_json = Column(JSON, default=dict)
+    eligibility_checked_at = Column(DateTime, nullable=True)
+    checkout_created_at = Column(DateTime, nullable=True)
+    authorized_at = Column(DateTime, nullable=True)
+    paid_at = Column(DateTime, nullable=True)
+    refunded_at = Column(DateTime, nullable=True)
+    credit_issued_at = Column(DateTime, nullable=True)
+    expired_at = Column(DateTime, nullable=True)
+    failed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
 class AutopilotPreflightReport(Base):
     __tablename__ = "autopilot_preflight_reports"
 
@@ -302,6 +343,19 @@ class AutopilotDealerTarget(Base):
     trust_score = Column(Float, nullable=True)
     launch_eligibility_status = Column(String, nullable=True)
     contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True, index=True)
+    outbound_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True, index=True)
+    outreach_sent_at = Column(DateTime, nullable=True)
+    first_response_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True, index=True)
+    first_response_at = Column(DateTime, nullable=True)
+    first_quote_id = Column(Integer, ForeignKey("quotes.id"), nullable=True, index=True)
+    first_quote_at = Column(DateTime, nullable=True)
+    outcome_status = Column(String, nullable=True, default="not_started", index=True)
+    request_state_snapshot = Column(String, nullable=True, index=True)
+    dealer_state_snapshot = Column(String, nullable=True, index=True)
+    make_snapshot = Column(String, nullable=True, index=True)
+    dealer_group_snapshot = Column(String, nullable=True, index=True)
+    route_strategy_type_snapshot = Column(String, nullable=True, index=True)
+    route_channel_snapshot = Column(String, nullable=True, index=True)
     contact_evidence_summary_json = Column(JSON, default=dict)
     blocking_reasons_json = Column(JSON, default=list)
     warnings_json = Column(JSON, default=list)
@@ -889,6 +943,8 @@ class Message(Base):
     __tablename__ = "messages"
     id = Column(Integer, primary_key=True, index=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"))
+    autopilot_outreach_run_id = Column(Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=True, index=True)
+    autopilot_dealer_target_id = Column(Integer, ForeignKey("autopilot_dealer_targets.id"), nullable=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
     provider = Column(String, default="unknown")
     provider_message_id = Column(String, nullable=True, index=True)
@@ -928,6 +984,8 @@ class Quote(Base):
     __tablename__ = "quotes"
     id = Column(Integer, primary_key=True, index=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"))
+    autopilot_outreach_run_id = Column(Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=True, index=True)
+    autopilot_dealer_target_id = Column(Integer, ForeignKey("autopilot_dealer_targets.id"), nullable=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
     vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
     dealer_id = Column(Integer, ForeignKey("dealers.id"))

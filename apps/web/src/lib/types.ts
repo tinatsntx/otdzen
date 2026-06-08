@@ -687,6 +687,40 @@ export interface AutopilotReadinessRecord {
   activation: AutopilotActivationSummaryRecord | null;
 }
 
+export interface AutopilotPaymentGateRecord {
+  activation_payment_id: number | null;
+  provider: string;
+  status: string;
+  label: string;
+  mode: string;
+  amount_cents: number | null;
+  amount_label: string | null;
+  currency: string;
+  beta_policy_version: string;
+  required_for_live_outreach: boolean;
+  eligible_for_live_outreach: boolean;
+  checkout_available: boolean;
+  checkout_url: string | null;
+  refund_or_credit_window_hours: number | null;
+  refund_or_credit_window_ends_at: string | null;
+  refund_credit_eligibility_status: string;
+  refund_credit_basis: Record<string, unknown>;
+  eligibility_checked_at: string | null;
+  stripe_gate_enabled: boolean;
+  stripe_runtime_configured: boolean;
+  external_provider_called: boolean;
+  updated_at: string | null;
+  policy_summary: Record<string, unknown>;
+}
+
+export interface AutopilotActivationCheckoutRecord {
+  payment_gate: AutopilotPaymentGateRecord;
+  checkout_url: string | null;
+  checkout_available: boolean;
+  external_provider_called: boolean;
+  blocked_reasons: string[];
+}
+
 export interface AutopilotActivationSummaryRecord {
   id: number;
   vehicle_request_id: number;
@@ -695,6 +729,7 @@ export interface AutopilotActivationSummaryRecord {
   requested_at: string | null;
   blocked_reason: string | null;
   kickoff_plan_prepared: boolean;
+  payment_gate: AutopilotPaymentGateRecord;
 }
 
 export interface AutopilotActivationRecord {
@@ -713,6 +748,7 @@ export interface AutopilotActivationRecord {
   updated_at: string | null;
   buyer_summary: Record<string, unknown>;
   vehicle_request_summary: Record<string, unknown>;
+  payment_gate: AutopilotPaymentGateRecord;
 }
 
 export interface AutopilotActivationStatusRecord {
@@ -747,6 +783,81 @@ export interface AutopilotActivationListItemRecord {
   kickoff_plan_prepared: boolean;
   buyer_summary: Record<string, unknown>;
   vehicle_request_summary: Record<string, unknown>;
+  payment_gate: AutopilotPaymentGateRecord;
+}
+
+export interface AutopilotLiveExecutionGateRecord {
+  outreach_run_id: number;
+  activation_request_id: number;
+  vehicle_request_id: number;
+  status: string;
+  ready: boolean;
+  blocking_reasons: string[];
+  warnings: string[];
+  payment_gate: AutopilotPaymentGateRecord;
+  final_readiness: Record<string, unknown>;
+  requested_channels: string[];
+  live_outreach_enabled: boolean;
+  global_kill_switch: boolean;
+  internal_canary_enabled: boolean;
+  allowed_states: string[];
+  allowed_channels: string[];
+  channel_live_flags: Record<string, boolean>;
+  external_provider_called: boolean;
+  outbound_record_created: boolean;
+  outreach_triggered: boolean;
+  idempotency_key: string;
+  recommended_next_action: string;
+}
+
+export interface AutopilotQuoteYieldGroupRecord {
+  dimension: string;
+  value: string;
+  dealer_targets_attempted: number;
+  first_response_count: number;
+  itemized_quote_count: number;
+  usable_quote_count: number;
+  no_response_after_deadline_count: number;
+  bounced_email_count: number;
+  blocked_webform_count: number;
+  chat_failed_or_unavailable_count: number;
+  sms_opt_out_or_blocked_count: number;
+  voice_blocked_no_consent_or_no_answer_count: number;
+  refund_or_credit_eligible_count: number;
+  first_response_rate: number;
+  quote_yield_rate: number;
+  usable_quote_yield_rate: number;
+  average_first_response_hours: number | null;
+  average_clean_otd_delta_vs_first_comparable: number | null;
+}
+
+export interface AutopilotQuoteYieldSummaryRecord {
+  summary_version: string;
+  since: string;
+  until: string;
+  refund_or_credit_window_hours: number;
+  dealer_targets_attempted: number;
+  first_response_count: number;
+  itemized_quote_count: number;
+  usable_quote_count: number;
+  no_response_after_deadline_count: number;
+  bounced_email_count: number;
+  blocked_webform_count: number;
+  chat_failed_or_unavailable_count: number;
+  sms_opt_out_or_blocked_count: number;
+  voice_blocked_no_consent_or_no_answer_count: number;
+  refund_or_credit_eligible_count: number;
+  first_response_rate: number;
+  quote_yield_rate: number;
+  usable_quote_yield_rate: number;
+  average_first_response_hours: number | null;
+  average_clean_otd_delta_vs_first_comparable: number | null;
+  channel_attempts: Record<string, number>;
+  quote_count_per_run: Record<string, number>;
+  dealer_tactic_tags: Record<string, number>;
+  refund_or_credit_eligible_payment_ids: number[];
+  groups: Record<string, AutopilotQuoteYieldGroupRecord[]>;
+  methodology: Record<string, unknown>;
 }
 
 export interface AutopilotKickoffPlanRecord {

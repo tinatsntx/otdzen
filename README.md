@@ -679,14 +679,14 @@ by the public homepage and structured data.
 
 No subscription is required at launch. OTDZEN remains buyer-paid and
 dealer-independent, with no dealer kickbacks and no savings-share fee. Stripe is
-the intended provider for the later checkout milestone, but pricing v0 does not
-add Stripe runtime, checkout, or payment collection. Existing
+the intended provider for the later public-package checkout milestone. Existing
 `subscription_tier` values remain operational entitlement buckets for buyer
 records; do not infer public package copy from those legacy fields.
 
 The canonical pricing file also records a non-executing future Checkout Sessions
 path for Stripe API version `2026-02-25.clover`. That contract exists only to
-keep the later implementation bounded: this phase ships without checkout sessions, payment collection, webhooks, or entitlement enforcement.
+keep the later implementation bounded: generic public checkout and checkout-driven entitlement enforcement remain blocked.
+Founding Autopilot Beta now has an approved Stripe activation gate for serious-buyer live-outreach eligibility; it is disabled by default, uses Stripe Checkout Sessions only behind explicit Autopilot env flags, and does not change public launch-interest payment behavior.
 
 The homepage founding access form records package interest through
 `POST /api/launch-interest` without creating a checkout session, collecting
@@ -817,10 +817,10 @@ pnpm audit:billing-boundary
 
 It verifies that the launch pricing catalog stays one-time/package-driven, Stripe
 remains the only planned billing provider, the future Checkout Sessions path is
-documented but inert, public pricing consumers use the canonical JSON bridge, no
-active checkout/payment provider dependency or runtime surface exists yet,
-payment-provider env/routes remain absent, checkout-driven entitlement
-enforcement is absent, and money movement still requires explicit buyer approval.
+documented for public packages, public pricing consumers use the canonical JSON
+bridge, only the approved Stripe activation gate may expose Stripe runtime or
+env, generic checkout and checkout-driven entitlement enforcement remain blocked,
+and money movement still requires explicit buyer approval.
 
 ## Public launch conversion
 

@@ -21,7 +21,7 @@ def test_billing_checkout_boundary_gate_passes_current_repo():
     }
 
 
-def test_billing_checkout_boundary_records_stripe_plan_without_active_checkout():
+def test_billing_checkout_boundary_records_public_plan_and_autopilot_activation_gate():
     report = evaluate_billing_checkout_boundary(REPO_ROOT)
     checks = {check.name: check for check in report.checks}
 
@@ -48,3 +48,6 @@ def test_billing_checkout_boundary_records_stripe_plan_without_active_checkout()
     assert runtime_check.details["api_route_hits"] == []
     assert runtime_check.details["next_route_hits"] == []
     assert runtime_check.details["runtime_hits"] == {}
+    assert "/api/vehicle-requests/{request_id}/autopilot-payment-gate/checkout" in runtime_check.details["approved_autopilot_api_routes"]
+    assert "services/billing/autopilot_activation.py" in runtime_check.details["approved_autopilot_runtime_hits"]
+    assert "OTDZEN_STRIPE_SECRET_KEY" in runtime_check.details["approved_autopilot_env_hits"][".env.example"]

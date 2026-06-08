@@ -180,6 +180,13 @@ Sessions on API version `2026-02-25.clover` for on-session, one-time package
 payments, but pricing v0 does not add Stripe runtime, checkout, or payment
 collection. It also does not add checkout-driven entitlement enforcement.
 
+Current Founding Autopilot Beta scope adds an approved Stripe activation gate
+for serious-buyer live-outreach eligibility while keeping public package
+checkout design-gated. The activation gate is disabled by default, records
+durable payment state, and blocks live Autopilot unless payment, buyer-approved
+scope, final readiness, allowlists, provider flags, and provider approval
+evidence all pass.
+
 The homepage founding access form records buyer interest in one of the current
 paid founding packages without creating a checkout session, collecting payment,
 starting a subscription, changing entitlements, creating a buyer account, or

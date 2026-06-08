@@ -84,6 +84,50 @@ services:
         value: "false"
       - key: OTDZEN_SUBSCRIBER_ALERT_EMAILS
         sync: false
+      - key: OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_STRIPE_MODE
+        value: disabled
+      - key: OTDZEN_STRIPE_API_VERSION
+        value: 2026-02-25.clover
+      - key: OTDZEN_STRIPE_SECRET_KEY
+        sync: false
+      - key: OTDZEN_STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: OTDZEN_STRIPE_AUTOPILOT_PRICE_ID
+        sync: false
+      - key: OTDZEN_AUTOPILOT_BETA_AMOUNT_CENTS
+        value: "9900"
+      - key: OTDZEN_AUTOPILOT_BETA_CURRENCY
+        value: usd
+      - key: OTDZEN_AUTOPILOT_BETA_REFUND_WINDOW_HOURS
+        value: "72"
+      - key: OTDZEN_AUTOPILOT_STRIPE_CAPTURE_METHOD
+        value: manual
+      - key: OTDZEN_AUTOPILOT_STRIPE_RETURN_BASE_URL
+        value: https://otdzen.app
+      - key: OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH
+        value: "true"
+      - key: OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON
+        sync: false
+      - key: OTDZEN_AUTOPILOT_ALLOWED_STATES
+        sync: false
+      - key: OTDZEN_AUTOPILOT_ALLOWED_CHANNELS
+        sync: false
+      - key: OTDZEN_AUTOPILOT_EMAIL_LIVE
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_WEBFORM_LIVE
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_SMS_LIVE
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_CHAT_LIVE
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_VOICE_CONTACT_ACQUISITION_LIVE
+        value: "false"
       - key: OTDZEN_COMMS_PROVIDER
         value: sendgrid
       - key: OTDZEN_OPERATOR_USERS_JSON
@@ -367,6 +411,50 @@ services:
         value: "2"
       - key: OTDZEN_API_INTERNAL_KEY
         sync: false
+      - key: OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_STRIPE_MODE
+        value: disabled
+      - key: OTDZEN_STRIPE_API_VERSION
+        value: 2026-02-25.clover
+      - key: OTDZEN_STRIPE_SECRET_KEY
+        sync: false
+      - key: OTDZEN_STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: OTDZEN_STRIPE_AUTOPILOT_PRICE_ID
+        sync: false
+      - key: OTDZEN_AUTOPILOT_BETA_AMOUNT_CENTS
+        value: "9900"
+      - key: OTDZEN_AUTOPILOT_BETA_CURRENCY
+        value: usd
+      - key: OTDZEN_AUTOPILOT_BETA_REFUND_WINDOW_HOURS
+        value: "72"
+      - key: OTDZEN_AUTOPILOT_STRIPE_CAPTURE_METHOD
+        value: manual
+      - key: OTDZEN_AUTOPILOT_STRIPE_RETURN_BASE_URL
+        value: https://otdzen.app
+      - key: OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH
+        value: "true"
+      - key: OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON
+        sync: false
+      - key: OTDZEN_AUTOPILOT_ALLOWED_STATES
+        sync: false
+      - key: OTDZEN_AUTOPILOT_ALLOWED_CHANNELS
+        sync: false
+      - key: OTDZEN_AUTOPILOT_EMAIL_LIVE
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_WEBFORM_LIVE
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_SMS_LIVE
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_CHAT_LIVE
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_VOICE_CONTACT_ACQUISITION_LIVE
+        value: "false"
       - key: OTDZEN_COMMS_PROVIDER
         value: sendgrid
       - key: OTDZEN_OPERATOR_USERS_JSON

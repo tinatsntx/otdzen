@@ -240,7 +240,8 @@ is committed, pushed, deployed, and smoked.
 ## Intentionally Blocked Or Out Of Scope
 
 - No new Autopilot live-execution provider is added by this package.
-- No new billing checkout or payment collection is added.
+- Founding Autopilot Beta adds an approved Stripe activation gate for serious-buyer live-outreach eligibility, but it is disabled by default and does not enable live providers by itself.
+- Generic public package checkout and checkout-driven entitlement enforcement remain blocked.
 - Founding access interest capture is waitlist signal only; it does not create a
   checkout session, collect payment, start a subscription, change entitlements,
   create a buyer account, or start dealer outreach.
@@ -328,9 +329,10 @@ with route/model/source-file proof in the channel runtime smoke.
   capture, operator queue readiness/prep-pack markers, durable invite approval
   gate markers, release candidate bundle markers, and channel-runtime boundary
   language.
-- Phase 3: billing / checkout design gate only, with no payment collection.
-  Covered by `services.evaluation.billing_checkout_boundary`. It records the
-  Stripe future-path contract without checkout sessions, payment collection, webhooks, or entitlement enforcement.
+- Phase 3: Founding Autopilot Beta billing gate. Covered by
+  `services.evaluation.billing_checkout_boundary`. It records the approved
+  Stripe activation gate while generic public package checkout and
+  checkout-driven entitlement enforcement remain blocked.
 - Phase 4: live email provider design gate only, with no provider enablement.
   Covered by `services.evaluation.live_email_provider_design_gate`.
 - Phase 5: live provider implementation only after explicit approval.

@@ -81,6 +81,30 @@ CURRENT_PHASE_BLOCKED_ENV_MARKERS = (
     "SQUARE_",
     "STRIPE_",
 )
+APPROVED_AUTOPILOT_STRIPE_ENV_KEYS = {
+    "OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED",
+    "OTDZEN_AUTOPILOT_STRIPE_MODE",
+    "OTDZEN_STRIPE_API_VERSION",
+    "OTDZEN_STRIPE_SECRET_KEY",
+    "OTDZEN_STRIPE_WEBHOOK_SECRET",
+    "OTDZEN_STRIPE_AUTOPILOT_PRICE_ID",
+    "OTDZEN_AUTOPILOT_BETA_AMOUNT_CENTS",
+    "OTDZEN_AUTOPILOT_BETA_CURRENCY",
+    "OTDZEN_AUTOPILOT_BETA_REFUND_WINDOW_HOURS",
+    "OTDZEN_AUTOPILOT_STRIPE_CAPTURE_METHOD",
+    "OTDZEN_AUTOPILOT_STRIPE_RETURN_BASE_URL",
+    "OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED",
+    "OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH",
+    "OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED",
+    "OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON",
+    "OTDZEN_AUTOPILOT_ALLOWED_STATES",
+    "OTDZEN_AUTOPILOT_ALLOWED_CHANNELS",
+    "OTDZEN_AUTOPILOT_EMAIL_LIVE",
+    "OTDZEN_AUTOPILOT_WEBFORM_LIVE",
+    "OTDZEN_AUTOPILOT_SMS_LIVE",
+    "OTDZEN_AUTOPILOT_CHAT_LIVE",
+    "OTDZEN_AUTOPILOT_VOICE_CONTACT_ACQUISITION_LIVE",
+}
 CURRENT_PHASE_BLOCKED_ROUTE_SEGMENTS = {
     "billing",
     "checkout",
@@ -91,6 +115,24 @@ CURRENT_PHASE_BLOCKED_ROUTE_SEGMENTS = {
     "payment-intents",
     "payments",
     "stripe",
+}
+APPROVED_AUTOPILOT_STRIPE_API_ROUTES = {
+    "/api/vehicle-requests/{request_id}/autopilot-payment-gate",
+    "/api/vehicle-requests/{request_id}/autopilot-payment-gate/checkout",
+    "/api/webhooks/stripe/autopilot-activation",
+    "/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
+}
+APPROVED_AUTOPILOT_STRIPE_RUNTIME_FILES = {
+    "apps/web/src/app/api/[...path]/route.ts",
+    "apps/web/src/components/AutopilotReadinessPanel.tsx",
+    "apps/web/src/components/OperatorAutopilotQueue.tsx",
+    "apps/web/src/lib/types.ts",
+    "packages/db/alembic/versions/f7a6b5c4d3e2_add_autopilot_activation_payments.py",
+    "packages/db/models.py",
+    "packages/schemas/core.py",
+    "services/api/main.py",
+    "services/billing/autopilot_activation.py",
+    "services/orchestrator/autopilot_live_execution_gate.py",
 }
 CURRENT_PHASE_BLOCKED_RUNTIME_SIGNATURES: dict[str, re.Pattern[str]] = {
     "stripe_python_import": re.compile(r"(?im)^\s*(?:import\s+stripe|from\s+stripe\s+import)\b"),
@@ -165,13 +207,13 @@ def _check_public_legal_billing_boundary(repo_root: Path) -> BillingBoundaryChec
     normalized_legal = _normalize_text(legal_source)
 
     for required in (
-        "No in-product checkout or payment collection is currently implemented.",
-        "Stripe is the planned billing provider for a later explicitly approved checkout milestone.",
-        "future billing details you provide only through an explicitly launched checkout or account management interface",
+        "No general public-package checkout or subscription checkout is currently implemented.",
+        "Founding Autopilot Beta may use an approved Stripe activation checkout",
+        "billing details you provide only through an explicitly launched checkout or account management interface",
         "If a paid checkout milestone is explicitly approved and launched",
         "If you later purchase paid features through an approved checkout",
     ):
-        _expect(required in normalized_legal, failures, f"legal pages missing current-phase billing boundary phrase: {required}")
+        _expect(required in normalized_legal, failures, f"legal pages missing billing boundary phrase: {required}")
 
     active_checkout_phrases = (
         "billing details you provide through checkout or account management interfaces",
@@ -426,12 +468,23 @@ def _check_current_phase_provider_dependencies(repo_root: Path) -> BillingBounda
 def _check_current_phase_runtime_surface(repo_root: Path) -> BillingBoundaryCheck:
     failures: list[str] = []
     env_hits: dict[str, list[str]] = {}
+    approved_env_hits: dict[str, list[str]] = {}
     for relative_path in (".env.example", "render.yaml"):
         source = _read_text(repo_root / relative_path, failures)
-        hits = sorted(marker for marker in CURRENT_PHASE_BLOCKED_ENV_MARKERS if marker in source)
-        env_hits[relative_path] = hits
-        for marker in hits:
-            failures.append(f"{relative_path} contains a current-phase blocked payment env marker: {marker}")
+        hits: list[str] = []
+        approved_hits: list[str] = []
+        for line in source.splitlines():
+            if not any(marker in line for marker in CURRENT_PHASE_BLOCKED_ENV_MARKERS):
+                continue
+            key = _env_key_from_line(line)
+            if key in APPROVED_AUTOPILOT_STRIPE_ENV_KEYS:
+                approved_hits.append(key)
+                continue
+            marker = next(marker for marker in CURRENT_PHASE_BLOCKED_ENV_MARKERS if marker in line)
+            hits.append(marker)
+            failures.append(f"{relative_path} contains a current-phase blocked payment env marker outside approved Autopilot scope: {line.strip()}")
+        env_hits[relative_path] = sorted(set(hits))
+        approved_env_hits[relative_path] = sorted(set(approved_hits))
 
     api_route_hits = sorted(_forbidden_api_routes())
     for route in api_route_hits:
@@ -442,24 +495,31 @@ def _check_current_phase_runtime_surface(repo_root: Path) -> BillingBoundaryChec
             failures.append(f"Next route adds a billing/checkout/payment/Stripe surface before implementation approval: {relative_path}")
 
     runtime_hits: dict[str, list[str]] = {}
+    approved_runtime_hits: dict[str, list[str]] = {}
     for path in _source_files(repo_root):
         source = _read_text(path, failures)
         relative_path = path.relative_to(repo_root).as_posix()
         for signature_name, pattern in CURRENT_PHASE_BLOCKED_RUNTIME_SIGNATURES.items():
             if pattern.search(source):
+                if relative_path in APPROVED_AUTOPILOT_STRIPE_RUNTIME_FILES:
+                    approved_runtime_hits.setdefault(relative_path, []).append(signature_name)
+                    continue
                 runtime_hits.setdefault(relative_path, []).append(signature_name)
                 failures.append(f"{relative_path} contains a current-phase blocked payment runtime signature: {signature_name}")
 
     return BillingBoundaryCheck(
         name="current_phase_runtime_surface",
         passed=not failures,
-        summary="No active Stripe checkout/payment runtime, non-Stripe provider runtime, env key, or route exists in this phase.",
+        summary="Only the approved disabled-by-default Autopilot Stripe activation gate may expose Stripe env, routes, or runtime; generic checkout and non-Stripe provider surfaces remain blocked.",
         failures=failures,
         details={
             "env_hits": env_hits,
+            "approved_autopilot_env_hits": approved_env_hits,
             "api_route_hits": api_route_hits,
             "next_route_hits": next_route_hits,
             "runtime_hits": runtime_hits,
+            "approved_autopilot_runtime_hits": approved_runtime_hits,
+            "approved_autopilot_api_routes": sorted(APPROVED_AUTOPILOT_STRIPE_API_ROUTES),
         },
     )
 
@@ -526,19 +586,24 @@ def _check_boundary_documentation(repo_root: Path) -> BillingBoundaryCheck:
     boundary_doc = _read_text(repo_root / "docs" / "billing-checkout-boundary.md", failures)
     normalized_boundary_doc = _normalize_text(boundary_doc)
     for required in (
-        "# Billing / Checkout Boundary Gate v2",
-        "Planned billing provider: Stripe.",
-        "Stripe API version to use when implementation is approved:",
+        "# Billing / Checkout Boundary Gate v3",
+        "Planned and approved billing provider: Stripe.",
         "2026-02-25.clover",
         "Recommended future surface: Checkout Sessions",
         "Future mode: `payment`, not recurring subscription billing.",
-        "No checkout or payment",
-        "collection is implemented by this gate.",
-        "No checkout session is created, no payment is collected, and no entitlement",
+        "Founding Autopilot Beta",
+        "disabled-by-default Stripe activation gate",
+        "AutopilotActivationPayment",
+        "authorized",
+        "paid",
+        "/api/vehicle-requests/{request_id}/autopilot-payment-gate/checkout",
+        "/api/webhooks/stripe/autopilot-activation",
+        "/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
+        "No raw card data",
         "packages/core/launch_pricing.json",
         "services.evaluation.billing_checkout_boundary",
-        "No active Stripe checkout runtime",
-        "No entitlement enforcement is implemented from checkout state.",
+        "approved Autopilot activation runtime scope",
+        "Checkout-driven entitlement enforcement",
         "No non-Stripe payment provider",
         "Money movement still requires explicit buyer approval",
     ):
@@ -551,18 +616,19 @@ def _check_boundary_documentation(repo_root: Path) -> BillingBoundaryCheck:
         "python -m services.evaluation.billing_checkout_boundary",
         "pnpm audit:billing-boundary",
         "Stripe is",
-        "the intended provider for the later checkout milestone",
+        "Founding Autopilot Beta",
         "future Checkout Sessions path",
-        "without checkout sessions, payment collection, webhooks, or entitlement enforcement",
+        "approved Stripe activation gate",
+        "generic checkout and checkout-driven entitlement enforcement remain blocked",
     ):
         _expect(required in normalized_readme, failures, f"README missing billing boundary reference: {required}")
 
     demo = _read_text(repo_root / "docs" / "demo-readiness.md", failures)
     normalized_demo = _normalize_text(demo)
     for required in (
-        "No new billing checkout or payment collection is added.",
-        "Phase 3: billing / checkout design gate only, with no payment collection.",
-        "Stripe future-path contract without checkout sessions, payment collection, webhooks, or entitlement enforcement.",
+        "Founding Autopilot Beta",
+        "approved Stripe activation gate",
+        "generic public package checkout and checkout-driven entitlement enforcement remain blocked",
     ):
         _expect(required in normalized_demo, failures, f"demo readiness doc missing billing boundary phrase: {required}")
 
@@ -570,7 +636,8 @@ def _check_boundary_documentation(repo_root: Path) -> BillingBoundaryCheck:
     normalized_channel_map = _normalize_text(channel_map)
     for required in (
         "Stripe is the planned billing provider",
-        "no Stripe checkout/payment runtime",
+        "Founding Autopilot Beta",
+        "disabled-by-default Stripe activation gate",
         "no checkout-driven entitlement enforcement",
         "python -m services.evaluation.billing_checkout_boundary",
     ):
@@ -583,8 +650,8 @@ def _check_boundary_documentation(repo_root: Path) -> BillingBoundaryCheck:
         "Stripe Checkout",
         "Sessions on API version `2026-02-25.clover`",
         "2026-02-25.clover",
-        "pricing v0 does not add Stripe runtime",
-        "checkout, or payment",
+        "Founding Autopilot Beta",
+        "approved Stripe activation gate",
         "checkout-driven entitlement enforcement",
     ):
         _expect(required in normalized_vertical_notes, failures, f"vertical-slice notes missing billing boundary phrase: {required}")
@@ -629,6 +696,8 @@ def _is_current_phase_blocked_dependency_name(name: str) -> bool:
 def _forbidden_api_routes() -> Iterable[str]:
     for route in app.routes:
         path = str(getattr(route, "path", "") or "")
+        if path in APPROVED_AUTOPILOT_STRIPE_API_ROUTES:
+            continue
         segments = {_normalize_route_segment(segment) for segment in path.split("/") if segment and not segment.startswith("{")}
         if segments & CURRENT_PHASE_BLOCKED_ROUTE_SEGMENTS:
             yield path
@@ -651,6 +720,19 @@ def _forbidden_next_routes(app_root: Path) -> Iterable[str]:
 
 def _normalize_route_segment(segment: str) -> str:
     return segment.strip("[](){}").replace("_", "-").lower()
+
+
+def _env_key_from_line(line: str) -> str | None:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        return None
+    key_match = re.match(r"^([A-Z0-9_]+)\s*=", stripped)
+    if key_match:
+        return key_match.group(1)
+    render_match = re.match(r"^-\s+key:\s*([A-Z0-9_]+)\s*$", stripped)
+    if render_match:
+        return render_match.group(1)
+    return None
 
 
 def _source_files(repo_root: Path) -> Iterable[Path]:

@@ -19,6 +19,7 @@ import type {
   AutopilotKickoffDraftPacketRecord,
   AutopilotLaunchEligibilityRuleRecord,
   AutopilotKickoffPlanRecord,
+  AutopilotLiveExecutionGateRecord,
   AutopilotNoopExecutionReportRecord,
   AutopilotOutreachRunLifecycleRecord,
   AutopilotOutreachRunRecord,
@@ -58,6 +59,7 @@ type BusyState =
   | "providerRegistry"
   | "providerValidation"
   | "finalReadiness"
+  | "liveExecutionGate"
   | "preLiveRunbook"
   | "preLiveSnapshot"
   | "preLiveSnapshotDrift"
@@ -110,6 +112,7 @@ export default function OperatorAutopilotQueue({
     sourceRef: "",
   });
   const [finalOutreachReadiness, setFinalOutreachReadiness] = useState<AutopilotFinalOutreachReadinessRecord | null>(null);
+  const [liveExecutionGate, setLiveExecutionGate] = useState<AutopilotLiveExecutionGateRecord | null>(null);
   const [preLiveRunbook, setPreLiveRunbook] = useState<AutopilotPreLiveRunbookRecord | null>(null);
   const [preLiveSnapshots, setPreLiveSnapshots] = useState<AutopilotPreLiveReleaseCandidateSnapshotRecord[]>([]);
   const [selectedPreLiveSnapshot, setSelectedPreLiveSnapshot] =
@@ -153,6 +156,7 @@ export default function OperatorAutopilotQueue({
     latestOutreachRun?.status === "staged" &&
     finalOutreachReadiness?.ready === true &&
     finalOutreachReadiness.status === "ready_for_future_execution_review";
+  const canCheckLiveExecutionGate = latestOutreachRun?.status === "staged";
 
   function clearPreLiveReviewState() {
     setPreLiveRunbook(null);
@@ -173,6 +177,7 @@ export default function OperatorAutopilotQueue({
       setEvidencePack(null);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setLiveExecutionGate(null);
       clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
@@ -191,6 +196,7 @@ export default function OperatorAutopilotQueue({
     setEvidencePack(null);
     setExecutionReadiness(null);
     setFinalOutreachReadiness(null);
+    setLiveExecutionGate(null);
     clearPreLiveReviewState();
     setNoopExecutionReport(null);
     setDealerTargetSet(null);
@@ -218,6 +224,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setLiveExecutionGate(null);
       clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
@@ -251,6 +258,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setLiveExecutionGate(null);
       clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
@@ -277,6 +285,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setLiveExecutionGate(null);
       clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
@@ -303,6 +312,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setLiveExecutionGate(null);
       clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
@@ -329,6 +339,7 @@ export default function OperatorAutopilotQueue({
       setSelectedDetail(result.activation);
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setLiveExecutionGate(null);
       clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
@@ -526,6 +537,7 @@ export default function OperatorAutopilotQueue({
         `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/final-outreach-readiness`,
       );
       setFinalOutreachReadiness(readiness);
+      setLiveExecutionGate(null);
       clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setMessage("Final outreach readiness refreshed. No dealer contact or outbound records were created.");
@@ -669,6 +681,30 @@ export default function OperatorAutopilotQueue({
     }
   }
 
+  async function runLiveExecutionGate() {
+    if (!latestOutreachRun) {
+      return;
+    }
+    setBusy("liveExecutionGate");
+    setMessage(null);
+    try {
+      const gate = await fetchJson<AutopilotLiveExecutionGateRecord>(
+        `/api/admin/autopilot-outreach-runs/${latestOutreachRun.id}/live-execution/run`,
+        { method: "POST" },
+      );
+      setLiveExecutionGate(gate);
+      setMessage(
+        gate.ready
+          ? "Live execution gate passed for review. No provider was called by this gate."
+          : "Live execution gate blocked this run. No provider was called and no outbound records were created.",
+      );
+    } catch {
+      setMessage("Live execution gate could not be checked.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function buildDealerTargetSet() {
     if (!latestOutreachRun) {
       return;
@@ -683,6 +719,7 @@ export default function OperatorAutopilotQueue({
       setDealerTargetSet(targetSet);
       setTargetEnvelopeSet(null);
       setFinalOutreachReadiness(null);
+      setLiveExecutionGate(null);
       clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setMessage(
@@ -711,6 +748,7 @@ export default function OperatorAutopilotQueue({
       setDealerTargetSet(targetSet);
       setTargetEnvelopeSet(null);
       setFinalOutreachReadiness(null);
+      setLiveExecutionGate(null);
       clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setMessage("Buyer dealer target review requested. No dealer contact or outbound records were created.");
@@ -734,6 +772,7 @@ export default function OperatorAutopilotQueue({
       );
       setTargetEnvelopeSet(envelopeSet);
       setFinalOutreachReadiness(null);
+      setLiveExecutionGate(null);
       clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setMessage(
@@ -761,6 +800,7 @@ export default function OperatorAutopilotQueue({
       );
       setTargetEnvelopeSet(envelopeSet);
       setFinalOutreachReadiness(null);
+      setLiveExecutionGate(null);
       clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setMessage("Buyer message-preview review requested. No dealer contact or outbound records were created.");
@@ -796,6 +836,7 @@ export default function OperatorAutopilotQueue({
       }
       setExecutionReadiness(null);
       setFinalOutreachReadiness(null);
+      setLiveExecutionGate(null);
       clearPreLiveReviewState();
       setNoopExecutionReport(null);
       setDealerTargetSet(null);
@@ -885,10 +926,11 @@ export default function OperatorAutopilotQueue({
                   </div>
                   <span className={statusBadgeClassName(activation.status)}>{formatStatus(activation.status)}</span>
                 </div>
-                <div className="mt-3 grid gap-2 text-xs text-[var(--brand-slate)] sm:grid-cols-3">
+                <div className="mt-3 grid gap-2 text-xs text-[var(--brand-slate)] sm:grid-cols-4">
                   <span>Ready: {activation.ready ? "yes" : "review"}</span>
                   <span>Blockers: {activation.blocking_reason_count}</span>
                   <span>Warnings: {activation.warning_count}</span>
+                  <span>Payment: {activation.payment_gate?.label ?? "Not started"}</span>
                 </div>
                 {activation.requested_at ? (
                   <p className="mt-3 text-xs text-[var(--brand-slate)]">
@@ -1034,6 +1076,15 @@ export default function OperatorAutopilotQueue({
           </button>
           <button
             type="button"
+            onClick={runLiveExecutionGate}
+            disabled={!canCheckLiveExecutionGate || busy === "liveExecutionGate"}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-300 bg-white px-4 py-3 text-sm font-semibold text-rose-950 transition hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy === "liveExecutionGate" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Check live gate
+          </button>
+          <button
+            type="button"
             onClick={loadNoopExecutionReport}
             disabled={!latestOutreachRun || busy === "noopExecution"}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-lime-300 bg-white px-4 py-3 text-sm font-semibold text-lime-950 transition hover:border-lime-500 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1113,6 +1164,7 @@ export default function OperatorAutopilotQueue({
             <PreLiveSnapshotDriftPanel drift={preLiveSnapshotDrift} />
             <ExecutionReadinessPanel readiness={executionReadiness} />
             <FinalOutreachReadinessPanel readiness={finalOutreachReadiness} />
+            <LiveExecutionGatePanel gate={liveExecutionGate} />
             <NoopExecutionReportPanel report={noopExecutionReport} finalReadiness={finalOutreachReadiness} />
             <DealerTargetSetPanel targetSet={dealerTargetSet} />
             <TargetEnvelopeSetPanel envelopeSet={targetEnvelopeSet} targetSet={dealerTargetSet} />
@@ -1956,6 +2008,58 @@ function FinalOutreachReadinessPanel({ readiness }: { readiness: AutopilotFinalO
             </div>
           ))}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function LiveExecutionGatePanel({ gate }: { gate: AutopilotLiveExecutionGateRecord | null }) {
+  if (!gate) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+        No live execution gate check has been recorded yet. Check it after final readiness and buyer reviews; the gate
+        blocks unpaid or unsafe runs and does not call providers.
+      </div>
+    );
+  }
+
+  const statusClassName = gate.ready
+    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+    : "border-amber-200 bg-amber-50 text-amber-700";
+
+  return (
+    <div className="rounded-xl border border-rose-200 bg-rose-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="font-semibold text-rose-950">Live execution gate</p>
+          <div className="mt-1 space-y-1 text-sm leading-6 text-rose-900">
+            <p>Blocks live Autopilot until Stripe activation, buyer scope approvals, allowlists, provider flags, and final readiness all pass.</p>
+            <p>No provider was called and no outbound record was created by this check.</p>
+          </div>
+        </div>
+        <span className={`inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold capitalize ${statusClassName}`}>
+          {formatStatus(gate.status)}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-4">
+        <Metric label="Payment" value={gate.payment_gate.label} />
+        <Metric label="Channels" value={gate.requested_channels.length > 0 ? gate.requested_channels.map(formatStatus).join(", ") : "None"} />
+        <Metric label="Kill switch" value={gate.global_kill_switch ? "On" : "Off"} />
+        <Metric label="Provider call" value={gate.external_provider_called ? "Review" : "No"} />
+      </div>
+
+      <div className="mt-4 rounded-lg border border-white/70 bg-white p-3 text-sm leading-6 text-[var(--brand-slate)]">
+        <p className="font-semibold text-[var(--brand-navy)]">Recommended next action</p>
+        <p className="mt-1">{gate.recommended_next_action}</p>
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
+        <ListBlock
+          title="Blockers"
+          items={gate.blocking_reasons.length > 0 ? gate.blocking_reasons : ["No blocking reasons recorded."]}
+        />
+        <ListBlock title="Warnings" items={gate.warnings.length > 0 ? gate.warnings : ["No warnings recorded."]} />
       </div>
     </div>
   );
@@ -2934,11 +3038,13 @@ function SummaryGrid({
   fallback: AutopilotActivationListItemRecord | null;
 }) {
   const vehicle = asRecord(detail?.vehicle_request_summary ?? fallback?.vehicle_request_summary ?? {});
+  const paymentGate = detail?.payment_gate ?? fallback?.payment_gate ?? null;
   return (
-    <div className="grid gap-3 md:grid-cols-3">
+    <div className="grid gap-3 md:grid-cols-4">
       <Metric label="Vehicle" value={vehicleLabel(vehicle)} />
       <Metric label="Target OTD" value={formatMoney(asNumber(vehicle.target_otd))} />
       <Metric label="Walk-away OTD" value={formatMoney(asNumber(vehicle.walk_away_otd))} />
+      <Metric label="Payment gate" value={paymentGate?.label ?? "Not started"} />
     </div>
   );
 }

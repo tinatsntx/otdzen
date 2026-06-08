@@ -47,6 +47,7 @@ from packages.db.database import AsyncSessionLocal, get_db
 from packages.db.models import (
     ApprovalGate,
     Artifact,
+    AutopilotActivationPayment,
     AutopilotActivationRequest,
     AutopilotDealerTarget,
     AutopilotDealerTargetSet,
@@ -99,6 +100,9 @@ from packages.db.models import (
 from packages.schemas.core import (
     ApprovalDecisionRequest,
     AutopilotActivationListItemOut,
+    AutopilotActivationCheckoutOut,
+    AutopilotActivationCheckoutRequest,
+    AutopilotActivationPaymentGateOut,
     AutopilotActivationRequestOut,
     AutopilotActivationSummaryOut,
     AutopilotActivationStatusOut,
@@ -122,12 +126,14 @@ from packages.schemas.core import (
     AutopilotLaunchEligibilityDecisionOut,
     AutopilotLaunchEligibilityEvaluateRequest,
     AutopilotLaunchEligibilityRuleOut,
+    AutopilotLiveExecutionGateOut,
     AutopilotNoopExecutionItemOut,
     AutopilotNoopExecutionReportOut,
     AutopilotOutreachRunCancelRequest,
     AutopilotOutreachRunLifecycleOut,
     AutopilotKickoffPlanOut,
     AutopilotOutreachRunOut,
+    AutopilotQuoteYieldSummaryOut,
     AutopilotOutreachRunStageOut,
     AutopilotPreLiveRunbookOut,
     AutopilotPreLiveReleaseCandidateSnapshotDriftOut,
@@ -136,6 +142,7 @@ from packages.schemas.core import (
     AutopilotPreflightReportOut,
     AutopilotPreflightRunOut,
     AutopilotReadinessOut,
+    AutopilotStripeWebhookOut,
     AutopilotTargetEnvelopeOut,
     AutopilotTargetEnvelopeReviewOut,
     AutopilotTargetEnvelopeSetOut,
@@ -197,6 +204,7 @@ from packages.schemas.core import (
     WebformRecipeCreate,
     WebformSubmitRequest,
 )
+from services.analytics.autopilot_outcomes import build_autopilot_quote_yield_summary
 from services.analytics.events import build_product_event_summary, record_product_event
 from services.orchestrator.autopilot_activation import build_autopilot_kickoff_draft, build_autopilot_kickoff_plan
 from services.automation.health import ChannelRuntimeConfig, build_automation_health
@@ -240,6 +248,16 @@ from services.api.security import (
 from services.billing.membership import (
     count_active_requests_for_buyer,
     get_buyer_membership_plan,
+)
+from services.billing.autopilot_activation import (
+    apply_stripe_autopilot_activation_webhook_event,
+    autopilot_stripe_config,
+    create_autopilot_activation_checkout,
+    ensure_autopilot_activation_payment,
+    get_autopilot_activation_payment,
+    payment_event_payload,
+    payment_gate_summary,
+    verify_stripe_webhook_signature,
 )
 from services.catalog.vehicle_catalog import vehicle_catalog_service
 from services.evaluation.benchmarking import DealCandidate, BenchmarkSnapshotValues, build_benchmark_snapshot
@@ -387,6 +405,7 @@ from services.orchestrator.autopilot_noop_execution import (
     noop_execution_event_payload,
     run_autopilot_noop_execution,
 )
+from services.orchestrator.autopilot_live_execution_gate import evaluate_autopilot_live_execution_gate
 from services.orchestrator.autopilot_pre_live_runbook import build_autopilot_pre_live_runbook
 from services.orchestrator.autopilot_pre_live_snapshot import (
     build_pre_live_release_candidate_snapshot_drift,
@@ -7712,6 +7731,8 @@ async def get_autopilot_activation_for_request(
 
 def serialize_autopilot_activation_summary(
     activation: AutopilotActivationRequest | None,
+    *,
+    payment_gate: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     if activation is None:
         return None
@@ -7723,6 +7744,7 @@ def serialize_autopilot_activation_summary(
         "requested_at": activation.requested_at,
         "blocked_reason": activation.blocked_reason,
         "kickoff_plan_prepared": bool(activation.kickoff_plan_json),
+        "payment_gate": payment_gate or payment_gate_summary(None),
     }
 
 
@@ -7766,6 +7788,7 @@ async def serialize_autopilot_activation(
 ) -> AutopilotActivationRequestOut:
     buyer = await db.get(Buyer, activation.buyer_id) if include_summaries else None
     vehicle_request = await db.get(VehicleRequest, activation.vehicle_request_id) if include_summaries else None
+    payment = await get_autopilot_activation_payment(db, activation_request_id=activation.id)
     return AutopilotActivationRequestOut(
         id=activation.id,
         buyer_id=activation.buyer_id,
@@ -7782,6 +7805,7 @@ async def serialize_autopilot_activation(
         updated_at=activation.updated_at,
         buyer_summary=serialize_buyer_operator_summary(buyer),
         vehicle_request_summary=serialize_vehicle_request_operator_summary(vehicle_request),
+        payment_gate=AutopilotActivationPaymentGateOut.model_validate(payment_gate_summary(payment)),
     )
 
 
@@ -7805,6 +7829,7 @@ async def serialize_autopilot_activation_list_item(
         kickoff_plan_prepared=bool(activation.kickoff_plan_json),
         buyer_summary=serialized.buyer_summary,
         vehicle_request_summary=serialized.vehicle_request_summary,
+        payment_gate=serialized.payment_gate,
     )
 
 
@@ -7912,7 +7937,12 @@ async def build_autopilot_readiness_response(
         )
     )
     readiness.activation = AutopilotActivationSummaryOut.model_validate(
-        serialize_autopilot_activation_summary(activation)
+        serialize_autopilot_activation_summary(
+            activation,
+            payment_gate=payment_gate_summary(
+                await get_autopilot_activation_payment(db, activation_request_id=activation.id)
+            ),
+        )
     ) if activation is not None else None
     return readiness
 
@@ -8451,8 +8481,9 @@ async def request_autopilot(
                 vehicle_request=vehicle_request,
                 route=request.url.path,
             )
+            payment = await ensure_autopilot_activation_payment(db, activation=activation)
             readiness.activation = AutopilotActivationSummaryOut.model_validate(
-                serialize_autopilot_activation_summary(activation)
+                serialize_autopilot_activation_summary(activation, payment_gate=payment_gate_summary(payment))
             )
             await db.commit()
             return readiness
@@ -8481,8 +8512,9 @@ async def request_autopilot(
         vehicle_request=vehicle_request,
         route=request.url.path,
     )
+    payment = await ensure_autopilot_activation_payment(db, activation=activation)
     requested_readiness.activation = AutopilotActivationSummaryOut.model_validate(
-        serialize_autopilot_activation_summary(activation)
+        serialize_autopilot_activation_summary(activation, payment_gate=payment_gate_summary(payment))
     )
     await record_audit_event(
         db,
@@ -8510,6 +8542,8 @@ async def request_autopilot(
                 "buyer_id": buyer.id,
                 "vehicle_request_id": vehicle_request.id,
                 "status": activation.status,
+                "activation_payment_id": payment.id,
+                "payment_status": payment.status,
                 "non_binding": True,
                 "outreach_triggered": False,
             },
@@ -8544,6 +8578,8 @@ async def request_autopilot(
             properties={
                 "ready": requested_readiness.ready,
                 "status": activation.status,
+                "activation_payment_id": payment.id,
+                "payment_status": payment.status,
                 "non_binding": True,
                 "outreach_triggered": False,
             },
@@ -8565,6 +8601,163 @@ async def get_vehicle_request_autopilot_activation(
     return AutopilotActivationStatusOut(
         vehicle_request_id=vehicle_request.id,
         activation=await serialize_autopilot_activation(db, activation) if activation is not None else None,
+    )
+
+
+@app.get("/api/vehicle-requests/{request_id}/autopilot-payment-gate", response_model=AutopilotActivationPaymentGateOut)
+async def get_vehicle_request_autopilot_payment_gate(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotActivationPaymentGateOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
+    activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+    if activation is None or activation.buyer_id != buyer.id:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    payment = await ensure_autopilot_activation_payment(db, activation=activation)
+    await db.commit()
+    return AutopilotActivationPaymentGateOut.model_validate(payment_gate_summary(payment))
+
+
+@app.post("/api/vehicle-requests/{request_id}/autopilot-payment-gate/checkout", response_model=AutopilotActivationCheckoutOut)
+async def create_vehicle_request_autopilot_activation_checkout(
+    request_id: int,
+    request: Request,
+    payload: AutopilotActivationCheckoutRequest | None = Body(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotActivationCheckoutOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
+    activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+    if activation is None or activation.buyer_id != buyer.id:
+        raise HTTPException(status_code=404, detail="Autopilot activation not found")
+    try:
+        checkout = await create_autopilot_activation_checkout(
+            db,
+            activation=activation,
+            success_url=payload.success_url if payload is not None else None,
+            cancel_url=payload.cancel_url if payload is not None else None,
+            buyer_email=buyer.email,
+        )
+    except Exception as exc:
+        await record_audit_event(
+            db,
+            actor_type="buyer",
+            actor_id=str(buyer.id),
+            event_type="autopilot.activation_payment_checkout_failed",
+            entity_type="autopilot_activation_request",
+            entity_id=str(activation.id),
+            payload={
+                "buyer_id": buyer.id,
+                "vehicle_request_id": vehicle_request.id,
+                "activation_request_id": activation.id,
+                "error_type": exc.__class__.__name__,
+                "external_provider_called": True,
+                "raw_sensitive_payload_stored": False,
+            },
+        )
+        await db.commit()
+        raise HTTPException(status_code=502, detail="Autopilot activation checkout could not be created") from exc
+
+    payment = checkout["payment"]
+    event_suffix = "created" if checkout.get("checkout_available") else "blocked"
+    event_payload = {
+        **payment_event_payload(payment, previous_status=checkout.get("previous_status")),
+        "checkout_available": bool(checkout.get("checkout_available")),
+        "blocked_reasons": list(checkout.get("blocked_reasons") or []),
+    }
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type=f"autopilot.activation_payment_checkout_{event_suffix}",
+        entity_type="autopilot_activation_payment",
+        entity_id=str(payment.id),
+        payload=event_payload,
+    )
+    await record_product_event(
+        db,
+        event_name=f"autopilot_activation_payment_checkout_{event_suffix}",
+        actor_type="buyer",
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+        entity_type="autopilot_activation_payment",
+        entity_id=payment.id,
+        source="buyer_workspace",
+        route=request.url.path,
+        properties=event_payload,
+    )
+    await db.commit()
+    await db.refresh(payment)
+    return AutopilotActivationCheckoutOut(
+        payment_gate=AutopilotActivationPaymentGateOut.model_validate(checkout["payment_gate"]),
+        checkout_url=checkout.get("checkout_url"),
+        checkout_available=bool(checkout.get("checkout_available")),
+        external_provider_called=bool(checkout.get("external_provider_called")),
+        blocked_reasons=list(checkout.get("blocked_reasons") or []),
+    )
+
+
+@app.post("/api/webhooks/stripe/autopilot-activation", response_model=AutopilotStripeWebhookOut)
+async def stripe_autopilot_activation_webhook(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotStripeWebhookOut:
+    config = autopilot_stripe_config()
+    payload = await request.body()
+    if not config.webhook_secret:
+        raise HTTPException(status_code=503, detail="Stripe webhook secret is not configured")
+    if not verify_stripe_webhook_signature(payload, request.headers.get("Stripe-Signature"), config.webhook_secret):
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature")
+    try:
+        event = json.loads(payload.decode("utf-8"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload") from exc
+    if not isinstance(event, dict):
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload")
+
+    result = await apply_stripe_autopilot_activation_webhook_event(db, event)
+    payment = result.get("payment")
+    if isinstance(payment, AutopilotActivationPayment):
+        event_payload = payment_event_payload(payment, previous_status=result.get("previous_status"))
+        await record_audit_event(
+            db,
+            actor_type="system",
+            actor_id="stripe",
+            event_type="autopilot.activation_payment_webhook_processed",
+            entity_type="autopilot_activation_payment",
+            entity_id=str(payment.id),
+            payload={
+                **event_payload,
+                "webhook_event_id": event.get("id"),
+                "webhook_event_type": event.get("type"),
+                "webhook_reason": result.get("reason"),
+            },
+        )
+        await record_product_event(
+            db,
+            event_name="autopilot_activation_payment_status_updated",
+            actor_type="system",
+            buyer_id=payment.buyer_id,
+            vehicle_request_id=payment.vehicle_request_id,
+            entity_type="autopilot_activation_payment",
+            entity_id=payment.id,
+            source="stripe_webhook",
+            route=request.url.path,
+            properties={
+                **event_payload,
+                "webhook_event_type": event.get("type"),
+                "webhook_reason": result.get("reason"),
+            },
+        )
+    await db.commit()
+    return AutopilotStripeWebhookOut(
+        processed=bool(result.get("processed")),
+        reason=str(result.get("reason") or "unknown"),
+        payment_gate=(
+            AutopilotActivationPaymentGateOut.model_validate(payment_gate_summary(payment))
+            if isinstance(payment, AutopilotActivationPayment)
+            else None
+        ),
     )
 
 
@@ -13787,6 +13980,17 @@ async def get_admin_product_event_summary(
     return ProductEventSummaryOut.model_validate(summary)
 
 
+@app.get("/api/admin/autopilot/quote-yield-summary", response_model=AutopilotQuoteYieldSummaryOut)
+async def get_admin_autopilot_quote_yield_summary(
+    request: Request,
+    since_hours: int = Query(default=720, ge=1, le=2160),
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotQuoteYieldSummaryOut:
+    require_admin_operator(request)
+    summary = await build_autopilot_quote_yield_summary(db, since_hours=since_hours)
+    return AutopilotQuoteYieldSummaryOut.model_validate(summary)
+
+
 @app.get("/api/admin/launch-interest/summary", response_model=LaunchInterestSummaryOut)
 async def get_admin_launch_interest_summary(
     request: Request,
@@ -17100,6 +17304,68 @@ async def get_admin_autopilot_outreach_run_final_outreach_readiness(
     if payload is None:
         raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
     return AutopilotFinalOutreachReadinessOut.model_validate(payload)
+
+
+@app.post(
+    "/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
+    response_model=AutopilotLiveExecutionGateOut,
+)
+async def run_admin_autopilot_live_execution_gate(
+    run_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotLiveExecutionGateOut:
+    operator_email, _, _ = require_operator(request)
+    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
+    payload = await evaluate_autopilot_live_execution_gate(db, outreach_run_id=run.id)
+    if payload is None:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    await record_audit_event(
+        db,
+        actor_type="operator",
+        actor_id=operator_email,
+        event_type="autopilot.live_execution_gate_checked",
+        entity_type="autopilot_outreach_run",
+        entity_id=str(run.id),
+        payload={
+            "buyer_id": activation.buyer_id,
+            "vehicle_request_id": activation.vehicle_request_id,
+            "activation_request_id": activation.id,
+            "status": payload["status"],
+            "ready": payload["ready"],
+            "blocking_reasons": payload["blocking_reasons"],
+            "requested_channels": payload["requested_channels"],
+            "payment_status": payload["payment_gate"].get("status"),
+            "payment_gate_id": payload["payment_gate"].get("activation_payment_id"),
+            "external_provider_called": False,
+            "outbound_record_created": False,
+            "outreach_triggered": False,
+            "raw_sensitive_payload_stored": False,
+        },
+    )
+    await record_product_event(
+        db,
+        event_name="autopilot_live_execution_gate_checked",
+        actor_type="operator",
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=activation.vehicle_request_id,
+        entity_type="autopilot_outreach_run",
+        entity_id=run.id,
+        source="operator_autopilot_queue",
+        route=request.url.path,
+        properties={
+            "status": payload["status"],
+            "ready": payload["ready"],
+            "blocking_reason_count": len(payload["blocking_reasons"]),
+            "requested_channels": payload["requested_channels"],
+            "payment_status": payload["payment_gate"].get("status"),
+            "external_provider_called": False,
+            "outbound_record_created": False,
+            "outreach_triggered": False,
+        },
+    )
+    await db.commit()
+    return AutopilotLiveExecutionGateOut.model_validate(payload)
 
 
 @app.get(

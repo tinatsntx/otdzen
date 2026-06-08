@@ -605,6 +605,51 @@ class AutopilotReadinessChecklistItemOut(BaseModel):
     value: float | str | None = None
 
 
+class AutopilotActivationPaymentGateOut(BaseModel):
+    activation_payment_id: int | None = None
+    provider: str = "stripe"
+    status: str = "not_started"
+    label: str = "Not started"
+    mode: str = "disabled"
+    amount_cents: int | None = None
+    amount_label: str | None = None
+    currency: str = "usd"
+    beta_policy_version: str = "founding-autopilot-beta-v1"
+    required_for_live_outreach: bool = True
+    eligible_for_live_outreach: bool = False
+    checkout_available: bool = False
+    checkout_url: str | None = None
+    refund_or_credit_window_hours: int | None = None
+    refund_or_credit_window_ends_at: str | None = None
+    refund_credit_eligibility_status: str = "not_evaluated"
+    refund_credit_basis: Dict[str, Any] = Field(default_factory=dict)
+    eligibility_checked_at: str | None = None
+    stripe_gate_enabled: bool = False
+    stripe_runtime_configured: bool = False
+    external_provider_called: bool = False
+    updated_at: str | None = None
+    policy_summary: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AutopilotActivationCheckoutRequest(BaseModel):
+    success_url: str | None = Field(default=None, max_length=1000)
+    cancel_url: str | None = Field(default=None, max_length=1000)
+
+
+class AutopilotActivationCheckoutOut(BaseModel):
+    payment_gate: AutopilotActivationPaymentGateOut
+    checkout_url: str | None = None
+    checkout_available: bool = False
+    external_provider_called: bool = False
+    blocked_reasons: list[str] = Field(default_factory=list)
+
+
+class AutopilotStripeWebhookOut(BaseModel):
+    processed: bool
+    reason: str
+    payment_gate: AutopilotActivationPaymentGateOut | None = None
+
+
 class AutopilotActivationSummaryOut(BaseModel):
     id: int
     vehicle_request_id: int
@@ -613,6 +658,7 @@ class AutopilotActivationSummaryOut(BaseModel):
     requested_at: datetime | None = None
     blocked_reason: str | None = None
     kickoff_plan_prepared: bool = False
+    payment_gate: AutopilotActivationPaymentGateOut = Field(default_factory=AutopilotActivationPaymentGateOut)
 
 
 class AutopilotReadinessOut(BaseModel):
@@ -643,6 +689,7 @@ class AutopilotActivationRequestOut(BaseModel):
     updated_at: datetime | None = None
     buyer_summary: Dict[str, Any] = Field(default_factory=dict)
     vehicle_request_summary: Dict[str, Any] = Field(default_factory=dict)
+    payment_gate: AutopilotActivationPaymentGateOut = Field(default_factory=AutopilotActivationPaymentGateOut)
 
 
 class AutopilotActivationStatusOut(BaseModel):
@@ -740,6 +787,81 @@ class AutopilotActivationListItemOut(BaseModel):
     kickoff_plan_prepared: bool = False
     buyer_summary: Dict[str, Any] = Field(default_factory=dict)
     vehicle_request_summary: Dict[str, Any] = Field(default_factory=dict)
+    payment_gate: AutopilotActivationPaymentGateOut = Field(default_factory=AutopilotActivationPaymentGateOut)
+
+
+class AutopilotLiveExecutionGateOut(BaseModel):
+    outreach_run_id: int
+    activation_request_id: int
+    vehicle_request_id: int
+    status: str
+    ready: bool
+    blocking_reasons: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    payment_gate: AutopilotActivationPaymentGateOut
+    final_readiness: Dict[str, Any] = Field(default_factory=dict)
+    requested_channels: list[str] = Field(default_factory=list)
+    live_outreach_enabled: bool = False
+    global_kill_switch: bool = True
+    internal_canary_enabled: bool = False
+    allowed_states: list[str] = Field(default_factory=list)
+    allowed_channels: list[str] = Field(default_factory=list)
+    channel_live_flags: Dict[str, bool] = Field(default_factory=dict)
+    external_provider_called: bool = False
+    outbound_record_created: bool = False
+    outreach_triggered: bool = False
+    idempotency_key: str
+    recommended_next_action: str
+
+
+class AutopilotQuoteYieldGroupOut(BaseModel):
+    dimension: str
+    value: str
+    dealer_targets_attempted: int = 0
+    first_response_count: int = 0
+    itemized_quote_count: int = 0
+    usable_quote_count: int = 0
+    no_response_after_deadline_count: int = 0
+    bounced_email_count: int = 0
+    blocked_webform_count: int = 0
+    chat_failed_or_unavailable_count: int = 0
+    sms_opt_out_or_blocked_count: int = 0
+    voice_blocked_no_consent_or_no_answer_count: int = 0
+    refund_or_credit_eligible_count: int = 0
+    first_response_rate: float = 0.0
+    quote_yield_rate: float = 0.0
+    usable_quote_yield_rate: float = 0.0
+    average_first_response_hours: float | None = None
+    average_clean_otd_delta_vs_first_comparable: float | None = None
+
+
+class AutopilotQuoteYieldSummaryOut(BaseModel):
+    summary_version: str
+    since: datetime
+    until: datetime
+    refund_or_credit_window_hours: int
+    dealer_targets_attempted: int = 0
+    first_response_count: int = 0
+    itemized_quote_count: int = 0
+    usable_quote_count: int = 0
+    no_response_after_deadline_count: int = 0
+    bounced_email_count: int = 0
+    blocked_webform_count: int = 0
+    chat_failed_or_unavailable_count: int = 0
+    sms_opt_out_or_blocked_count: int = 0
+    voice_blocked_no_consent_or_no_answer_count: int = 0
+    refund_or_credit_eligible_count: int = 0
+    first_response_rate: float = 0.0
+    quote_yield_rate: float = 0.0
+    usable_quote_yield_rate: float = 0.0
+    average_first_response_hours: float | None = None
+    average_clean_otd_delta_vs_first_comparable: float | None = None
+    channel_attempts: Dict[str, int] = Field(default_factory=dict)
+    quote_count_per_run: Dict[str, int] = Field(default_factory=dict)
+    dealer_tactic_tags: Dict[str, int] = Field(default_factory=dict)
+    refund_or_credit_eligible_payment_ids: list[int] = Field(default_factory=list)
+    groups: Dict[str, list[AutopilotQuoteYieldGroupOut]] = Field(default_factory=dict)
+    methodology: Dict[str, Any] = Field(default_factory=dict)
 
 
 class AutopilotKickoffPlanOut(BaseModel):

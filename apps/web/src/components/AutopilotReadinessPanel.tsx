@@ -2,10 +2,13 @@
 
 import { useState } from "react";
 import { CheckCircle2, CircleAlert, Loader2, ShieldCheck } from "lucide-react";
+import LocalTimestamp from "@/components/LocalTimestamp";
 import { getApiUrl } from "@/lib/api";
 import type {
+  AutopilotActivationCheckoutRecord,
   AutopilotAuthorizationRecord,
   AutopilotDealerTargetSetReviewRecord,
+  AutopilotPaymentGateRecord,
   AutopilotReadinessRecord,
   AutopilotTargetEnvelopeReviewRecord,
 } from "@/lib/types";
@@ -38,6 +41,10 @@ export default function AutopilotReadinessPanel({
   const [targetSetAction, setTargetSetAction] = useState<"approve" | "reject" | null>(null);
   const [targetEnvelopeAction, setTargetEnvelopeAction] = useState<"approve" | "reject" | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [paymentGateState, setPaymentGateState] = useState<AutopilotPaymentGateRecord | null>(
+    asPaymentGate(initialReadiness?.activation?.payment_gate),
+  );
+  const [isStartingPayment, setIsStartingPayment] = useState(false);
 
   const [walkAwayOtd, setWalkAwayOtd] = useState<string>(
     initialWalkAwayOtd !== null && initialWalkAwayOtd !== undefined
@@ -98,6 +105,7 @@ export default function AutopilotReadinessPanel({
       if (readinessRes.ok) {
         const readinessData = await readinessRes.json() as AutopilotReadinessRecord;
         setReadiness(readinessData);
+        setPaymentGateState(asPaymentGate(readinessData.activation?.payment_gate));
       }
 
       if (fieldName === "walk_away_otd") {
@@ -118,6 +126,7 @@ export default function AutopilotReadinessPanel({
   const isReady = readiness?.ready === true;
   const activation = readiness?.activation ?? null;
   const isRequested = readiness?.activation_requested === true || Boolean(activation) || readiness?.status === "requested";
+  const paymentGate = paymentGateState ?? asPaymentGate(activation?.payment_gate);
   const missingItems = readiness?.checklist.filter((item) => item.required && item.status !== "complete") ?? [];
   const warnings = readiness?.warnings ?? [];
   const targetDisplayOtd = checklistMoneyValue(readiness, "target_otd") ?? asNumber(initialTargetOtd);
@@ -143,6 +152,7 @@ export default function AutopilotReadinessPanel({
       }
 
       setReadiness(payload);
+      setPaymentGateState(asPaymentGate(payload.activation?.payment_gate));
       setStatusMessage(
         payload.activation_requested
           ? "Autopilot intent recorded. No dealer outreach has started from this action."
@@ -252,6 +262,44 @@ export default function AutopilotReadinessPanel({
       setStatusMessage("Could not record message-preview review decision.");
     } finally {
       setTargetEnvelopeAction(null);
+    }
+  }
+
+  async function startAutopilotPayment() {
+    if (!activation || !paymentGate?.checkout_available) {
+      return;
+    }
+
+    setIsStartingPayment(true);
+    setStatusMessage(null);
+
+    try {
+      const response = await fetch(getApiUrl(`/api/vehicle-requests/${requestId}/autopilot-payment-gate/checkout`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const payload = (await response.json().catch(() => null)) as AutopilotActivationCheckoutRecord | ApiErrorPayload | null;
+      if (!response.ok || !payload || isApiErrorPayload(payload)) {
+        setStatusMessage((isApiErrorPayload(payload) ? payload.detail : null) ?? "Could not start Autopilot beta activation.");
+        return;
+      }
+
+      setPaymentGateState(payload.payment_gate);
+      if (payload.checkout_url) {
+        window.location.assign(payload.checkout_url);
+        return;
+      }
+      setStatusMessage(
+        payload.blocked_reasons.length > 0
+          ? payload.blocked_reasons[0]
+          : "Autopilot beta activation is not available yet.",
+      );
+    } catch (error) {
+      console.error(error);
+      setStatusMessage("Could not start Autopilot beta activation.");
+    } finally {
+      setIsStartingPayment(false);
     }
   }
 
@@ -440,6 +488,14 @@ export default function AutopilotReadinessPanel({
             </div>
           ) : null}
 
+          {activation && paymentGate ? (
+            <AutopilotPaymentGatePanel
+              paymentGate={paymentGate}
+              isStartingPayment={isStartingPayment}
+              onStart={startAutopilotPayment}
+            />
+          ) : null}
+
           {authorization ? (
             <AutopilotAuthorizationPanel
               authorization={authorization}
@@ -489,6 +545,80 @@ export default function AutopilotReadinessPanel({
         </div>
       ) : null}
     </section>
+  );
+}
+
+function AutopilotPaymentGatePanel({
+  paymentGate,
+  isStartingPayment,
+  onStart,
+}: {
+  paymentGate: AutopilotPaymentGateRecord;
+  isStartingPayment: boolean;
+  onStart: () => void;
+}) {
+  const copy = asStringArray(asRecord(paymentGate.policy_summary).buyer_copy);
+  const statusClassName = paymentGate.eligible_for_live_outreach
+    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+    : paymentGate.checkout_available
+      ? "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]"
+      : "border-amber-200 bg-amber-50 text-amber-700";
+
+  return (
+    <div className="mt-4 rounded-xl border border-[var(--brand-teal)]/25 bg-[#f8fafc] p-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-[var(--brand-navy)]">Founding Autopilot Beta</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
+            Activation gate: {paymentGate.amount_label ?? "Not configured"} · {paymentGate.label}
+          </p>
+        </div>
+        <span className={`inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${statusClassName}`}>
+          {paymentGate.label}
+        </span>
+      </div>
+      <div className="mt-3 space-y-1 text-sm leading-6 text-[var(--brand-slate)]">
+        {(copy.length > 0
+          ? copy
+          : [
+              "Autopilot Beta is live dealer outreach, not a guaranteed quote service.",
+              "We only contact dealers after you approve the dealer set and message scope.",
+              "Your activation payment keeps the system from being used casually and helps cover live outreach costs.",
+              "If no verified dealer response or quote is received within the beta window, OTDZEN will apply the posted refund or credit policy.",
+              "Money, credit, title, trade, deposit, contract, and signature steps always require your separate approval.",
+            ]
+        ).map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs leading-5 text-[var(--brand-slate)]">
+          Refund or credit review window: {paymentGate.refund_or_credit_window_hours ?? 72} hours.
+          {paymentGate.refund_or_credit_window_ends_at ? (
+            <>
+              {" "}Review after{" "}
+              <LocalTimestamp value={paymentGate.refund_or_credit_window_ends_at} fallback="deadline pending" />.
+            </>
+          ) : null}
+          {paymentGate.refund_credit_eligibility_status !== "not_evaluated" ? (
+            <> Status: {paymentGate.refund_credit_eligibility_status.replaceAll("_", " ")}.</>
+          ) : null}
+        </p>
+        <button
+          type="button"
+          onClick={onStart}
+          disabled={!paymentGate.checkout_available || isStartingPayment}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isStartingPayment ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+          {paymentGate.eligible_for_live_outreach
+            ? "Activation complete"
+            : paymentGate.checkout_available
+              ? "Start beta activation"
+              : "Stripe activation disabled until beta opens"}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -999,6 +1129,14 @@ function authorizationBadgeClassName(status: string | undefined) {
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function asPaymentGate(value: unknown): AutopilotPaymentGateRecord | null {
+  const record = asRecord(value);
+  if (!record.status) {
+    return null;
+  }
+  return record as unknown as AutopilotPaymentGateRecord;
 }
 
 function asStringArray(value: unknown): string[] {

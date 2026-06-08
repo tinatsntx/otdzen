@@ -6,7 +6,12 @@ import OperatorLaunchInterestSummary from "@/components/OperatorLaunchInterestSu
 import OperatorProductAnalytics from "@/components/OperatorProductAnalytics";
 import { OPERATOR_ACCESS_PATH, OPERATOR_SESSION_COOKIE, getOperatorSession } from "@/lib/operator-auth";
 import { fetchApiJson } from "@/lib/server-api";
-import type { LaunchInterestListRecord, LaunchInterestSummaryRecord, ProductEventSummaryRecord } from "@/lib/types";
+import type {
+  AutopilotQuoteYieldSummaryRecord,
+  LaunchInterestListRecord,
+  LaunchInterestSummaryRecord,
+  ProductEventSummaryRecord,
+} from "@/lib/types";
 import { SectionHeader, Surface } from "@otdzen/ui";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +25,17 @@ async function getInitialSummary() {
     );
   } catch (error) {
     console.error("Failed to fetch product analytics summary:", error);
+    return null;
+  }
+}
+
+async function getInitialAutopilotQuoteYieldSummary() {
+  try {
+    return await fetchApiJson<AutopilotQuoteYieldSummaryRecord>(
+      `/api/admin/autopilot/quote-yield-summary?since_hours=${DEFAULT_ANALYTICS_WINDOW_HOURS}`,
+    );
+  } catch (error) {
+    console.error("Failed to fetch Autopilot quote-yield summary:", error);
     return null;
   }
 }
@@ -50,8 +66,14 @@ export default async function OperatorAnalyticsPage() {
     redirect(`${OPERATOR_ACCESS_PATH}?next=/app/admin/analytics`);
   }
 
-  const [initialSummary, initialLaunchInterestSummary, initialLaunchInterestQueue] = await Promise.all([
+  const [
+    initialSummary,
+    initialAutopilotQuoteYieldSummary,
+    initialLaunchInterestSummary,
+    initialLaunchInterestQueue,
+  ] = await Promise.all([
     getInitialSummary(),
+    getInitialAutopilotQuoteYieldSummary(),
     getInitialLaunchInterestSummary(),
     getInitialLaunchInterestQueue(),
   ]);
@@ -77,6 +99,7 @@ export default async function OperatorAnalyticsPage() {
 
       <OperatorProductAnalytics
         initialSummary={initialSummary}
+        initialAutopilotQuoteYieldSummary={initialAutopilotQuoteYieldSummary}
         initialWindowHours={DEFAULT_ANALYTICS_WINDOW_HOURS}
       />
     </div>
