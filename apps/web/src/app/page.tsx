@@ -40,12 +40,20 @@ export const metadata: Metadata = buildPageMetadata({
 
 export default async function LandingPage() {
   const featuredArticles = await getFeaturedArticles();
+  const heroTrustPoints = [
+    "No dealer kickbacks",
+    "Private contact handoff",
+    "Approval-gated sensitive steps",
+  ];
   const signalIcons = [
     <Upload key="quote-scan" className="h-5 w-5" />,
     <ShieldCheck key="fee-flags" className="h-5 w-5" />,
     <Waypoints key="leaderboard" className="h-5 w-5" />,
     <LockKeyhole key="approval-gates" className="h-5 w-5" />,
   ];
+  const heroWinner =
+    homePageCopy.productMock.comparison.offers.find((offer) => offer.highlight) ??
+    homePageCopy.productMock.comparison.offers[0];
 
   return (
     <div className="pb-16">
@@ -53,24 +61,18 @@ export default async function LandingPage() {
       <MarketingHeader activeSection="home" />
 
       <main>
-        <section className="mx-auto grid max-w-[80rem] gap-10 px-4 pb-14 pt-8 sm:px-6 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:px-8 lg:pb-20 lg:pt-10">
-          <div className="space-y-6">
-            <div className="space-y-4">
-              <BrandMark
-                className="h-12 w-auto max-w-full sm:h-14 lg:h-16"
-                priority
-                title="OTDZEN - Let AI haggle. You drive."
-                variant="horizontal"
-              />
-              <StatusChip tone="info">{homePageCopy.hero.eyebrow}</StatusChip>
-            </div>
-            <div className="space-y-4">
-              <h1 className="max-w-3xl text-4xl font-semibold leading-[1.02] text-[var(--brand-navy)] sm:text-5xl lg:text-6xl">
+        <section className="mx-auto grid max-w-[80rem] gap-10 px-4 pb-10 pt-10 sm:px-6 lg:grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] lg:px-8 lg:pb-14 lg:pt-14">
+          <div className="space-y-7">
+            <StatusChip tone="info">{homePageCopy.hero.eyebrow}</StatusChip>
+            <div className="space-y-5">
+              <h1 className="max-w-3xl text-5xl font-semibold leading-[0.98] text-[var(--brand-navy)] sm:text-6xl lg:text-7xl">
                 {homePageCopy.hero.headline}
               </h1>
-              <p className="max-w-2xl text-xl font-semibold leading-8 text-[var(--brand-navy)] sm:text-2xl sm:leading-9">
-                {homePageCopy.hero.subheadline}
-              </p>
+              <div className="max-w-2xl border-l-4 border-[var(--brand-teal)] pl-5">
+                <p className="text-2xl font-semibold leading-9 text-[var(--brand-navy)] sm:text-3xl sm:leading-10">
+                  {homePageCopy.hero.subheadline}
+                </p>
+              </div>
               <p className="max-w-2xl text-sm leading-7 text-[var(--brand-slate)] sm:text-base">
                 {homePageCopy.hero.body}
               </p>
@@ -92,47 +94,20 @@ export default async function LandingPage() {
               </Link>
             </div>
 
-            <Surface tone="muted" padding="md">
-              <p className="text-sm font-semibold leading-7 text-[var(--brand-navy)]">
+            <div className="rounded-[1.35rem] border border-[rgba(18,181,203,0.22)] bg-[#f7fdfe] p-5">
+              <div className="grid gap-3 sm:grid-cols-3">
+                {heroTrustPoints.map((point) => (
+                  <div
+                    key={point}
+                    className="rounded-2xl border border-[rgba(18,181,203,0.18)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)]"
+                  >
+                    {point}
+                  </div>
+                ))}
+              </div>
+              <p className="mt-4 text-sm font-semibold leading-7 text-[var(--brand-navy)]">
                 {homePageCopy.hero.trustRow}
               </p>
-            </Surface>
-
-            <Surface tone="muted" padding="md">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
-                {homePageCopy.cleanNumber.eyebrow}
-              </p>
-              <h2 className="mt-3 text-2xl font-semibold text-[var(--brand-navy)]">
-                {homePageCopy.cleanNumber.heading}
-              </h2>
-              <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
-                {homePageCopy.cleanNumber.body}
-              </p>
-              <ol className="mt-4 grid gap-3 text-sm leading-7 text-[var(--brand-slate)] sm:grid-cols-5">
-                {homePageCopy.cleanNumber.steps.map((step, index) => (
-                  <li key={step} className="flex items-start gap-2">
-                    <span className="font-semibold text-[var(--brand-navy)]">{index + 1}.</span>
-                    <span>{step}</span>
-                  </li>
-                ))}
-              </ol>
-              <p className="mt-4 text-sm font-semibold text-[var(--brand-navy)]">
-                {homePageCopy.cleanNumber.supportingLine}
-              </p>
-            </Surface>
-
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {homePageCopy.proofCards.map((card) => (
-                <Surface key={card.title} tone="muted" padding="sm" className="h-full">
-                  <div className="flex items-start gap-3">
-                    <BadgeCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--brand-teal)]" />
-                    <div>
-                      <h3 className="text-sm font-semibold text-[var(--brand-navy)]">{card.title}</h3>
-                      <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">{card.body}</p>
-                    </div>
-                  </div>
-                </Surface>
-              ))}
             </div>
           </div>
 
@@ -143,7 +118,34 @@ export default async function LandingPage() {
                 className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 opacity-[0.08] sm:h-44 sm:w-44"
                 title=""
               />
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
+                    {homePageCopy.productMock.comparison.requestLabel}
+                  </p>
+                  <h2 className="mt-2 text-2xl font-semibold text-[var(--brand-navy)]">
+                    {homePageCopy.productMock.comparison.heading}
+                  </h2>
+                </div>
+                <StatusChip tone="success">{homePageCopy.productMock.comparison.badge}</StatusChip>
+              </div>
+
+              <div className="mt-6 rounded-[1.4rem] bg-[var(--brand-navy)] p-5 text-white shadow-[0_24px_60px_rgba(12,21,48,0.18)]">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/70">
+                  Current clean winner
+                </p>
+                <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <p className="text-4xl font-semibold leading-none sm:text-5xl">{heroWinner.clean}</p>
+                    <p className="mt-3 text-sm font-medium text-white/80">{heroWinner.dealer}</p>
+                  </div>
+                  <p className="rounded-full border border-white/18 bg-white/10 px-4 py-2 text-sm font-semibold">
+                    {heroWinner.flags}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 {homePageCopy.productMock.signals.map((signal, index) => (
                   <HeroSignal
                     key={signal.label}
@@ -156,18 +158,7 @@ export default async function LandingPage() {
 
               <div className="mt-6 space-y-4">
                 <Surface tone="default" padding="md" className="rounded-[1.5rem]">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
-                        {homePageCopy.productMock.comparison.requestLabel}
-                      </p>
-                      <h2 className="mt-2 text-xl font-semibold text-[var(--brand-navy)]">
-                        {homePageCopy.productMock.comparison.heading}
-                      </h2>
-                    </div>
-                    <StatusChip tone="success">{homePageCopy.productMock.comparison.badge}</StatusChip>
-                  </div>
-                  <div className="mt-5 grid gap-3">
+                  <div className="grid gap-3">
                     {homePageCopy.productMock.comparison.offers.map((offer) => (
                       <QuotePreview
                         key={offer.dealer}
@@ -206,6 +197,54 @@ export default async function LandingPage() {
                 </div>
               </div>
             </Surface>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-[80rem] px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
+          <Surface tone="accent" padding="lg">
+            <div className="grid gap-8 lg:grid-cols-[0.82fr_1.18fr] lg:items-center">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+                  {homePageCopy.cleanNumber.eyebrow}
+                </p>
+                <h2 className="mt-3 text-3xl font-semibold text-[var(--brand-navy)] sm:text-4xl">
+                  {homePageCopy.cleanNumber.heading}
+                </h2>
+                <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)] sm:text-base">
+                  {homePageCopy.cleanNumber.body}
+                </p>
+                <p className="mt-5 text-sm font-semibold text-[var(--brand-navy)]">
+                  {homePageCopy.cleanNumber.supportingLine}
+                </p>
+              </div>
+              <ol className="grid gap-3 text-sm leading-7 text-[var(--brand-slate)] sm:grid-cols-5">
+                {homePageCopy.cleanNumber.steps.map((step, index) => (
+                  <li
+                    key={step}
+                    className="flex min-h-28 flex-col justify-between rounded-[1.1rem] border border-[rgba(18,181,203,0.18)] bg-white p-4"
+                  >
+                    <span className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-teal)]">
+                      Step {index + 1}
+                    </span>
+                    <span className="mt-5 font-semibold text-[var(--brand-navy)]">{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </Surface>
+
+          <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {homePageCopy.proofCards.map((card) => (
+              <Surface key={card.title} tone="muted" padding="sm" className="h-full">
+                <div className="flex items-start gap-3">
+                  <BadgeCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--brand-teal)]" />
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--brand-navy)]">{card.title}</h3>
+                    <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">{card.body}</p>
+                  </div>
+                </div>
+              </Surface>
+            ))}
           </div>
         </section>
 
