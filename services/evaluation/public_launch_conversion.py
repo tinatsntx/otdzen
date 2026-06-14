@@ -49,6 +49,7 @@ def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLa
         _run_check("public_audit_first_value", _check_public_audit_first_value, root),
         _run_check("post_audit_conversion_path", _check_post_audit_conversion_path, root),
         _run_check("public_conversion_path_smoke", _check_public_conversion_path_smoke, root),
+        _run_check("homepage_sales_rewrite_copy", _check_homepage_sales_rewrite_copy, root),
         _run_check("public_marketing_entrypoints", _check_public_marketing_entrypoints, root),
         _run_check("public_launch_copy_guardrails", _check_public_launch_copy_guardrails, root),
         _run_check("founding_interest_capture", _check_founding_interest_capture, root),
@@ -157,6 +158,8 @@ def _check_post_audit_conversion_path(repo_root: Path) -> PublicLaunchConversion
 def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversionCheck:
     failures: list[str] = []
     home = _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures)
+    home_copy = _read_text(repo_root / "apps" / "web" / "src" / "content" / "marketingCopy.ts", failures)
+    home_public_surface = f"{home}\n{home_copy}"
     audit_page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "audit" / "page.tsx", failures)
     workbench = _read_text(repo_root / "apps" / "web" / "src" / "components" / "PublicQuoteAuditWorkbench.tsx", failures)
     request_new = _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "requests" / "new" / "page.tsx", failures)
@@ -164,15 +167,20 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
 
     for required in (
         "Let AI haggle. You drive.",
+        "Upload a dealer quote and see the real out-the-door price before you walk in.",
         "Upload my quote",
-        "Public launch path",
+        "Start Autopilot Buy",
+        "No dealer kickbacks. No hidden contact sharing.",
+        "THE CLEAN-NUMBER ADVANTAGE",
         "Upload quote",
-        "See clean OTD",
-        "Save audit link",
-        "Create workspace",
-        "Start Autopilot when ready",
+        "Clean OTD scan",
+        "Compare true totals",
+        "You approve sensitive steps",
     ):
-        _expect(required in home, failures, f"homepage missing public conversion path marker: {required}")
+        _expect(required in home_public_surface, failures, f"homepage missing public conversion path marker: {required}")
+
+    for forbidden in ("Public Launch Path", "Public launch path"):
+        _expect(forbidden not in home_public_surface, failures, f"homepage still shows internal launch-path copy: {forbidden}")
 
     for required in (
         "From teardown to workspace",
@@ -232,22 +240,133 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
     )
 
 
+def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    home = _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures)
+    home_copy = _read_text(repo_root / "apps" / "web" / "src" / "content" / "marketingCopy.ts", failures)
+    combined = f"{home}\n{home_copy}"
+
+    required_markers = (
+        "homePageCopy",
+        "BEFORE YOU VISIT THE DEALER · CLEAN OTD FIRST",
+        "Let AI haggle. You drive.",
+        "Upload a dealer quote and see the real out-the-door price before you walk in.",
+        "OTDZEN catches add-ons, compares offers on the number that matters",
+        "Upload my quote",
+        "Start Autopilot Buy",
+        "No dealer kickbacks. No hidden contact sharing. No money, credit, or signature moves without your approval.",
+        "THE CLEAN-NUMBER ADVANTAGE",
+        "Stop guessing if it’s a good deal.",
+        "Not a lead form. Not dealer-paid. Not a black-box chatbot.",
+        "Know the real number",
+        "Keep your contact info private",
+        "Approve only what matters",
+        "QUOTE SCAN",
+        "FEE FLAGS",
+        "CLEAN OTD LEADERBOARD",
+        "APPROVAL GATES",
+        "Clean OTD comparison",
+        "BEST CLEAN OFFER",
+        "Approval needed",
+        "Dealer wants a refundable deposit to hold inbound inventory.",
+        "Conversation summary",
+        "WHY BUYERS USE OTDZEN",
+        "The monthly payment is not the deal. The out-the-door price is.",
+        "Before you sign, check the clean number.",
+        "OTDZEN is buyer-paid and dealer-independent. Sensitive actions stay gated until you approve them.",
+    )
+    for required in required_markers:
+        _expect(required in home_copy, failures, f"homepage sales copy deck missing marker: {required}")
+
+    render_bindings = (
+        "homePageCopy.hero.eyebrow",
+        "homePageCopy.hero.headline",
+        "homePageCopy.hero.subheadline",
+        "homePageCopy.hero.body",
+        "href={homePageCopy.hero.primaryCta.href}",
+        "homePageCopy.hero.primaryCta.label",
+        "href={homePageCopy.hero.secondaryCta.href}",
+        "homePageCopy.hero.secondaryCta.label",
+        "href={homePageCopy.hero.tertiaryCta.href}",
+        "homePageCopy.hero.tertiaryCta.label",
+        "homePageCopy.hero.trustRow",
+        "homePageCopy.cleanNumber.eyebrow",
+        "homePageCopy.cleanNumber.heading",
+        "homePageCopy.cleanNumber.body",
+        "homePageCopy.cleanNumber.steps.map",
+        "homePageCopy.cleanNumber.supportingLine",
+        "homePageCopy.proofCards.map",
+        "homePageCopy.productMock.signals.map",
+        "homePageCopy.productMock.comparison.requestLabel",
+        "homePageCopy.productMock.comparison.heading",
+        "homePageCopy.productMock.comparison.badge",
+        "homePageCopy.productMock.comparison.offers.map",
+        "homePageCopy.productMock.approval.title",
+        "homePageCopy.productMock.approval.body",
+        "homePageCopy.productMock.approval.explainer",
+        "homePageCopy.productMock.conversation.title",
+        "homePageCopy.productMock.conversation.lines.map",
+        "homePageCopy.education.eyebrow",
+        "homePageCopy.education.heading",
+        "homePageCopy.education.body",
+        "homePageCopy.education.bullets.map",
+        "homePageCopy.finalCta.heading",
+        "homePageCopy.finalCta.body",
+        "href={homePageCopy.finalCta.primaryCta.href}",
+        "homePageCopy.finalCta.primaryCta.label",
+        "href={homePageCopy.finalCta.secondaryCta.href}",
+        "homePageCopy.finalCta.secondaryCta.label",
+        "homePageCopy.finalCta.trustMicrocopy",
+    )
+    for binding in render_bindings:
+        _expect(binding in home, failures, f"homepage does not render copy binding: {binding}")
+
+    h1_count = home.count("<h1")
+    _expect(h1_count == 1, failures, f"homepage must keep exactly one h1 in page structure, found {h1_count}")
+
+    for forbidden in (
+        "Public Launch Path",
+        "Public launch path",
+        "guaranteed savings",
+        "save thousands",
+        "dealer-proof",
+        "fully autonomous live negotiation",
+        "voice surfaces",
+    ):
+        _expect(forbidden.lower() not in combined.lower(), failures, f"homepage sales rewrite contains forbidden copy: {forbidden}")
+
+    return PublicLaunchConversionCheck(
+        name="homepage_sales_rewrite_copy",
+        passed=not failures,
+        summary="Homepage sales copy leads with clean OTD, privacy, approval gates, buyer education, and the final quote-upload CTA.",
+        failures=failures,
+        details={
+            "h1_count": h1_count,
+            "render_binding_count": len(render_bindings),
+            "required_marker_count": len(required_markers),
+        },
+    )
+
+
 def _check_public_marketing_entrypoints(repo_root: Path) -> PublicLaunchConversionCheck:
     failures: list[str] = []
     home = _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures)
+    home_copy = _read_text(repo_root / "apps" / "web" / "src" / "content" / "marketingCopy.ts", failures)
+    home_public_surface = f"{home}\n{home_copy}"
     header = _read_text(repo_root / "apps" / "web" / "src" / "components" / "MarketingHeader.tsx", failures)
     footer = _read_text(repo_root / "apps" / "web" / "src" / "components" / "MarketingFooter.tsx", failures)
     mobile_menu = _read_text(repo_root / "apps" / "web" / "src" / "components" / "MarketingMobileMenu.tsx", failures)
 
     for required in (
         "Upload my quote",
-        'href="/audit"',
+        'href: "/audit"',
+        "homePageCopy.hero.primaryCta.href",
         "launchPricing",
         "publicLaunchPricingPackages",
         "href={tier.href}",
         "{tier.cta_label}",
     ):
-        _expect(required in home, failures, f"homepage missing public launch conversion marker: {required}")
+        _expect(required in home_public_surface, failures, f"homepage missing public launch conversion marker: {required}")
 
     pricing = _read_json(repo_root / "packages" / "core" / "launch_pricing.json", failures)
     pricing_ctas: dict[str, dict[str, Any]] = {}
@@ -286,6 +405,7 @@ def _check_public_launch_copy_guardrails(repo_root: Path) -> PublicLaunchConvers
     failures: list[str] = []
     checked_sources = {
         "page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures),
+        "marketingCopy.ts": _read_text(repo_root / "apps" / "web" / "src" / "content" / "marketingCopy.ts", failures),
         "audit/page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "audit" / "page.tsx", failures),
         "PublicQuoteAuditWorkbench.tsx": _read_text(
             repo_root / "apps" / "web" / "src" / "components" / "PublicQuoteAuditWorkbench.tsx",
@@ -304,13 +424,14 @@ def _check_public_launch_copy_guardrails(repo_root: Path) -> PublicLaunchConvers
         "subscription is required",
         "subscription-first",
         "guaranteed savings",
-        "black-box chatbot",
+        "autonomous voice",
         "broker/concierge",
         "disabled channels",
         "channels are globally disabled",
         "all channels disabled",
         "production email disabled",
         "fully autonomous live negotiation",
+        "voice surfaces",
         "sends to dealers",
     )
     for label, source in checked_sources.items():

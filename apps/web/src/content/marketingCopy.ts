@@ -1,0 +1,173 @@
+export const homePageCopy = {
+  hero: {
+    eyebrow: "BEFORE YOU VISIT THE DEALER · CLEAN OTD FIRST",
+    headline: "Let AI haggle. You drive.",
+    subheadline: "Upload a dealer quote and see the real out-the-door price before you walk in.",
+    body: "OTDZEN catches add-ons, compares offers on the number that matters, and negotiates digitally while keeping your direct contact info private until you approve the next step.",
+    primaryCta: {
+      label: "Upload my quote",
+      href: "/audit",
+    },
+    secondaryCta: {
+      label: "Start Autopilot Buy",
+      href: "/auth?mode=create&next=/app/requests/new",
+    },
+    tertiaryCta: {
+      label: "Browse buyer guides",
+      href: "/articles",
+    },
+    trustRow:
+      "No dealer kickbacks. No hidden contact sharing. No money, credit, or signature moves without your approval.",
+  },
+  cleanNumber: {
+    eyebrow: "THE CLEAN-NUMBER ADVANTAGE",
+    heading: "Stop guessing if it’s a good deal.",
+    body: "Most car offers are designed to be hard to compare. One dealer shows a discount. Another hides add-ons. Another waits until finance to move the number. OTDZEN turns messy dealer quotes into one clean comparison: the real out-the-door price.",
+    steps: [
+      "Upload quote",
+      "Clean OTD scan",
+      "Compare true totals",
+      "Autopilot counters",
+      "You approve sensitive steps",
+    ],
+    supportingLine: "Not a lead form. Not dealer-paid. Not a black-box chatbot.",
+  },
+  proofCards: [
+    {
+      title: "Know the real number",
+      body: "Compare dealers on clean total OTD — not monthly-payment theater.",
+    },
+    {
+      title: "Catch buried add-ons",
+      body: "See doc fees, protection packages, accessories, and finance-conditioned rebates before the finance office.",
+    },
+    {
+      title: "Keep your contact info private",
+      body: "OTDZEN masks your direct phone and email until you decide to release them.",
+    },
+    {
+      title: "Approve only what matters",
+      body: "No money, credit, identity release, or signature moves without your explicit approval.",
+    },
+  ],
+  productMock: {
+    signals: [
+      {
+        label: "QUOTE SCAN",
+        value: "PDF, email, screenshot, or pasted offer",
+      },
+      {
+        label: "FEE FLAGS",
+        value: "Add-ons and conditions surfaced",
+      },
+      {
+        label: "CLEAN OTD LEADERBOARD",
+        value: "Dealers compared by true total",
+      },
+      {
+        label: "APPROVAL GATES",
+        value: "Money, credit, identity, and signature protected",
+      },
+    ],
+    comparison: {
+      heading: "Clean OTD comparison",
+      requestLabel: "Camry XSE AWD request",
+      badge: "BEST CLEAN OFFER",
+      offers: [
+        {
+          dealer: "North City Toyota",
+          quoted: "$41,980",
+          clean: "$40,860",
+          flags: "Clean total",
+          highlight: true,
+        },
+        {
+          dealer: "River Bend Toyota",
+          quoted: "$42,490",
+          clean: "$41,720",
+          flags: "$495 protection package",
+          highlight: false,
+        },
+        {
+          dealer: "West Loop Toyota",
+          quoted: "$42,640",
+          clean: "$42,110",
+          flags: "$399 accessory add-on",
+          highlight: false,
+        },
+      ],
+    },
+    approval: {
+      title: "Approval needed",
+      body: "Dealer wants a refundable deposit to hold inbound inventory.",
+      explainer:
+        "OTDZEN explains the request, what changes if you approve it, and what happens if you wait.",
+    },
+    conversation: {
+      title: "Conversation summary",
+      lines: [
+        "Dealer reduced add-ons after fee challenge.",
+        "Target OTD is now within $360 of buyer threshold.",
+        "Next step is buyer approval, not another back-and-forth.",
+      ],
+    },
+  },
+  education: {
+    eyebrow: "WHY BUYERS USE OTDZEN",
+    heading: "The monthly payment is not the deal. The out-the-door price is.",
+    body: "A lower monthly payment can hide a longer term, extra products, or fees that appear late in the process. OTDZEN keeps the focus on the number that matters: the complete amount required to buy the car.",
+    bullets: [
+      "Turn messy dealer paperwork into a clean quote breakdown.",
+      "See which fees are mandatory, optional, suspicious, or unclear.",
+      "Compare dealers before you spend hours at the store.",
+    ],
+  },
+  trust: {
+    eyebrow: "Trust",
+    heading: "Protected by policy gates, not pressure.",
+    body: "OTDZEN is buyer-paid and dealer-independent. It can organize quotes, compare true totals, and prepare digital counters, but sensitive moves stay gated until the buyer approves them.",
+    modules: [
+      {
+        title: "Clean OTD, not gimmick pricing",
+        body: "OTDZEN ranks quotes on the real out-the-door number instead of low sale-price bait.",
+      },
+      {
+        title: "Fee flags and suspicious line items",
+        body: "Doc fees, mandatory add-ons, finance-conditioned rebates, and unclear charges are pulled forward before they become a finance-office surprise.",
+      },
+      {
+        title: "Masked dealer communication",
+        body: "Your direct phone and email stay protected until you decide it is time to release them.",
+      },
+      {
+        title: "Buyer approval wall",
+        body: "No money, credit, identity release, title, trade, contract, or signature move crosses the line without explicit buyer approval.",
+      },
+      {
+        title: "Audit trail and quote evidence",
+        body: "Messages, pricing changes, flags, and approvals remain attributable and reviewable instead of disappearing into a chatbot transcript.",
+      },
+    ],
+  },
+  productPreview: {
+    eyebrow: "Product preview",
+    heading: "A clean comparison board before the finance office.",
+    body: "The buyer workspace keeps dealer offers, add-ons, approvals, and quote evidence organized around the number that matters: complete out-the-door cost.",
+  },
+  finalCta: {
+    heading: "Before you sign, check the clean number.",
+    body: "Upload a worksheet, dealer quote, email, screenshot, or pasted offer. OTDZEN turns it into a plain-English out-the-door breakdown and shows what to question next.",
+    primaryCta: {
+      label: "Upload my quote",
+      href: "/audit",
+    },
+    secondaryCta: {
+      label: "Start Autopilot Buy",
+      href: "/auth?mode=create&next=/app/requests/new",
+    },
+    trustMicrocopy:
+      "OTDZEN is buyer-paid and dealer-independent. Sensitive actions stay gated until you approve them.",
+  },
+} as const;
+
+export type HomePageCopy = typeof homePageCopy;

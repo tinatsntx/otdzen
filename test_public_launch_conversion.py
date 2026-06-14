@@ -62,6 +62,16 @@ def test_public_launch_conversion_covers_full_public_path():
     ]
 
 
+def test_public_launch_conversion_covers_homepage_sales_rewrite_copy():
+    report = evaluate_public_launch_conversion(REPO_ROOT)
+    rewrite_check = next(check for check in report.checks if check.name == "homepage_sales_rewrite_copy")
+
+    assert rewrite_check.passed
+    assert rewrite_check.details["h1_count"] == 1
+    assert rewrite_check.details["render_binding_count"] >= 30
+    assert rewrite_check.details["required_marker_count"] >= 20
+
+
 def test_public_launch_conversion_copy_guardrails_hold():
     report = evaluate_public_launch_conversion(REPO_ROOT)
     guardrail_check = next(check for check in report.checks if check.name == "public_launch_copy_guardrails")

@@ -17,6 +17,7 @@ import { FoundingAccessForm } from "@/components/FoundingAccessForm";
 import { JsonLd } from "@/components/JsonLd";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
+import { homePageCopy } from "@/content/marketingCopy";
 import { getFeaturedArticles } from "@/lib/articles";
 import { launchPricing, publicLaunchPricingPackages } from "@/lib/launch-pricing";
 import { buildPageMetadata } from "@/lib/seo";
@@ -37,69 +38,14 @@ export const metadata: Metadata = buildPageMetadata({
   title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
 });
 
-const proofBullets = [
-  "Run a real quote teardown before you create a buyer account",
-  "Compare dealers on the number that matters: total OTD",
-  "See fee flags before you ever step into the finance office",
-  "Approve only the moments that involve money, credit, paperwork, or signature",
-];
-
-const workflowSteps = [
-  {
-    step: "01",
-    title: "Audit a real quote first",
-    body: "Paste the dealer email or upload the screenshot, PDF, or forwarded message to see whether the written OTD is actually clean.",
-  },
-  {
-    step: "02",
-    title: "Get clean quote structure",
-    body: "Pricing, fees, and conditions are normalized into something you can compare without guessing what the dealer buried.",
-  },
-  {
-    step: "03",
-    title: "Let Autopilot negotiate digitally",
-    body: "Dealer replies stay in structured, trackable threads while OTDZEN pushes for a clean number instead of teaser pricing.",
-  },
-  {
-    step: "04",
-    title: "Approve only what matters",
-    body: "Money, credit, identity, title, and signature moments stay explicitly buyer-controlled.",
-  },
-];
-
-const launchPathSteps = [
-  "Upload quote",
-  "See clean OTD",
-  "Save audit link",
-  "Create workspace",
-  "Start Autopilot when ready",
-];
-
-const trustModules = [
-  {
-    title: "Clean OTD, not gimmick pricing",
-    body: "OTDZEN ranks quotes on the real out-the-door number instead of low sale-price bait.",
-  },
-  {
-    title: "Fee flags and suspicious line items",
-    body: "Doc fees, mandatory add-ons, and unclear charges are pulled forward before they become a finance-office surprise.",
-  },
-  {
-    title: "Masked dealer communication",
-    body: "Your direct contact details stay protected until you decide it is time to move forward.",
-  },
-  {
-    title: "Buyer approval wall",
-    body: "The system can negotiate and compare, but it does not cross money, credit, identity, or signature boundaries without you.",
-  },
-  {
-    title: "Audit trail and quote evidence",
-    body: "Messages, pricing changes, and approvals remain attributable and reviewable instead of disappearing into a chatbot transcript.",
-  },
-];
-
 export default async function LandingPage() {
   const featuredArticles = await getFeaturedArticles();
+  const signalIcons = [
+    <Upload key="quote-scan" className="h-5 w-5" />,
+    <ShieldCheck key="fee-flags" className="h-5 w-5" />,
+    <Waypoints key="leaderboard" className="h-5 w-5" />,
+    <LockKeyhole key="approval-gates" className="h-5 w-5" />,
+  ];
 
   return (
     <div className="pb-16">
@@ -107,63 +53,83 @@ export default async function LandingPage() {
       <MarketingHeader activeSection="home" />
 
       <main>
-        <section className="mx-auto grid max-w-[80rem] gap-12 px-4 pb-16 pt-12 sm:px-6 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:px-8 lg:pb-24 lg:pt-20">
-          <div className="space-y-8">
-            <div className="space-y-5">
+        <section className="mx-auto grid max-w-[80rem] gap-10 px-4 pb-14 pt-8 sm:px-6 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:px-8 lg:pb-20 lg:pt-10">
+          <div className="space-y-6">
+            <div className="space-y-4">
               <BrandMark
-                className="h-20 w-auto max-w-full sm:h-24 lg:h-28"
+                className="h-12 w-auto max-w-full sm:h-14 lg:h-16"
                 priority
                 title="OTDZEN - Let AI haggle. You drive."
                 variant="horizontal"
               />
-              <StatusChip tone="info">Protected contact info. Clean OTD. Buyer approvals.</StatusChip>
+              <StatusChip tone="info">{homePageCopy.hero.eyebrow}</StatusChip>
             </div>
-            <div className="space-y-6">
-              <h1 className="max-w-3xl text-5xl font-semibold leading-[0.95] tracking-tight text-[var(--brand-navy)] sm:text-6xl lg:text-7xl">
-                Let AI haggle. You drive.
+            <div className="space-y-4">
+              <h1 className="max-w-3xl text-4xl font-semibold leading-[1.02] text-[var(--brand-navy)] sm:text-5xl lg:text-6xl">
+                {homePageCopy.hero.headline}
               </h1>
-              <p className="max-w-2xl text-lg leading-8 text-[var(--brand-slate)] sm:text-xl">
-                OTDZEN gets clean out-the-door quotes, catches dealer add-ons, and negotiates
-                digitally while keeping your direct contact info private until you&apos;re ready.
+              <p className="max-w-2xl text-xl font-semibold leading-8 text-[var(--brand-navy)] sm:text-2xl sm:leading-9">
+                {homePageCopy.hero.subheadline}
+              </p>
+              <p className="max-w-2xl text-sm leading-7 text-[var(--brand-slate)] sm:text-base">
+                {homePageCopy.hero.body}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <ButtonLink href="/audit" size="lg">
-                Upload my quote
+              <ButtonLink href={homePageCopy.hero.primaryCta.href} size="lg">
+                {homePageCopy.hero.primaryCta.label}
               </ButtonLink>
-              <ButtonLink href="/auth?next=/app/requests/new" tone="secondary" size="lg">
-                Start Autopilot Buy
+              <ButtonLink href={homePageCopy.hero.secondaryCta.href} tone="secondary" size="lg">
+                {homePageCopy.hero.secondaryCta.label}
               </ButtonLink>
               <Link
-                href="/articles"
+                href={homePageCopy.hero.tertiaryCta.href}
                 className="inline-flex items-center gap-2 text-sm font-medium text-[var(--brand-navy)] transition hover:text-[var(--brand-teal)]"
               >
-                Browse buyer guides
+                {homePageCopy.hero.tertiaryCta.label}
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
 
             <Surface tone="muted" padding="md">
+              <p className="text-sm font-semibold leading-7 text-[var(--brand-navy)]">
+                {homePageCopy.hero.trustRow}
+              </p>
+            </Surface>
+
+            <Surface tone="muted" padding="md">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
-                Public launch path
+                {homePageCopy.cleanNumber.eyebrow}
+              </p>
+              <h2 className="mt-3 text-2xl font-semibold text-[var(--brand-navy)]">
+                {homePageCopy.cleanNumber.heading}
+              </h2>
+              <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
+                {homePageCopy.cleanNumber.body}
               </p>
               <ol className="mt-4 grid gap-3 text-sm leading-7 text-[var(--brand-slate)] sm:grid-cols-5">
-                {launchPathSteps.map((step, index) => (
+                {homePageCopy.cleanNumber.steps.map((step, index) => (
                   <li key={step} className="flex items-start gap-2">
                     <span className="font-semibold text-[var(--brand-navy)]">{index + 1}.</span>
                     <span>{step}</span>
                   </li>
                 ))}
               </ol>
+              <p className="mt-4 text-sm font-semibold text-[var(--brand-navy)]">
+                {homePageCopy.cleanNumber.supportingLine}
+              </p>
             </Surface>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              {proofBullets.map((bullet) => (
-                <Surface key={bullet} tone="muted" padding="sm" className="h-full">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {homePageCopy.proofCards.map((card) => (
+                <Surface key={card.title} tone="muted" padding="sm" className="h-full">
                   <div className="flex items-start gap-3">
                     <BadgeCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--brand-teal)]" />
-                    <p className="text-sm leading-7 text-[var(--brand-slate)]">{bullet}</p>
+                    <div>
+                      <h3 className="text-sm font-semibold text-[var(--brand-navy)]">{card.title}</h3>
+                      <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">{card.body}</p>
+                    </div>
                   </div>
                 </Surface>
               ))}
@@ -178,26 +144,14 @@ export default async function LandingPage() {
                 title=""
               />
               <div className="grid gap-4 sm:grid-cols-2">
-                <HeroSignal
-                  icon={<Upload className="h-5 w-5" />}
-                  label="Quote intake"
-                  value="Email, PDF, or pasted offer"
-                />
-                <HeroSignal
-                  icon={<Waypoints className="h-5 w-5" />}
-                  label="Negotiation mode"
-                  value="Structured dealer threads"
-                />
-                <HeroSignal
-                  icon={<LockKeyhole className="h-5 w-5" />}
-                  label="Identity policy"
-                  value="Masked until buyer release"
-                />
-                <HeroSignal
-                  icon={<ShieldCheck className="h-5 w-5" />}
-                  label="Approval model"
-                  value="Money and signature gated"
-                />
+                {homePageCopy.productMock.signals.map((signal, index) => (
+                  <HeroSignal
+                    key={signal.label}
+                    icon={signalIcons[index]}
+                    label={signal.label}
+                    value={signal.value}
+                  />
+                ))}
               </div>
 
               <div className="mt-6 space-y-4">
@@ -205,42 +159,48 @@ export default async function LandingPage() {
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
-                        Compare offers
+                        {homePageCopy.productMock.comparison.requestLabel}
                       </p>
                       <h2 className="mt-2 text-xl font-semibold text-[var(--brand-navy)]">
-                        Camry XSE AWD request
+                        {homePageCopy.productMock.comparison.heading}
                       </h2>
                     </div>
-                    <StatusChip tone="success">Best clean offer</StatusChip>
+                    <StatusChip tone="success">{homePageCopy.productMock.comparison.badge}</StatusChip>
                   </div>
                   <div className="mt-5 grid gap-3">
-                    <QuotePreview dealer="North City Toyota" quoted="$41,980" clean="$40,860" flags="Clear" highlight />
-                    <QuotePreview dealer="River Bend Toyota" quoted="$42,490" clean="$41,720" flags="$495 add-on" />
-                    <QuotePreview dealer="West Loop Toyota" quoted="$42,640" clean="$42,110" flags="$399 add-on" />
+                    {homePageCopy.productMock.comparison.offers.map((offer) => (
+                      <QuotePreview
+                        key={offer.dealer}
+                        dealer={offer.dealer}
+                        quoted={offer.quoted}
+                        clean={offer.clean}
+                        flags={offer.flags}
+                        highlight={offer.highlight}
+                      />
+                    ))}
                   </div>
                 </Surface>
 
                 <div className="grid gap-4 sm:grid-cols-[1.1fr_0.9fr]">
                   <Surface tone="default" padding="md" className="rounded-[1.5rem]">
                     <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
-                      Approval needed
+                      {homePageCopy.productMock.approval.title}
                     </p>
                     <p className="mt-3 text-lg font-semibold text-[var(--brand-navy)]">
-                      Dealer wants a refundable deposit to hold inbound inventory.
+                      {homePageCopy.productMock.approval.body}
                     </p>
                     <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">
-                      OTDZEN explains the request, what changes if you approve it, and what happens
-                      if you wait.
+                      {homePageCopy.productMock.approval.explainer}
                     </p>
                   </Surface>
                   <Surface tone="muted" padding="md" className="rounded-[1.5rem]">
                     <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
-                      Conversation summary
+                      {homePageCopy.productMock.conversation.title}
                     </p>
                     <div className="mt-4 space-y-3 text-sm leading-7 text-[var(--brand-slate)]">
-                      <p>Dealer reduced add-ons after fee challenge.</p>
-                      <p>Target OTD is now within $360 of buyer threshold.</p>
-                      <p>Next step is buyer approval, not another back-and-forth.</p>
+                      {homePageCopy.productMock.conversation.lines.map((line) => (
+                        <p key={line}>{line}</p>
+                      ))}
                     </div>
                   </Surface>
                 </div>
@@ -251,18 +211,17 @@ export default async function LandingPage() {
 
         <section id="how-it-works" className="mx-auto max-w-[80rem] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
           <SectionHeader
-            eyebrow="How it works"
-            title="A calmer buying workflow with one obvious next step."
-            description="OTDZEN does the repetitive dealer work, keeps the economics comparable, and leaves the consequential approvals with the buyer."
+            eyebrow={homePageCopy.education.eyebrow}
+            title={homePageCopy.education.heading}
+            description={homePageCopy.education.body}
           />
-          <div className="mt-10 grid gap-5 lg:grid-cols-4">
-            {workflowSteps.map((step) => (
-              <Surface key={step.step} tone="default" padding="md" className="h-full">
-                <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[var(--brand-teal)]">
-                  {step.step}
-                </p>
-                <h3 className="mt-4 text-2xl font-semibold text-[var(--brand-navy)]">{step.title}</h3>
-                <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)]">{step.body}</p>
+          <div className="mt-10 grid gap-5 lg:grid-cols-3">
+            {homePageCopy.education.bullets.map((bullet) => (
+              <Surface key={bullet} tone="default" padding="md" className="h-full">
+                <div className="flex items-start gap-3">
+                  <BadgeCheck className="mt-1 h-5 w-5 shrink-0 text-[var(--brand-teal)]" />
+                  <p className="text-sm leading-7 text-[var(--brand-slate)]">{bullet}</p>
+                </div>
               </Surface>
             ))}
           </div>
@@ -270,13 +229,13 @@ export default async function LandingPage() {
 
         <section id="trust" className="mx-auto max-w-[80rem] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
           <SectionHeader
-            eyebrow="Trust"
-            title="Evidence-backed buying, not chatbot theater."
-            description="The product differentiates by making commercial reality clearer: clean totals, visible flags, protected identity, and approvals that stay explicit."
+            eyebrow={homePageCopy.trust.eyebrow}
+            title={homePageCopy.trust.heading}
+            description={homePageCopy.trust.body}
           />
           <div className="mt-10 grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
             <div className="grid gap-5 md:grid-cols-2">
-              {trustModules.slice(0, 4).map((module) => (
+              {homePageCopy.trust.modules.slice(0, 4).map((module) => (
                 <FeatureCard
                   key={module.title}
                   icon={<Sparkles className="h-5 w-5" />}
@@ -286,8 +245,8 @@ export default async function LandingPage() {
               ))}
             </div>
             <InfoCard
-              title={trustModules[4].title}
-              body={trustModules[4].body}
+              title={homePageCopy.trust.modules[4].title}
+              body={homePageCopy.trust.modules[4].body}
               action={
                 <div className="flex flex-wrap gap-2">
                   <StatusChip tone="success">Quote evidence</StatusChip>
@@ -307,13 +266,13 @@ export default async function LandingPage() {
 
         <section id="product" className="mx-auto max-w-[80rem] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
           <SectionHeader
-            eyebrow="Product preview"
-            title="The buyer workspace is a serious operating system for buying."
-            description="OTDZEN is not a generic chat box. The flagship surfaces are compare, approvals, conversation tracking, and auditable quote structure."
+            eyebrow={homePageCopy.productPreview.eyebrow}
+            title={homePageCopy.productPreview.heading}
+            description={homePageCopy.productPreview.body}
           />
-          <div className="mt-10 grid gap-5 lg:grid-cols-[1.05fr_0.95fr]">
-            <Surface tone="default" padding="lg">
-              <div className="overflow-x-auto">
+          <div className="mt-10 grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+            <Surface tone="default" padding="lg" className="min-w-0">
+              <div className="max-w-full overflow-x-auto">
                 <div className="grid min-w-[44rem] gap-4">
                   <div className="grid grid-cols-[1.3fr_repeat(4,minmax(0,1fr))] gap-3 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
                     <span>Dealer</span>
@@ -351,7 +310,7 @@ export default async function LandingPage() {
               </div>
             </Surface>
 
-            <div className="grid gap-5">
+            <div className="grid min-w-0 gap-5">
               <Surface tone="muted" padding="md">
                 <div className="flex items-center gap-3">
                   <MessagesSquare className="h-5 w-5 text-[var(--brand-teal)]" />
@@ -449,6 +408,32 @@ export default async function LandingPage() {
             Complex lease, trade-payoff, extra-paperwork, or larger-dealer-set work is reserved
             for a later optional add-on. Pricing v0 does not add checkout or payment-provider code.
           </p>
+        </section>
+
+        <section className="mx-auto max-w-[80rem] px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+          <Surface tone="accent" padding="lg">
+            <div className="grid gap-8 lg:grid-cols-[1fr_auto] lg:items-center">
+              <div>
+                <h2 className="text-3xl font-semibold text-[var(--brand-navy)] sm:text-4xl">
+                  {homePageCopy.finalCta.heading}
+                </h2>
+                <p className="mt-4 max-w-3xl text-sm leading-7 text-[var(--brand-slate)] sm:text-base">
+                  {homePageCopy.finalCta.body}
+                </p>
+                <p className="mt-4 max-w-3xl text-sm font-semibold leading-7 text-[var(--brand-navy)]">
+                  {homePageCopy.finalCta.trustMicrocopy}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-3 lg:justify-end">
+                <ButtonLink href={homePageCopy.finalCta.primaryCta.href} size="lg">
+                  {homePageCopy.finalCta.primaryCta.label}
+                </ButtonLink>
+                <ButtonLink href={homePageCopy.finalCta.secondaryCta.href} tone="secondary" size="lg">
+                  {homePageCopy.finalCta.secondaryCta.label}
+                </ButtonLink>
+              </div>
+            </div>
+          </Surface>
         </section>
       </main>
 
