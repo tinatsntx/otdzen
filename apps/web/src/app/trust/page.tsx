@@ -156,6 +156,9 @@ export default function TrustCenterPage() {
                   <ButtonLink href={trustCenterCopy.secondaryCta.href} tone="secondary" size="sm">
                     {trustCenterCopy.secondaryCta.label}
                   </ButtonLink>
+                  <ButtonLink href="/sample-teardown" tone="ghost" size="sm">
+                    View sample teardown
+                  </ButtonLink>
                 </div>
               </div>
 

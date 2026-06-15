@@ -30,11 +30,23 @@ def test_production_public_smoke_passes_get_only_public_and_denial_probes() -> N
             "api.example.test/health": PublicSmokeHttpResponse(status_code=200, payload={"status": "ok"}, text='{"status":"ok"}'),
             "www.example.test/": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Upload my quote Audit my quote Start Autopilot Buy Start deal check</html>",
+                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Start Autopilot Buy Start deal check</html>",
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Free Dealer Quote Audit Upload a dealer quote</html>",
+                text="<html>Upload the quote before the dealer visit. No buyer login required</html>",
+            ),
+            "www.example.test/sample-teardown": PublicSmokeHttpResponse(
+                status_code=200,
+                text="<html>Watch a messy dealer quote become a clean OTD board. 2025 Toyota Camry XSE AWD Approval wall preview</html>",
+            ),
+            "www.example.test/dealer-fee-checker": PublicSmokeHttpResponse(
+                status_code=200,
+                text="<html>Check dealer fees before they become your deal. Mandatory, optional, suspicious, or unclear. Upload my quote</html>",
+            ),
+            "www.example.test/out-the-door-price-calculator": PublicSmokeHttpResponse(
+                status_code=200,
+                text="<html>Estimate the real price before the dealership visit. Dealer-controlled fees subtotal This is an estimate, not tax, legal, or financing advice.</html>",
             ),
             "api.example.test/api/admin/autopilot-execution-providers": PublicSmokeHttpResponse(
                 status_code=403,
@@ -59,12 +71,15 @@ def test_production_public_smoke_passes_get_only_public_and_denial_probes() -> N
     assert report.external_provider_called is False
     assert report.outbound_record_created is False
     assert report.live_outbound_enabled is False
-    assert report.endpoint_count == 4
-    assert report.passed_count == 4
+    assert report.endpoint_count == 7
+    assert report.passed_count == 7
     assert [urlparse(call[0]).path for call in transport.calls] == [
         "/health",
         "/",
         "/audit",
+        "/sample-teardown",
+        "/dealer-fee-checker",
+        "/out-the-door-price-calculator",
         "/api/admin/autopilot-execution-providers",
     ]
 
@@ -76,7 +91,19 @@ def test_production_public_smoke_fails_on_missing_public_copy() -> None:
             "www.example.test/": PublicSmokeHttpResponse(status_code=200, text="<html>Audit my quote</html>"),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Free Dealer Quote Audit Upload a dealer quote</html>",
+                text="<html>Upload the quote before the dealer visit. No buyer login required</html>",
+            ),
+            "www.example.test/sample-teardown": PublicSmokeHttpResponse(
+                status_code=200,
+                text="<html>Watch a messy dealer quote become a clean OTD board. 2025 Toyota Camry XSE AWD Approval wall preview</html>",
+            ),
+            "www.example.test/dealer-fee-checker": PublicSmokeHttpResponse(
+                status_code=200,
+                text="<html>Check dealer fees before they become your deal. Mandatory, optional, suspicious, or unclear. Upload my quote</html>",
+            ),
+            "www.example.test/out-the-door-price-calculator": PublicSmokeHttpResponse(
+                status_code=200,
+                text="<html>Estimate the real price before the dealership visit. Dealer-controlled fees subtotal This is an estimate, not tax, legal, or financing advice.</html>",
             ),
             "api.example.test/api/admin/autopilot-execution-providers": PublicSmokeHttpResponse(
                 status_code=403,
@@ -94,7 +121,13 @@ def test_production_public_smoke_fails_on_missing_public_copy() -> None:
     assert report.status == "failed"
     assert report.passed is False
     home = next(endpoint for endpoint in report.endpoints if endpoint.name == "public_home")
-    assert home.missing_texts == ["Upload my quote", "Start Autopilot Buy", "Start deal check"]
+    assert home.missing_texts == [
+        "Upload my quote",
+        "A dealer worksheet goes in. A clean OTD board comes out.",
+        "Run sample teardown",
+        "Start Autopilot Buy",
+        "Start deal check",
+    ]
     assert any("public_home" in failure for failure in report.failures)
 
 
@@ -104,11 +137,23 @@ def test_production_public_smoke_fails_when_admin_endpoint_is_public() -> None:
             "api.example.test/health": PublicSmokeHttpResponse(status_code=200, payload={"status": "ok"}, text='{"status":"ok"}'),
             "www.example.test/": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Upload my quote Audit my quote Start Autopilot Buy Start deal check</html>",
+                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Start Autopilot Buy Start deal check</html>",
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Free Dealer Quote Audit Upload a dealer quote</html>",
+                text="<html>Upload the quote before the dealer visit. No buyer login required</html>",
+            ),
+            "www.example.test/sample-teardown": PublicSmokeHttpResponse(
+                status_code=200,
+                text="<html>Watch a messy dealer quote become a clean OTD board. 2025 Toyota Camry XSE AWD Approval wall preview</html>",
+            ),
+            "www.example.test/dealer-fee-checker": PublicSmokeHttpResponse(
+                status_code=200,
+                text="<html>Check dealer fees before they become your deal. Mandatory, optional, suspicious, or unclear. Upload my quote</html>",
+            ),
+            "www.example.test/out-the-door-price-calculator": PublicSmokeHttpResponse(
+                status_code=200,
+                text="<html>Estimate the real price before the dealership visit. Dealer-controlled fees subtotal This is an estimate, not tax, legal, or financing advice.</html>",
             ),
             "api.example.test/api/admin/autopilot-execution-providers": PublicSmokeHttpResponse(
                 status_code=200,

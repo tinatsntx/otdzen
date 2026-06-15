@@ -17,6 +17,7 @@ import { FoundingAccessForm } from "@/components/FoundingAccessForm";
 import { JsonLd } from "@/components/JsonLd";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
+import { SampleTeardownPreview } from "@/components/marketing/SampleTeardownPreview";
 import { homePageCopy } from "@/content/marketingCopy";
 import { getFeaturedArticles } from "@/lib/articles";
 import { launchPricing, publicLaunchPricingPackages } from "@/lib/launch-pricing";
@@ -201,6 +202,61 @@ export default async function LandingPage() {
                 </div>
               </div>
             </Surface>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-[80rem] px-4 py-10 sm:px-6 lg:px-8 lg:py-16">
+          <div className="grid gap-8 lg:grid-cols-[0.86fr_1.14fr] lg:items-start">
+            <div className="space-y-6">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+                  {homePageCopy.teardownDemo.eyebrow}
+                </p>
+                <h2 className="mt-3 text-3xl font-semibold text-[var(--brand-navy)] sm:text-4xl">
+                  {homePageCopy.teardownDemo.heading}
+                </h2>
+                <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)] sm:text-base">
+                  {homePageCopy.teardownDemo.body}
+                </p>
+              </div>
+
+              <ol className="grid gap-3">
+                {homePageCopy.teardownDemo.steps.map((step, index) => (
+                  <li
+                    key={step.title}
+                    className="grid grid-cols-[auto_1fr] gap-3 rounded-[1.1rem] border border-[var(--border-soft)] bg-white px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                  >
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[rgba(18,181,203,0.12)] text-xs font-semibold text-[var(--brand-teal)]">
+                      {index + 1}
+                    </span>
+                    <span>
+                      <span className="block text-sm font-semibold text-[var(--brand-navy)]">
+                        {step.title}
+                      </span>
+                      <span className="mt-1 block text-sm leading-6 text-[var(--brand-slate)]">
+                        {step.body}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            <SampleTeardownPreview compact />
+          </div>
+
+          <div className="mt-6 grid gap-3 lg:grid-cols-3">
+            {homePageCopy.teardownDemo.proofCards.map((card) => (
+              <Surface key={card.title} tone="muted" padding="sm" className="h-full">
+                <div className="flex items-start gap-3">
+                  <BadgeCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--brand-teal)]" />
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--brand-navy)]">{card.title}</h3>
+                    <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">{card.body}</p>
+                  </div>
+                </div>
+              </Surface>
+            ))}
           </div>
         </section>
 

@@ -125,13 +125,49 @@ def _endpoint_specs(config: ProductionPublicSmokeConfig) -> list[EndpointSpec]:
             name="public_home",
             url=_url_for(web_base, "/"),
             expected_status_code=200,
-            required_texts=("Upload my quote", "Audit my quote", "Start Autopilot Buy", "Start deal check"),
+            required_texts=(
+                "Upload my quote",
+                "A dealer worksheet goes in. A clean OTD board comes out.",
+                "Run sample teardown",
+                "Start Autopilot Buy",
+                "Start deal check",
+            ),
         ),
         EndpointSpec(
             name="public_quote_audit",
             url=_url_for(web_base, "/audit"),
             expected_status_code=200,
-            required_texts=("Dealer Quote Audit", "Upload a dealer quote"),
+            required_texts=("Upload the quote before the dealer visit.", "No buyer login required"),
+        ),
+        EndpointSpec(
+            name="public_sample_teardown",
+            url=_url_for(web_base, "/sample-teardown"),
+            expected_status_code=200,
+            required_texts=(
+                "Watch a messy dealer quote become a clean OTD board.",
+                "2025 Toyota Camry XSE AWD",
+                "Approval wall preview",
+            ),
+        ),
+        EndpointSpec(
+            name="public_dealer_fee_checker",
+            url=_url_for(web_base, "/dealer-fee-checker"),
+            expected_status_code=200,
+            required_texts=(
+                "Check dealer fees before they become your deal.",
+                "Mandatory, optional, suspicious, or unclear.",
+                "Upload my quote",
+            ),
+        ),
+        EndpointSpec(
+            name="public_otd_calculator",
+            url=_url_for(web_base, "/out-the-door-price-calculator"),
+            expected_status_code=200,
+            required_texts=(
+                "Estimate the real price before the dealership visit.",
+                "Dealer-controlled fees subtotal",
+                "This is an estimate, not tax, legal, or financing advice.",
+            ),
         ),
         EndpointSpec(
             name="admin_registry_without_credentials",

@@ -51,6 +51,7 @@ def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLa
         _run_check("public_conversion_path_smoke", _check_public_conversion_path_smoke, root),
         _run_check("homepage_sales_rewrite_copy", _check_homepage_sales_rewrite_copy, root),
         _run_check("public_marketing_entrypoints", _check_public_marketing_entrypoints, root),
+        _run_check("wow_funnel_public_pages", _check_wow_funnel_public_pages, root),
         _run_check("growth_funnel_hardening", _check_growth_funnel_hardening, root),
         _run_check("public_launch_copy_guardrails", _check_public_launch_copy_guardrails, root),
         _run_check("founding_interest_capture", _check_founding_interest_capture, root),
@@ -408,6 +409,197 @@ def _check_public_marketing_entrypoints(repo_root: Path) -> PublicLaunchConversi
     )
 
 
+def _check_wow_funnel_public_pages(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    home = _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures)
+    home_copy = _read_text(repo_root / "apps" / "web" / "src" / "content" / "marketingCopy.ts", failures)
+    sample_page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "sample-teardown" / "page.tsx", failures)
+    fee_page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "dealer-fee-checker" / "page.tsx", failures)
+    calculator_page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "out-the-door-price-calculator" / "page.tsx", failures)
+    sample_fixture = _read_text(repo_root / "apps" / "web" / "src" / "lib" / "marketing" / "sampleTeardown.ts", failures)
+    sample_components = _read_text(
+        repo_root / "apps" / "web" / "src" / "components" / "marketing" / "SampleTeardownPreview.tsx",
+        failures,
+    )
+    calculator_component = _read_text(
+        repo_root / "apps" / "web" / "src" / "components" / "marketing" / "OtdCalculator.tsx",
+        failures,
+    )
+    tracked_link = _read_text(
+        repo_root / "apps" / "web" / "src" / "components" / "marketing" / "MarketingTrackedLink.tsx",
+        failures,
+    )
+    growth_events = _read_text(repo_root / "apps" / "web" / "src" / "lib" / "growth-events.ts", failures)
+    sitemap = _read_text(repo_root / "apps" / "web" / "src" / "app" / "sitemap.ts", failures)
+    robots = _read_text(repo_root / "apps" / "web" / "src" / "app" / "robots.ts", failures)
+    footer = _read_text(repo_root / "apps" / "web" / "src" / "components" / "MarketingFooter.tsx", failures)
+    trust_page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "trust" / "page.tsx", failures)
+
+    homepage_surface = f"{home}\n{home_copy}\n{sample_components}"
+    teardown_surface = f"{sample_page}\n{sample_components}\n{sample_fixture}"
+    fee_surface = f"{fee_page}\n{sample_components}\n{sample_fixture}"
+    calculator_surface = f"{calculator_page}\n{calculator_component}"
+    public_wow_surface = "\n".join([homepage_surface, teardown_surface, fee_surface, calculator_surface])
+
+    for required in (
+        "SEE THE QUOTE TEARDOWN HAPPEN",
+        "A dealer worksheet goes in. A clean OTD board comes out.",
+        "Most dealer quotes are hard to compare on purpose or by habit",
+        "homePageCopy.teardownDemo.steps.map",
+        "homePageCopy.teardownDemo.proofCards.map",
+        "Sample teardown: Dealer add-ons surfaced",
+        "Sample teardown: Monthly payment reframed",
+        "Sample teardown: Missing VIN flagged",
+        "Run sample teardown",
+        "Upload my quote",
+        "SampleTeardownPreview compact",
+    ):
+        _expect(required in homepage_surface, failures, f"homepage WOW module missing marker: {required}")
+
+    for required in (
+        "export const sampleTeardown",
+        "2025 Toyota Camry XSE AWD",
+        "Dealer worksheet PDF",
+        "displayedOtd: 42_504",
+        "cleanOtd: 41_960",
+        "Protection package",
+        "Accessory bundle",
+        "Finance-conditioned rebate",
+        "Missing VIN/stock",
+        "Thanks - please confirm the itemized out-the-door price",
+    ):
+        _expect(required in sample_fixture, failures, f"sample teardown fixture missing marker: {required}")
+
+    for required in (
+        "Sample Quote Teardown | OTDZEN",
+        "Watch a messy dealer quote become a clean OTD board.",
+        "Sample data only. No savings guarantee. Real audits depend on the quote details you upload.",
+        "FeeFlagGrid",
+        "LeaderboardPreview",
+        "CounterDraftCard",
+        "ApprovalWallMini",
+        "Try it on your quote before the dealer visit.",
+        "ReferralCta",
+    ):
+        _expect(required in teardown_surface, failures, f"sample teardown page missing marker: {required}")
+
+    for required in (
+        "Dealer Fee Checker | OTDZEN",
+        "Upload a dealer quote and see add-ons, conditions, and unclear fees before the dealership visit.",
+        "Check dealer fees before they become your deal.",
+        "Doc fee",
+        "Dealer-installed accessories",
+        "Protection package",
+        "VIN etching",
+        "Nitrogen/tint bundles",
+        "Finance-conditioned rebates",
+        "Tax, title, registration",
+        "Mandatory, optional, suspicious, or unclear.",
+        "Sample fee flag",
+        "FAQ",
+    ):
+        _expect(required in fee_surface, failures, f"dealer fee checker missing marker: {required}")
+
+    for required in (
+        "Out-the-Door Price Calculator | OTDZEN",
+        "Estimate a car's out-the-door price and upload a dealer quote for a clean OTD breakdown.",
+        "Estimate the real price before the dealership visit.",
+        "Sale price",
+        "Dealer add-ons",
+        "Doc fee",
+        "Taxes estimate",
+        "Title/registration estimate",
+        "Rebates/incentives",
+        "Other fees",
+        "Estimated OTD",
+        "Dealer-controlled fees subtotal",
+        "Conditions and clarifications checklist",
+        "This is an estimate, not tax, legal, or financing advice. Upload the actual quote for a cleaner breakdown.",
+        "aria-label={field.label}",
+        "values.salePrice +",
+        "values.dealerAddons + values.docFee + values.otherFees",
+    ):
+        _expect(required in calculator_surface, failures, f"OTD calculator missing marker: {required}")
+
+    for route in ("/sample-teardown", "/dealer-fee-checker", "/out-the-door-price-calculator"):
+        _expect(route in sitemap, failures, f"sitemap missing public WOW route: {route}")
+        _expect(route in robots, failures, f"robots allowlist missing public WOW route: {route}")
+        _expect(route in footer or route in home, failures, f"public WOW route missing footer/homepage discovery link: {route}")
+
+    _expect("/sample-teardown" in trust_page, failures, "trust center must link to sample teardown/approval explanation")
+
+    expected_events = (
+        "homepage_sample_teardown_click",
+        "homepage_upload_quote_click",
+        "sample_teardown_view",
+        "sample_teardown_step_view",
+        "sample_teardown_complete",
+        "sample_teardown_upload_click",
+        "dealer_fee_checker_view",
+        "dealer_fee_checker_upload_click",
+        "otd_calculator_view",
+        "otd_calculator_calculate",
+        "otd_calculator_upload_click",
+        "teardown_card_click",
+        "post_audit_save_workspace_click",
+        "post_audit_upload_another_click",
+        "post_audit_autopilot_click",
+        "referral_cta_click",
+        "pricing_plan_click",
+    )
+    for event_name in expected_events:
+        _expect(event_name in growth_events, failures, f"WOW funnel analytics event missing: {event_name}")
+
+    for property_name in ("route", "source_section", "visitor_state", "sample_vehicle", "plan_id"):
+        _expect(property_name in growth_events, failures, f"WOW funnel analytics property missing: {property_name}")
+
+    for forbidden in (
+        "raw_quote",
+        "raw_text",
+        "quote_text",
+        "uploaded_file_name",
+        "file_name",
+        "buyer_email",
+        "buyer_phone",
+        "dealer_message_body",
+    ):
+        _expect(forbidden not in growth_events.lower(), failures, f"growth event helper allows unsafe property marker: {forbidden}")
+
+    _expect("trackGrowthEvent(eventName, eventProperties)" in tracked_link, failures, "tracked marketing links must use growth-events helper")
+    _expect("trackGrowthEvent(growthEvents.OTD_CALCULATOR_CALCULATE" in calculator_component, failures, "calculator calculate action must use growth-events helper")
+
+    h1_counts = {
+        "/sample-teardown": sample_page.count("<h1"),
+        "/dealer-fee-checker": fee_page.count("<h1"),
+        "/out-the-door-price-calculator": calculator_page.count("<h1"),
+    }
+    for route, count in h1_counts.items():
+        _expect(count == 1, failures, f"{route} must render exactly one h1 in page structure, found {count}")
+
+    for forbidden in (
+        "guaranteed savings",
+        "save thousands",
+        "dealer-proof",
+        "autonomous voice",
+        "used-car inspection",
+        "Dealers hate this",
+        "getting ripped off",
+    ):
+        _expect(forbidden.lower() not in public_wow_surface.lower(), failures, f"WOW funnel contains unsupported copy: {forbidden}")
+
+    return PublicLaunchConversionCheck(
+        name="wow_funnel_public_pages",
+        passed=not failures,
+        summary="Homepage WOW module, sample teardown, fee checker, calculator, static fixture, SEO links, and privacy-safe analytics are present.",
+        failures=failures,
+        details={
+            "route_count": 3,
+            "h1_counts": h1_counts,
+            "analytics_event_count": len(expected_events),
+        },
+    )
+
+
 def _check_growth_funnel_hardening(repo_root: Path) -> PublicLaunchConversionCheck:
     failures: list[str] = []
     home = _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures)
@@ -491,6 +683,17 @@ def _check_growth_funnel_hardening(repo_root: Path) -> PublicLaunchConversionChe
 
     for required in (
         "landing_cta_click",
+        "homepage_sample_teardown_click",
+        "homepage_upload_quote_click",
+        "sample_teardown_view",
+        "sample_teardown_upload_click",
+        "dealer_fee_checker_view",
+        "dealer_fee_checker_upload_click",
+        "otd_calculator_view",
+        "otd_calculator_calculate",
+        "otd_calculator_upload_click",
+        "teardown_card_click",
+        "referral_cta_click",
         "quote_audit_view",
         "quote_upload_start",
         "quote_upload_success",
@@ -499,6 +702,10 @@ def _check_growth_funnel_hardening(repo_root: Path) -> PublicLaunchConversionChe
         "clean_otd_viewed",
         "package_interest_start",
         "package_interest_completed",
+        "route",
+        "source_section",
+        "sample_vehicle",
+        "plan_id",
         "allowedGrowthEventProperties",
         "trackGrowthEvent",
     ):
@@ -522,7 +729,7 @@ def _check_growth_funnel_hardening(repo_root: Path) -> PublicLaunchConversionChe
         failures=failures,
         details={
             "pricing_package_count": len(packages),
-            "allowed_growth_property_count": 10,
+            "allowed_growth_property_count": 15,
         },
     )
 
@@ -533,6 +740,18 @@ def _check_public_launch_copy_guardrails(repo_root: Path) -> PublicLaunchConvers
         "page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures),
         "marketingCopy.ts": _read_text(repo_root / "apps" / "web" / "src" / "content" / "marketingCopy.ts", failures),
         "audit/page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "audit" / "page.tsx", failures),
+        "sample-teardown/page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "sample-teardown" / "page.tsx", failures),
+        "dealer-fee-checker/page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "dealer-fee-checker" / "page.tsx", failures),
+        "out-the-door-price-calculator/page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "out-the-door-price-calculator" / "page.tsx", failures),
+        "sampleTeardown.ts": _read_text(repo_root / "apps" / "web" / "src" / "lib" / "marketing" / "sampleTeardown.ts", failures),
+        "SampleTeardownPreview.tsx": _read_text(
+            repo_root / "apps" / "web" / "src" / "components" / "marketing" / "SampleTeardownPreview.tsx",
+            failures,
+        ),
+        "OtdCalculator.tsx": _read_text(
+            repo_root / "apps" / "web" / "src" / "components" / "marketing" / "OtdCalculator.tsx",
+            failures,
+        ),
         "PublicQuoteAuditWorkbench.tsx": _read_text(
             repo_root / "apps" / "web" / "src" / "components" / "PublicQuoteAuditWorkbench.tsx",
             failures,

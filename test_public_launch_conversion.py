@@ -86,7 +86,21 @@ def test_public_launch_conversion_covers_growth_funnel_hardening():
 
     assert growth_check.passed
     assert growth_check.details["pricing_package_count"] >= 4
-    assert growth_check.details["allowed_growth_property_count"] == 10
+    assert growth_check.details["allowed_growth_property_count"] == 15
+
+
+def test_public_launch_conversion_covers_wow_funnel_public_pages():
+    report = evaluate_public_launch_conversion(REPO_ROOT)
+    wow_check = next(check for check in report.checks if check.name == "wow_funnel_public_pages")
+
+    assert wow_check.passed
+    assert wow_check.details["route_count"] == 3
+    assert wow_check.details["h1_counts"] == {
+        "/sample-teardown": 1,
+        "/dealer-fee-checker": 1,
+        "/out-the-door-price-calculator": 1,
+    }
+    assert wow_check.details["analytics_event_count"] == 17
 
 
 def test_public_launch_conversion_copy_guardrails_ignore_route_segments():

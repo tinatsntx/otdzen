@@ -32,6 +32,15 @@ export function MarketingFooter() {
           <Link href="/audit" className="transition hover:text-[var(--brand-navy)]">
             Free quote audit
           </Link>
+          <Link href="/sample-teardown" className="transition hover:text-[var(--brand-navy)]">
+            Sample teardown
+          </Link>
+          <Link href="/dealer-fee-checker" className="transition hover:text-[var(--brand-navy)]">
+            Dealer fee checker
+          </Link>
+          <Link href="/out-the-door-price-calculator" className="transition hover:text-[var(--brand-navy)]">
+            OTD calculator
+          </Link>
           <Link href="/articles" className="transition hover:text-[var(--brand-navy)]">
             Articles
           </Link>

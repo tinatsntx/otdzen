@@ -5,7 +5,17 @@ export default function robots(): MetadataRoute.Robots {
   return {
     host: SITE_URL,
     rules: {
-      allow: ["/", "/articles/", "/audit", "/trust", "/privacy-policy", "/terms-and-conditions"],
+      allow: [
+        "/",
+        "/articles/",
+        "/audit",
+        "/sample-teardown",
+        "/dealer-fee-checker",
+        "/out-the-door-price-calculator",
+        "/trust",
+        "/privacy-policy",
+        "/terms-and-conditions",
+      ],
       disallow: [
         "/access",
         "/api/",

@@ -37,6 +37,59 @@ export const homePageCopy = {
     ],
     supportingLine: "Not a lead form. Not dealer-paid. Not a black-box chatbot.",
   },
+  teardownDemo: {
+    eyebrow: "SEE THE QUOTE TEARDOWN HAPPEN",
+    heading: "A dealer worksheet goes in. A clean OTD board comes out.",
+    body: "Most dealer quotes are hard to compare on purpose or by habit: sale price in one place, add-ons somewhere else, rebates with conditions, and tax/title lines that may not be complete. OTDZEN turns the paperwork into a clean deal board before you spend hours at the store.",
+    steps: [
+      {
+        title: "Worksheet uploaded",
+        body: "PDF, screenshot, email, or pasted offer detected.",
+      },
+      {
+        title: "Lines extracted",
+        body: "Sale price, doc fee, tax/title, add-ons, rebates, and conditions separated.",
+      },
+      {
+        title: "Add-ons flagged",
+        body: "Protection package, accessories, and unclear fees surfaced.",
+      },
+      {
+        title: "Clean OTD calculated",
+        body: "Compare dealers on the number that matters.",
+      },
+      {
+        title: "Counter drafted",
+        body: "Ask for revised itemized OTD without non-mandatory add-ons.",
+      },
+      {
+        title: "Approval wall active",
+        body: "No money, credit, identity, trade/title, contract, or signature move without buyer approval.",
+      },
+    ],
+    primaryCta: {
+      label: "Run sample teardown",
+      href: "/sample-teardown",
+    },
+    secondaryCta: {
+      label: "Upload my quote",
+      href: "/audit",
+    },
+    proofCards: [
+      {
+        title: "Sample teardown: Dealer add-ons surfaced",
+        body: "A low sale price became easier to compare after the worksheet separated protection package, accessories, doc fee, and tax/title.",
+      },
+      {
+        title: "Sample teardown: Monthly payment reframed",
+        body: "The payment looked lower until term length, add-ons, and fees were separated from the clean OTD number.",
+      },
+      {
+        title: "Sample teardown: Missing VIN flagged",
+        body: "OTDZEN marked the quote as weakly comparable until the dealer confirmed VIN, stock number, and itemized fees.",
+      },
+    ],
+  },
   proofCards: [
     {
       title: "Know the real number",

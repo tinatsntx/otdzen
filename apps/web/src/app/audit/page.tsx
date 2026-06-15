@@ -59,11 +59,14 @@ export default function PublicQuoteAuditPage() {
               Public quote audit
             </p>
             <h1 className="text-4xl font-semibold tracking-tight text-[var(--brand-navy)] sm:text-5xl">
-              Free dealer quote audit for clean out-the-door pricing.
+              Upload the quote before the dealer visit.
             </h1>
             <p className="max-w-3xl text-base leading-8 text-[var(--brand-slate)] sm:text-lg">
-              OTDZEN parses the written quote, surfaces suspicious charges, and gives you a reply
-              you can send back immediately. No buyer login required for the first teardown.
+              OTDZEN turns a dealer worksheet, email, screenshot, or pasted offer into a clean OTD
+              breakdown with fee flags and the next question to ask. No buyer login required for the first teardown.
+            </p>
+            <p className="max-w-3xl text-sm font-semibold leading-7 text-[var(--brand-navy)]">
+              No dealer kickbacks. No hidden contact sharing. Sensitive actions stay approval-gated.
             </p>
             <div className="grid gap-1 text-sm leading-7 text-[var(--brand-slate)]">
               <p>{quoteAuditCopy.acceptedFormats}</p>
