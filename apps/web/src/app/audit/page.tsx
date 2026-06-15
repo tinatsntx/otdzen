@@ -5,6 +5,7 @@ import { JsonLd } from "@/components/JsonLd";
 import PublicQuoteAuditWorkbench from "@/components/PublicQuoteAuditWorkbench";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
+import { quoteAuditCopy } from "@/content/marketingCopy";
 import { buildPageMetadata } from "@/lib/seo";
 import { buildBreadcrumbJsonLd, buildServiceJsonLd } from "@/lib/structured-data";
 import { ButtonLink, Surface } from "@otdzen/ui";
@@ -31,7 +32,7 @@ function AuditWorkbenchFallback() {
         Loading quote audit
       </p>
       <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
-        Preparing the public audit workspace and any saved quote teardown in the URL.
+        {quoteAuditCopy.loadingState}
       </p>
     </div>
   );
@@ -64,6 +65,10 @@ export default function PublicQuoteAuditPage() {
               OTDZEN parses the written quote, surfaces suspicious charges, and gives you a reply
               you can send back immediately. No buyer login required for the first teardown.
             </p>
+            <div className="grid gap-1 text-sm leading-7 text-[var(--brand-slate)]">
+              <p>{quoteAuditCopy.acceptedFormats}</p>
+              <p>{quoteAuditCopy.noAccount}</p>
+            </div>
           </div>
           <Surface tone="muted" padding="md" className="mt-8">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">

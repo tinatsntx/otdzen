@@ -13,7 +13,9 @@ import {
   Loader2,
   ShieldAlert,
 } from "lucide-react";
+import { quoteAuditCopy } from "@/content/marketingCopy";
 import { getPublicApiUrl } from "@/lib/api";
+import { growthEvents, trackGrowthEvent } from "@/lib/growth-events";
 import type { PublicAuditLineItem, PublicQuoteAuditResponse } from "@/lib/types";
 
 async function fetchPublicAudit(sessionId: string) {
@@ -42,6 +44,12 @@ export default function PublicQuoteAuditWorkbench() {
   const [copyLinkState, setCopyLinkState] = useState<"idle" | "copied">("idle");
   const [isLoadingSavedAudit, setIsLoadingSavedAudit] = useState(false);
   const loadedSessionIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    trackGrowthEvent(growthEvents.QUOTE_AUDIT_VIEW, {
+      source_page: "audit",
+    });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,6 +91,13 @@ export default function PublicQuoteAuditWorkbench() {
 
   async function submitAudit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const inputType = getAuditInputType(rawText, file);
+    const fileType = getSafeFileType(file);
+    trackGrowthEvent(growthEvents.QUOTE_UPLOAD_START, {
+      source_page: "audit",
+      input_type: inputType,
+      file_type: fileType,
+    });
     setIsSubmitting(true);
     setErrorMessage(null);
     setAudit(null);
@@ -105,11 +120,36 @@ export default function PublicQuoteAuditWorkbench() {
       });
       const payload = (await response.json().catch(() => null)) as PublicQuoteAuditResponse | { detail?: string } | null;
       if (!response.ok) {
-        setErrorMessage((payload as { detail?: string } | null)?.detail ?? "Quote audit failed.");
+        trackGrowthEvent(growthEvents.QUOTE_PARSE_FAILED, {
+          source_page: "audit",
+          input_type: inputType,
+          file_type: fileType,
+        });
+        void payload;
+        setErrorMessage(quoteAuditCopy.parseFailure);
         return;
       }
       const resolvedAudit = payload as PublicQuoteAuditResponse;
       setAudit(resolvedAudit);
+      trackGrowthEvent(growthEvents.QUOTE_UPLOAD_SUCCESS, {
+        source_page: "audit",
+        input_type: inputType,
+        file_type: fileType,
+      });
+      trackGrowthEvent(growthEvents.QUOTE_PARSE_COMPLETED, {
+        source_page: "audit",
+        input_type: inputType,
+        file_type: fileType,
+        confidence_bucket: resolvedAudit.confidence.tier,
+        missing_lines_count: resolvedAudit.missing_lines.length,
+      });
+      if (resolvedAudit.clean_otd !== null) {
+        trackGrowthEvent(growthEvents.CLEAN_OTD_VIEWED, {
+          source_page: "audit",
+          confidence_bucket: resolvedAudit.confidence.tier,
+          missing_lines_count: resolvedAudit.missing_lines.length,
+        });
+      }
       if (resolvedAudit.audit_session_id) {
         loadedSessionIdRef.current = resolvedAudit.audit_session_id;
         const nextSearchParams = new URLSearchParams(searchParams.toString());
@@ -118,7 +158,12 @@ export default function PublicQuoteAuditWorkbench() {
       }
     } catch (error) {
       console.error(error);
-      setErrorMessage("Quote audit failed.");
+      trackGrowthEvent(growthEvents.QUOTE_PARSE_FAILED, {
+        source_page: "audit",
+        input_type: inputType,
+        file_type: fileType,
+      });
+      setErrorMessage(quoteAuditCopy.parseFailure);
     } finally {
       setIsSubmitting(false);
     }
@@ -177,6 +222,10 @@ export default function PublicQuoteAuditWorkbench() {
               OTDZEN will normalize the economics, flag dealer-controlled padding, and tell you what
               still needs to be answered before the quote is safe to compare.
             </p>
+            <div className="mt-3 grid gap-1 text-xs leading-6 text-[var(--brand-slate)]">
+              <p>{quoteAuditCopy.acceptedFormats}</p>
+              <p>{quoteAuditCopy.noAccount}</p>
+            </div>
           </div>
         </div>
 
@@ -211,9 +260,12 @@ export default function PublicQuoteAuditWorkbench() {
               className={inputClassName}
             />
             <p className="text-xs leading-6 text-[var(--brand-slate)]">
-              PDFs, screenshots, forwarded emails, HTML pages, and text files are supported.
+              {quoteAuditCopy.acceptedFormats}
             </p>
           </label>
+          <div className="rounded-[1.2rem] border border-[var(--border-soft)] bg-[var(--surface-ice)] px-4 py-3 text-xs leading-6 text-[var(--brand-slate)]">
+            {quoteAuditCopy.privacyNote}
+          </div>
         </div>
 
         {errorMessage ? (
@@ -228,7 +280,7 @@ export default function PublicQuoteAuditWorkbench() {
           className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-[1.2rem] bg-[var(--brand-navy)] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#102d63] disabled:cursor-not-allowed disabled:opacity-55"
         >
           {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldAlert className="h-4 w-4" />}
-          {isSubmitting ? "Extracting quote economics..." : "Audit this quote"}
+          {isSubmitting ? quoteAuditCopy.loadingState : "Audit this quote"}
         </button>
 
         <div className="mt-6 grid gap-3 text-left sm:grid-cols-3">
@@ -429,9 +481,8 @@ export default function PublicQuoteAuditWorkbench() {
             <div className="grid gap-4 lg:grid-cols-[0.95fr_1.05fr]">
               <Panel title="Create buyer workspace from this audit">
                 <p className="text-sm leading-7 text-[var(--brand-slate)]">
-                  Create a buyer workspace to save this quote teardown and compare it against
-                  dealers. OTDZEN carries over the safe economics, flags, clarification state, and
-                  evidence trail. Nothing has been sent to a dealer yet.
+                  {quoteAuditCopy.resultBridge} OTDZEN carries over the safe economics, flags,
+                  clarification state, and evidence trail. Nothing has been sent to a dealer yet.
                 </p>
                 <div className="mt-4 grid gap-2 text-sm leading-7 text-[var(--brand-slate)] sm:grid-cols-2">
                   <div className="rounded-[1rem] border border-[var(--border-soft)] bg-white/70 px-3 py-3">
@@ -672,6 +723,26 @@ function formatSourceType(sourceType: string) {
     return "HTML source";
   }
   return "Pasted text";
+}
+
+function getAuditInputType(rawText: string, file: File | null) {
+  if (rawText.trim() && file) {
+    return "mixed";
+  }
+  if (file) {
+    return "file";
+  }
+  return "paste";
+}
+
+function getSafeFileType(file: File | null) {
+  if (!file) {
+    return undefined;
+  }
+  if (file.type) {
+    return file.type;
+  }
+  return "unknown";
 }
 
 const inputClassName =

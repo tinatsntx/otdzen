@@ -80,6 +80,15 @@ def test_public_launch_conversion_copy_guardrails_hold():
     assert guardrail_check.details["forbidden_phrase_count"] >= 10
 
 
+def test_public_launch_conversion_covers_growth_funnel_hardening():
+    report = evaluate_public_launch_conversion(REPO_ROOT)
+    growth_check = next(check for check in report.checks if check.name == "growth_funnel_hardening")
+
+    assert growth_check.passed
+    assert growth_check.details["pricing_package_count"] >= 4
+    assert growth_check.details["allowed_growth_property_count"] == 10
+
+
 def test_public_launch_conversion_copy_guardrails_ignore_route_segments():
     request_page = REPO_ROOT / "apps" / "web" / "src" / "app" / "app" / "requests" / "new" / "page.tsx"
     assert "/api/vehicle-catalog/models" in request_page.read_text(encoding="utf-8")

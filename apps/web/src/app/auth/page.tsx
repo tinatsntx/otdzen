@@ -138,10 +138,16 @@ export default async function AuthPage({
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Home state">
                     <input name="home_state" required maxLength={2} autoComplete="address-level1" className={inputClassName} />
+                    <p className="text-xs leading-6 text-[var(--brand-slate)]">
+                      Use your two-letter state so taxes, fees, and policy boundaries stay grounded.
+                    </p>
                   </Field>
                   <div className="space-y-3">
                     <Field label="Mobile phone (optional)">
                       <input name="phone" type="tel" autoComplete="tel" className={inputClassName} />
+                      <p className="text-xs leading-6 text-[var(--brand-slate)]">
+                        Phone is optional unless you later choose SMS updates or masked-contact setup.
+                      </p>
                     </Field>
                     <SmsConsentCheckbox
                       id="create-account-sms-opt-in"
@@ -190,6 +196,9 @@ export default async function AuthPage({
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Home state">
                     <input name="home_state" required maxLength={2} autoComplete="address-level1" className={inputClassName} />
+                    <p className="text-xs leading-6 text-[var(--brand-slate)]">
+                      Use the two-letter state on the buyer profile.
+                    </p>
                   </Field>
                   <Field label="Phone on file (if added)">
                     <input name="phone" autoComplete="tel" className={inputClassName} />

@@ -12,9 +12,10 @@ import {
 import { JsonLd } from "@/components/JsonLd";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
+import { trustCenterCopy } from "@/content/marketingCopy";
 import { buildPageMetadata } from "@/lib/seo";
 import { buildAboutPageJsonLd, buildBreadcrumbJsonLd } from "@/lib/structured-data";
-import { Surface } from "@otdzen/ui";
+import { ButtonLink, Surface } from "@otdzen/ui";
 
 export const metadata: Metadata = buildPageMetadata({
   description:
@@ -133,6 +134,57 @@ export default function TrustCenterPage() {
               );
             })}
           </div>
+        </section>
+
+        <section className="mx-auto max-w-[80rem] px-4 py-10 sm:px-6 lg:px-8 lg:py-16">
+          <Surface tone="accent" padding="lg">
+            <div className="grid gap-8 lg:grid-cols-[0.82fr_1.18fr] lg:items-start">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+                  Approval boundaries
+                </p>
+                <h2 className="mt-3 text-3xl font-semibold text-[var(--brand-navy)]">
+                  {trustCenterCopy.boundaryHeading}
+                </h2>
+                <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)] sm:text-base">
+                  {trustCenterCopy.boundaryBody}
+                </p>
+                <div className="mt-6 flex flex-wrap gap-3">
+                  <ButtonLink href={trustCenterCopy.primaryCta.href} size="sm">
+                    {trustCenterCopy.primaryCta.label}
+                  </ButtonLink>
+                  <ButtonLink href={trustCenterCopy.secondaryCta.href} tone="secondary" size="sm">
+                    {trustCenterCopy.secondaryCta.label}
+                  </ButtonLink>
+                </div>
+              </div>
+
+              <div className="overflow-hidden rounded-[1.35rem] border border-[var(--border-soft)] bg-white">
+                <div className="grid bg-[var(--brand-navy)] text-sm font-semibold text-white sm:grid-cols-2">
+                  <div className="border-b border-white/10 px-4 py-3 sm:border-b-0 sm:border-r">
+                    {trustCenterCopy.canHelpHeading}
+                  </div>
+                  <div className="px-4 py-3">{trustCenterCopy.willNotHeading}</div>
+                </div>
+                <div className="grid sm:grid-cols-2">
+                  <ul className="divide-y divide-[var(--border-soft)] border-b border-[var(--border-soft)] sm:border-b-0 sm:border-r">
+                    {trustCenterCopy.canHelp.map((item) => (
+                      <li key={item} className="px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                  <ul className="divide-y divide-[var(--border-soft)]">
+                    {trustCenterCopy.willNot.map((item) => (
+                      <li key={item} className="px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </Surface>
         </section>
 
         <section className="mx-auto max-w-[80rem] px-4 py-10 sm:px-6 lg:px-8 lg:py-16">

@@ -3,6 +3,7 @@
 import type { FormEvent } from "react";
 import { useMemo, useState } from "react";
 import { CheckCircle2, Loader2, Send } from "lucide-react";
+import { growthEvents, trackGrowthEvent } from "@/lib/growth-events";
 import type { LaunchPricingPackage } from "@/lib/launch-pricing";
 import type { LaunchInterestResponse } from "@/lib/types";
 import { buttonClassName, StatusChip, Surface } from "@otdzen/ui";
@@ -36,6 +37,11 @@ export function FoundingAccessForm({ packages }: FoundingAccessFormProps) {
 
   async function submitInterest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    trackGrowthEvent(growthEvents.PACKAGE_INTEREST_START, {
+      source_page: "homepage",
+      location: "pricing",
+      package_key: packageId,
+    });
     setIsSubmitting(true);
     setResult(null);
     setErrorMessage(null);
@@ -62,6 +68,11 @@ export function FoundingAccessForm({ packages }: FoundingAccessFormProps) {
         return;
       }
       setResult(payload as LaunchInterestResponse);
+      trackGrowthEvent(growthEvents.PACKAGE_INTEREST_COMPLETED, {
+        source_page: "homepage",
+        location: "pricing",
+        package_key: packageId,
+      });
     } catch (error) {
       console.error(error);
       setErrorMessage("Founding access request could not be recorded.");

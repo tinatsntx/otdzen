@@ -41,6 +41,7 @@
       "price_cents": 0,
       "price_label": "$0",
       "billing_label": "Free first teardown",
+      "buyer_moment": "Best when you have one dealer quote and want to know if it is real.",
       "short_description": "One public quote or worksheet audit before a buyer account is required.",
       "included": [
         "1 public quote or worksheet audit",
@@ -59,6 +60,7 @@
       "price_cents": 1900,
       "price_label": "$19",
       "billing_label": "One-time",
+      "buyer_moment": "Best when you want a saved compare board without dealer outreach.",
       "short_description": "A saved workspace for one vehicle when the buyer wants structured quote comparison without dealer outreach.",
       "included": [
         "One vehicle workspace",
@@ -79,6 +81,7 @@
       "price_cents": 2900,
       "price_label": "$29",
       "billing_label": "One-time",
+      "buyer_moment": "Best when you are about to sign, pay, apply, or accept final terms.",
       "short_description": "Final paperwork protection before signing, paying, applying for credit, or accepting binding terms.",
       "included": [
         "Buyer's order and final worksheet review",
@@ -98,6 +101,7 @@
       "price_cents": 9900,
       "price_label": "$99",
       "billing_label": "Founding price, one-time per vehicle",
+      "buyer_moment": "Best when you want OTDZEN to run the written dealer negotiation loop.",
       "short_description": "OTDZEN digitally contacts dealers for one vehicle using buyer-authorized, policy-safe channels.",
       "included": [
         "Digital dealer outreach for this vehicle",
@@ -120,6 +124,7 @@
       "price_cents": 4900,
       "price_label": "$49",
       "billing_label": "Later optional add-on",
+      "buyer_moment": "Best when a deal has lease complexity, trade payoff review, extra paperwork, or a larger dealer set.",
       "short_description": "Reserved for lease complexity, trade payoff review, extra paperwork, or a larger dealer set.",
       "included": [
         "Lease complexity",

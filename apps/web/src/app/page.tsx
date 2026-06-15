@@ -93,6 +93,10 @@ export default async function LandingPage() {
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
+            <div className="grid max-w-2xl gap-1 text-xs leading-6 text-[var(--brand-slate)] sm:text-sm">
+              <p>{homePageCopy.hero.ctaBoundary.acceptedFormats}</p>
+              <p>{homePageCopy.hero.ctaBoundary.noAccount}</p>
+            </div>
 
             <div className="rounded-[1.35rem] border border-[rgba(18,181,203,0.22)] bg-[#f7fdfe] p-5">
               <div className="grid gap-3 sm:grid-cols-3">
@@ -426,6 +430,12 @@ export default async function LandingPage() {
                 <p className="mt-2 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
                   {tier.billing_label}
                 </p>
+                <div className="mt-4 rounded-[1rem] border border-[var(--border-soft)] bg-white/70 px-3 py-3">
+                  <p className="text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-[var(--brand-teal)]">
+                    Best for
+                  </p>
+                  <p className="mt-2 text-sm leading-6 text-[var(--brand-navy)]">{tier.buyer_moment}</p>
+                </div>
                 <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)]">{tier.short_description}</p>
                 <ul className="mt-5 space-y-2 text-sm leading-7 text-[var(--brand-slate)]">
                   {tier.included.map((item) => (
@@ -458,6 +468,9 @@ export default async function LandingPage() {
                 </h2>
                 <p className="mt-4 max-w-3xl text-sm leading-7 text-[var(--brand-slate)] sm:text-base">
                   {homePageCopy.finalCta.body}
+                </p>
+                <p className="mt-3 max-w-3xl text-sm leading-7 text-[var(--brand-slate)]">
+                  {homePageCopy.hero.ctaBoundary.acceptedFormats}
                 </p>
                 <p className="mt-4 max-w-3xl text-sm font-semibold leading-7 text-[var(--brand-navy)]">
                   {homePageCopy.finalCta.trustMicrocopy}

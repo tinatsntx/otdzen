@@ -5,6 +5,7 @@ import ApprovalCard from "@/components/ApprovalCard";
 import ArchiveRequestAction from "@/components/ArchiveRequestAction";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import RequestBootstrapAction from "@/components/RequestBootstrapAction";
+import { dashboardCopy } from "@/content/marketingCopy";
 import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
 import { isInternalBuyerRecord, isInternalRequestRecord } from "@/lib/internal-records";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
@@ -136,7 +137,7 @@ function BuyerDashboard({
         description={
           featuredRequest
             ? `${formatRequestSearchArea(featuredRequest) ?? "Search area not set"} with ${featuredRequest.dealers_contacted || 0} dealer conversation${featuredRequest.dealers_contacted === 1 ? "" : "s"} active.`
-            : "Create a request to start quote collection, compare clean OTD offers, and track approvals."
+            : dashboardCopy.emptyBody
         }
         summary={[
           {
@@ -157,11 +158,11 @@ function BuyerDashboard({
         filters={["Active request", "Clean OTD", "Approvals"]}
         actions={
           <>
-            <ButtonLink href="/app/requests/new" tone="secondary" size="sm">
-              Add
+            <ButtonLink href={dashboardCopy.primaryAction.href} size="sm">
+              {dashboardCopy.primaryAction.label}
             </ButtonLink>
-            <ButtonLink href={featuredRequest ? `/app/requests/${featuredRequest.id}` : "/app/requests/new"} tone="secondary" size="sm">
-              Edit
+            <ButtonLink href={featuredRequest ? `/app/requests/${featuredRequest.id}` : dashboardCopy.secondaryAction.href} tone="secondary" size="sm">
+              {featuredRequest ? "Open request" : dashboardCopy.secondaryAction.label}
             </ButtonLink>
           </>
         }
@@ -172,7 +173,7 @@ function BuyerDashboard({
           {
             label: "Current request",
             value: featuredRequest ? `${featuredRequest.make} ${featuredRequest.model}` : "No request yet",
-            detail: featuredRequest ? featuredRequest.trim : "Start with a quote upload or a fresh request.",
+            detail: featuredRequest ? featuredRequest.trim : dashboardCopy.emptyHeading,
             emphasis: "accent",
           },
           {
@@ -267,14 +268,16 @@ function BuyerDashboard({
             </div>
           ) : (
             <div className="mt-8 rounded-[1.5rem] border border-dashed border-[var(--border-soft)] bg-white px-6 py-10">
-              <p className="text-lg font-semibold text-[var(--brand-navy)]">No request is active yet.</p>
+              <p className="text-lg font-semibold text-[var(--brand-navy)]">{dashboardCopy.emptyHeading}</p>
               <p className="mt-3 max-w-2xl text-sm leading-7 text-[var(--brand-slate)]">
-                Start with an uploaded quote or a fresh vehicle request and OTDZEN will build the
-                compare board, thread dealers, and keep approvals explicit.
+                {dashboardCopy.emptyBody}
               </p>
-              <div className="mt-6">
-                <ButtonLink href="/app/requests/new" size="sm">
-                  Start a request
+              <div className="mt-6 flex flex-wrap gap-3">
+                <ButtonLink href={dashboardCopy.primaryAction.href} size="sm">
+                  {dashboardCopy.primaryAction.label}
+                </ButtonLink>
+                <ButtonLink href={dashboardCopy.secondaryAction.href} tone="secondary" size="sm">
+                  {dashboardCopy.secondaryAction.label}
                 </ButtonLink>
               </div>
             </div>
@@ -319,7 +322,7 @@ function BuyerDashboard({
           <div className="mt-8 space-y-4">
             {requests.length === 0 ? (
               <div className="rounded-[1.4rem] border border-dashed border-[var(--border-soft)] bg-[var(--surface-muted)] px-5 py-6 text-sm leading-7 text-[var(--brand-slate)]">
-                No active requests found.
+                {dashboardCopy.emptyBody}
               </div>
             ) : (
               requests.map((request) => <RequestCard key={request.id} request={request} operatorMode={false} />)

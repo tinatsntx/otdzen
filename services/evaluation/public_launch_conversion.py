@@ -51,6 +51,7 @@ def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLa
         _run_check("public_conversion_path_smoke", _check_public_conversion_path_smoke, root),
         _run_check("homepage_sales_rewrite_copy", _check_homepage_sales_rewrite_copy, root),
         _run_check("public_marketing_entrypoints", _check_public_marketing_entrypoints, root),
+        _run_check("growth_funnel_hardening", _check_growth_funnel_hardening, root),
         _run_check("public_launch_copy_guardrails", _check_public_launch_copy_guardrails, root),
         _run_check("founding_interest_capture", _check_founding_interest_capture, root),
         _run_check("founding_interest_operator_visibility", _check_founding_interest_operator_visibility, root),
@@ -87,6 +88,8 @@ def _check_public_audit_first_value(repo_root: Path) -> PublicLaunchConversionCh
     failures: list[str] = []
     page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "audit" / "page.tsx", failures)
     workbench = _read_text(repo_root / "apps" / "web" / "src" / "components" / "PublicQuoteAuditWorkbench.tsx", failures)
+    home_copy = _read_text(repo_root / "apps" / "web" / "src" / "content" / "marketingCopy.ts", failures)
+    audit_surface = f"{page}\n{workbench}\n{home_copy}"
 
     for required in (
         "Free Dealer Quote Audit: Clean OTD, Fees, and Add-Ons | OTDZEN",
@@ -98,14 +101,18 @@ def _check_public_audit_first_value(repo_root: Path) -> PublicLaunchConversionCh
 
     for required in (
         "Audit this quote",
-        "Extracting quote economics...",
+        "Preparing your clean OTD breakdown...",
+        "Accepted formats: PDF, screenshot, dealer email, worksheet, or pasted offer.",
+        "Your quote is used to build a clean OTD breakdown and fee flag summary. Avoid uploading documents you do not want analyzed.",
+        "We could not read enough pricing detail to compare this offer. Paste the itemized quote text or ask the dealer for a written itemized OTD quote.",
+        "Save this teardown to a workspace when you want to compare more quotes or keep the approval trail.",
         "Recommended reply",
         "Copy reply",
         "Clarification before trusting the total",
         "Clean OTD",
         "Delta from clean",
     ):
-        _expect(required in workbench, failures, f"public audit workbench missing buyer-value marker: {required}")
+        _expect(required in audit_surface, failures, f"public audit surface missing buyer-value marker: {required}")
 
     for forbidden in ("Operator access", "Admin", "Run dealer outreach", "Send to dealer"):
         _expect(forbidden not in page, failures, f"public audit page leaks operator/outreach language: {forbidden}")
@@ -398,6 +405,125 @@ def _check_public_marketing_entrypoints(repo_root: Path) -> PublicLaunchConversi
         summary="Homepage, header, mobile menu, and footer keep visible paths into the public audit and buyer workspace.",
         failures=failures,
         details={"pricing_ctas": pricing_ctas},
+    )
+
+
+def _check_growth_funnel_hardening(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    home = _read_text(repo_root / "apps" / "web" / "src" / "app" / "page.tsx", failures)
+    home_copy = _read_text(repo_root / "apps" / "web" / "src" / "content" / "marketingCopy.ts", failures)
+    audit_page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "audit" / "page.tsx", failures)
+    workbench = _read_text(repo_root / "apps" / "web" / "src" / "components" / "PublicQuoteAuditWorkbench.tsx", failures)
+    trust_page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "trust" / "page.tsx", failures)
+    dashboard = _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "page.tsx", failures)
+    auth_page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "auth" / "page.tsx", failures)
+    growth_events = _read_text(repo_root / "apps" / "web" / "src" / "lib" / "growth-events.ts", failures)
+    pricing = _read_json(repo_root / "packages" / "core" / "launch_pricing.json", failures) or {}
+    public_surface = "\n".join([home, home_copy, audit_page, workbench, trust_page, dashboard, auth_page, growth_events])
+
+    for required in (
+        "Accepted formats: PDF, screenshot, dealer email, worksheet, or pasted offer.",
+        "First teardown can run without a buyer account. Create a workspace only when you want to save, compare, or start Autopilot.",
+        "Your quote is used to build a clean OTD breakdown and fee flag summary. Avoid uploading documents you do not want analyzed.",
+        "Preparing your clean OTD breakdown...",
+        "We could not read enough pricing detail to compare this offer. Paste the itemized quote text or ask the dealer for a written itemized OTD quote.",
+        "Save this teardown to a workspace when you want to compare more quotes or keep the approval trail.",
+    ):
+        _expect(required in public_surface, failures, f"growth funnel missing audit boundary copy: {required}")
+
+    for required in (
+        "Best when you have one dealer quote and want to know if it is real.",
+        "Best when you want a saved compare board without dealer outreach.",
+        "Best when you are about to sign, pay, apply, or accept final terms.",
+        "Best when you want OTDZEN to run the written dealer negotiation loop.",
+    ):
+        _expect(required in json.dumps(pricing), failures, f"pricing missing buyer-moment label: {required}")
+
+    expected_prices = {
+        "free_quote_audit": "$0",
+        "deal_check_pass": "$19",
+        "closing_shield_only": "$29",
+        "autopilot_buy": "$99",
+    }
+    packages = {
+        str(pricing_package.get("id")): pricing_package
+        for pricing_package in pricing.get("packages", [])
+        if isinstance(pricing_package, dict)
+    }
+    for package_id, expected_price in expected_prices.items():
+        actual_price = packages.get(package_id, {}).get("price_label")
+        _expect(actual_price == expected_price, failures, f"{package_id} price changed from {expected_price} to {actual_price}")
+
+    for required in (
+        "What stays buyer-controlled",
+        "OTDZEN can organize quotes, compare true totals, and prepare digital counters. It does not move money, credit, identity, title, trade, contract, or signature steps without explicit buyer approval.",
+        "Request itemized OTD",
+        "Flag suspicious fees",
+        "Compare clean OTD",
+        "Draft digital counters",
+        "Keep quote evidence",
+        "Release direct identity",
+        "Authorize deposit/payment",
+        "Submit credit application",
+        "Accept contract/signature terms",
+        "Move title/trade commitments",
+        "Audit my quote",
+        "Create buyer workspace",
+        "OTDZEN identifies itself as an AI-assisted buying desk. It does not impersonate the buyer or cross approval boundaries.",
+    ):
+        _expect(required in public_surface, failures, f"trust center missing approval-boundary copy: {required}")
+
+    for required in (
+        "Start with one written quote.",
+        "Upload a dealer worksheet, email, screenshot, or pasted offer. OTDZEN will turn it into a clean OTD breakdown and show what to question next.",
+        "Upload quote",
+        "Create vehicle request",
+    ):
+        _expect(required in dashboard or required in home_copy, failures, f"dashboard missing task-first empty state copy: {required}")
+
+    for required in (
+        "Sign in",
+        "Create account",
+        "Use your two-letter state so taxes, fees, and policy boundaries stay grounded.",
+        "Phone is optional unless you later choose SMS updates or masked-contact setup.",
+    ):
+        _expect(required in auth_page, failures, f"auth page missing buyer-safe helper copy: {required}")
+
+    for required in (
+        "landing_cta_click",
+        "quote_audit_view",
+        "quote_upload_start",
+        "quote_upload_success",
+        "quote_parse_completed",
+        "quote_parse_failed",
+        "clean_otd_viewed",
+        "package_interest_start",
+        "package_interest_completed",
+        "allowedGrowthEventProperties",
+        "trackGrowthEvent",
+    ):
+        _expect(required in growth_events, failures, f"privacy-aware growth events missing marker: {required}")
+
+    for forbidden in (
+        "raw_quote",
+        "raw_text",
+        "vin",
+        "buyer_email",
+        "buyer_phone",
+        "dealer_message_body",
+        "file_name",
+    ):
+        _expect(forbidden not in growth_events.lower(), failures, f"growth event helper allows unsafe property marker: {forbidden}")
+
+    return PublicLaunchConversionCheck(
+        name="growth_funnel_hardening",
+        passed=not failures,
+        summary="Public funnel copy, pricing buyer moments, trust boundaries, dashboard empty states, and privacy-safe analytics hooks are present.",
+        failures=failures,
+        details={
+            "pricing_package_count": len(packages),
+            "allowed_growth_property_count": 10,
+        },
     )
 
 

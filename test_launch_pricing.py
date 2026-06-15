@@ -28,14 +28,21 @@ def test_launch_pricing_defines_founding_one_time_packages():
     packages = {pricing_package["id"]: pricing_package for pricing_package in payload["packages"]}
 
     assert packages["free_quote_audit"]["price_cents"] == 0
+    assert packages["free_quote_audit"]["buyer_moment"] == "Best when you have one dealer quote and want to know if it is real."
     assert packages["deal_check_pass"]["price_cents"] == 1900
     assert packages["deal_check_pass"]["billing_label"] == "One-time"
+    assert packages["deal_check_pass"]["buyer_moment"] == "Best when you want a saved compare board without dealer outreach."
     assert "No dealer outreach" in packages["deal_check_pass"]["included"]
     assert packages["closing_shield_only"]["price_cents"] == 2900
+    assert (
+        packages["closing_shield_only"]["buyer_moment"]
+        == "Best when you are about to sign, pay, apply, or accept final terms."
+    )
     assert "No signing, payment, credit submission, title commitment, or trade transfer" in packages[
         "closing_shield_only"
     ]["included"]
     assert packages["autopilot_buy"]["price_cents"] == 9900
+    assert packages["autopilot_buy"]["buyer_moment"] == "Best when you want OTDZEN to run the written dealer negotiation loop."
     assert any("policy-safe" in item for item in packages["autopilot_buy"]["included"])
 
     add_ons = {add_on["id"]: add_on for add_on in payload["optional_add_ons"]}

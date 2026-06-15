@@ -18,6 +18,11 @@ export const homePageCopy = {
     },
     trustRow:
       "No dealer kickbacks. No hidden contact sharing. No money, credit, or signature moves without your approval.",
+    ctaBoundary: {
+      acceptedFormats: "Accepted formats: PDF, screenshot, dealer email, worksheet, or pasted offer.",
+      noAccount:
+        "First teardown can run without a buyer account. Create a workspace only when you want to save, compare, or start Autopilot.",
+    },
   },
   cleanNumber: {
     eyebrow: "THE CLEAN-NUMBER ADVANTAGE",
@@ -171,3 +176,63 @@ export const homePageCopy = {
 } as const;
 
 export type HomePageCopy = typeof homePageCopy;
+
+export const quoteAuditCopy = {
+  acceptedFormats: "Accepted formats: PDF, screenshot, dealer email, worksheet, or pasted offer.",
+  noAccount:
+    "First teardown can run without a buyer account. Create a workspace only when you want to save, compare, or start Autopilot.",
+  privacyNote:
+    "Your quote is used to build a clean OTD breakdown and fee flag summary. Avoid uploading documents you do not want analyzed.",
+  loadingState: "Preparing your clean OTD breakdown...",
+  parseFailure:
+    "We could not read enough pricing detail to compare this offer. Paste the itemized quote text or ask the dealer for a written itemized OTD quote.",
+  resultBridge: "Save this teardown to a workspace when you want to compare more quotes or keep the approval trail.",
+} as const;
+
+export const trustCenterCopy = {
+  boundaryHeading: "What stays buyer-controlled",
+  boundaryBody:
+    "OTDZEN can organize quotes, compare true totals, and prepare digital counters. It does not move money, credit, identity, title, trade, contract, or signature steps without explicit buyer approval.",
+  canHelpHeading: "OTDZEN can help with",
+  willNotHeading: "OTDZEN will not do without approval",
+  canHelp: [
+    "Request itemized OTD",
+    "Flag suspicious fees",
+    "Compare clean OTD",
+    "Draft digital counters",
+    "Keep quote evidence",
+  ],
+  willNot: [
+    "Release direct identity",
+    "Authorize deposit/payment",
+    "Submit credit application",
+    "Accept contract/signature terms",
+    "Move title/trade commitments",
+  ],
+  primaryCta: {
+    label: "Audit my quote",
+    href: "/audit",
+  },
+  secondaryCta: {
+    label: "Create buyer workspace",
+    href: "/auth?mode=create&next=/app/requests/new",
+  },
+} as const;
+
+export const dashboardCopy = {
+  emptyHeading: "Start with one written quote.",
+  emptyBody:
+    "Upload a dealer worksheet, email, screenshot, or pasted offer. OTDZEN will turn it into a clean OTD breakdown and show what to question next.",
+  primaryAction: {
+    label: "Upload quote",
+    href: "/audit",
+  },
+  secondaryAction: {
+    label: "Create vehicle request",
+    href: "/app/requests/new",
+  },
+} as const;
+
+export type QuoteAuditCopy = typeof quoteAuditCopy;
+export type TrustCenterCopy = typeof trustCenterCopy;
+export type DashboardCopy = typeof dashboardCopy;

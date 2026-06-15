@@ -6,6 +6,7 @@ export type LaunchPricingPackage = {
   price_cents: number;
   price_label: string;
   billing_label: string;
+  buyer_moment: string;
   short_description: string;
   included: string[];
   cta_label: string;
