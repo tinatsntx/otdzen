@@ -20,7 +20,7 @@ import {
   type SampleTeardownStep,
   sampleTeardown,
 } from "@/lib/marketing/sampleTeardown";
-import { growthEvents } from "@/lib/growth-events";
+import { type GrowthEventName, growthEvents } from "@/lib/growth-events";
 import { ButtonLink, StatusChip, Surface } from "@otdzen/ui";
 
 type SampleTeardownPreviewProps = {
@@ -28,11 +28,17 @@ type SampleTeardownPreviewProps = {
   sourceSection?: string;
 };
 
+type PreviewCta = {
+  eventName: GrowthEventName;
+  href: string;
+  label: string;
+};
+
 export function SampleTeardownPreview({
   compact = false,
   sourceSection = compact ? "homepage_wow_module" : "sample_teardown_page",
 }: SampleTeardownPreviewProps) {
-  const primaryCta = compact
+  const primaryCta: PreviewCta = compact
     ? {
         eventName: growthEvents.HOMEPAGE_SAMPLE_TEARDOWN_CLICK,
         href: "/sample-teardown",
@@ -43,7 +49,7 @@ export function SampleTeardownPreview({
         href: "/audit",
         label: "Upload my quote",
       };
-  const secondaryCta = compact
+  const secondaryCta: PreviewCta = compact
     ? {
         eventName: growthEvents.HOMEPAGE_UPLOAD_QUOTE_CLICK,
         href: "/audit",
@@ -54,6 +60,16 @@ export function SampleTeardownPreview({
         href: "/trust",
         label: "See how OTDZEN protects buyers",
       };
+
+  if (compact) {
+    return (
+      <CompactSampleTeardownPreview
+        primaryCta={primaryCta}
+        secondaryCta={secondaryCta}
+        sourceSection={sourceSection}
+      />
+    );
+  }
 
   return (
     <Surface tone="default" padding={compact ? "md" : "lg"} className="overflow-hidden">
@@ -108,6 +124,164 @@ export function SampleTeardownPreview({
           size={compact ? "md" : "lg"}
         >
           {compact ? <Upload className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
+          {secondaryCta.label}
+        </MarketingTrackedLink>
+      </div>
+    </Surface>
+  );
+}
+
+function CompactSampleTeardownPreview({
+  primaryCta,
+  secondaryCta,
+  sourceSection,
+}: {
+  primaryCta: PreviewCta;
+  secondaryCta: PreviewCta;
+  sourceSection: string;
+}) {
+  const compactFlags = sampleTeardown.flags.slice(0, 3);
+
+  return (
+    <Surface tone="default" padding="lg" className="overflow-hidden" data-testid="compact-sample-teardown">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+            Sample quote teardown
+          </p>
+          <h2 className="mt-3 max-w-xl text-2xl font-semibold leading-tight text-[var(--brand-navy)] sm:text-3xl">
+            Messy quote in. Clean OTD out.
+          </h2>
+          <p className="mt-3 max-w-2xl text-sm leading-7 text-[var(--brand-slate)]">
+            Sample data only. The homepage view shows the outcome; the full teardown shows the
+            evidence trail.
+          </p>
+        </div>
+        <StatusChip tone="info">{sampleTeardown.vehicle}</StatusChip>
+      </div>
+
+      <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:items-stretch">
+        <div className="rounded-[1.25rem] border border-[var(--border-soft)] bg-[var(--surface-ice)] p-5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
+                Messy worksheet
+              </p>
+              <h3 className="mt-2 text-base font-semibold text-[var(--brand-navy)]">
+                {sampleTeardown.dealer}
+              </h3>
+            </div>
+            <FileText className="h-5 w-5 shrink-0 text-[var(--brand-teal)]" />
+          </div>
+          <div className="mt-5 rounded-[1rem] bg-[var(--brand-navy)] px-4 py-4 text-white">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/70">
+              Displayed OTD
+            </p>
+            <p className="mt-2 text-3xl font-semibold leading-none">
+              {formatMoney(sampleTeardown.displayedQuote.displayedOtd)}
+            </p>
+          </div>
+          <div className="mt-4 space-y-2">
+            {[
+              ["Sale price", sampleTeardown.displayedQuote.salePrice],
+              ["Dealer add-ons", sampleTeardown.displayedQuote.dealerAddons],
+              ["Conditional rebate", sampleTeardown.displayedQuote.conditionalRebate],
+            ].map(([label, amount]) => (
+              <div
+                key={label}
+                className="flex items-center justify-between gap-3 rounded-[0.9rem] bg-white px-3 py-2 text-sm"
+              >
+                <span className="font-medium text-[var(--brand-slate)]">{label}</span>
+                <span className="font-semibold text-[var(--brand-navy)]">
+                  {formatMoney(Number(amount))}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="hidden items-center justify-center text-[var(--brand-teal)] xl:flex">
+          <ArrowRight className="h-6 w-6" />
+        </div>
+
+        <div className="rounded-[1.25rem] border border-[rgba(18,181,203,0.2)] bg-[#f7fdfe] p-5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
+                Clean OTD board
+              </p>
+              <h3 className="mt-2 text-base font-semibold text-[var(--brand-navy)]">
+                Comparable total
+              </h3>
+            </div>
+            <ClipboardCheck className="h-5 w-5 shrink-0 text-[var(--brand-teal)]" />
+          </div>
+          <div className="mt-5 rounded-[1rem] bg-white px-4 py-4 shadow-[0_16px_36px_rgba(15,23,42,0.06)]">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
+              Clean comparable OTD
+            </p>
+            <p className="mt-2 text-4xl font-semibold leading-none text-[var(--brand-navy)]">
+              {formatMoney(sampleTeardown.cleanComparable.cleanOtd)}
+            </p>
+            <p className="mt-3 text-sm leading-6 text-[var(--brand-slate)]">
+              Optional add-ons separated. Rebate condition marked for clarification.
+            </p>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <StatusChip tone="success">Medium-high confidence</StatusChip>
+            <StatusChip tone="warning">3 fee flags</StatusChip>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-5 grid gap-3 sm:grid-cols-3">
+        {compactFlags.map((flag) => (
+          <div key={flag.label} className="rounded-[1rem] border border-[var(--border-soft)] bg-white p-4">
+            <p className="text-sm font-semibold text-[var(--brand-navy)]">{flag.label}</p>
+            <p className="mt-1 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">
+              {flag.classification}
+            </p>
+            <p className="mt-3 text-lg font-semibold text-[var(--brand-navy)]">
+              {flag.amount === null ? "Needs line" : formatMoney(flag.amount)}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-5 rounded-[1.15rem] border border-[rgba(18,181,203,0.2)] bg-[rgba(18,181,203,0.08)] px-4 py-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <LockKeyhole className="h-5 w-5 shrink-0 text-[var(--brand-teal)]" />
+          <p className="text-sm font-semibold text-[var(--brand-navy)]">
+            Approval wall active: no money, credit, identity, trade/title, contract, or signature move without buyer approval.
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-6 flex flex-wrap gap-3">
+        <MarketingTrackedLink
+          href={primaryCta.href}
+          eventName={primaryCta.eventName}
+          eventProperties={{
+            cta_label: primaryCta.label,
+            route: "/",
+            sample_vehicle: sampleTeardown.vehicle,
+            source_section: sourceSection,
+          }}
+        >
+          {primaryCta.label}
+          <ArrowRight className="h-4 w-4" />
+        </MarketingTrackedLink>
+        <MarketingTrackedLink
+          href={secondaryCta.href}
+          eventName={secondaryCta.eventName}
+          eventProperties={{
+            cta_label: secondaryCta.label,
+            route: "/",
+            source_section: sourceSection,
+          }}
+          tone="secondary"
+        >
+          <Upload className="h-4 w-4" />
           {secondaryCta.label}
         </MarketingTrackedLink>
       </div>
