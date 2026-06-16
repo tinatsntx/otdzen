@@ -99,6 +99,7 @@ def test_public_launch_conversion_covers_meta_pixel_base_code():
     assert "NEXT_PUBLIC_META_PIXEL_ID=" in env_example
     assert "NEXT_PUBLIC_META_PIXEL_ID" in render_yaml
     assert "1051729634182882" in render_yaml
+    assert 'DEFAULT_META_PIXEL_ID = "1051729634182882"' in component
     assert "connect.facebook.net/en_US/fbevents.js" in component
     assert "fbq('init', '${metaPixelId}')" in component
     assert "fbq('track', 'PageView')" in component

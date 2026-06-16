@@ -1,7 +1,9 @@
 import Script from "next/script";
 
+const DEFAULT_META_PIXEL_ID = "1051729634182882";
+
 function getMetaPixelId() {
-  const candidate = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim();
+  const candidate = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() || DEFAULT_META_PIXEL_ID;
   return candidate && /^\d{8,32}$/.test(candidate) ? candidate : null;
 }
 
