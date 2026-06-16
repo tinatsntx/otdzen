@@ -612,6 +612,8 @@ services:
         value: https://api.otdzen.app
       - key: NEXT_PUBLIC_SITE_URL
         value: https://otdzen.app
+      - key: NEXT_PUBLIC_META_PIXEL_ID
+        value: "1051729634182882"
       - key: OTDZEN_APP_URL
         value: https://otdzen.app
       - key: OTDZEN_API_URL

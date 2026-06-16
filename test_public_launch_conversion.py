@@ -89,6 +89,22 @@ def test_public_launch_conversion_covers_growth_funnel_hardening():
     assert growth_check.details["allowed_growth_property_count"] == 15
 
 
+def test_public_launch_conversion_covers_meta_pixel_base_code():
+    layout = (REPO_ROOT / "apps" / "web" / "src" / "app" / "layout.tsx").read_text(encoding="utf-8")
+    component = (REPO_ROOT / "apps" / "web" / "src" / "components" / "MetaPixel.tsx").read_text(encoding="utf-8")
+    env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    render_yaml = (REPO_ROOT / "render.yaml").read_text(encoding="utf-8")
+
+    assert "<MetaPixel />" in layout
+    assert "NEXT_PUBLIC_META_PIXEL_ID=" in env_example
+    assert "NEXT_PUBLIC_META_PIXEL_ID" in render_yaml
+    assert "1051729634182882" in render_yaml
+    assert "connect.facebook.net/en_US/fbevents.js" in component
+    assert "fbq('init', '${metaPixelId}')" in component
+    assert "fbq('track', 'PageView')" in component
+    assert "trackGrowthEvent" not in component
+
+
 def test_public_launch_conversion_covers_wow_funnel_public_pages():
     report = evaluate_public_launch_conversion(REPO_ROOT)
     wow_check = next(check for check in report.checks if check.name == "wow_funnel_public_pages")
