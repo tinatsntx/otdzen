@@ -23,6 +23,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.responses import RedirectResponse
 
 from packages.core.enums import (
     ActorType,
@@ -235,6 +236,21 @@ from services.api.buyer_accounts import (
     normalize_buyer_email,
     reset_buyer_password,
     serialize_buyer,
+)
+from services.api.google_auth import (
+    GOOGLE_OAUTH_COOKIE,
+    authenticate_google_callback,
+    assert_auth_origin_allowed,
+    build_google_authorization_url,
+    buyer_from_session_cookie,
+    clear_buyer_session_cookie,
+    clear_google_oauth_state_cookie,
+    create_google_oauth_state,
+    frontend_redirect_path,
+    frontend_url,
+    read_google_oauth_state,
+    set_buyer_session_cookie,
+    set_google_oauth_state_cookie,
 )
 from services.api.internal_records import is_internal_buyer_record, is_internal_dealer_record
 from services.api.oidc import (
@@ -555,7 +571,7 @@ app = FastAPI(title="OTDZEN API", docs_url=None, redoc_url=None, openapi_url=Non
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_allowed_origins(),
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=[
         "Content-Type",
@@ -2997,6 +3013,14 @@ async def current_buyer(request: Request, db: AsyncSession) -> Buyer | None:
         buyer = mapped[0]
         remember_authenticated_buyer(request, buyer)
         return buyer
+
+    cookie_buyer = await buyer_from_session_cookie(request, db)
+    if cookie_buyer is not None:
+        remember_authenticated_buyer(request, cookie_buyer)
+        return cookie_buyer
+
+    if not bool(getattr(request.state, "api_access_authorized", False)):
+        return None
 
     raw_id = request.headers.get(BUYER_ID_HEADER, "").strip()
     if raw_id.isdigit():
@@ -7002,6 +7026,76 @@ async def register_buyer(
     return serialize_buyer(buyer)
 
 
+@app.get("/api/auth/google/start")
+async def google_oauth_start(request: Request) -> RedirectResponse:
+    assert_auth_origin_allowed(request)
+    state, cookie_value = create_google_oauth_state()
+    try:
+        authorization_url = await build_google_authorization_url(request, state)
+    except OIDCConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    response = RedirectResponse(authorization_url, status_code=307)
+    set_google_oauth_state_cookie(response, cookie_value)
+    return response
+
+
+@app.get("/api/auth/google/callback", name="google_oauth_callback")
+async def google_oauth_callback(
+    request: Request,
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> RedirectResponse:
+    if error:
+        raise HTTPException(status_code=401, detail=f"Google OAuth failed: {error}")
+    if not code or not state:
+        raise HTTPException(status_code=400, detail="Google OAuth callback is missing code or state")
+
+    stored_state = read_google_oauth_state(request.cookies.get(GOOGLE_OAUTH_COOKIE))
+    if stored_state is None or not secrets.compare_digest(stored_state.state, state):
+        raise HTTPException(status_code=401, detail="Google OAuth state is invalid")
+
+    try:
+        authenticated = await authenticate_google_callback(
+            db,
+            request,
+            code=code,
+            state=stored_state,
+        )
+    except OIDCConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except OIDCAuthenticationError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    buyer = authenticated.buyer
+    identity = authenticated.identity
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type="auth.login",
+        entity_type="buyer",
+        entity_id=str(buyer.id),
+        payload={
+            "actor_name": buyer.legal_name,
+            "actor_email": buyer.email,
+            "auth_provider": identity.provider,
+            "auth_identity_id": identity.id,
+            "email_verified": bool(identity.email_verified),
+            "created_buyer": authenticated.created_buyer,
+        },
+    )
+    await db.commit()
+    await db.refresh(buyer)
+
+    redirect_path = frontend_redirect_path(authenticated.created_buyer)
+    response = RedirectResponse(f"{frontend_url()}{redirect_path}", status_code=303)
+    clear_google_oauth_state_cookie(response)
+    set_buyer_session_cookie(response, buyer)
+    return response
+
+
 @app.post("/api/auth/login")
 async def login_buyer(
     req: BuyerLoginRequest,
@@ -7022,6 +7116,28 @@ async def login_buyer(
     )
     await db.commit()
     return serialize_buyer(buyer)
+
+
+@app.post("/api/auth/logout")
+async def logout_buyer(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    buyer = await current_buyer(request, db)
+    if buyer is not None:
+        await record_audit_event(
+            db,
+            actor_type="buyer",
+            actor_id=str(buyer.id),
+            event_type="auth.logout",
+            entity_type="buyer",
+            entity_id=str(buyer.id),
+            payload={"actor_name": buyer.legal_name, "actor_email": buyer.email},
+        )
+        await db.commit()
+    clear_buyer_session_cookie(response)
+    return {"status": "signed_out", "buyer_id": buyer.id if buyer is not None else None}
 
 
 @app.post("/api/auth/reset-password")

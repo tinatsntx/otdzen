@@ -46,7 +46,10 @@ class Buyer(Base):
 
 class AuthIdentity(Base):
     __tablename__ = "auth_identities"
-    __table_args__ = (UniqueConstraint("issuer", "subject", name="uq_auth_identities_issuer_subject"),)
+    __table_args__ = (
+        UniqueConstraint("issuer", "subject", name="uq_auth_identities_issuer_subject"),
+        UniqueConstraint("provider", "subject", name="uq_auth_identities_provider_subject"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
@@ -55,6 +58,8 @@ class AuthIdentity(Base):
     subject = Column(String, nullable=False, index=True)
     email = Column(String, nullable=True)
     email_verified = Column(Boolean, nullable=False, default=False)
+    name = Column(String, nullable=True)
+    picture_url = Column(String, nullable=True)
     created_at = Column(DateTime, default=utc_now)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
     last_login_at = Column(DateTime, nullable=True)

@@ -85,6 +85,69 @@ pnpm --dir apps/web dev
 .\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
+## Google OAuth sign-in setup
+
+OTDZEN uses Google OAuth 2.0 / OpenID Connect as an identity provider only.
+Google's stable `sub` claim links to an OTDZEN-owned buyer identity; Buyer
+records, vehicle requests, approvals, policy gates, Stripe/autopilot state, and
+audit events remain OTDZEN-owned. Request only these scopes:
+
+```text
+openid email profile
+```
+
+Do not request Gmail, Drive, Calendar, dealer CRM, financing marketplace,
+deposit, voice, or other Google API scopes for buyer sign-in.
+
+In Google Cloud, configure OAuth app branding/consent first, then create a Web
+application OAuth client. The production branding should use the OTDZEN app
+name, OTDZEN support email, production homepage, privacy-policy, and terms URLs
+on `otdzen.app`, with `otdzen.app` registered as the authorized domain. While
+the app is in Testing publishing status, add every QA/developer Gmail account
+under Test users before attempting login; move to production only after the
+branding, support contact, app links, logo, authorized domain, and production
+redirect have been reviewed.
+
+Authorized JavaScript origins:
+
+```text
+https://otdzen.app
+https://www.otdzen.app
+http://localhost:3000
+http://localhost:5173
+```
+
+Authorized redirect URIs:
+
+```text
+https://api.otdzen.app/api/auth/google/callback
+http://localhost:8000/api/auth/google/callback
+```
+
+Render API environment variables:
+
+- `GOOGLE_OAUTH_CLIENT_ID`: Google Web application OAuth client ID.
+- `GOOGLE_OAUTH_CLIENT_SECRET`: Google OAuth client secret; keep it
+  Render-managed and never expose it through `NEXT_PUBLIC_*` or the frontend
+  bundle.
+- `GOOGLE_OAUTH_REDIRECT_URI`: `https://api.otdzen.app/api/auth/google/callback`
+  in production.
+- `GOOGLE_OIDC_ISSUER`: `https://accounts.google.com`.
+- `FRONTEND_URL`: `https://otdzen.app` in production.
+- `SESSION_COOKIE_DOMAIN`: `.otdzen.app` in production; leave blank for local
+  localhost testing so the API omits the cookie Domain attribute.
+- `AUTH_ALLOWED_ORIGINS`: `https://otdzen.app,https://www.otdzen.app` in
+  production. Local `.env` may use `http://localhost:3000,http://localhost:5173`.
+- `OTDZEN_BUYER_SESSION_SECRET`: shared by the API and web services so the
+  backend-issued Google session cookie can be verified by the Next.js app.
+
+Keep production auth CORS/origin allowlists scoped to OTDZEN-owned domains. For
+local testing, copy `.env.example`, use the localhost redirect URI above, and
+use a Google OAuth client that includes the localhost origins and redirect URI.
+Primary Google references: [OAuth web server flow](https://developers.google.com/identity/protocols/oauth2/web-server),
+[OAuth app branding](https://support.google.com/cloud/answer/15549049), and
+[OAuth consent/verification setup](https://support.google.com/cloud/answer/13461325).
+
 ## ZenGuide local slice
 
 ZenGuide by OTDZEN is the buyer-facing in-app AI guide for new-car workflows.

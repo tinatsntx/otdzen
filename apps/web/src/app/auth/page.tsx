@@ -3,10 +3,11 @@ import Script from "next/script";
 import BrandMark from "@/components/BrandMark";
 import BuyerAuthHiddenFields from "@/components/BuyerAuthHiddenFields";
 import SmsConsentCheckbox from "@/components/SmsConsentCheckbox";
+import { getPublicApiUrl } from "@/lib/api";
 import { sanitizeBuyerNextPath } from "@/lib/buyer-auth";
 import { getBuyerTurnstileSiteKey, type BuyerAuthErrorCode } from "@/lib/buyer-auth-guard";
 import { noIndexRobots } from "@/lib/seo";
-import { PrimaryButton, SecondaryButton, SegmentedControl, Surface } from "@otdzen/ui";
+import { ButtonLink, PrimaryButton, SecondaryButton, SegmentedControl, Surface } from "@otdzen/ui";
 
 export const metadata: Metadata = {
   title: "Buyer Access | OTDZEN",
@@ -35,6 +36,7 @@ export default async function AuthPage({
   const mode = normalizeMode(params.mode);
   const turnstileSiteKey = getBuyerTurnstileSiteKey();
   const createAccountSmsSourcePath = authModeHref("create", nextPath);
+  const googleStartUrl = getPublicApiUrl("/api/auth/google/start");
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10 sm:px-6">
@@ -117,6 +119,8 @@ export default async function AuthPage({
                 <PrimaryButton type="submit" fullWidth>
                   Sign in
                 </PrimaryButton>
+                <AuthDivider />
+                <GoogleAuthButton href={googleStartUrl} />
               </form>
             ) : null}
 
@@ -175,6 +179,8 @@ export default async function AuthPage({
                 <SecondaryButton type="submit" fullWidth>
                   Create account
                 </SecondaryButton>
+                <AuthDivider />
+                <GoogleAuthButton href={googleStartUrl} />
               </form>
             ) : null}
 
@@ -219,6 +225,24 @@ export default async function AuthPage({
           </div>
         </Surface>
       </div>
+    </div>
+  );
+}
+
+function GoogleAuthButton({ href }: { href: string }) {
+  return (
+    <ButtonLink href={href} tone="secondary" fullWidth>
+      Continue with Google
+    </ButtonLink>
+  );
+}
+
+function AuthDivider() {
+  return (
+    <div className="flex items-center gap-3" aria-hidden="true">
+      <span className="h-px flex-1 bg-[var(--border-soft)]" />
+      <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">or</span>
+      <span className="h-px flex-1 bg-[var(--border-soft)]" />
     </div>
   );
 }

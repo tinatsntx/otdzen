@@ -16,6 +16,7 @@ from services.api.oidc import (
     bearer_token_from_authorization_header,
     validate_oidc_access_token,
 )
+from services.api.google_auth import BUYER_SESSION_COOKIE, auth_allowed_origins, buyer_session_payload_from_token
 
 
 PUBLIC_PATHS = {"/health"}
@@ -34,7 +35,10 @@ WEBHOOK_PATHS = {
     "/api/webhooks/twilio/sms/status",
 }
 AUTH_API_PATHS = {
+    "/api/auth/google/start",
+    "/api/auth/google/callback",
     "/api/auth/login",
+    "/api/auth/logout",
     "/api/auth/register",
     "/api/auth/oidc/authorize-url",
     "/api/auth/oidc/callback",
@@ -42,12 +46,12 @@ AUTH_API_PATHS = {
 CATALOG_API_PREFIX = "/api/vehicle-catalog/"
 
 DEFAULT_ALLOWED_ORIGINS = [
-    "https://otdzen.com",
-    "https://www.otdzen.com",
     "https://otdzen.app",
     "https://www.otdzen.app",
     "http://localhost:3000",
+    "http://localhost:5173",
     "http://127.0.0.1:3000",
+    "http://127.0.0.1:5173",
 ]
 
 DEFAULT_ALLOWED_HOSTS = [
@@ -85,6 +89,9 @@ def _csv_env(name: str, default: list[str]) -> list[str]:
 
 
 def get_allowed_origins() -> list[str]:
+    auth_origins = os.getenv("AUTH_ALLOWED_ORIGINS", "").strip()
+    if auth_origins:
+        return sorted(auth_allowed_origins())
     return _csv_env("OTDZEN_ALLOWED_ORIGINS", DEFAULT_ALLOWED_ORIGINS)
 
 
@@ -237,6 +244,13 @@ async def _authorize_oidc_bearer_request(request: Request) -> bool:
     return True
 
 
+def _authorize_buyer_session_request(request: Request) -> bool:
+    try:
+        return buyer_session_payload_from_token(request.cookies.get(BUYER_SESSION_COOKIE)) is not None
+    except OIDCConfigurationError:
+        return False
+
+
 def _is_local_request(request: Request) -> bool:
     client_host = request.client.host if request.client else None
     if _is_loopback_host(client_host):
@@ -267,7 +281,27 @@ class ApiAccessMiddleware(BaseHTTPMiddleware):
         if not path.startswith("/api/"):
             return await call_next(request)
 
-        if not _authorize_request(request):
+        if path == "/api/auth/me":
+            oidc_token_supplied = bool(bearer_token_from_authorization_header(request.headers.get("authorization")))
+            if oidc_token_supplied and not await _authorize_oidc_bearer_request(request):
+                return JSONResponse(
+                    {"detail": "Invalid OIDC access token"},
+                    status_code=401,
+                    headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+                )
+            return await call_next(request)
+
+        if path in AUTH_API_PATHS:
+            return await call_next(request)
+
+        api_key_authorized = _authorize_request(request)
+        if api_key_authorized:
+            request.state.api_access_authorized = True
+
+        if not api_key_authorized:
+            if _authorize_buyer_session_request(request):
+                return await call_next(request)
+
             oidc_token_supplied = bool(bearer_token_from_authorization_header(request.headers.get("authorization")))
             if oidc_token_supplied and not await _authorize_oidc_bearer_request(request):
                 return JSONResponse(
