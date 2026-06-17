@@ -26,7 +26,6 @@ from services.api.buyer_accounts import normalize_buyer_email
 from services.api.google_auth import (
     DEV_DEFAULT_SESSION_SECRET,
     session_cookie_domain,
-    cookie_secure,
 )
 from services.api.oidc import (
     OIDCAuthenticationError,
@@ -254,9 +253,11 @@ def set_apple_oauth_state_cookie(response, cookie_value: str) -> None:
         max_age=APPLE_OAUTH_STATE_MAX_AGE_SECONDS,
         path="/api/auth/apple",
         domain=session_cookie_domain(),
-        secure=cookie_secure(),
+        secure=True,
         httponly=True,
-        samesite="lax",
+        # Apple returns with response_mode=form_post, so Safari must send this
+        # temporary state cookie on a cross-site POST from appleid.apple.com.
+        samesite="none",
     )
 
 
@@ -265,9 +266,9 @@ def clear_apple_oauth_state_cookie(response) -> None:
         key=APPLE_OAUTH_COOKIE,
         path="/api/auth/apple",
         domain=session_cookie_domain(),
-        secure=cookie_secure(),
+        secure=True,
         httponly=True,
-        samesite="lax",
+        samesite="none",
     )
 
 
@@ -350,9 +351,23 @@ async def exchange_apple_authorization_code(*, code: str) -> dict[str, Any]:
     try:
         return await asyncio.to_thread(_post_form_json, apple_token_url(), form)
     except HTTPError as exc:
-        raise OIDCAuthenticationError("Apple token exchange failed") from exc
+        raise OIDCAuthenticationError(_apple_token_error_detail(exc)) from exc
     except (URLError, TimeoutError, ValueError) as exc:
         raise OIDCAuthenticationError("Apple token exchange failed") from exc
+
+
+def _apple_token_error_detail(exc: HTTPError) -> str:
+    try:
+        raw_body = exc.read().decode("utf-8")
+        payload = json.loads(raw_body)
+    except (ValueError, UnicodeDecodeError):
+        payload = {}
+    error = str(payload.get("error") or "").strip()
+    description = str(payload.get("error_description") or "").strip()
+    safe_parts = [part[:160] for part in (error, description) if part]
+    if safe_parts:
+        return f"Apple token exchange failed: {' - '.join(safe_parts)}"
+    return "Apple token exchange failed"
 
 
 async def _to_thread_fetch_json(url: str) -> dict[str, Any]:

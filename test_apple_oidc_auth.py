@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+from io import BytesIO
 import time
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlparse
@@ -16,7 +17,7 @@ from sqlalchemy.pool import StaticPool
 from packages.db.database import Base, get_db
 from packages.db.models import AuthIdentity, AuditEvent, Buyer
 from services.api.google_auth import BUYER_SESSION_COOKIE
-from services.api.apple_auth import build_apple_client_secret, reset_apple_auth_caches
+from services.api.apple_auth import APPLE_OAUTH_COOKIE, build_apple_client_secret, reset_apple_auth_caches
 from services.api.main import app
 from services.api.security import reset_rate_limit_store
 
@@ -184,6 +185,26 @@ def test_apple_start_builds_form_post_authorization_request(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_apple_start_state_cookie_supports_form_post_callback(monkeypatch):
+    async def scenario():
+        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        _configure_apple(monkeypatch, private_key)
+        engine, _session_factory = await _setup_db()
+        try:
+            response = _client().get("/api/auth/apple/start", follow_redirects=False)
+
+            set_cookie = response.headers["set-cookie"].lower()
+            assert APPLE_OAUTH_COOKIE in set_cookie
+            assert "httponly" in set_cookie
+            assert "secure" in set_cookie
+            assert "samesite=none" in set_cookie
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_apple_client_secret_accepts_render_secret_file_path(monkeypatch, tmp_path):
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     _configure_apple_base(monkeypatch, private_key)
@@ -289,7 +310,13 @@ def test_apple_callback_rejects_token_exchange_failure_without_500(monkeypatch):
             state, _nonce = _start_apple(client)
 
             def fake_post_form_json(_url: str, _form: dict[str, str]) -> dict[str, str]:
-                raise HTTPError(_url, 400, "Bad Request", hdrs=None, fp=None)
+                raise HTTPError(
+                    _url,
+                    400,
+                    "Bad Request",
+                    hdrs=None,
+                    fp=BytesIO(b'{"error":"invalid_client","error_description":"client secret is invalid"}'),
+                )
 
             monkeypatch.setattr("services.api.apple_auth._post_form_json", fake_post_form_json)
 
@@ -300,7 +327,7 @@ def test_apple_callback_rejects_token_exchange_failure_without_500(monkeypatch):
             )
 
             assert response.status_code == 401
-            assert response.json()["detail"] == "Apple token exchange failed"
+            assert response.json()["detail"] == "Apple token exchange failed: invalid_client - client secret is invalid"
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
