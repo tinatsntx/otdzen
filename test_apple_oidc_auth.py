@@ -15,7 +15,7 @@ from sqlalchemy.pool import StaticPool
 from packages.db.database import Base, get_db
 from packages.db.models import AuthIdentity, AuditEvent, Buyer
 from services.api.google_auth import BUYER_SESSION_COOKIE
-from services.api.apple_auth import reset_apple_auth_caches
+from services.api.apple_auth import build_apple_client_secret, reset_apple_auth_caches
 from services.api.main import app
 from services.api.security import reset_rate_limit_store
 
@@ -66,11 +66,10 @@ def _apple_private_key_pem() -> str:
     ).decode("utf-8")
 
 
-def _configure_apple(monkeypatch, private_key) -> None:
+def _configure_apple_base(monkeypatch, private_key) -> None:
     monkeypatch.setenv("APPLE_TEAM_ID", TEAM_ID)
     monkeypatch.setenv("APPLE_CLIENT_ID", CLIENT_ID)
     monkeypatch.setenv("APPLE_KEY_ID", KEY_ID)
-    monkeypatch.setenv("APPLE_PRIVATE_KEY", _apple_private_key_pem())
     monkeypatch.setenv("APPLE_REDIRECT_URI", REDIRECT_URI)
     monkeypatch.setenv("APPLE_ISSUER", ISSUER)
     monkeypatch.setenv("APPLE_AUTH_URL", f"{ISSUER}/auth/authorize")
@@ -82,6 +81,13 @@ def _configure_apple(monkeypatch, private_key) -> None:
     monkeypatch.delenv("SESSION_COOKIE_DOMAIN", raising=False)
     reset_apple_auth_caches()
     reset_rate_limit_store()
+
+
+def _configure_apple(monkeypatch, private_key) -> None:
+    _configure_apple_base(monkeypatch, private_key)
+    monkeypatch.setenv("APPLE_PRIVATE_KEY", _apple_private_key_pem())
+    monkeypatch.delenv("APPLE_PRIVATE_KEY_FILE", raising=False)
+    monkeypatch.delenv("APPLE_PRIVATE_KEY_BASE64", raising=False)
 
 
 def _id_claims(
@@ -175,6 +181,34 @@ def test_apple_start_builds_form_post_authorization_request(monkeypatch):
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_apple_client_secret_accepts_render_secret_file_path(monkeypatch, tmp_path):
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    _configure_apple_base(monkeypatch, private_key)
+    pem = _apple_private_key_pem()
+    secret_file = tmp_path / "AuthKey_ABC123DEFG.p8"
+    secret_file.write_text(pem, encoding="utf-8")
+    monkeypatch.setenv("APPLE_PRIVATE_KEY", str(secret_file))
+    monkeypatch.delenv("APPLE_PRIVATE_KEY_FILE", raising=False)
+    monkeypatch.delenv("APPLE_PRIVATE_KEY_BASE64", raising=False)
+
+    client_secret = build_apple_client_secret()
+
+    assert client_secret.count(".") == 2
+
+
+def test_apple_client_secret_accepts_base64_private_key(monkeypatch):
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    _configure_apple_base(monkeypatch, private_key)
+    pem = _apple_private_key_pem()
+    monkeypatch.delenv("APPLE_PRIVATE_KEY", raising=False)
+    monkeypatch.delenv("APPLE_PRIVATE_KEY_FILE", raising=False)
+    monkeypatch.setenv("APPLE_PRIVATE_KEY_BASE64", base64.b64encode(pem.encode("utf-8")).decode("ascii"))
+
+    client_secret = build_apple_client_secret()
+
+    assert client_secret.count(".") == 2
 
 
 def test_apple_callback_rejects_missing_state(monkeypatch):

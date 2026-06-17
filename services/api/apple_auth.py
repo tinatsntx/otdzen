@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import os
+from pathlib import Path
 import secrets
 import time
 from dataclasses import dataclass
@@ -86,10 +87,45 @@ def apple_key_id() -> str:
 
 
 def apple_private_key() -> str:
-    configured = os.getenv("APPLE_PRIVATE_KEY", "").strip()
+    configured = _clean_env_secret(os.getenv("APPLE_PRIVATE_KEY", ""), key_name="APPLE_PRIVATE_KEY")
+    if configured:
+        path_value = _read_private_key_file(configured)
+        return path_value or configured.replace("\\n", "\n")
+
+    file_path = _clean_env_secret(os.getenv("APPLE_PRIVATE_KEY_FILE", ""), key_name="APPLE_PRIVATE_KEY_FILE")
+    if file_path:
+        return _read_private_key_file(file_path) or file_path.replace("\\n", "\n")
+
+    encoded = _clean_env_secret(os.getenv("APPLE_PRIVATE_KEY_BASE64", ""), key_name="APPLE_PRIVATE_KEY_BASE64")
+    if encoded:
+        try:
+            return base64.b64decode(encoded).decode("utf-8").replace("\\n", "\n")
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise OIDCConfigurationError("APPLE_PRIVATE_KEY_BASE64 is malformed") from exc
+    return ""
+
+
+def _clean_env_secret(value: str | None, *, key_name: str) -> str:
+    configured = (value or "").strip()
+    if configured.startswith(f"{key_name}="):
+        configured = configured.split("=", 1)[1].strip()
     if configured.startswith('"') and configured.endswith('"'):
         configured = configured[1:-1]
-    return configured.replace("\\n", "\n")
+    return configured
+
+
+def _read_private_key_file(value: str) -> str | None:
+    if "-----BEGIN" in value:
+        return None
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        return None
+    try:
+        if not candidate.is_file():
+            return None
+        return candidate.read_text(encoding="utf-8").strip().replace("\\n", "\n")
+    except OSError as exc:
+        raise OIDCConfigurationError("APPLE_PRIVATE_KEY_FILE could not be read") from exc
 
 
 def apple_redirect_uri() -> str:

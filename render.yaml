@@ -100,6 +100,10 @@ services:
         sync: false
       - key: APPLE_PRIVATE_KEY
         sync: false
+      - key: APPLE_PRIVATE_KEY_FILE
+        sync: false
+      - key: APPLE_PRIVATE_KEY_BASE64
+        sync: false
       - key: APPLE_REDIRECT_URI
         value: https://api.otdzen.app/api/auth/apple/callback
       - key: APPLE_ISSUER

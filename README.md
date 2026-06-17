@@ -177,7 +177,14 @@ Set these on `otdzen-api`:
 - `APPLE_CLIENT_ID`: `com.otdzen.web.login`.
 - `APPLE_KEY_ID`: Key ID for the Sign in with Apple private key.
 - `APPLE_PRIVATE_KEY`: full `.p8` private key text, stored as a secret. Preserve
-  newlines or use escaped `\n` line breaks.
+  newlines or use escaped `\n` line breaks. Do not include the leading
+  `APPLE_PRIVATE_KEY=` label in the Render value.
+- `APPLE_PRIVATE_KEY_FILE`: optional Render Secret File path, for example
+  `/etc/secrets/AuthKey_ABC123DEFG.p8`, when storing the `.p8` as a secret file
+  instead of an environment variable.
+- `APPLE_PRIVATE_KEY_BASE64`: optional base64-encoded `.p8` contents if Render
+  multiline entry is inconvenient. Leave `APPLE_PRIVATE_KEY` blank when using
+  this.
 - `APPLE_REDIRECT_URI`: `https://api.otdzen.app/api/auth/apple/callback`.
 - `APPLE_ISSUER`: `https://appleid.apple.com`.
 - `APPLE_AUTH_URL`: `https://appleid.apple.com/auth/authorize`.
