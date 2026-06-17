@@ -110,7 +110,12 @@ def _start_apple(client: TestClient) -> tuple[str, str]:
     response = client.get("/api/auth/apple/start", follow_redirects=False)
     assert response.status_code == 307
 
-    parsed = urlparse(response.headers["location"])
+    location = response.headers["location"]
+    assert "response_type=code%20id_token" in location
+    assert "scope=name%20email" in location
+    assert "code+id_token" not in location
+    assert "name+email" not in location
+    parsed = urlparse(location)
     params = parse_qs(parsed.query)
     assert parsed.geturl().startswith(f"{ISSUER}/auth/authorize?")
     assert params["client_id"] == [CLIENT_ID]

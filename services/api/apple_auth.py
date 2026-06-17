@@ -10,7 +10,7 @@ import secrets
 import time
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, utils
@@ -228,7 +228,7 @@ def build_apple_authorization_url(state: AppleOAuthState) -> str:
         "state": state.state,
         "nonce": state.nonce,
     }
-    return f"{apple_auth_url()}?{urlencode(params)}"
+    return f"{apple_auth_url()}?{urlencode(params, quote_via=quote)}"
 
 
 def _load_apple_private_key() -> ec.EllipticCurvePrivateKey:

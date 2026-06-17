@@ -149,6 +149,7 @@ return URL:
 Domains and Subdomains:
 otdzen.app
 www.otdzen.app
+api.otdzen.app
 
 Return URL:
 https://api.otdzen.app/api/auth/apple/callback
