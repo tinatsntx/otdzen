@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import os
+import textwrap
 from pathlib import Path
 import secrets
 import time
@@ -90,16 +91,16 @@ def apple_private_key() -> str:
     configured = _clean_env_secret(os.getenv("APPLE_PRIVATE_KEY", ""), key_name="APPLE_PRIVATE_KEY")
     if configured:
         path_value = _read_private_key_file(configured)
-        return path_value or configured.replace("\\n", "\n")
+        return path_value or _normalize_private_key_text(configured)
 
     file_path = _clean_env_secret(os.getenv("APPLE_PRIVATE_KEY_FILE", ""), key_name="APPLE_PRIVATE_KEY_FILE")
     if file_path:
-        return _read_private_key_file(file_path) or file_path.replace("\\n", "\n")
+        return _read_private_key_file(file_path) or _normalize_private_key_text(file_path)
 
     encoded = _clean_env_secret(os.getenv("APPLE_PRIVATE_KEY_BASE64", ""), key_name="APPLE_PRIVATE_KEY_BASE64")
     if encoded:
         try:
-            return base64.b64decode(encoded).decode("utf-8").replace("\\n", "\n")
+            return _normalize_private_key_text(base64.b64decode(encoded).decode("utf-8"))
         except (ValueError, UnicodeDecodeError) as exc:
             raise OIDCConfigurationError("APPLE_PRIVATE_KEY_BASE64 is malformed") from exc
     return ""
@@ -110,6 +111,8 @@ def _clean_env_secret(value: str | None, *, key_name: str) -> str:
     if configured.startswith(f"{key_name}="):
         configured = configured.split("=", 1)[1].strip()
     if configured.startswith('"') and configured.endswith('"'):
+        configured = configured[1:-1]
+    if configured.startswith("'") and configured.endswith("'"):
         configured = configured[1:-1]
     return configured
 
@@ -123,9 +126,25 @@ def _read_private_key_file(value: str) -> str | None:
     try:
         if not candidate.is_file():
             return None
-        return candidate.read_text(encoding="utf-8").strip().replace("\\n", "\n")
+        return _normalize_private_key_text(candidate.read_text(encoding="utf-8"))
     except OSError as exc:
         raise OIDCConfigurationError("APPLE_PRIVATE_KEY_FILE could not be read") from exc
+
+
+def _normalize_private_key_text(value: str) -> str:
+    normalized = value.strip().replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n")
+    for header, footer in (
+        ("-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----"),
+        ("-----BEGIN EC PRIVATE KEY-----", "-----END EC PRIVATE KEY-----"),
+    ):
+        if header in normalized and footer in normalized:
+            before, _, after_header = normalized.partition(header)
+            body, _, after_footer = after_header.partition(footer)
+            body = "".join(body.split())
+            if body:
+                wrapped_body = "\n".join(textwrap.wrap(body, width=64))
+                return f"{header}\n{wrapped_body}\n{footer}\n"
+    return normalized
 
 
 def apple_redirect_uri() -> str:

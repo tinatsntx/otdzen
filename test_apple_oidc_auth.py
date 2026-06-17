@@ -211,6 +211,33 @@ def test_apple_client_secret_accepts_base64_private_key(monkeypatch):
     assert client_secret.count(".") == 2
 
 
+def test_apple_client_secret_accepts_env_assignment_with_single_quotes(monkeypatch):
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    _configure_apple_base(monkeypatch, private_key)
+    pem = _apple_private_key_pem().replace("\n", "\\n")
+    monkeypatch.setenv("APPLE_PRIVATE_KEY", f"APPLE_PRIVATE_KEY='{pem}'")
+    monkeypatch.delenv("APPLE_PRIVATE_KEY_FILE", raising=False)
+    monkeypatch.delenv("APPLE_PRIVATE_KEY_BASE64", raising=False)
+
+    client_secret = build_apple_client_secret()
+
+    assert client_secret.count(".") == 2
+
+
+def test_apple_client_secret_accepts_collapsed_one_line_pem(monkeypatch):
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    _configure_apple_base(monkeypatch, private_key)
+    pem = _apple_private_key_pem()
+    collapsed = "".join(pem.splitlines())
+    monkeypatch.setenv("APPLE_PRIVATE_KEY", collapsed)
+    monkeypatch.delenv("APPLE_PRIVATE_KEY_FILE", raising=False)
+    monkeypatch.delenv("APPLE_PRIVATE_KEY_BASE64", raising=False)
+
+    client_secret = build_apple_client_secret()
+
+    assert client_secret.count(".") == 2
+
+
 def test_apple_callback_rejects_missing_state(monkeypatch):
     async def scenario():
         private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
