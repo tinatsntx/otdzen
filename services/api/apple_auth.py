@@ -12,6 +12,7 @@ import secrets
 import time
 from dataclasses import dataclass
 from typing import Any
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -346,7 +347,12 @@ async def exchange_apple_authorization_code(*, code: str) -> dict[str, Any]:
         "code": code,
         "redirect_uri": apple_redirect_uri(),
     }
-    return await asyncio.to_thread(_post_form_json, apple_token_url(), form)
+    try:
+        return await asyncio.to_thread(_post_form_json, apple_token_url(), form)
+    except HTTPError as exc:
+        raise OIDCAuthenticationError("Apple token exchange failed") from exc
+    except (URLError, TimeoutError, ValueError) as exc:
+        raise OIDCAuthenticationError("Apple token exchange failed") from exc
 
 
 async def _to_thread_fetch_json(url: str) -> dict[str, Any]:

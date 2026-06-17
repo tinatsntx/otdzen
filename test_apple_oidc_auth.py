@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import time
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -271,6 +272,35 @@ def test_apple_callback_rejects_state_mismatch(monkeypatch):
 
             assert response.status_code == 401
             assert response.json()["detail"] == "Apple OAuth state is invalid"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_apple_callback_rejects_token_exchange_failure_without_500(monkeypatch):
+    async def scenario():
+        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        _configure_apple(monkeypatch, private_key)
+        engine, _session_factory = await _setup_db()
+        try:
+            client = _client()
+            state, _nonce = _start_apple(client)
+
+            def fake_post_form_json(_url: str, _form: dict[str, str]) -> dict[str, str]:
+                raise HTTPError(_url, 400, "Bad Request", hdrs=None, fp=None)
+
+            monkeypatch.setattr("services.api.apple_auth._post_form_json", fake_post_form_json)
+
+            response = client.post(
+                "/api/auth/apple/callback",
+                data={"code": "provider-code", "state": state},
+                follow_redirects=False,
+            )
+
+            assert response.status_code == 401
+            assert response.json()["detail"] == "Apple token exchange failed"
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
