@@ -119,7 +119,7 @@ def _start_apple(client: TestClient) -> tuple[str, str]:
     assert response.status_code == 307
 
     location = response.headers["location"]
-    assert "response_type=code%20id_token" in location
+    assert "response_type=code" in location
     assert "scope=name%20email" in location
     assert "code+id_token" not in location
     assert "name+email" not in location
@@ -129,7 +129,7 @@ def _start_apple(client: TestClient) -> tuple[str, str]:
     assert params["client_id"] == [CLIENT_ID]
     assert params["redirect_uri"] == [REDIRECT_URI]
     assert params["scope"] == ["name email"]
-    assert params["response_type"] == ["code id_token"]
+    assert params["response_type"] == ["code"]
     assert params["response_mode"] == ["form_post"]
     return params["state"][0], params["nonce"][0]
 

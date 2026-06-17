@@ -277,7 +277,7 @@ def build_apple_authorization_url(state: AppleOAuthState) -> str:
     if not client_id:
         raise OIDCConfigurationError("APPLE_CLIENT_ID is required")
     params = {
-        "response_type": "code id_token",
+        "response_type": "code",
         "response_mode": "form_post",
         "client_id": client_id,
         "redirect_uri": apple_redirect_uri(),
