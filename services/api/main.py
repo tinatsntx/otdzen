@@ -7029,8 +7029,8 @@ async def register_buyer(
 @app.get("/api/auth/google/start")
 async def google_oauth_start(request: Request) -> RedirectResponse:
     assert_auth_origin_allowed(request)
-    state, cookie_value = create_google_oauth_state()
     try:
+        state, cookie_value = create_google_oauth_state()
         authorization_url = await build_google_authorization_url(request, state)
     except OIDCConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

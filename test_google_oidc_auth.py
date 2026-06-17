@@ -112,6 +112,24 @@ def _patch_token_response(monkeypatch, id_token: str) -> dict[str, str]:
     return captured_form
 
 
+def test_google_start_reports_missing_session_secret_as_service_unavailable(monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_ID", CLIENT_ID)
+    monkeypatch.setenv("GOOGLE_OAUTH_REDIRECT_URI", REDIRECT_URI)
+    monkeypatch.setenv("GOOGLE_OIDC_AUTHORIZATION_ENDPOINT", f"{ISSUER}/authorize")
+    monkeypatch.setenv("FRONTEND_URL", "https://otdzen.app")
+    monkeypatch.setenv("AUTH_ALLOWED_ORIGINS", "https://otdzen.app,https://www.otdzen.app")
+    monkeypatch.delenv("OTDZEN_BUYER_SESSION_SECRET", raising=False)
+    monkeypatch.delenv("SESSION_COOKIE_SECRET", raising=False)
+    reset_google_auth_caches()
+    reset_rate_limit_store()
+
+    response = _client().get("/api/auth/google/start", follow_redirects=False)
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "OTDZEN_BUYER_SESSION_SECRET is required in production"
+
+
 async def _setup_db():
     engine = create_async_engine(
         "sqlite+aiosqlite://",
