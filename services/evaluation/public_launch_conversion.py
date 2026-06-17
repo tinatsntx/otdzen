@@ -676,10 +676,20 @@ def _check_growth_funnel_hardening(repo_root: Path) -> PublicLaunchConversionChe
     for required in (
         "Sign in",
         "Create account",
-        "Use your two-letter state so taxes, fees, and policy boundaries stay grounded.",
-        "Phone is optional unless you later choose SMS updates or masked-contact setup.",
+        "Continue with Apple",
+        "Continue with Google",
+        "Use Apple or Google to keep your buyer account passwordless and tied to a verified identity provider.",
+        "OTDZEN owns your buyer workspace, requests, approvals, Stripe state, and audit trail.",
     ):
         _expect(required in auth_page, failures, f"auth page missing buyer-safe helper copy: {required}")
+
+    for forbidden in (
+        'name="password"',
+        'name="phone" type="tel"',
+        'id="create-account-sms-opt-in"',
+        "SmsConsentCheckbox",
+    ):
+        _expect(forbidden not in auth_page, failures, f"auth page still exposes legacy password signup field: {forbidden}")
 
     for required in (
         "landing_cta_click",

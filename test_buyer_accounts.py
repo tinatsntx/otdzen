@@ -181,6 +181,7 @@ def test_register_buyer_persists_optional_sms_opt_in_evidence(monkeypatch):
 
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("ALLOW_PASSWORD_SIGNUP", "true")
             client = TestClient(app, base_url="https://api.otdzen.app")
             register_response = client.post(
                 "/api/auth/register",
@@ -215,6 +216,65 @@ def test_register_buyer_persists_optional_sms_opt_in_evidence(monkeypatch):
                 assert stored.sms_opt_in_source_path == "/auth?mode=create"
                 assert stored.sms_opt_in_ip == "198.51.100.42"
                 assert stored.sms_opt_in_user_agent == "pytest-buyer-signup/1.0"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_public_password_auth_routes_disabled_in_production_by_default(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("RENDER", "true")
+            monkeypatch.delenv("ALLOW_PASSWORD_AUTH", raising=False)
+            monkeypatch.delenv("ALLOW_PASSWORD_SIGNUP", raising=False)
+            client = TestClient(app, base_url="https://api.otdzen.app")
+
+            login_response = client.post(
+                "/api/auth/login",
+                json={"email": "buyer@example.com", "password": "password-123"},
+            )
+            register_response = client.post(
+                "/api/auth/register",
+                json={
+                    "email": "buyer@example.com",
+                    "legal_name": "Buyer",
+                    "password": "password-123",
+                    "home_state": "TX",
+                },
+            )
+            reset_response = client.post(
+                "/api/auth/reset-password",
+                json={
+                    "email": "buyer@example.com",
+                    "legal_name": "Buyer",
+                    "password": "password-456",
+                    "home_state": "TX",
+                },
+            )
+
+            assert login_response.status_code == 403
+            assert login_response.json()["detail"] == "Password authentication is disabled"
+            assert register_response.status_code == 403
+            assert register_response.json()["detail"] == "Password signup is disabled"
+            assert reset_response.status_code == 403
+            assert reset_response.json()["detail"] == "Password authentication is disabled"
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
@@ -284,6 +344,7 @@ def test_register_buyer_notifies_ops_and_lists_new_buyers(monkeypatch):
             monkeypatch.setattr("services.api.main.subscriber_alerts_enabled", lambda: True)
             monkeypatch.setattr("services.api.main.notify_new_subscriber", fake_notify_new_subscriber)
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("ALLOW_PASSWORD_SIGNUP", "true")
 
             client = TestClient(app, base_url="https://api.otdzen.app")
             register_response = client.post(

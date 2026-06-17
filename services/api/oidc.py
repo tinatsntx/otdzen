@@ -506,6 +506,7 @@ async def buyer_for_oidc_claims(
         if buyer is None or not buyer.active:
             return None
         now = utc_now()
+        identity.provider_subject = identity.provider_subject or subject
         identity.last_login_at = now
         identity.updated_at = now
         identity.email = _claim_email(claims) or identity.email
@@ -526,6 +527,7 @@ async def buyer_for_oidc_claims(
                 provider="oidc",
                 issuer=issuer,
                 subject=subject,
+                provider_subject=subject,
                 email=email,
                 email_verified=email_verified,
                 last_login_at=utc_now(),
@@ -556,6 +558,7 @@ async def buyer_for_oidc_claims(
         provider="oidc",
         issuer=issuer,
         subject=subject,
+        provider_subject=subject,
         email=email,
         email_verified=email_verified,
         last_login_at=utc_now(),

@@ -85,19 +85,28 @@ pnpm --dir apps/web dev
 .\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
-## Google OAuth sign-in setup
+## Buyer identity provider setup
 
-OTDZEN uses Google OAuth 2.0 / OpenID Connect as an identity provider only.
-Google's stable `sub` claim links to an OTDZEN-owned buyer identity; Buyer
+OTDZEN uses Google OAuth 2.0 / OpenID Connect and Sign in with Apple as identity
+providers only. The provider's stable subject claim links to an OTDZEN-owned
+buyer identity; Buyer
 records, vehicle requests, approvals, policy gates, Stripe/autopilot state, and
-audit events remain OTDZEN-owned. Request only these scopes:
+audit events remain OTDZEN-owned. Google must request only these scopes:
 
 ```text
 openid email profile
 ```
 
+Apple web sign-in must request only:
+
+```text
+name email
+```
+
 Do not request Gmail, Drive, Calendar, dealer CRM, financing marketplace,
-deposit, voice, or other Google API scopes for buyer sign-in.
+deposit, voice, or other non-identity API scopes for buyer sign-in.
+
+### Google Cloud
 
 In Google Cloud, configure OAuth app branding/consent first, then create a Web
 application OAuth client. The production branding should use the OTDZEN app
@@ -124,7 +133,37 @@ https://api.otdzen.app/api/auth/google/callback
 http://localhost:8000/api/auth/google/callback
 ```
 
-Render API environment variables:
+### Apple Developer
+
+In Apple Developer, enable Sign in with Apple for the app identifier and create
+the web Services ID:
+
+- Team ID: `QF8ZNP3F9Y`
+- Bundle ID: `app.otdzen.ios`
+- Services ID / client ID: `com.otdzen.web.login`
+
+Configure the Services ID for web sign-in with the OTDZEN domains and production
+return URL:
+
+```text
+Domains and Subdomains:
+otdzen.app
+www.otdzen.app
+
+Return URL:
+https://api.otdzen.app/api/auth/apple/callback
+```
+
+Create a Sign in with Apple private key, save its Key ID, and store the `.p8`
+private key only as a Render secret. Apple returns the user's name only during
+the first successful authorization, so production tests should use a fresh Apple
+test account or revoke the app from the Apple ID before retesting profile-name
+capture. Complete the Services ID website configuration, privacy-policy and
+terms links, support contact, and production app branding before public launch.
+
+### Render environment variables
+
+Set these on `otdzen-api`:
 
 - `GOOGLE_OAUTH_CLIENT_ID`: Google Web application OAuth client ID.
 - `GOOGLE_OAUTH_CLIENT_SECRET`: Google OAuth client secret; keep it
@@ -133,20 +172,43 @@ Render API environment variables:
 - `GOOGLE_OAUTH_REDIRECT_URI`: `https://api.otdzen.app/api/auth/google/callback`
   in production.
 - `GOOGLE_OIDC_ISSUER`: `https://accounts.google.com`.
+- `APPLE_TEAM_ID`: `QF8ZNP3F9Y`.
+- `APPLE_CLIENT_ID`: `com.otdzen.web.login`.
+- `APPLE_KEY_ID`: Key ID for the Sign in with Apple private key.
+- `APPLE_PRIVATE_KEY`: full `.p8` private key text, stored as a secret. Preserve
+  newlines or use escaped `\n` line breaks.
+- `APPLE_REDIRECT_URI`: `https://api.otdzen.app/api/auth/apple/callback`.
+- `APPLE_ISSUER`: `https://appleid.apple.com`.
+- `APPLE_AUTH_URL`: `https://appleid.apple.com/auth/authorize`.
+- `APPLE_TOKEN_URL`: `https://appleid.apple.com/auth/token`.
 - `FRONTEND_URL`: `https://otdzen.app` in production.
 - `SESSION_COOKIE_DOMAIN`: `.otdzen.app` in production; leave blank for local
   localhost testing so the API omits the cookie Domain attribute.
 - `AUTH_ALLOWED_ORIGINS`: `https://otdzen.app,https://www.otdzen.app` in
   production. Local `.env` may use `http://localhost:3000,http://localhost:5173`.
 - `OTDZEN_BUYER_SESSION_SECRET`: shared by the API and web services so the
-  backend-issued Google session cookie can be verified by the Next.js app.
+  backend-issued provider session cookie can be verified by the Next.js app.
+  This is required in production.
+- `ALLOW_PASSWORD_AUTH=false` and `ALLOW_PASSWORD_SIGNUP=false` to keep public
+  buyer auth passwordless/provider-based.
+
+Set `OTDZEN_BUYER_SESSION_SECRET`, `ALLOW_PASSWORD_AUTH=false`, and
+`ALLOW_PASSWORD_SIGNUP=false` on `otdzen-web` as well. The Google and Apple
+client secrets must never be set with `NEXT_PUBLIC_*` names.
 
 Keep production auth CORS/origin allowlists scoped to OTDZEN-owned domains. For
-local testing, copy `.env.example`, use the localhost redirect URI above, and
-use a Google OAuth client that includes the localhost origins and redirect URI.
+local Google testing, copy `.env.example`, use the localhost redirect URI above,
+and use a Google OAuth client that includes the localhost origins and redirect
+URI. For local Apple testing, use automated tests or an HTTPS tunnel/return URL
+registered on the Apple Services ID; production Apple web sign-in should use the
+`https://api.otdzen.app/api/auth/apple/callback` return URL.
 Primary Google references: [OAuth web server flow](https://developers.google.com/identity/protocols/oauth2/web-server),
 [OAuth app branding](https://support.google.com/cloud/answer/15549049), and
 [OAuth consent/verification setup](https://support.google.com/cloud/answer/13461325).
+Primary Apple references: [Sign in with Apple REST API](https://developer.apple.com/documentation/signinwithapplerestapi),
+[web authorization request](https://developer.apple.com/documentation/signinwithapplerestapi/request-an-authorization-to-the-sign-in-with-apple-server.),
+[webpage configuration](https://developer.apple.com/documentation/signinwithapple/configuring-your-webpage-for-sign-in-with-apple),
+and [token validation](https://developer.apple.com/documentation/signinwithapplerestapi/generate-and-validate-tokens).
 
 ## ZenGuide local slice
 

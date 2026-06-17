@@ -47,6 +47,26 @@ function getUpstreamBaseUrl(): string {
   return process.env.OTDZEN_API_URL ?? process.env.NEXT_PUBLIC_OTDZEN_API_URL ?? "http://127.0.0.1:8000";
 }
 
+function truthyEnv(name: string, defaultValue: boolean): boolean {
+  const value = process.env[name];
+  if (value === undefined) {
+    return defaultValue;
+  }
+  return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
+}
+
+function isProductionRuntime(): boolean {
+  return process.env.NODE_ENV === "production" || Boolean(process.env.RENDER);
+}
+
+function passwordAuthAllowed(): boolean {
+  return truthyEnv("ALLOW_PASSWORD_AUTH", !isProductionRuntime());
+}
+
+function passwordSignupAllowed(): boolean {
+  return truthyEnv("ALLOW_PASSWORD_SIGNUP", !isProductionRuntime());
+}
+
 function getClientIp(request: NextRequest): string {
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
@@ -246,6 +266,13 @@ export async function POST(request: NextRequest) {
   const rawIntent = `${formData.get("intent") ?? "login"}`.trim().toLowerCase();
   const intent: BuyerAuthIntent =
     rawIntent === "register" ? "register" : rawIntent === "reset" ? "reset" : "login";
+
+  if (intent === "register" && !passwordSignupAllowed()) {
+    return buildRedirectResponse(buildAccessRedirectPath(nextPath, { errorCode: "invalid" }));
+  }
+  if ((intent === "login" || intent === "reset") && !passwordAuthAllowed()) {
+    return buildRedirectResponse(buildAccessRedirectPath(nextPath, { errorCode: "invalid" }));
+  }
 
   const guardResult = await guardBuyerAuthRequest(request, formData, intent);
   if (!guardResult.allowed) {

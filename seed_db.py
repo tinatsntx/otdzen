@@ -1266,6 +1266,7 @@ async def seed_data() -> None:
             provider="oidc",
             issuer="https://dev-issuer.otdzen.local",
             subject="demo-buyer-subject",
+            provider_subject="demo-buyer-subject",
             email="demo@buyer.com",
             email_verified=True,
         )
@@ -1274,6 +1275,7 @@ async def seed_data() -> None:
             provider="oidc",
             issuer="https://dev-issuer.otdzen.local",
             subject="second-demo-buyer-subject",
+            provider_subject="second-demo-buyer-subject",
             email="second@buyer.com",
             email_verified=True,
         )

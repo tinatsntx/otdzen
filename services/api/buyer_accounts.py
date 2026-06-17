@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +26,26 @@ def normalize_buyer_phone(value: str | None) -> str | None:
 
     digits = "".join(char for char in value if char.isdigit())
     return digits or None
+
+
+def _truthy_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _is_production() -> bool:
+    env = (os.getenv("APP_ENV") or os.getenv("NODE_ENV") or os.getenv("ENVIRONMENT") or "").strip().lower()
+    return env in {"prod", "production"} or bool(os.getenv("RENDER"))
+
+
+def password_auth_allowed() -> bool:
+    return _truthy_env("ALLOW_PASSWORD_AUTH", default=not _is_production())
+
+
+def password_signup_allowed() -> bool:
+    return _truthy_env("ALLOW_PASSWORD_SIGNUP", default=not _is_production())
 
 
 async def authenticate_buyer(

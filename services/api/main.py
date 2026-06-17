@@ -234,8 +234,20 @@ from services.api.buyer_accounts import (
     authenticate_buyer,
     create_buyer_account,
     normalize_buyer_email,
+    password_auth_allowed,
+    password_signup_allowed,
     reset_buyer_password,
     serialize_buyer,
+)
+from services.api.apple_auth import (
+    APPLE_OAUTH_COOKIE,
+    authenticate_apple_callback,
+    build_apple_authorization_url,
+    clear_apple_oauth_state_cookie,
+    create_apple_oauth_state,
+    parse_apple_user_profile,
+    read_apple_oauth_state,
+    set_apple_oauth_state_cookie,
 )
 from services.api.google_auth import (
     GOOGLE_OAUTH_COOKIE,
@@ -6971,6 +6983,8 @@ async def register_buyer(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    if not password_signup_allowed():
+        raise HTTPException(status_code=403, detail="Password signup is disabled")
     if req.sms_opt_in and not req.phone:
         raise HTTPException(status_code=400, detail="Phone is required for SMS opt-in")
 
@@ -7039,6 +7053,34 @@ async def google_oauth_start(request: Request) -> RedirectResponse:
     return response
 
 
+@app.get("/api/auth/apple/start")
+async def apple_oauth_start(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> RedirectResponse:
+    assert_auth_origin_allowed(request)
+    try:
+        state, cookie_value = create_apple_oauth_state()
+        authorization_url = build_apple_authorization_url(state)
+    except OIDCConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    await record_audit_event(
+        db,
+        actor_type="system",
+        actor_id=None,
+        event_type="auth.apple.start",
+        entity_type="auth_provider",
+        entity_id="apple",
+        payload={"auth_provider": "apple", "scope": "name email", "response_mode": "form_post"},
+    )
+    await db.commit()
+
+    response = RedirectResponse(authorization_url, status_code=307)
+    set_apple_oauth_state_cookie(response, cookie_value)
+    return response
+
+
 @app.get("/api/auth/google/callback", name="google_oauth_callback")
 async def google_oauth_callback(
     request: Request,
@@ -7070,6 +7112,36 @@ async def google_oauth_callback(
 
     buyer = authenticated.buyer
     identity = authenticated.identity
+    if authenticated.created_buyer:
+        await record_audit_event(
+            db,
+            actor_type="buyer",
+            actor_id=str(buyer.id),
+            event_type="auth.buyer.created",
+            entity_type="buyer",
+            entity_id=str(buyer.id),
+            payload={
+                "actor_name": buyer.legal_name,
+                "actor_email": buyer.email,
+                "auth_provider": identity.provider,
+                "auth_identity_id": identity.id,
+            },
+        )
+    elif authenticated.linked_existing_buyer:
+        await record_audit_event(
+            db,
+            actor_type="buyer",
+            actor_id=str(buyer.id),
+            event_type="auth.identity.linked",
+            entity_type="auth_identity",
+            entity_id=str(identity.id),
+            payload={
+                "actor_name": buyer.legal_name,
+                "actor_email": buyer.email,
+                "auth_provider": identity.provider,
+                "auth_identity_id": identity.id,
+            },
+        )
     await record_audit_event(
         db,
         actor_type="buyer",
@@ -7096,11 +7168,130 @@ async def google_oauth_callback(
     return response
 
 
+@app.get("/api/auth/apple/callback")
+async def apple_oauth_callback_get(
+    error: str | None = Query(default=None),
+) -> RedirectResponse:
+    if error:
+        response = RedirectResponse(f"{frontend_url()}/auth?error=invalid", status_code=303)
+        clear_apple_oauth_state_cookie(response)
+        return response
+    raise HTTPException(status_code=405, detail="Apple Sign In uses POST form_post callbacks")
+
+
+@app.post("/api/auth/apple/callback", name="apple_oauth_callback")
+async def apple_oauth_callback(
+    request: Request,
+    code: str | None = Form(default=None),
+    state: str | None = Form(default=None),
+    id_token: str | None = Form(default=None),
+    user: str | None = Form(default=None),
+    error: str | None = Form(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> RedirectResponse:
+    if error:
+        raise HTTPException(status_code=401, detail=f"Apple OAuth failed: {error}")
+    if not code or not state:
+        raise HTTPException(status_code=400, detail="Apple OAuth callback is missing code or state")
+
+    stored_state = read_apple_oauth_state(request.cookies.get(APPLE_OAUTH_COOKIE))
+    if stored_state is None or not secrets.compare_digest(stored_state.state, state):
+        raise HTTPException(status_code=401, detail="Apple OAuth state is invalid")
+
+    try:
+        authenticated = await authenticate_apple_callback(
+            db,
+            code=code,
+            state=stored_state,
+            posted_id_token=id_token,
+            user_profile=parse_apple_user_profile(user),
+        )
+    except OIDCConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except OIDCAuthenticationError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    buyer = authenticated.buyer
+    identity = authenticated.identity
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type="auth.apple.callback.success",
+        entity_type="auth_identity",
+        entity_id=str(identity.id),
+        payload={
+            "actor_name": buyer.legal_name,
+            "actor_email": buyer.email,
+            "auth_provider": identity.provider,
+            "auth_identity_id": identity.id,
+            "email_verified": bool(identity.email_verified),
+            "created_buyer": authenticated.created_buyer,
+        },
+    )
+    if authenticated.created_buyer:
+        await record_audit_event(
+            db,
+            actor_type="buyer",
+            actor_id=str(buyer.id),
+            event_type="auth.buyer.created",
+            entity_type="buyer",
+            entity_id=str(buyer.id),
+            payload={
+                "actor_name": buyer.legal_name,
+                "actor_email": buyer.email,
+                "auth_provider": identity.provider,
+                "auth_identity_id": identity.id,
+            },
+        )
+    elif authenticated.linked_existing_buyer:
+        await record_audit_event(
+            db,
+            actor_type="buyer",
+            actor_id=str(buyer.id),
+            event_type="auth.identity.linked",
+            entity_type="auth_identity",
+            entity_id=str(identity.id),
+            payload={
+                "actor_name": buyer.legal_name,
+                "actor_email": buyer.email,
+                "auth_provider": identity.provider,
+                "auth_identity_id": identity.id,
+            },
+        )
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type="auth.login",
+        entity_type="buyer",
+        entity_id=str(buyer.id),
+        payload={
+            "actor_name": buyer.legal_name,
+            "actor_email": buyer.email,
+            "auth_provider": identity.provider,
+            "auth_identity_id": identity.id,
+            "email_verified": bool(identity.email_verified),
+            "created_buyer": authenticated.created_buyer,
+        },
+    )
+    await db.commit()
+    await db.refresh(buyer)
+
+    redirect_path = frontend_redirect_path(authenticated.created_buyer)
+    response = RedirectResponse(f"{frontend_url()}{redirect_path}", status_code=303)
+    clear_apple_oauth_state_cookie(response)
+    set_buyer_session_cookie(response, buyer)
+    return response
+
+
 @app.post("/api/auth/login")
 async def login_buyer(
     req: BuyerLoginRequest,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    if not password_auth_allowed():
+        raise HTTPException(status_code=403, detail="Password authentication is disabled")
     buyer = await authenticate_buyer(db, req.email, req.password)
     if buyer is None:
         raise HTTPException(status_code=401, detail="Invalid credentials")
@@ -7145,6 +7336,8 @@ async def reset_buyer_password_route(
     req: BuyerPasswordResetRequest,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    if not password_auth_allowed():
+        raise HTTPException(status_code=403, detail="Password authentication is disabled")
     buyer = await reset_buyer_password(
         db,
         email=req.email,

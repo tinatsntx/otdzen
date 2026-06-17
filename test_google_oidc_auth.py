@@ -224,6 +224,7 @@ def test_google_login_returns_existing_buyer_by_provider_subject(monkeypatch):
                     provider="google",
                     issuer=ISSUER,
                     subject="google-subject-1",
+                    provider_subject="google-subject-1",
                     email="buyer@example.com",
                     email_verified=True,
                     name="Google Buyer",
@@ -265,6 +266,7 @@ def test_google_login_returns_existing_buyer_by_provider_subject(monkeypatch):
                 audits = (await session.execute(select(AuditEvent))).scalars().all()
 
                 assert stored_identity.buyer_id == 42
+                assert stored_identity.provider_subject == "google-subject-1"
                 assert stored_identity.email_verified is True
                 assert stored_identity.picture_url == "https://lh3.googleusercontent.com/a/test"
                 assert stored_buyer is not None
@@ -304,18 +306,19 @@ def test_google_login_creates_new_buyer_and_me_session(monkeypatch):
             async with session_factory() as session:
                 buyer = (await session.execute(select(Buyer))).scalar_one()
                 identity = (await session.execute(select(AuthIdentity))).scalar_one()
-                audit = (await session.execute(select(AuditEvent))).scalar_one()
+                audits = (await session.execute(select(AuditEvent))).scalars().all()
 
                 assert buyer.email == "buyer@example.com"
                 assert buyer.password_hash is None
                 assert identity.buyer_id == buyer.id
                 assert identity.provider == "google"
                 assert identity.subject == "new-google-subject"
+                assert identity.provider_subject == "new-google-subject"
                 assert identity.email_verified is True
                 assert identity.name == "Google Buyer"
                 assert identity.picture_url == "https://lh3.googleusercontent.com/a/test"
-                assert audit.event_type == "auth.login"
-                assert audit.payload_json["created_buyer"] is True
+                assert [event.event_type for event in audits] == ["auth.buyer.created", "auth.login"]
+                assert audits[-1].payload_json["created_buyer"] is True
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

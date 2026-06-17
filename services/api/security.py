@@ -37,9 +37,12 @@ WEBHOOK_PATHS = {
 AUTH_API_PATHS = {
     "/api/auth/google/start",
     "/api/auth/google/callback",
+    "/api/auth/apple/start",
+    "/api/auth/apple/callback",
     "/api/auth/login",
     "/api/auth/logout",
     "/api/auth/register",
+    "/api/auth/reset-password",
     "/api/auth/oidc/authorize-url",
     "/api/auth/oidc/callback",
 }

@@ -59,6 +59,8 @@ class GoogleLoginResult:
     identity: AuthIdentity
     claims: dict[str, Any]
     created_buyer: bool
+    created_identity: bool
+    linked_existing_buyer: bool
 
 
 def reset_google_auth_caches() -> None:
@@ -499,14 +501,18 @@ async def upsert_google_identity(db: AsyncSession, claims: dict[str, Any]) -> Go
     now = utc_now()
 
     if identity is not None:
+        identity.provider_subject = identity.provider_subject or subject
         buyer = await db.get(Buyer, identity.buyer_id)
         if buyer is None or not buyer.active:
             raise OIDCAuthenticationError("Google identity is not linked to an active buyer")
         previous_identity_email = normalize_buyer_email(identity.email or "")
         previous_identity_name = (identity.name or "").strip()
+        created_identity = False
+        linked_existing_buyer = False
     else:
         previous_identity_email = ""
         previous_identity_name = ""
+        created_identity = True
         buyer = None
         if email:
             existing_email_result = await db.execute(select(Buyer).where(Buyer.email == email))
@@ -517,6 +523,7 @@ async def upsert_google_identity(db: AsyncSession, claims: dict[str, Any]) -> Go
                 buyer = existing_email_buyer
             elif existing_email_buyer is not None:
                 raise OIDCAuthenticationError("Google email must be verified before linking an existing buyer")
+        linked_existing_buyer = buyer is not None
         if buyer is None:
             if not email:
                 raise OIDCAuthenticationError("Google ID token email is missing")
@@ -538,6 +545,7 @@ async def upsert_google_identity(db: AsyncSession, claims: dict[str, Any]) -> Go
             provider=GOOGLE_PROVIDER,
             issuer=issuer,
             subject=subject,
+            provider_subject=subject,
         )
         db.add(identity)
 
@@ -565,7 +573,14 @@ async def upsert_google_identity(db: AsyncSession, claims: dict[str, Any]) -> Go
     buyer.last_login_at = now
 
     await db.flush()
-    return GoogleLoginResult(buyer=buyer, identity=identity, claims=claims, created_buyer=created_buyer)
+    return GoogleLoginResult(
+        buyer=buyer,
+        identity=identity,
+        claims=claims,
+        created_buyer=created_buyer,
+        created_identity=created_identity,
+        linked_existing_buyer=linked_existing_buyer,
+    )
 
 
 async def authenticate_google_callback(

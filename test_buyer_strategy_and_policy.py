@@ -44,6 +44,8 @@ def test_buyer_register_and_login(monkeypatch):
 
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("ALLOW_PASSWORD_AUTH", "true")
+            monkeypatch.setenv("ALLOW_PASSWORD_SIGNUP", "true")
             client = _client()
 
             register_response = client.post(

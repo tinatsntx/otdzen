@@ -42,6 +42,7 @@ def test_buyer_auth_rate_limit_blocks_after_configured_threshold(monkeypatch):
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
             monkeypatch.setenv("OTDZEN_AUTH_WRITE_RATE_LIMIT", "2")
+            monkeypatch.setenv("ALLOW_PASSWORD_AUTH", "true")
             reset_rate_limit_store()
 
             client = _client()

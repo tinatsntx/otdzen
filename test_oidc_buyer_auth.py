@@ -150,6 +150,7 @@ def test_oidc_bearer_token_maps_subject_to_internal_buyer(monkeypatch):
                     provider="oidc",
                     issuer=ISSUER,
                     subject="oidc-subject-1",
+                    provider_subject="oidc-subject-1",
                     email="buyer@example.com",
                     email_verified=True,
                 )
@@ -301,6 +302,7 @@ def test_oidc_bearer_identity_wins_over_spoofed_buyer_headers(monkeypatch):
                             provider="oidc",
                             issuer=ISSUER,
                             subject="oidc-subject-1",
+                            provider_subject="oidc-subject-1",
                             email="buyer@example.com",
                             email_verified=True,
                         ),
@@ -373,6 +375,7 @@ def test_oidc_claims_do_not_populate_vehicle_request_quote_policy_or_approval_st
                             provider="oidc",
                             issuer=ISSUER,
                             subject="oidc-subject-1",
+                            provider_subject="oidc-subject-1",
                             email="buyer@example.com",
                             email_verified=True,
                         ),

@@ -49,6 +49,7 @@ class AuthIdentity(Base):
     __table_args__ = (
         UniqueConstraint("issuer", "subject", name="uq_auth_identities_issuer_subject"),
         UniqueConstraint("provider", "subject", name="uq_auth_identities_provider_subject"),
+        UniqueConstraint("provider", "provider_subject", name="uq_auth_identities_provider_provider_subject"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -56,10 +57,12 @@ class AuthIdentity(Base):
     provider = Column(String, nullable=False, default="oidc")
     issuer = Column(String, nullable=False, index=True)
     subject = Column(String, nullable=False, index=True)
-    email = Column(String, nullable=True)
+    provider_subject = Column(String, nullable=False, index=True)
+    email = Column(String, nullable=True, index=True)
     email_verified = Column(Boolean, nullable=False, default=False)
     name = Column(String, nullable=True)
     picture_url = Column(String, nullable=True)
+    raw_profile_json = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=utc_now)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
     last_login_at = Column(DateTime, nullable=True)
