@@ -7053,6 +7053,63 @@ async def google_oauth_start(request: Request) -> RedirectResponse:
     return response
 
 
+def apple_auth_failure_reason(detail: str) -> str:
+    normalized = detail.strip().lower()
+    if "missing code or state" in normalized:
+        return "missing_callback"
+    if "state is invalid" in normalized:
+        return "invalid_state"
+    if "token exchange failed" in normalized:
+        return "token_exchange"
+    if "issuer" in normalized:
+        return "invalid_issuer"
+    if "audience" in normalized:
+        return "invalid_audience"
+    if "expired" in normalized or "expiration" in normalized:
+        return "expired_token"
+    if "nonce" in normalized:
+        return "invalid_nonce"
+    if "private relay" in normalized:
+        return "private_relay"
+    if "email is missing" in normalized:
+        return "missing_email"
+    if "email must be verified" in normalized:
+        return "unverified_email"
+    if "inactive buyer" in normalized or "active buyer" in normalized:
+        return "inactive_buyer"
+    if "conflicts" in normalized:
+        return "identity_conflict"
+    return "failed"
+
+
+def apple_auth_failure_redirect(reason: str) -> RedirectResponse:
+    response = RedirectResponse(
+        f"{frontend_url()}/auth?error=invalid&provider=apple&reason={reason}",
+        status_code=303,
+    )
+    clear_apple_oauth_state_cookie(response)
+    return response
+
+
+async def record_apple_auth_failure(db: AsyncSession, *, reason: str, detail: str) -> None:
+    safe_detail = detail.strip()[:240]
+    logger.warning("apple_auth_callback_failed reason=%s detail=%s", reason, safe_detail)
+    try:
+        await record_audit_event(
+            db,
+            actor_type="system",
+            actor_id=None,
+            event_type="auth.apple.callback.failure",
+            entity_type="auth_provider",
+            entity_id="apple",
+            payload={"auth_provider": "apple", "reason": reason, "detail": safe_detail},
+        )
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        logger.warning("apple_auth_callback_failure_audit_failed", exc_info=True)
+
+
 @app.get("/api/auth/apple/start")
 async def apple_oauth_start(
     request: Request,
@@ -7190,13 +7247,21 @@ async def apple_oauth_callback(
     db: AsyncSession = Depends(get_db),
 ) -> RedirectResponse:
     if error:
-        raise HTTPException(status_code=401, detail=f"Apple OAuth failed: {error}")
+        detail = f"Apple OAuth failed: {error}"
+        await record_apple_auth_failure(db, reason="provider_error", detail=detail)
+        return apple_auth_failure_redirect("provider_error")
     if not code or not state:
-        raise HTTPException(status_code=400, detail="Apple OAuth callback is missing code or state")
+        detail = "Apple OAuth callback is missing code or state"
+        reason = apple_auth_failure_reason(detail)
+        await record_apple_auth_failure(db, reason=reason, detail=detail)
+        return apple_auth_failure_redirect(reason)
 
     stored_state = read_apple_oauth_state(request.cookies.get(APPLE_OAUTH_COOKIE))
     if stored_state is None or not secrets.compare_digest(stored_state.state, state):
-        raise HTTPException(status_code=401, detail="Apple OAuth state is invalid")
+        detail = "Apple OAuth state is invalid"
+        reason = apple_auth_failure_reason(detail)
+        await record_apple_auth_failure(db, reason=reason, detail=detail)
+        return apple_auth_failure_redirect(reason)
 
     try:
         authenticated = await authenticate_apple_callback(
@@ -7207,9 +7272,14 @@ async def apple_oauth_callback(
             user_profile=parse_apple_user_profile(user),
         )
     except OIDCConfigurationError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        await db.rollback()
+        await record_apple_auth_failure(db, reason="config", detail=str(exc))
+        return apple_auth_failure_redirect("config")
     except OIDCAuthenticationError as exc:
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
+        await db.rollback()
+        reason = apple_auth_failure_reason(str(exc))
+        await record_apple_auth_failure(db, reason=reason, detail=str(exc))
+        return apple_auth_failure_redirect(reason)
 
     buyer = authenticated.buyer
     identity = authenticated.identity

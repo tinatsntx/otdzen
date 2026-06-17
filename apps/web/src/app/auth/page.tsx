@@ -21,12 +21,14 @@ export default async function AuthPage({
 }: {
   searchParams: Promise<{
     error?: BuyerAuthErrorCode;
+    provider?: string;
+    reason?: string;
     next?: string;
     mode?: AuthMode | "reset";
   }>;
 }) {
   const params = await searchParams;
-  const errorMessage = authErrorMessage(params.error);
+  const errorMessage = authErrorMessage(params.error, params.provider, params.reason);
   const nextPath = sanitizeBuyerNextPath(params.next ?? "/app");
   const mode = normalizeMode(params.mode);
   const googleStartUrl = getPublicApiUrl("/api/auth/google/start");
@@ -107,7 +109,38 @@ function authModeHref(mode: AuthMode, nextPath: string) {
   return `/auth?mode=${mode}&next=${encodeURIComponent(nextPath)}`;
 }
 
-function authErrorMessage(errorCode?: BuyerAuthErrorCode): string | null {
+function authErrorMessage(errorCode?: BuyerAuthErrorCode, provider?: string, reason?: string): string | null {
+  if (errorCode === "invalid" && provider === "apple") {
+    switch (reason) {
+      case "invalid_state":
+      case "missing_callback":
+        return "Apple sign-in expired before OTDZEN could verify it. Start again from this page.";
+      case "missing_email":
+        return "Apple did not send an email address. In iPhone Settings, stop using Apple ID for OTDZEN, then try again and share your email.";
+      case "private_relay":
+        return "Apple returned a private relay email that cannot be linked to an existing OTDZEN account. Retry and choose to share your email.";
+      case "unverified_email":
+        return "Apple did not mark the email as verified, so OTDZEN could not link it to an existing buyer account.";
+      case "identity_conflict":
+        return "That Apple identity is already linked to another buyer account.";
+      case "inactive_buyer":
+        return "That Apple identity or email is linked to an inactive buyer account.";
+      case "token_exchange":
+        return "Apple rejected the sign-in response. Start again; if it repeats, OTDZEN now has the server-side reason logged.";
+      case "config":
+        return "OTDZEN's Apple sign-in configuration needs attention.";
+      case "invalid_issuer":
+      case "invalid_audience":
+      case "expired_token":
+      case "invalid_nonce":
+        return "Apple sign-in failed a security check. Start again from this page.";
+      case "provider_error":
+        return "Apple cancelled or rejected the sign-in request.";
+      default:
+        return "Apple sign-in could not be completed.";
+    }
+  }
+
   switch (errorCode) {
     case "rate":
       return "Too many auth attempts from this connection. Wait a few minutes and try again.";

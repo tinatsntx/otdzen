@@ -134,6 +134,14 @@ def _start_apple(client: TestClient) -> tuple[str, str]:
     return params["state"][0], params["nonce"][0]
 
 
+def _assert_apple_failure_redirect(response, reason: str) -> None:
+    assert response.status_code == 303
+    assert response.headers["location"] == f"https://otdzen.app/auth?error=invalid&provider=apple&reason={reason}"
+    set_cookie = response.headers["set-cookie"].lower()
+    assert APPLE_OAUTH_COOKIE in set_cookie
+    assert "max-age=0" in set_cookie
+
+
 def _patch_token_response(monkeypatch, id_token: str) -> dict[str, str]:
     captured_form: dict[str, str] = {}
 
@@ -266,10 +274,13 @@ def test_apple_callback_rejects_missing_state(monkeypatch):
         _configure_apple(monkeypatch, private_key)
         engine, _session_factory = await _setup_db()
         try:
-            response = _client().post("/api/auth/apple/callback", data={"code": "provider-code"})
+            response = _client().post(
+                "/api/auth/apple/callback",
+                data={"code": "provider-code"},
+                follow_redirects=False,
+            )
 
-            assert response.status_code == 400
-            assert response.json()["detail"] == "Apple OAuth callback is missing code or state"
+            _assert_apple_failure_redirect(response, "missing_callback")
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
@@ -291,8 +302,7 @@ def test_apple_callback_rejects_state_mismatch(monkeypatch):
                 follow_redirects=False,
             )
 
-            assert response.status_code == 401
-            assert response.json()["detail"] == "Apple OAuth state is invalid"
+            _assert_apple_failure_redirect(response, "invalid_state")
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
@@ -304,7 +314,7 @@ def test_apple_callback_rejects_token_exchange_failure_without_500(monkeypatch):
     async def scenario():
         private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         _configure_apple(monkeypatch, private_key)
-        engine, _session_factory = await _setup_db()
+        engine, session_factory = await _setup_db()
         try:
             client = _client()
             state, _nonce = _start_apple(client)
@@ -326,8 +336,16 @@ def test_apple_callback_rejects_token_exchange_failure_without_500(monkeypatch):
                 follow_redirects=False,
             )
 
-            assert response.status_code == 401
-            assert response.json()["detail"] == "Apple token exchange failed: invalid_client - client secret is invalid"
+            _assert_apple_failure_redirect(response, "token_exchange")
+
+            async with session_factory() as session:
+                audits = (await session.execute(select(AuditEvent).order_by(AuditEvent.id))).scalars().all()
+                assert [event.event_type for event in audits] == [
+                    "auth.apple.start",
+                    "auth.apple.callback.failure",
+                ]
+                assert audits[-1].payload_json["reason"] == "token_exchange"
+                assert "invalid_client" in audits[-1].payload_json["detail"]
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
@@ -336,15 +354,15 @@ def test_apple_callback_rejects_token_exchange_failure_without_500(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("overrides", "detail"),
+    ("overrides", "reason"),
     [
-        ({"iss": "https://issuer.example.com"}, "issuer"),
-        ({"aud": "wrong-client"}, "audience"),
-        ({"exp": 1}, "expired"),
-        ({"nonce": "wrong-nonce"}, "nonce"),
+        ({"iss": "https://issuer.example.com"}, "invalid_issuer"),
+        ({"aud": "wrong-client"}, "invalid_audience"),
+        ({"exp": 1}, "expired_token"),
+        ({"nonce": "wrong-nonce"}, "invalid_nonce"),
     ],
 )
-def test_apple_callback_rejects_invalid_id_token_claims(monkeypatch, overrides, detail):
+def test_apple_callback_rejects_invalid_id_token_claims(monkeypatch, overrides, reason):
     async def scenario():
         private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         _configure_apple(monkeypatch, private_key)
@@ -361,8 +379,7 @@ def test_apple_callback_rejects_invalid_id_token_claims(monkeypatch, overrides, 
                 follow_redirects=False,
             )
 
-            assert response.status_code == 401
-            assert detail in response.json()["detail"]
+            _assert_apple_failure_redirect(response, reason)
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
@@ -591,11 +608,13 @@ def test_apple_private_relay_email_does_not_merge_existing_buyer(monkeypatch):
                 follow_redirects=False,
             )
 
-            assert response.status_code == 401
-            assert "private relay" in response.json()["detail"]
+            _assert_apple_failure_redirect(response, "private_relay")
             async with session_factory() as session:
                 identities = (await session.execute(select(AuthIdentity))).scalars().all()
+                audits = (await session.execute(select(AuditEvent).order_by(AuditEvent.id))).scalars().all()
                 assert identities == []
+                assert audits[-1].event_type == "auth.apple.callback.failure"
+                assert audits[-1].payload_json["reason"] == "private_relay"
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
