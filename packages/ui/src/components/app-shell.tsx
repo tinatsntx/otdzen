@@ -59,7 +59,12 @@ export function AppSidebar({
           href={item.href}
           onClick={
             scope === "mobile"
-              ? (event) => event.currentTarget.closest("details")?.removeAttribute("open")
+              ? (event) => {
+                  const menu = event.currentTarget.closest("details");
+                  if (menu) {
+                    window.setTimeout(() => menu.removeAttribute("open"), 0);
+                  }
+                }
               : undefined
           }
           data-active={item.active ? "true" : undefined}

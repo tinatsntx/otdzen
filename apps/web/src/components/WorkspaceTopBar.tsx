@@ -31,7 +31,12 @@ export default function WorkspaceTopBar({
         mode === "operator" ? (
           <SignOutButton />
         ) : buyerSessionPresent ? (
-          <BuyerSignOutButton />
+          <>
+            <ButtonLink href="/app/account" tone="secondary" size="sm">
+              Account
+            </ButtonLink>
+            <BuyerSignOutButton />
+          </>
         ) : (
           <ButtonLink href={`/auth?next=${encodeURIComponent(pathname || "/app")}`} tone="secondary" size="sm">
             Sign in
@@ -75,6 +80,13 @@ function resolveTopBarCopy(pathname: string, mode: "buyer" | "operator") {
     return {
       title: "Activity",
       subtitle: "Review buyer, system, sourcing, quote, and approval events in one audit trail.",
+    };
+  }
+
+  if (pathname.startsWith("/app/account")) {
+    return {
+      title: "Account",
+      subtitle: "Review your buyer profile, current access, and available package paths.",
     };
   }
 

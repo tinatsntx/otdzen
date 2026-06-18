@@ -417,6 +417,7 @@ def _check_public_pricing_consumers(repo_root: Path) -> BillingBoundaryCheck:
 
     consumers = {
         "apps/web/src/app/page.tsx": ("launchPricing", "publicLaunchPricingPackages"),
+        "apps/web/src/app/app/account/page.tsx": ("launchPricing", "publicLaunchPricingPackages"),
         "apps/web/src/lib/structured-data.ts": ("publicLaunchPricingPackages",),
     }
     blocked_current_phase_public_copy = (

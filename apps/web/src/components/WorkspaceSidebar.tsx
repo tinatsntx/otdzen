@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
   Store,
+  UserCircle,
   Users,
 } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -58,6 +59,7 @@ export default function WorkspaceSidebar({
           { href: "/app", label: "Home", icon: <LayoutDashboard className="h-4 w-4" />, section: "Workspace" },
           { href: "/app/requests", label: "Active requests", icon: <ClipboardList className="h-4 w-4" />, section: "Workspace" },
           { href: "/app/requests/new", label: "New request", icon: <PlusCircle className="h-4 w-4" />, section: "Workspace" },
+          { href: "/app/account", label: "Account", icon: <UserCircle className="h-4 w-4" />, section: "Workspace" },
           { href: "/app/compare", label: "Compare offers", icon: <Scale className="h-4 w-4" />, section: "Tools" },
           { href: "/app#approval-center", label: "Approvals", icon: <CheckCircle2 className="h-4 w-4" />, section: "Tools" },
           { href: "/app/activity", label: "Activity", icon: <ShieldAlert className="h-4 w-4" />, section: "Tools" },
@@ -134,6 +136,7 @@ function buildRequestItems(base: string, mode: "buyer" | "operator", operatorRol
     { href: `${base}#request-activity`, label: "Activity", icon: <ShieldAlert className="h-4 w-4" />, section: "Request" },
     { href: "/app/requests/new", label: "New request", icon: <PlusCircle className="h-4 w-4" />, section: "Workspace" },
     { href: `/app/compare?request_id=${base.split("/").pop()}`, label: "Full compare board", icon: <Scale className="h-4 w-4" />, section: "Workspace" },
+    { href: "/app/account", label: "Account", icon: <UserCircle className="h-4 w-4" />, section: "Workspace" },
   ];
 
   if (mode !== "operator") {
