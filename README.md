@@ -149,10 +149,9 @@ return URL:
 Domains and Subdomains:
 otdzen.app
 www.otdzen.app
-api.otdzen.app
 
 Return URL:
-https://api.otdzen.app/api/auth/apple/callback
+https://otdzen.app/api/auth/apple/callback
 ```
 
 Create a Sign in with Apple private key, save its Key ID, and store the `.p8`
@@ -185,7 +184,7 @@ Set these on `otdzen-api`:
 - `APPLE_PRIVATE_KEY_BASE64`: optional base64-encoded `.p8` contents if Render
   multiline entry is inconvenient. Leave `APPLE_PRIVATE_KEY` blank when using
   this.
-- `APPLE_REDIRECT_URI`: `https://api.otdzen.app/api/auth/apple/callback`.
+- `APPLE_REDIRECT_URI`: `https://otdzen.app/api/auth/apple/callback`.
 - `APPLE_ISSUER`: `https://appleid.apple.com`.
 - `APPLE_AUTH_URL`: `https://appleid.apple.com/auth/authorize`.
 - `APPLE_TOKEN_URL`: `https://appleid.apple.com/auth/token`.
@@ -209,7 +208,7 @@ local Google testing, copy `.env.example`, use the localhost redirect URI above,
 and use a Google OAuth client that includes the localhost origins and redirect
 URI. For local Apple testing, use automated tests or an HTTPS tunnel/return URL
 registered on the Apple Services ID; production Apple web sign-in should use the
-`https://api.otdzen.app/api/auth/apple/callback` return URL.
+`https://otdzen.app/api/auth/apple/callback` return URL.
 Primary Google references: [OAuth web server flow](https://developers.google.com/identity/protocols/oauth2/web-server),
 [OAuth app branding](https://support.google.com/cloud/answer/15549049), and
 [OAuth consent/verification setup](https://support.google.com/cloud/answer/13461325).

@@ -105,7 +105,7 @@ services:
       - key: APPLE_PRIVATE_KEY_BASE64
         sync: false
       - key: APPLE_REDIRECT_URI
-        value: https://api.otdzen.app/api/auth/apple/callback
+        value: https://otdzen.app/api/auth/apple/callback
       - key: APPLE_ISSUER
         value: https://appleid.apple.com
       - key: APPLE_AUTH_URL

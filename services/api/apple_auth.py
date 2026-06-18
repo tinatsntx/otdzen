@@ -151,7 +151,7 @@ def apple_redirect_uri() -> str:
     configured = os.getenv("APPLE_REDIRECT_URI", "").strip()
     if configured:
         return configured
-    return "https://api.otdzen.app/api/auth/apple/callback"
+    return "https://otdzen.app/api/auth/apple/callback"
 
 
 def apple_issuer() -> str:

@@ -89,3 +89,39 @@ export async function proxyToUpstream(request: NextRequest, upstreamUrl: URL): P
     headers: responseHeaders,
   });
 }
+
+export function buildRedirectPreservingResponse(upstreamRes: Response, body: ArrayBuffer | null = null): Response {
+  const responseHeaders = new Headers();
+
+  for (const headerName of [
+    "content-type",
+    "location",
+    "retry-after",
+    "x-ratelimit-limit",
+    "x-ratelimit-remaining",
+    "x-ratelimit-window",
+  ]) {
+    const headerValue = upstreamRes.headers.get(headerName);
+    if (headerValue) {
+      responseHeaders.set(headerName, headerValue);
+    }
+  }
+
+  const getSetCookie = (upstreamRes.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
+  const setCookies = typeof getSetCookie === "function" ? getSetCookie.call(upstreamRes.headers) : [];
+  if (setCookies.length > 0) {
+    for (const setCookie of setCookies) {
+      responseHeaders.append("set-cookie", setCookie);
+    }
+  } else {
+    const setCookie = upstreamRes.headers.get("set-cookie");
+    if (setCookie) {
+      responseHeaders.append("set-cookie", setCookie);
+    }
+  }
+
+  return new Response(body, {
+    status: upstreamRes.status,
+    headers: responseHeaders,
+  });
+}

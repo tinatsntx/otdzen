@@ -32,7 +32,7 @@ export default async function AuthPage({
   const nextPath = sanitizeBuyerNextPath(params.next ?? "/app");
   const mode = normalizeMode(params.mode);
   const googleStartUrl = getPublicApiUrl("/api/auth/google/start");
-  const appleStartUrl = getPublicApiUrl("/api/auth/apple/start");
+  const appleStartUrl = "/api/auth/apple/start";
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10 sm:px-6">
