@@ -231,12 +231,34 @@ export const homePageCopy = {
 export type HomePageCopy = typeof homePageCopy;
 
 export const quoteAuditCopy = {
-  acceptedFormats: "Accepted formats: PDF, screenshot, dealer email, worksheet, or pasted offer.",
+  acceptedFormats: "Accepted formats: PDF, PNG, JPG, JPEG, screenshot, dealer email, worksheet, or pasted offer.",
   noAccount:
     "First teardown can run without a buyer account. Create a workspace only when you want to save, compare, or start Autopilot.",
   privacyNote:
-    "Your quote is used to build a clean OTD breakdown and fee flag summary. Avoid uploading documents you do not want analyzed.",
+    "First teardown can run without a buyer account. No dealer outreach starts from this audit.",
+  documentSafety:
+    "Do not include credit application details, Social Security numbers, bank information, or driver's license images.",
+  loadingSteps: [
+    "Reading the quote...",
+    "Finding sale price, rebates, taxes, and fees...",
+    "Checking add-ons and unclear lines...",
+    "Preparing your clean OTD breakdown...",
+  ],
   loadingState: "Preparing your clean OTD breakdown...",
+  slowLoadingState:
+    "This is taking longer than usual. Keep this tab open, or paste the quote text instead.",
+  widgetFailure:
+    "The audit tool did not load. Refresh the page or paste the quote text instead.",
+  unsupportedFile:
+    "That file type is not supported yet. Upload a PDF, PNG, JPG, screenshot, worksheet, or paste the offer text.",
+  heicUnsupported:
+    "iPhone photo files may need to be saved as a screenshot, JPG, PNG, or PDF before upload. You can also paste the quote text.",
+  fileTooLarge: "That file is too large. Try a smaller screenshot, PDF, or paste the quote text.",
+  missingContent:
+    "We could not find enough pricing details. Upload a clearer quote, paste the dealer email, or include sale price, fees, taxes, add-ons, and total due.",
+  networkFailure: "The audit did not submit. Your file was not processed. Try again or paste the quote text.",
+  lowConfidence:
+    "We found the quote, but a few lines are unclear. Review the highlighted items before using the reply.",
   parseFailure:
     "We could not read enough pricing detail to compare this offer. Paste the itemized quote text or ask the dealer for a written itemized OTD quote.",
   resultBridge: "Save this teardown to a workspace when you want to compare more quotes or keep the approval trail.",

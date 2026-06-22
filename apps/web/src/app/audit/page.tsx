@@ -18,6 +18,17 @@ const auditPathSteps = [
   "Start Autopilot when ready",
 ];
 
+const proofChips = [
+  "PDF",
+  "Screenshot",
+  "Dealer email",
+  "Worksheet",
+  "Pasted offer",
+  "Clean OTD",
+  "Fee flags",
+  "Copyable reply",
+];
+
 export const metadata: Metadata = buildPageMetadata({
   description:
     "Upload a dealer quote or screenshot and see the clean out-the-door number, suspicious fees, and what to push back on next.",
@@ -27,12 +38,24 @@ export const metadata: Metadata = buildPageMetadata({
 
 function AuditWorkbenchFallback() {
   return (
-    <div className="rounded-[1.8rem] border border-[var(--border-soft)] bg-white/80 px-6 py-16 text-center shadow-[0_24px_60px_rgba(15,23,42,0.06)]">
-      <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">
-        Loading quote audit
+    <div className="rounded-lg border border-[var(--border-soft)] bg-white px-4 py-5 shadow-[0_18px_48px_rgba(15,23,42,0.06)] sm:px-6">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
+        Start with the quote you already have.
       </p>
-      <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
-        {quoteAuditCopy.loadingState}
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        {["Upload file or photo", "Take photo", "Paste quote text"].map((label) => (
+          <button
+            key={label}
+            type="button"
+            disabled
+            className="min-h-12 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-ice)] px-4 text-sm font-semibold text-[var(--brand-navy)] opacity-70"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)]" aria-live="polite">
+        The audit tool is getting ready. Refresh the page or paste the quote text instead if it does not load.
       </p>
     </div>
   );
@@ -53,26 +76,56 @@ export default function PublicQuoteAuditPage() {
       <MarketingHeader activeSection="home" />
 
       <main>
-        <section className="mx-auto max-w-[80rem] px-4 pb-10 pt-12 sm:px-6 lg:px-8 lg:pb-16 lg:pt-16">
-          <div className="max-w-4xl space-y-4">
-            <p className="text-[0.72rem] font-semibold uppercase tracking-[0.22em] text-[var(--brand-teal)]">
-              Public quote audit
+        <section className="mx-auto max-w-[80rem] px-4 pb-8 pt-4 sm:px-6 sm:pt-10 lg:px-8 lg:pb-12 lg:pt-14">
+          <div className="max-w-4xl space-y-2 sm:space-y-3">
+            <p className="text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)] sm:text-[0.72rem]">
+              FREE DEALER QUOTE AUDIT · NO LOGIN FOR FIRST TEARDOWN
             </p>
-            <h1 className="text-4xl font-semibold tracking-tight text-[var(--brand-navy)] sm:text-5xl">
-              Upload the quote before the dealer visit.
+            <h1 className="text-[1.82rem] font-semibold leading-[1.04] tracking-tight text-[var(--brand-navy)] min-[390px]:text-[2rem] sm:text-5xl">
+              <span className="sm:hidden">Check your dealer quote before you walk in.</span>
+              <span className="hidden sm:inline">
+                Dealer quote in hand? Check the clean out-the-door price before you walk in.
+              </span>
             </h1>
-            <p className="max-w-3xl text-base leading-8 text-[var(--brand-slate)] sm:text-lg">
-              OTDZEN turns a dealer worksheet, email, screenshot, or pasted offer into a clean OTD
-              breakdown with fee flags and the next question to ask. No buyer login required for the first teardown.
+            <p className="max-w-3xl text-sm leading-6 text-[var(--brand-slate)] min-[390px]:text-base min-[390px]:leading-7 sm:text-lg sm:leading-8">
+              <span className="sm:hidden">
+                Upload or paste a dealer quote. OTDZEN flags add-ons, missing lines, and what to ask next.
+              </span>
+              <span className="hidden sm:inline">
+                Upload a worksheet, email, screenshot, PDF, or paste the offer. OTDZEN flags add-ons,
+                missing pricing lines, and the next question to ask the dealer.
+              </span>
             </p>
-            <p className="max-w-3xl text-sm font-semibold leading-7 text-[var(--brand-navy)]">
-              No dealer kickbacks. No hidden contact sharing. Sensitive actions stay approval-gated.
-            </p>
-            <div className="grid gap-1 text-sm leading-7 text-[var(--brand-slate)]">
-              <p>{quoteAuditCopy.acceptedFormats}</p>
-              <p>{quoteAuditCopy.noAccount}</p>
-            </div>
           </div>
+
+          <div className="mt-4 sm:mt-7">
+            <Suspense fallback={<AuditWorkbenchFallback />}>
+              <PublicQuoteAuditWorkbench />
+            </Suspense>
+          </div>
+
+          <div className="mt-5 space-y-4">
+            <p className="max-w-3xl text-sm font-semibold leading-7 text-[var(--brand-navy)]">
+              {quoteAuditCopy.privacyNote}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {proofChips.map((chip) => (
+                <span
+                  key={chip}
+                  className="rounded-full border border-[var(--border-soft)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--brand-navy)] shadow-[0_4px_14px_rgba(15,23,42,0.04)]"
+                >
+                  {chip}
+                </span>
+              ))}
+            </div>
+            <Link
+              href="#run-sample-teardown"
+              className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border-soft)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] hover:text-[var(--brand-teal)]"
+            >
+              Run sample teardown
+            </Link>
+          </div>
+
           <Surface tone="muted" padding="md" className="mt-8">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
               From teardown to workspace
@@ -86,11 +139,6 @@ export default function PublicQuoteAuditPage() {
               ))}
             </ol>
           </Surface>
-          <div className="mt-10">
-            <Suspense fallback={<AuditWorkbenchFallback />}>
-              <PublicQuoteAuditWorkbench />
-            </Suspense>
-          </div>
         </section>
 
         <section className="mx-auto max-w-[80rem] px-4 py-10 sm:px-6 lg:px-8 lg:py-16">

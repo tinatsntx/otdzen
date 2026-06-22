@@ -21,7 +21,16 @@ def test_public_launch_conversion_keeps_clear_post_audit_ctas():
     post_audit_check = next(check for check in report.checks if check.name == "post_audit_conversion_path")
 
     assert post_audit_check.passed
-    assert post_audit_check.details["copy_audit_link_label_count"] >= 2
+    assert post_audit_check.details["save_audit_label_count"] >= 1
+
+
+def test_public_launch_conversion_covers_mobile_audit_cta_upload_flow():
+    report = evaluate_public_launch_conversion(REPO_ROOT)
+    mobile_check = next(check for check in report.checks if check.name == "public_audit_mobile_cta_upload_flow")
+
+    assert mobile_check.passed
+    assert mobile_check.details["h1_count"] == 1
+    assert mobile_check.details["mobile_viewport_markers"] == ["375", "390", "430"]
 
 
 def test_public_launch_conversion_uses_canonical_pricing_ctas():
@@ -86,7 +95,7 @@ def test_public_launch_conversion_covers_growth_funnel_hardening():
 
     assert growth_check.passed
     assert growth_check.details["pricing_package_count"] >= 4
-    assert growth_check.details["allowed_growth_property_count"] == 15
+    assert growth_check.details["allowed_growth_property_count"] == 26
 
 
 def test_public_launch_conversion_covers_meta_pixel_base_code():

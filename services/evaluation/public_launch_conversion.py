@@ -47,6 +47,7 @@ def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLa
     root = repo_root or REPO_ROOT
     checks = [
         _run_check("public_audit_first_value", _check_public_audit_first_value, root),
+        _run_check("public_audit_mobile_cta_upload_flow", _check_public_audit_mobile_cta_upload_flow, root),
         _run_check("post_audit_conversion_path", _check_post_audit_conversion_path, root),
         _run_check("public_conversion_path_smoke", _check_public_conversion_path_smoke, root),
         _run_check("homepage_sales_rewrite_copy", _check_homepage_sales_rewrite_copy, root),
@@ -94,7 +95,9 @@ def _check_public_audit_first_value(repo_root: Path) -> PublicLaunchConversionCh
 
     for required in (
         "Free Dealer Quote Audit: Clean OTD, Fees, and Add-Ons | OTDZEN",
-        "No buyer login required for the first teardown.",
+        "FREE DEALER QUOTE AUDIT · NO LOGIN FOR FIRST TEARDOWN",
+        "Dealer quote in hand? Check the clean out-the-door price before you walk in.",
+        "Check your dealer quote before you walk in.",
         "buildServiceJsonLd()",
         "buildBreadcrumbJsonLd",
     ):
@@ -102,16 +105,18 @@ def _check_public_audit_first_value(repo_root: Path) -> PublicLaunchConversionCh
 
     for required in (
         "Audit this quote",
+        "Audit pasted quote",
+        "Start with the quote you already have.",
         "Preparing your clean OTD breakdown...",
-        "Accepted formats: PDF, screenshot, dealer email, worksheet, or pasted offer.",
-        "Your quote is used to build a clean OTD breakdown and fee flag summary. Avoid uploading documents you do not want analyzed.",
-        "We could not read enough pricing detail to compare this offer. Paste the itemized quote text or ask the dealer for a written itemized OTD quote.",
+        "Accepted formats: PDF, PNG, JPG, JPEG, screenshot, dealer email, worksheet, or pasted offer.",
+        "First teardown can run without a buyer account. No dealer outreach starts from this audit.",
+        "We could not find enough pricing details. Upload a clearer quote, paste the dealer email, or include sale price, fees, taxes, add-ons, and total due.",
         "Save this teardown to a workspace when you want to compare more quotes or keep the approval trail.",
-        "Recommended reply",
-        "Copy reply",
-        "Clarification before trusting the total",
+        "Ask for the clean number",
+        "Copy dealer reply",
+        "Missing or unclear information",
         "Clean OTD",
-        "Delta from clean",
+        "Your clean OTD teardown is ready.",
     ):
         _expect(required in audit_surface, failures, f"public audit surface missing buyer-value marker: {required}")
 
@@ -127,6 +132,111 @@ def _check_public_audit_first_value(repo_root: Path) -> PublicLaunchConversionCh
     )
 
 
+def _check_public_audit_mobile_cta_upload_flow(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "audit" / "page.tsx", failures)
+    workbench = _read_text(repo_root / "apps" / "web" / "src" / "components" / "PublicQuoteAuditWorkbench.tsx", failures)
+    copy = _read_text(repo_root / "apps" / "web" / "src" / "content" / "marketingCopy.ts", failures)
+    growth_events = _read_text(repo_root / "apps" / "web" / "src" / "lib" / "growth-events.ts", failures)
+    audit_surface = f"{page}\n{workbench}\n{copy}"
+
+    for required in (
+        "Upload file or photo",
+        "Take photo",
+        "Paste quote text",
+        "Run sample teardown",
+        "public-audit-file-upload",
+        "public-audit-camera-upload",
+        "accept={supportedFileAccept}",
+        "capture=\"environment\"",
+        "Paste the dealer offer or email here",
+        "minimumPasteLength",
+        "formData.set(\"raw_text\", trimmedText)",
+        "formData.set(\"file\", file)",
+        "/api/public/quote-audit",
+        "That file type is not supported yet. Upload a PDF, PNG, JPG, screenshot, worksheet, or paste the offer text.",
+        "iPhone photo files may need to be saved as a screenshot, JPG, PNG, or PDF before upload. You can also paste the quote text.",
+        "That file is too large. Try a smaller screenshot, PDF, or paste the quote text.",
+        "The audit did not submit. Your file was not processed. Try again or paste the quote text.",
+        "This is taking longer than usual. Keep this tab open, or paste the quote text instead.",
+        "The audit tool did not load. Refresh the page or paste the quote text instead.",
+        "aria-live=\"polite\"",
+        "pb-[calc(0.75rem+env(safe-area-inset-bottom))]",
+        "Sample data · Not a real dealer quote",
+        "See how OTDZEN turns a messy quote into a clean OTD board.",
+        "Your clean OTD teardown is ready.",
+        "Clean OTD breakdown",
+        "Fee flags",
+        "Missing or unclear information",
+        "Ask for the clean number",
+        "Thanks. Before I come in, can you confirm the complete itemized out-the-door price",
+        "Upload another quote",
+        "Save this audit",
+        "Create workspace",
+        "Start Autopilot Buy when ready",
+        "getViewportBucket",
+        "375",
+        "390",
+        "430",
+    ):
+        _expect(required in audit_surface, failures, f"mobile audit upload flow missing marker: {required}")
+
+    for required in (
+        "audit_page_view",
+        "audit_mobile_sticky_cta_view",
+        "audit_upload_cta_click",
+        "audit_take_photo_click",
+        "audit_paste_cta_click",
+        "audit_sample_teardown_click",
+        "audit_file_selected",
+        "audit_paste_started",
+        "audit_form_started",
+        "audit_submit_click",
+        "audit_submit_success",
+        "audit_submit_error",
+        "audit_result_view",
+        "audit_copy_reply_click",
+        "audit_save_audit_click",
+        "audit_create_workspace_click",
+        "audit_start_autopilot_click",
+        "file_type_category",
+        "file_size_bucket",
+        "parse_confidence_bucket",
+        "error_code",
+        "utm_source",
+        "fbclid",
+    ):
+        _expect(required in growth_events, failures, f"mobile audit analytics missing safe marker: {required}")
+
+    for forbidden in (
+        "Loading quote audit",
+        "uploaded_file_name",
+        "file_name",
+        "raw_quote",
+        "buyer_email",
+        "buyer_phone",
+        "dealer_message_body",
+    ):
+        _expect(forbidden.lower() not in audit_surface.lower(), failures, f"mobile audit flow contains forbidden marker: {forbidden}")
+        _expect(forbidden.lower() not in growth_events.lower(), failures, f"growth events contain forbidden marker: {forbidden}")
+
+    _expect("raw_text" not in growth_events.lower(), failures, "growth events contain forbidden marker: raw_text")
+
+    h1_count = page.count("<h1")
+    _expect(h1_count == 1, failures, f"audit page must keep exactly one h1 in page structure, found {h1_count}")
+
+    return PublicLaunchConversionCheck(
+        name="public_audit_mobile_cta_upload_flow",
+        passed=not failures,
+        summary="The public audit route exposes mobile-first upload, camera, paste, sample, recovery, result, and privacy-safe analytics markers.",
+        failures=failures,
+        details={
+            "h1_count": h1_count,
+            "mobile_viewport_markers": ["375", "390", "430"],
+        },
+    )
+
+
 def _check_post_audit_conversion_path(repo_root: Path) -> PublicLaunchConversionCheck:
     failures: list[str] = []
     workbench = _read_text(repo_root / "apps" / "web" / "src" / "components" / "PublicQuoteAuditWorkbench.tsx", failures)
@@ -134,32 +244,33 @@ def _check_post_audit_conversion_path(repo_root: Path) -> PublicLaunchConversion
     for required in (
         "const workspaceImportPath = audit?.import_path ?? \"/app/requests/new\";",
         "`/auth?mode=create&next=${encodeURIComponent(workspaceImportPath)}`",
-        "Create buyer workspace from this audit",
-        "Create workspace from this audit",
-        "Copy audit link",
+        "Upload another quote",
+        "Save this audit",
+        "Create workspace",
+        "Start Autopilot Buy when ready",
         "Nothing has been sent to a dealer yet.",
-        "Compare another quote",
-        "Read trust center",
+        "AUDIT_SAVE_AUDIT_CLICK",
+        "AUDIT_CREATE_WORKSPACE_CLICK",
+        "AUDIT_START_AUTOPILOT_CLICK",
     ):
         _expect(required in workbench, failures, f"post-audit conversion path missing: {required}")
 
     for forbidden in (
-        "Save this audit",
         "Create my buyer workspace",
         "Track this quote against dealers",
         "href={workspaceImportPath}",
     ):
         _expect(forbidden not in workbench, failures, f"post-audit conversion path has misleading/duplicate CTA: {forbidden}")
 
-    copy_link_count = workbench.count("Copy audit link")
-    _expect(copy_link_count >= 2, failures, "saved audit link copy action must be available near result and workspace conversion panels")
+    save_audit_count = workbench.count("Save this audit")
+    _expect(save_audit_count >= 1, failures, "saved audit action must be available after the result value moment")
 
     return PublicLaunchConversionCheck(
         name="post_audit_conversion_path",
         passed=not failures,
-        summary="Post-audit CTAs clearly separate workspace creation from copying a saved audit link.",
+        summary="Post-audit CTAs follow the upload/save/workspace/Autopilot ladder after the result value moment.",
         failures=failures,
-        details={"copy_audit_link_label_count": copy_link_count},
+        details={"save_audit_label_count": save_audit_count},
     )
 
 
@@ -170,6 +281,7 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
     home_public_surface = f"{home}\n{home_copy}"
     audit_page = _read_text(repo_root / "apps" / "web" / "src" / "app" / "audit" / "page.tsx", failures)
     workbench = _read_text(repo_root / "apps" / "web" / "src" / "components" / "PublicQuoteAuditWorkbench.tsx", failures)
+    audit_public_surface = f"{audit_page}\n{workbench}\n{home_copy}"
     request_new = _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "requests" / "new" / "page.tsx", failures)
     request_detail = _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "requests" / "[id]" / "page.tsx", failures)
 
@@ -197,20 +309,21 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
         "Save audit link",
         "Create workspace",
         "Start Autopilot when ready",
-        "No buyer login required for the first teardown.",
+        "First teardown can run without a buyer account. No dealer outreach starts from this audit.",
     ):
-        _expect(required in audit_page, failures, f"audit page missing public conversion path marker: {required}")
+        _expect(required in audit_public_surface, failures, f"audit page missing public conversion path marker: {required}")
 
     for required in (
-        "Create buyer workspace from this audit",
-        "Create workspace from this audit",
-        "Copy audit link",
+        "Upload file or photo",
+        "Paste quote text",
+        "Run sample teardown",
+        "Save this audit",
+        "Create workspace",
         "Nothing has been sent to a dealer yet.",
-        "Start Autopilot when ready",
-        "No subscription required.",
-        "No dealer kickbacks.",
+        "Start Autopilot Buy when ready",
+        "No dealer outreach starts from this audit.",
     ):
-        _expect(required in workbench, failures, f"public audit workbench missing conversion path marker: {required}")
+        _expect(required in audit_public_surface, failures, f"public audit workbench missing conversion path marker: {required}")
 
     for required in (
         "public_audit",
@@ -616,7 +729,7 @@ def _check_growth_funnel_hardening(repo_root: Path) -> PublicLaunchConversionChe
     for required in (
         "Accepted formats: PDF, screenshot, dealer email, worksheet, or pasted offer.",
         "First teardown can run without a buyer account. Create a workspace only when you want to save, compare, or start Autopilot.",
-        "Your quote is used to build a clean OTD breakdown and fee flag summary. Avoid uploading documents you do not want analyzed.",
+        "First teardown can run without a buyer account. No dealer outreach starts from this audit.",
         "Preparing your clean OTD breakdown...",
         "We could not read enough pricing detail to compare this offer. Paste the itemized quote text or ask the dealer for a written itemized OTD quote.",
         "Save this teardown to a workspace when you want to compare more quotes or keep the approval trail.",
@@ -717,6 +830,12 @@ def _check_growth_funnel_hardening(repo_root: Path) -> PublicLaunchConversionChe
         "sample_vehicle",
         "plan_id",
         "allowedGrowthEventProperties",
+        "file_type_category",
+        "file_size_bucket",
+        "parse_confidence_bucket",
+        "error_code",
+        "device_category",
+        "viewport_bucket",
         "trackGrowthEvent",
     ):
         _expect(required in growth_events, failures, f"privacy-aware growth events missing marker: {required}")
@@ -739,7 +858,7 @@ def _check_growth_funnel_hardening(repo_root: Path) -> PublicLaunchConversionChe
         failures=failures,
         details={
             "pricing_package_count": len(packages),
-            "allowed_growth_property_count": 15,
+            "allowed_growth_property_count": 26,
         },
     )
 
