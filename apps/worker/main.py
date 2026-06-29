@@ -73,15 +73,16 @@ def configure_logging() -> None:
 async def run_imap_poll_iteration(*, max_messages: int = 20) -> dict[str, Any]:
     async with AsyncSessionLocal() as db:
         result = await poll_imap_inbox(db, request=None, max_messages=max_messages)
-        await record_request_audit_event(
-            db,
-            None,
-            event_type="messaging.imap_poll",
-            entity_type="messaging",
-            entity_id="imap",
-            payload=result,
-        )
-        await db.commit()
+        if any(int(count or 0) for count in result.values()):
+            await record_request_audit_event(
+                db,
+                None,
+                event_type="messaging.imap_poll",
+                entity_type="messaging",
+                entity_id="imap",
+                payload=result,
+            )
+            await db.commit()
         return result
 
 

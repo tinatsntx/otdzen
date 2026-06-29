@@ -398,9 +398,9 @@ def test_private_email_provider_sends_via_smtp_with_trace_headers(monkeypatch):
     assert result.request_payload["headers"]["X-OTDZEN-Comms-Provider"] == "private_email"
 
 
-def test_imap_poll_seconds_allows_low_latency_interval(monkeypatch):
+def test_imap_poll_seconds_enforces_safe_minimum(monkeypatch):
     monkeypatch.setenv("IMAP_POLL_SECONDS", "1")
-    assert PrivateEmailProvider().imap_poll_seconds == 1
+    assert PrivateEmailProvider().imap_poll_seconds == 60
 
 
 def test_email_adapter_prefers_private_email_when_configured(monkeypatch):
@@ -779,6 +779,54 @@ def test_imap_poller_dedupes_seen_messages(monkeypatch):
                 assert messages[0].imap_uid == "101"
         finally:
             email_adapter.poll_inbound = original_poll
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_imap_poller_marks_unmatched_messages_seen(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+        marked_seen: list[str] = []
+
+        async def fake_poll_inbound(*, max_messages: int = 20):
+            assert max_messages == 20
+            raw_message = (
+                b"From: unknown@example.com\r\n"
+                b"To: quotes@otdzen.com\r\n"
+                b"Subject: Noise\r\n"
+                b"Message-ID: <unknown-1>\r\n"
+                b"\r\n"
+                b"This message should not match an OTDZEN dealer conversation."
+            )
+            return [ImapEnvelope(uid="202", raw_message=raw_message)]
+
+        async def fake_mark_inbound_seen(uid: str):
+            marked_seen.append(uid)
+            return True
+
+        original_poll = email_adapter.poll_inbound
+        original_mark = email_adapter.mark_inbound_seen
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            monkeypatch.setattr(email_adapter, "poll_inbound", fake_poll_inbound)
+            monkeypatch.setattr(email_adapter, "mark_inbound_seen", fake_mark_inbound_seen)
+
+            async with session_factory() as session:
+                result = await poll_imap_inbox(session)
+                assert result == {"processed": 0, "duplicates": 0, "unmatched": 1}
+                assert marked_seen == ["202"]
+
+                message_result = await session.execute(select(Message).where(Message.direction == MessageDirection.INBOUND))
+                assert message_result.scalars().all() == []
+                artifact_result = await session.execute(select(Artifact))
+                assert artifact_result.scalars().all() == []
+        finally:
+            email_adapter.poll_inbound = original_poll
+            email_adapter.mark_inbound_seen = original_mark
             await engine.dispose()
 
     asyncio.run(scenario())

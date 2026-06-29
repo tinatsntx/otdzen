@@ -255,7 +255,7 @@ class CommsProviderBase:
         raw_value = os.getenv("IMAP_POLL_SECONDS", "").strip()
         if raw_value:
             try:
-                return max(int(raw_value), 1)
+                return max(int(raw_value), 60)
             except ValueError:
                 pass
         return 60

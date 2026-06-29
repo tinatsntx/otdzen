@@ -1955,15 +1955,16 @@ async def imap_polling_loop() -> None:
         try:
             async with AsyncSessionLocal() as db:
                 result = await poll_imap_inbox(db, request=None, max_messages=20)
-                await record_request_audit_event(
-                    db,
-                    None,
-                    event_type="messaging.imap_poll",
-                    entity_type="messaging",
-                    entity_id="imap",
-                    payload=result,
-                )
-                await db.commit()
+                if any(int(count or 0) for count in result.values()):
+                    await record_request_audit_event(
+                        db,
+                        None,
+                        event_type="messaging.imap_poll",
+                        entity_type="messaging",
+                        entity_id="imap",
+                        payload=result,
+                    )
+                    await db.commit()
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -6573,6 +6574,7 @@ async def poll_imap_inbox(
         conversation = await match_conversation_for_inbound(db, payload)
         if conversation is None:
             unmatched += 1
+            await email_adapter.mark_inbound_seen(envelope.uid)
             continue
 
         result = await ingest_inbound_message(
