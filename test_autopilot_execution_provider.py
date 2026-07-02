@@ -55,6 +55,7 @@ from services.orchestrator.execution_provider import (
     validate_execution_provider_registry,
 )
 from services.orchestrator import execution_provider as execution_provider_module
+from services.orchestrator import voice_escalation as voice_escalation_module
 from services.orchestrator.execution_provider_manifest import (
     EXECUTION_PROVIDER_APPROVAL_APPROVED,
     EXECUTION_PROVIDER_APPROVAL_BLOCKED,
@@ -325,6 +326,30 @@ def test_unknown_or_live_execution_provider_is_blocked(provider_name):
     assert payload["outbound_record_created"] is False
     assert payload["forbidden_side_effects_confirmed"] is True
     assert payload["audit_payload"]["blocked_unknown_or_live_provider"] is True
+
+
+def test_voice_contact_escalation_worker_respects_blocked_provider_manifest(monkeypatch):
+    async def should_not_load_candidates(*_args, **_kwargs):
+        raise AssertionError("Blocked voice provider should stop before loading candidates")
+
+    monkeypatch.setenv("OTDZEN_ENABLE_VOICE_CONTACT_ESCALATION", "true")
+    monkeypatch.setattr(voice_escalation_module, "twilio_voice_enabled", lambda: True)
+    monkeypatch.setattr(voice_escalation_module, "twilio_voice_outbound_configured", lambda: True)
+    monkeypatch.setattr(voice_escalation_module, "voice_business_hours_open", lambda: True)
+    monkeypatch.setattr(
+        voice_escalation_module,
+        "load_voice_contact_escalation_candidates",
+        should_not_load_candidates,
+    )
+
+    result = asyncio.run(voice_escalation_module.run_voice_contact_escalation_iteration(object()))
+
+    assert result == {
+        "queued_candidates": 0,
+        "calls_started": 0,
+        "failures": 0,
+        "skipped_reason": "voice_provider_not_approved",
+    }
 
 
 def test_manifest_blocks_accidentally_registered_live_provider(monkeypatch):

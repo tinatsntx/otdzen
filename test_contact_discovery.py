@@ -204,7 +204,9 @@ def test_goto_with_http_fallback_for_https_transport_errors():
             self.url = url
 
     page = FakePage()
-    final_url = asyncio.run(discovery_runner._goto_with_scheme_fallback(page, "https://dealer.example"))
+    final_url = asyncio.run(
+        discovery_runner._goto_with_scheme_fallback(page, "https://dealer.example", dealer_domain="dealer.example")
+    )
 
     assert page.calls == ["https://dealer.example", "http://dealer.example"]
     assert final_url == "http://dealer.example"
@@ -233,11 +235,53 @@ def test_goto_with_timeout_reuses_partially_loaded_page():
 
     page = FakePage()
     final_url = asyncio.run(
-        discovery_runner._goto_with_scheme_fallback(page, "https://parkplacelexusgrapevine.com")
+        discovery_runner._goto_with_scheme_fallback(
+            page,
+            "https://parkplacelexusgrapevine.com",
+            dealer_domain="parkplacelexusgrapevine.com",
+        )
     )
 
     assert page.calls == ["https://parkplacelexusgrapevine.com"]
     assert final_url == "https://www.parkplacelexusgrapevine.com/"
+
+
+def test_contact_discovery_url_safety_requires_dealer_https_public_host():
+    assert (
+        discovery_runner.contact_discovery_url_safety_reason(
+            "https://citytoyota.com/contact",
+            "citytoyota.com",
+        )
+        is None
+    )
+    assert (
+        discovery_runner.contact_discovery_url_safety_reason(
+            "http://citytoyota.com/contact",
+            "citytoyota.com",
+        )
+        == "only HTTPS dealer URLs are allowed"
+    )
+    assert (
+        discovery_runner.contact_discovery_url_safety_reason(
+            "https://127.0.0.1:8080/admin",
+            "citytoyota.com",
+        )
+        == "non-standard URL ports are not allowed"
+    )
+    assert (
+        discovery_runner.contact_discovery_url_safety_reason(
+            "https://metadata.google.internal/computeMetadata/v1",
+            "citytoyota.com",
+        )
+        == "local or metadata hosts are not allowed"
+    )
+    assert (
+        discovery_runner.contact_discovery_url_safety_reason(
+            "https://attacker.example/collect",
+            "citytoyota.com",
+        )
+        == "URL host must match the selected dealer domain"
+    )
 
 
 def test_contact_discovery_policy_blocks_direct_buyer_email_alias():
@@ -338,6 +382,55 @@ def test_contact_discovery_webchat_result_bootstraps_email(monkeypatch):
                 assert len(messages) == 1
                 evidence = (await session.execute(select(ContactEvidence))).scalars().all()
                 assert len(evidence) >= 2
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_contact_discovery_route_rejects_buyer_supplied_cross_domain_entry_url(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        async def should_not_run_browser(**_kwargs):
+            raise AssertionError("Browser runner should not execute for an unsafe entry URL")
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_contact_discovery_request(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setattr("services.api.main.run_contact_discovery_browser", should_not_run_browser)
+            client = _client()
+            response = client.post(
+                "/api/contact-discovery/dealers/1/run",
+                headers=_buyer_headers(),
+                json={
+                    "vehicle_request_id": 1,
+                    "entry_url": "https://attacker.example/collect",
+                    "auto_send_email": False,
+                },
+            )
+
+            assert response.status_code == 400
+            assert response.json()["detail"] == (
+                "Contact discovery entry URL is not allowed: URL host must match the selected dealer domain"
+            )
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

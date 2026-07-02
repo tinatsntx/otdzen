@@ -1,4 +1,5 @@
 import asyncio
+import os
 import threading
 from contextlib import contextmanager
 from functools import partial
@@ -82,10 +83,16 @@ def fixture_server():
     handler = partial(SimpleHTTPRequestHandler, directory=str(FIXTURE_ROOT))
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
+    previous_local_fixture_setting = os.environ.get("OTDZEN_CONTACT_DISCOVERY_ALLOW_LOCAL_FIXTURES")
+    os.environ["OTDZEN_CONTACT_DISCOVERY_ALLOW_LOCAL_FIXTURES"] = "true"
     thread.start()
     try:
         yield f"http://127.0.0.1:{server.server_port}"
     finally:
+        if previous_local_fixture_setting is None:
+            os.environ.pop("OTDZEN_CONTACT_DISCOVERY_ALLOW_LOCAL_FIXTURES", None)
+        else:
+            os.environ["OTDZEN_CONTACT_DISCOVERY_ALLOW_LOCAL_FIXTURES"] = previous_local_fixture_setting
         server.shutdown()
         thread.join()
         server.server_close()

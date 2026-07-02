@@ -30,6 +30,10 @@ from services.messaging.twilio_gateway import (
     twilio_voice_outbound_configured,
 )
 from services.messaging.voice_agent import normalize_voice_phone, voice_business_hours_open, voice_cooldown_seconds
+from services.orchestrator.execution_provider_manifest import (
+    EXECUTION_PROVIDER_APPROVAL_APPROVED,
+    get_execution_provider_manifest_entry,
+)
 
 
 logger = logging.getLogger("otdzen.voice_escalation")
@@ -92,6 +96,15 @@ def voice_contact_escalation_batch_size() -> int:
 
 def voice_contact_escalation_max_attempts() -> int:
     return min(_env_int("OTDZEN_VOICE_ESCALATION_MAX_ATTEMPTS", default=1, minimum=1), 5)
+
+
+def voice_contact_escalation_provider_approved() -> bool:
+    entry = get_execution_provider_manifest_entry("voice")
+    return bool(
+        entry is not None
+        and entry.approval_status == EXECUTION_PROVIDER_APPROVAL_APPROVED
+        and entry.registration_approved
+    )
 
 
 def _dealer_voice_suppressed(dealer: Dealer) -> bool:
@@ -359,6 +372,9 @@ async def start_voice_contact_escalation_call(
     *,
     candidate: VoiceEscalationCandidate,
 ) -> VoiceCallAttempt:
+    if not voice_contact_escalation_provider_approved():
+        raise RuntimeError("Voice contact escalation provider is not approved")
+
     target_phone = normalize_voice_phone(candidate.contact_point.contact_value)
     if target_phone is None:
         raise ValueError("Candidate phone contact is not voice-callable")
@@ -461,6 +477,8 @@ async def run_voice_contact_escalation_iteration(
         return {"queued_candidates": 0, "calls_started": 0, "failures": 0, "skipped_reason": "disabled"}
     if not twilio_voice_enabled() or not twilio_voice_outbound_configured():
         return {"queued_candidates": 0, "calls_started": 0, "failures": 0, "skipped_reason": "voice_not_configured"}
+    if not voice_contact_escalation_provider_approved():
+        return {"queued_candidates": 0, "calls_started": 0, "failures": 0, "skipped_reason": "voice_provider_not_approved"}
     if not voice_business_hours_open():
         return {"queued_candidates": 0, "calls_started": 0, "failures": 0, "skipped_reason": "outside_business_hours"}
 

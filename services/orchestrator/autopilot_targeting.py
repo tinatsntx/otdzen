@@ -175,6 +175,7 @@ async def _collect_dealer_candidates(
     buyer: Buyer | None,
 ) -> list[tuple[Dealer, DealerCandidate]]:
     candidates: dict[int, DealerCandidate] = {}
+    purchase_state = await resolve_request_purchase_state(vehicle_request, db, buyer=buyer, buyer_loaded=buyer is not None)
 
     quote_result = await db.execute(
         select(Quote)
@@ -201,7 +202,6 @@ async def _collect_dealer_candidates(
         candidate = _upsert_candidate(candidates, int(conversation.dealer_id), "request_conversation")
         candidate.conversation_ids.append(int(conversation.id))
 
-    purchase_state = await resolve_request_purchase_state(vehicle_request, db, buyer=buyer, buyer_loaded=buyer is not None)
     dealer_result = await db.execute(
         select(Dealer)
         .where(Dealer.active.is_(True))
@@ -220,6 +220,8 @@ async def _collect_dealer_candidates(
     for dealer_id, candidate in candidates.items():
         dealer = dealers_by_id.get(dealer_id)
         if dealer is None or not dealer.active or is_internal_dealer_record(dealer):
+            continue
+        if not dealer_within_search_area(vehicle_request, purchase_state, dealer):
             continue
         visible_candidates.append((dealer, candidate))
 

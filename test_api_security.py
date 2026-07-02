@@ -5,7 +5,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from packages.db.models import Buyer
 from packages.db.database import Base, get_db
+from services.api.google_auth import BUYER_SESSION_COOKIE, create_buyer_session_token
 from services.api.main import app
 from services.api.security import _authorize_request, _client_ip
 
@@ -69,6 +71,26 @@ def test_api_routes_allow_internal_key(monkeypatch):
         assert response.json()["detail"] == "Buyer authentication required"
     finally:
         app.dependency_overrides.clear()
+
+
+def test_buyer_session_cannot_forge_operator_headers(monkeypatch):
+    monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+    buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer", active=True)
+    forged_operator_headers = {
+        "x-otdzen-operator-email": "admin@otdzen.app",
+        "x-otdzen-operator-name": "Forged Admin",
+        "x-otdzen-operator-role": "admin",
+    }
+    client = _client()
+    client.cookies.set(BUYER_SESSION_COOKIE, create_buyer_session_token(buyer), domain="api.otdzen.app")
+
+    response = client.get(
+        "/api/admin/autopilot-execution-providers",
+        headers=forged_operator_headers,
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Operator access required"
 
 
 def test_api_routes_reject_unkeyed_nonlocal_fallback(monkeypatch):

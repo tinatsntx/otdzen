@@ -126,11 +126,6 @@ function base64UrlToString(value: string): string {
   return decoder.decode(base64UrlToBytes(value));
 }
 
-async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
-  return bytesToHex(new Uint8Array(digest));
-}
-
 async function signValue(value: string): Promise<string> {
   const secret = getSessionSigningSecret();
   if (!secret) {
@@ -235,15 +230,14 @@ export async function createOperatorSessionToken(session: OperatorSession): Prom
   return `${payload}.${signature}`;
 }
 
-export async function getExpectedOperatorSessionToken(): Promise<string> {
-  const passcode = getOperatorPasscode();
-
-  if (!passcode) {
-    return "";
-  }
-
-  const sessionSecret = getOperatorSessionSecret() || passcode;
-  return sha256Hex(`${sessionSecret}:${passcode}`);
+export function createLegacyOperatorSession(now = Math.floor(Date.now() / 1000)): OperatorSession {
+  return {
+    email: "legacy-operator@local",
+    name: DEFAULT_OPERATOR_NAME,
+    role: DEFAULT_OPERATOR_ROLE,
+    iat: now,
+    exp: now + 60 * 60 * 12,
+  };
 }
 
 async function readSignedOperatorSession(token: string): Promise<OperatorSession | null> {
@@ -296,19 +290,8 @@ export async function getOperatorSession(token?: string | null): Promise<Operato
     return null;
   }
 
-  if (token.includes(".") && usesPasswordOperatorLogin()) {
+  if (token.includes(".")) {
     return readSignedOperatorSession(token);
-  }
-
-  if (token === (await getExpectedOperatorSessionToken())) {
-    const now = Math.floor(Date.now() / 1000);
-    return {
-      email: "legacy-operator@local",
-      name: DEFAULT_OPERATOR_NAME,
-      role: DEFAULT_OPERATOR_ROLE,
-      iat: now,
-      exp: now + 60 * 60 * 12,
-    };
   }
 
   return null;

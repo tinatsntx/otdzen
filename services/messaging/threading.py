@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hmac
+import os
 import re
 from email import policy
 from email.parser import BytesParser
@@ -19,7 +21,8 @@ from services.messaging.email_threading import (
 from services.messaging.webchat_discovery.extraction import canonical_domain
 
 
-REPLY_ALIAS_PATTERN = re.compile(r"\+(\d+)@", re.IGNORECASE)
+REPLY_ALIAS_PATTERN = re.compile(r"\+(\d+)(?:[._-]([a-f0-9]{16,64}))?@", re.IGNORECASE)
+REPLY_ALIAS_TOKEN_LENGTH = 24
 FREE_EMAIL_DOMAINS = {
     "aol.com",
     "gmail.com",
@@ -51,6 +54,42 @@ def normalize_email_address(value: str | None) -> str | None:
     if parsed:
         return parsed[0]
     return value.strip().lower() or None
+
+
+def _reply_alias_secret() -> str:
+    for name in (
+        "OTDZEN_REPLY_ALIAS_SECRET",
+        "SENDGRID_PARSE_REPLY_ALIAS_SECRET",
+        "OTDZEN_API_INTERNAL_KEY",
+        "SESSION_COOKIE_SECRET",
+    ):
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    return ""
+
+
+def conversation_reply_alias_token(conversation_id: int) -> str | None:
+    secret = _reply_alias_secret()
+    if not secret or conversation_id <= 0:
+        return None
+    digest = hmac.new(secret.encode("utf-8"), str(conversation_id).encode("ascii"), "sha256").hexdigest()
+    return digest[:REPLY_ALIAS_TOKEN_LENGTH]
+
+
+def build_conversation_reply_alias(conversation_id: int, parse_hostname: str) -> str | None:
+    token = conversation_reply_alias_token(conversation_id)
+    hostname = parse_hostname.strip().lower()
+    if not token or not hostname:
+        return None
+    return f"dealer+{conversation_id}.{token}@{hostname}"
+
+
+def _reply_alias_token_matches(conversation_id: int, supplied_token: str | None) -> bool:
+    expected = conversation_reply_alias_token(conversation_id)
+    if not expected or not supplied_token:
+        return False
+    return hmac.compare_digest(supplied_token.lower(), expected)
 
 
 def extract_email_addresses(value: str | None) -> list[str]:
@@ -337,7 +376,10 @@ async def match_conversation_for_inbound(
     for to_address in extract_email_addresses(headers["to"]):
         reply_alias_match = REPLY_ALIAS_PATTERN.search(to_address)
         if reply_alias_match:
-            conversation = await db.get(Conversation, int(reply_alias_match.group(1)))
+            conversation_id = int(reply_alias_match.group(1))
+            if not _reply_alias_token_matches(conversation_id, reply_alias_match.group(2)):
+                continue
+            conversation = await db.get(Conversation, conversation_id)
             if conversation is not None:
                 return conversation
 

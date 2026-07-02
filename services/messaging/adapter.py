@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from services.messaging.email_archive import append_to_imap_mailbox
 from services.messaging.email_renderer import render_freeform_html_fallback
 from services.messaging.email_threading import build_reference_chain, canonical_message_id
+from services.messaging.threading import build_conversation_reply_alias
 from services.messaging.models import ArchiveResult, EmailArchiveConfig
 
 
@@ -278,7 +279,9 @@ class CommsProviderBase:
 
     def reply_to_address(self, conversation_id: int) -> str | None:
         if self.parse_enabled and self.parse_hostname:
-            return f"dealer+{conversation_id}@{self.parse_hostname}"
+            reply_alias = build_conversation_reply_alias(conversation_id, self.parse_hostname)
+            if reply_alias:
+                return reply_alias
         if self.default_reply_to and "@" in self.default_reply_to:
             return self.default_reply_to
         return self.from_email or None

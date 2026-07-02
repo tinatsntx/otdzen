@@ -204,6 +204,64 @@ def test_dealer_target_set_excludes_internal_dealers(monkeypatch):
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
+def test_dealer_target_set_filters_quote_dealers_outside_request_radius(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        _activation_id, run_id = _stage_ready_run(client)
+        async with session_factory() as session:
+            session.add(
+                Dealer(
+                    id=4,
+                    rooftop_name="Houston Toyota",
+                    group_name="Houston Auto Group",
+                    state="TX",
+                    city="Houston",
+                    franchise_brand="Toyota",
+                    primary_domain="houstontoyota.example",
+                    contact_email="sales@houstontoyota.example",
+                    response_score=0.99,
+                    active=True,
+                )
+            )
+            session.add(
+                Quote(
+                    id=40,
+                    buyer_id=1,
+                    vehicle_request_id=1,
+                    dealer_id=4,
+                    source_type="upload",
+                    vehicle_price=39900,
+                    dealer_discount=3000,
+                    manufacturer_incentives=0,
+                    clean_selling_price=39900,
+                    conditional_rebates_total=0,
+                    dealer_addons_total=0,
+                    doc_fee=225,
+                    tax=2400,
+                    registration=125,
+                    other_fees_total=0,
+                    out_the_door_total=42650,
+                    clean_out_the_door_total=42650,
+                    comparable_score=0.95,
+                    parse_confidence=0.94,
+                    status=QuoteStatus.VERIFIED,
+                )
+            )
+            await session.commit()
+
+        response = client.post(
+            f"/api/admin/autopilot-outreach-runs/{run_id}/dealer-target-set/build",
+            headers=_admin_headers(),
+        )
+
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["target_count"] == 1
+        assert [target["dealer_name"] for target in payload["targets"]] == ["Austin Toyota"]
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
 def test_dealer_target_set_blocks_target_when_launch_eligibility_changes(monkeypatch):
     async def scenario(session_factory):
         client = _client()

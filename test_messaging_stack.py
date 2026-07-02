@@ -30,7 +30,7 @@ from packages.db.models import (
 from packages.schemas.core import QuoteParseResult
 from services.api.main import app, email_adapter, poll_imap_inbox
 from services.messaging.adapter import ImapEnvelope, MessagingAdapter, OutboundSendResult, PrivateEmailProvider
-from services.messaging.threading import match_conversation_for_inbound
+from services.messaging.threading import build_conversation_reply_alias, match_conversation_for_inbound
 
 
 def _client() -> TestClient:
@@ -733,6 +733,65 @@ def test_inbound_thread_match_tolerates_duplicate_reference_ids():
                 )
                 assert conversation is not None
                 assert conversation.id == 2
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_reply_alias_requires_token_before_selecting_conversation(monkeypatch):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                session.add(
+                    Conversation(
+                        id=2,
+                        buyer_id=1,
+                        dealer_id=1,
+                        vehicle_request_id=1,
+                        channel=ConversationChannel.EMAIL,
+                        state=ConversationState.DRAFTING,
+                        subject_line="OTD request: private alias",
+                        dealer_email="sales@citytoyota.com",
+                        disclosure_version="email-v1-2026-03",
+                    )
+                )
+                await session.commit()
+
+            monkeypatch.setenv("OTDZEN_REPLY_ALIAS_SECRET", "reply-alias-secret")
+            valid_alias = build_conversation_reply_alias(2, "reply.otdzen.com")
+            assert valid_alias is not None
+
+            async with session_factory() as session:
+                forged = await match_conversation_for_inbound(
+                    session,
+                    {
+                        "from": "attacker@example.net",
+                        "to": "dealer+2@reply.otdzen.com",
+                        "subject": "Forged dealer reply",
+                        "text": "This should not select conversation 2.",
+                    },
+                )
+                legitimate_alias = await match_conversation_for_inbound(
+                    session,
+                    {
+                        "from": "attacker@example.net",
+                        "to": valid_alias,
+                        "subject": "Reply using tokenized alias",
+                        "text": "The alias token proves this address was minted by OTDZEN.",
+                    },
+                )
+
+            assert forged is None
+            assert legitimate_alias is not None
+            assert legitimate_alias.id == 2
         finally:
             await engine.dispose()
 

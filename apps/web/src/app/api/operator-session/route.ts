@@ -3,8 +3,8 @@ import {
   OPERATOR_SESSION_COOKIE,
   type OperatorSession,
   authenticateOperatorUser,
+  createLegacyOperatorSession,
   createOperatorSessionToken,
-  getExpectedOperatorSessionToken,
   getOperatorSession,
   isOperatorAuthEnabled,
   sanitizeNextPath,
@@ -139,7 +139,7 @@ export async function POST(request: NextRequest) {
   const response = buildRedirectResponse(nextPath);
   response.cookies.set({
     name: OPERATOR_SESSION_COOKIE,
-    value: await getExpectedOperatorSessionToken(),
+    value: await createOperatorSessionToken(createLegacyOperatorSession()),
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",

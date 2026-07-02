@@ -824,6 +824,7 @@ def test_voice_escalation_calls_quiet_thread_with_captured_phone(monkeypatch):
             fake_send_outbound_voice_call,
         )
         monkeypatch.setattr("services.orchestrator.voice_escalation.voice_business_hours_open", lambda: True)
+        monkeypatch.setattr("services.orchestrator.voice_escalation.voice_contact_escalation_provider_approved", lambda: True)
 
         try:
             async with engine.begin() as conn:
@@ -928,6 +929,7 @@ def test_voice_escalation_creates_conversation_for_phone_only_discovery(monkeypa
             fake_send_outbound_voice_call,
         )
         monkeypatch.setattr("services.orchestrator.voice_escalation.voice_business_hours_open", lambda: True)
+        monkeypatch.setattr("services.orchestrator.voice_escalation.voice_contact_escalation_provider_approved", lambda: True)
 
         try:
             async with engine.begin() as conn:

@@ -418,9 +418,11 @@ from services.messaging.templates import (
 )
 from services.messaging.inventory_hooks import generate_inventory_outreach_hook
 from services.messaging.webchat_discovery import (
+    contact_discovery_url_safety_reason,
     evaluate_email_trust,
     increment_metric,
     metric_snapshot,
+    normalize_contact_discovery_navigation_url,
     run_contact_discovery_browser,
 )
 from services.messaging.webchat_discovery.controls import (
@@ -2995,6 +2997,8 @@ async def resolve_conversation_sms_target(
 
 
 def require_admin_operator(request: Request) -> tuple[str, str, str]:
+    if not getattr(request.state, "api_access_authorized", False):
+        raise HTTPException(status_code=403, detail="Admin operator access required")
     role = request.headers.get(OPERATOR_ROLE_HEADER, "").strip().lower()
     email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
     name = request.headers.get(OPERATOR_NAME_HEADER, "").strip() or email or "operator"
@@ -3004,6 +3008,8 @@ def require_admin_operator(request: Request) -> tuple[str, str, str]:
 
 
 def require_operator(request: Request) -> tuple[str, str, str]:
+    if not getattr(request.state, "api_access_authorized", False):
+        raise HTTPException(status_code=403, detail="Operator access required")
     role = request.headers.get(OPERATOR_ROLE_HEADER, "").strip().lower()
     email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
     name = request.headers.get(OPERATOR_NAME_HEADER, "").strip() or email or "operator"
@@ -11223,9 +11229,14 @@ async def execute_contact_discovery_run(
         )
         raise HTTPException(status_code=503, detail="Contact discovery is disabled by kill switch")
 
-    entry_url = (run_request.entry_url or "").strip() or default_contact_discovery_entry_url(dealer)
+    supplied_entry_url = (run_request.entry_url or "").strip()
+    entry_url = supplied_entry_url or default_contact_discovery_entry_url(dealer)
     if not entry_url:
         raise HTTPException(status_code=400, detail="Dealer contact discovery requires an entry URL or dealer domain")
+    safety_reason = contact_discovery_url_safety_reason(entry_url, dealer.primary_domain)
+    if safety_reason is not None:
+        raise HTTPException(status_code=400, detail=f"Contact discovery entry URL is not allowed: {safety_reason}")
+    entry_url = normalize_contact_discovery_navigation_url(entry_url)
 
     log_contact_discovery_event(
         "contact_discovery.run_started",

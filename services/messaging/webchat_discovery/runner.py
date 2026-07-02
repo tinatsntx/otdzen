@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import os
@@ -21,7 +22,7 @@ from .controls import (
     contact_discovery_reply_timeout_seconds,
     contact_discovery_widget_wait_seconds,
 )
-from .extraction import choose_best_email, extract_emails_from_href, extract_emails_from_text
+from .extraction import canonical_domain, choose_best_email, extract_emails_from_href, extract_emails_from_text
 from .models import (
     BrowserArtifact,
     BrowserDiscoveryResult,
@@ -46,6 +47,16 @@ from .models import (
 logger = logging.getLogger("otdzen.contact_discovery.runner")
 _browser_install_lock = Lock()
 _browser_install_attempted = False
+BLOCKED_NAVIGATION_HOSTS = {
+    "0.0.0.0",
+    "localhost",
+    "metadata.google.internal",
+}
+BLOCKED_NAVIGATION_SUFFIXES = (
+    ".internal",
+    ".local",
+    ".localhost",
+)
 
 STEALTH_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -138,6 +149,100 @@ hookWindowValue('ggLoader', (value) => {
 patchVendorHeadlessChecks();
 setInterval(patchVendorHeadlessChecks, 50);
 """
+
+
+def _navigation_host(value: str | None) -> str | None:
+    normalized = (value or "").strip().lower().rstrip(".")
+    if normalized.startswith("[") and normalized.endswith("]"):
+        normalized = normalized[1:-1]
+    return normalized or None
+
+
+def _same_or_child_host(host: str | None, parent: str | None) -> bool:
+    normalized_host = canonical_domain(host)
+    normalized_parent = canonical_domain(parent)
+    if not normalized_host or not normalized_parent:
+        return False
+    return normalized_host == normalized_parent or normalized_host.endswith(f".{normalized_parent}")
+
+
+def _local_fixture_navigation_enabled() -> bool:
+    return os.getenv("OTDZEN_CONTACT_DISCOVERY_ALLOW_LOCAL_FIXTURES", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def _local_fixture_host_allowed(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        ip_address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip_address.is_loopback
+
+
+def normalize_contact_discovery_navigation_url(url: str) -> str:
+    parsed = urlparse(url.strip())
+    if not parsed.scheme:
+        parsed = urlparse(f"https://{url.strip()}")
+    return parsed.geturl()
+
+
+def contact_discovery_url_safety_reason(
+    url: str,
+    dealer_domain: str | None,
+    *,
+    allow_http: bool = False,
+) -> str | None:
+    normalized_url = normalize_contact_discovery_navigation_url(url)
+    parsed = urlparse(normalized_url)
+    scheme = parsed.scheme.lower()
+    host = _navigation_host(parsed.hostname)
+    if host is None:
+        return "missing URL host"
+    if parsed.username or parsed.password:
+        return "URL credentials are not allowed"
+    if _local_fixture_navigation_enabled() and _local_fixture_host_allowed(host):
+        if scheme not in {"http", "https"}:
+            return "only HTTPS dealer URLs are allowed"
+        return None
+    allowed_schemes = {"https", "http"} if allow_http else {"https"}
+    if scheme not in allowed_schemes:
+        return "only HTTPS dealer URLs are allowed"
+    try:
+        port = parsed.port
+    except ValueError:
+        return "invalid URL port"
+    if port is not None and port not in ({80, 443} if allow_http else {443}):
+        return "non-standard URL ports are not allowed"
+    if host in BLOCKED_NAVIGATION_HOSTS or host.endswith(BLOCKED_NAVIGATION_SUFFIXES):
+        return "local or metadata hosts are not allowed"
+
+    try:
+        ip_address = ipaddress.ip_address(host)
+    except ValueError:
+        ip_address = None
+    if ip_address is not None and not ip_address.is_global:
+        return "non-public IP addresses are not allowed"
+
+    if not _same_or_child_host(host, dealer_domain):
+        return "URL host must match the selected dealer domain"
+    return None
+
+
+def _assert_contact_discovery_navigation_allowed(
+    url: str,
+    dealer_domain: str | None,
+    *,
+    allow_http: bool = False,
+) -> None:
+    reason = contact_discovery_url_safety_reason(url, dealer_domain, allow_http=allow_http)
+    if reason is not None:
+        raise ValueError(f"Contact discovery navigation blocked: {reason}")
 
 CONTACT_LINK_KEYWORDS = (
     "contact",
@@ -572,12 +677,15 @@ async def _locator_has_chat_semantics(locator: Any, *, mode: str) -> bool:
         return False
 
 
-async def _goto_with_scheme_fallback(page: Any, url: str) -> str:
+async def _goto_with_scheme_fallback(page: Any, url: str, *, dealer_domain: str | None = None) -> str:
+    _assert_contact_discovery_navigation_allowed(url, dealer_domain, allow_http=False)
     try:
         await page.goto(url, wait_until="domcontentloaded")
+        _assert_contact_discovery_navigation_allowed(page.url or url, dealer_domain, allow_http=False)
         return page.url or url
     except Exception as exc:
         if "timeout" in str(exc).lower() and _same_chat_host(page.url, url):
+            _assert_contact_discovery_navigation_allowed(page.url or url, dealer_domain, allow_http=False)
             try:
                 ready_state = await page.evaluate("() => document.readyState")
             except Exception:
@@ -603,11 +711,13 @@ async def _goto_with_scheme_fallback(page: Any, url: str) -> str:
         fallback_url = _http_fallback_url(url, exc)
         if fallback_url is None:
             raise
+        _assert_contact_discovery_navigation_allowed(fallback_url, dealer_domain, allow_http=True)
         logger.info(
             "contact_discovery.goto_retry_http %s",
             json.dumps({"entry_url": url, "fallback_url": fallback_url}, sort_keys=True),
         )
         await page.goto(fallback_url, wait_until="domcontentloaded")
+        _assert_contact_discovery_navigation_allowed(page.url or fallback_url, dealer_domain, allow_http=True)
         return page.url or fallback_url
 
 
@@ -1146,7 +1256,7 @@ async def _scan_visible_email(
     for candidate_url in candidate_urls[:2]:
         scan_page = await context.new_page()
         try:
-            scanned_url = await _goto_with_scheme_fallback(scan_page, candidate_url)
+            scanned_url = await _goto_with_scheme_fallback(scan_page, candidate_url, dealer_domain=dealer_domain)
             scanned_urls.append(scanned_url)
             scanned_email, scanned_phones = await _scan_single_page(
                 scan_page,
@@ -1733,7 +1843,7 @@ async def run_contact_discovery_browser(
                     metrics_json=metrics,
                 )
 
-            await _goto_with_scheme_fallback(page, entry_url)
+            await _goto_with_scheme_fallback(page, entry_url, dealer_domain=dealer_domain)
             artifacts.append(
                 await _capture_page_artifact(
                     page,
@@ -1759,7 +1869,7 @@ async def run_contact_discovery_browser(
 
             for candidate_index, candidate_url in enumerate(navigation_candidates):
                 if candidate_index > 0 and _canonical_chat_url(page.url or "") != _canonical_chat_url(candidate_url):
-                    await _goto_with_scheme_fallback(page, candidate_url)
+                    await _goto_with_scheme_fallback(page, candidate_url, dealer_domain=dealer_domain)
                     artifacts.append(
                         await _capture_page_artifact(
                             page,
