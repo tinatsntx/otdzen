@@ -1,13 +1,16 @@
 import sys
 from unittest.mock import MagicMock
 
-# Mock out heavyweight dependencies to allow running in restricted environment
-sys.modules["sqlalchemy"] = MagicMock()
-sys.modules["sqlalchemy.ext"] = MagicMock()
-sys.modules["sqlalchemy.ext.asyncio"] = MagicMock()
-sys.modules["packages.core.time"] = MagicMock()
-sys.modules["packages.db.models"] = MagicMock()
-sys.modules["packages.schemas.core"] = MagicMock()
+try:
+    import sqlalchemy
+except ImportError:
+    # Mock out heavyweight dependencies to allow running in restricted environment
+    sys.modules["sqlalchemy"] = MagicMock()
+    sys.modules["sqlalchemy.ext"] = MagicMock()
+    sys.modules["sqlalchemy.ext.asyncio"] = MagicMock()
+    sys.modules["packages.core.time"] = MagicMock()
+    sys.modules["packages.db.models"] = MagicMock()
+    sys.modules["packages.schemas.core"] = MagicMock()
 
 # ruff: noqa: E402
 from services.automation.recovery import default_channel_for_action
