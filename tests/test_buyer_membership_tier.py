@@ -1,16 +1,19 @@
-import sys
-from unittest.mock import MagicMock
+try:
+    import sqlalchemy
+except ImportError:
+    import sys
+    from unittest.mock import MagicMock
 
-# Mock all the heavy dependencies before importing
-sys.modules["sqlalchemy"] = MagicMock()
-sys.modules["sqlalchemy.ext"] = MagicMock()
-sys.modules["sqlalchemy.ext.asyncio"] = MagicMock()
-sys.modules["sqlalchemy.orm"] = MagicMock()
-sys.modules["sqlalchemy.dialects"] = MagicMock()
-sys.modules["sqlalchemy.dialects.postgresql"] = MagicMock()
+    # Mock all the heavy dependencies before importing
+    sys.modules["sqlalchemy"] = MagicMock()
+    sys.modules["sqlalchemy.ext"] = MagicMock()
+    sys.modules["sqlalchemy.ext.asyncio"] = MagicMock()
+    sys.modules["sqlalchemy.orm"] = MagicMock()
+    sys.modules["sqlalchemy.dialects"] = MagicMock()
+    sys.modules["sqlalchemy.dialects.postgresql"] = MagicMock()
 
-# We might also need to mock pydantic if models use it
-sys.modules["pydantic"] = MagicMock()
+    # We might also need to mock pydantic if models use it
+    sys.modules["pydantic"] = MagicMock()
 
 from decimal import Decimal  # noqa: E402
 from services.billing.membership import buyer_membership_tier, BuyerMembershipTier  # noqa: E402
