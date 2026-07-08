@@ -5,13 +5,16 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from packages.db.models import Artifact, AuditEvent, VehicleRequest
+from packages.db.models import Artifact, AuditEvent, VehicleRequest, PublicAuditRecord
 from packages.schemas.core import PublicQuoteAuditOut
 from services.ingest.artifacts import PreparedArtifact
 
 
 PUBLIC_AUDIT_ENTITY_TYPE = "public_audit_session"
-PUBLIC_AUDIT_SNAPSHOT_EVENTS = {"public_audit.parse_succeeded", "public_audit.parse_low_confidence"}
+PUBLIC_AUDIT_SNAPSHOT_EVENTS = {
+    "public_audit.parse_succeeded",
+    "public_audit.parse_low_confidence",
+}
 
 
 def build_public_audit_session_id() -> str:
@@ -75,11 +78,15 @@ async def find_public_audit_imported_request(
             vehicle_request_id = payload.get("vehicle_request_id")
             if isinstance(vehicle_request_id, int):
                 request_ids.add(vehicle_request_id)
-        if event.event_type == "public_audit.artifact_uploaded" and isinstance(payload.get("artifact_id"), str):
+        if event.event_type == "public_audit.artifact_uploaded" and isinstance(
+            payload.get("artifact_id"), str
+        ):
             artifact_ids.append(payload["artifact_id"])
 
     if artifact_ids:
-        artifact_result = await db.execute(select(Artifact).where(Artifact.id.in_(artifact_ids)))
+        artifact_result = await db.execute(
+            select(Artifact).where(Artifact.id.in_(artifact_ids))
+        )
         for artifact in artifact_result.scalars().all():
             if artifact.vehicle_request_id is not None:
                 request_ids.add(artifact.vehicle_request_id)
@@ -88,7 +95,9 @@ async def find_public_audit_imported_request(
         return None
 
     request_result = await db.execute(
-        select(VehicleRequest).where(VehicleRequest.id.in_(request_ids)).order_by(VehicleRequest.id.asc())
+        select(VehicleRequest)
+        .where(VehicleRequest.id.in_(request_ids))
+        .order_by(VehicleRequest.id.asc())
     )
     return request_result.scalars().first()
 
@@ -102,7 +111,9 @@ async def load_public_audit_snapshot(
     snapshot_payload: dict[str, Any] | None = None
     for event in events:
         payload = event.payload_json or {}
-        if event.event_type in PUBLIC_AUDIT_SNAPSHOT_EVENTS and isinstance(payload.get("snapshot"), dict):
+        if event.event_type in PUBLIC_AUDIT_SNAPSHOT_EVENTS and isinstance(
+            payload.get("snapshot"), dict
+        ):
             snapshot_payload = payload["snapshot"]
     if not snapshot_payload:
         return None
@@ -123,7 +134,9 @@ def build_public_audit_import_note(snapshot: PublicQuoteAuditOut) -> str:
             "Flags: " + "; ".join(flag.title for flag in snapshot.suspicious_flags[:3])
         )
     if snapshot.clarification:
-        note_lines.append(f"Clarification still needed: {snapshot.clarification.question}")
+        note_lines.append(
+            f"Clarification still needed: {snapshot.clarification.question}"
+        )
     return "\n".join(note_lines)
 
 
@@ -165,3 +178,16 @@ async def attach_public_audit_to_request(
             vehicle_request.notes = import_note
 
     return snapshot
+
+
+async def get_public_audit_record(
+    db: AsyncSession,
+    *,
+    domain_key: str,
+) -> PublicAuditRecord | None:
+    result = await db.execute(
+        select(PublicAuditRecord)
+        .where(PublicAuditRecord.domain_key == domain_key)
+        .limit(1)
+    )
+    return result.scalar_one_or_none()

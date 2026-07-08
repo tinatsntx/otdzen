@@ -1,4 +1,18 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float, Enum, JSON, LargeBinary, Text, UniqueConstraint, Index
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    Boolean,
+    ForeignKey,
+    DateTime,
+    Float,
+    Enum,
+    JSON,
+    LargeBinary,
+    Text,
+    UniqueConstraint,
+    Index,
+)
 
 from packages.core.time import utc_now
 
@@ -20,6 +34,7 @@ from packages.core.enums import (
     QuoteStatus,
     RequestStatus,
 )
+
 
 class Buyer(Base):
     __tablename__ = "buyers"
@@ -48,8 +63,14 @@ class AuthIdentity(Base):
     __tablename__ = "auth_identities"
     __table_args__ = (
         UniqueConstraint("issuer", "subject", name="uq_auth_identities_issuer_subject"),
-        UniqueConstraint("provider", "subject", name="uq_auth_identities_provider_subject"),
-        UniqueConstraint("provider", "provider_subject", name="uq_auth_identities_provider_provider_subject"),
+        UniqueConstraint(
+            "provider", "subject", name="uq_auth_identities_provider_subject"
+        ),
+        UniqueConstraint(
+            "provider",
+            "provider_subject",
+            name="uq_auth_identities_provider_provider_subject",
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -71,13 +92,22 @@ class AuthIdentity(Base):
 class BuyerIdentityVerification(Base):
     __tablename__ = "buyer_identity_verifications"
     __table_args__ = (
-        UniqueConstraint("buyer_id", "vehicle_request_id", name="uq_buyer_identity_verifications_buyer_request"),
-        UniqueConstraint("stripe_verification_session_id", name="uq_buyer_identity_verifications_stripe_session"),
+        UniqueConstraint(
+            "buyer_id",
+            "vehicle_request_id",
+            name="uq_buyer_identity_verifications_buyer_request",
+        ),
+        UniqueConstraint(
+            "stripe_verification_session_id",
+            name="uq_buyer_identity_verifications_stripe_session",
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
     provider = Column(String, nullable=False, default="stripe_identity")
     status = Column(String, nullable=False, default="not_started", index=True)
     stripe_verification_session_id = Column(String, nullable=True, index=True)
@@ -99,12 +129,19 @@ class BuyerIdentityVerification(Base):
 class BuyerContactMethod(Base):
     __tablename__ = "buyer_contact_methods"
     __table_args__ = (
-        UniqueConstraint("buyer_id", "contact_type", "value_hash", name="uq_buyer_contact_methods_buyer_type_hash"),
+        UniqueConstraint(
+            "buyer_id",
+            "contact_type",
+            "value_hash",
+            name="uq_buyer_contact_methods_buyer_type_hash",
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True
+    )
     contact_type = Column(String, nullable=False, default="phone", index=True)
     value_hash = Column(String, nullable=False, index=True)
     value_last4 = Column(String, nullable=True)
@@ -131,8 +168,12 @@ class BuyerCommunicationConsent(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
-    contact_method_id = Column(Integer, ForeignKey("buyer_contact_methods.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True
+    )
+    contact_method_id = Column(
+        Integer, ForeignKey("buyer_contact_methods.id"), nullable=True, index=True
+    )
     channel = Column(String, nullable=False, default="sms", index=True)
     purpose = Column(String, nullable=False, default="autopilot_status", index=True)
     status = Column(String, nullable=False, default="not_set", index=True)
@@ -152,14 +193,25 @@ class BuyerCommunicationConsent(Base):
 class SmsMessage(Base):
     __tablename__ = "sms_messages"
     __table_args__ = (
-        UniqueConstraint("provider_message_id", name="uq_sms_messages_provider_message_id"),
-        Index("ix_sms_messages_buyer_request_direction", "buyer_id", "vehicle_request_id", "direction"),
+        UniqueConstraint(
+            "provider_message_id", name="uq_sms_messages_provider_message_id"
+        ),
+        Index(
+            "ix_sms_messages_buyer_request_direction",
+            "buyer_id",
+            "vehicle_request_id",
+            "direction",
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
-    contact_method_id = Column(Integer, ForeignKey("buyer_contact_methods.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True
+    )
+    contact_method_id = Column(
+        Integer, ForeignKey("buyer_contact_methods.id"), nullable=True, index=True
+    )
     provider = Column(String, nullable=False, default="twilio", index=True)
     provider_message_id = Column(String, nullable=True, index=True)
     direction = Column(String, nullable=False, index=True)
@@ -230,6 +282,7 @@ class VehicleRequest(Base):
     created_at = Column(DateTime, default=utc_now)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
+
 class Dealer(Base):
     __tablename__ = "dealers"
     id = Column(Integer, primary_key=True, index=True)
@@ -273,9 +326,13 @@ class DealerContactPoint(Base):
 class RouteStrategy(Base):
     __tablename__ = "route_strategies"
     id = Column(Integer, primary_key=True, index=True)
-    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
+    conversation_id = Column(
+        Integer, ForeignKey("conversations.id"), nullable=True, index=True
+    )
     dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
-    selected_contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True)
+    selected_contact_point_id = Column(
+        Integer, ForeignKey("dealer_contact_points.id"), nullable=True
+    )
     channel = Column(String, nullable=False)
     strategy_type = Column(String, nullable=False, default="best_available")
     score = Column(Float, default=0.0)
@@ -286,15 +343,23 @@ class RouteStrategy(Base):
 
 class AutomationRecoveryAction(Base):
     __tablename__ = "automation_recovery_actions"
-    __table_args__ = (UniqueConstraint("idempotency_key", name="uq_automation_recovery_actions_idempotency_key"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "idempotency_key", name="uq_automation_recovery_actions_idempotency_key"
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     idempotency_key = Column(String, nullable=False, index=True)
     action_type = Column(String, nullable=False, index=True)
     channel = Column(String, nullable=True, index=True)
     status = Column(String, nullable=False, default="planned", index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
-    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True
+    )
+    conversation_id = Column(
+        Integer, ForeignKey("conversations.id"), nullable=True, index=True
+    )
     dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
     message_id = Column(Integer, ForeignKey("messages.id"), nullable=True, index=True)
     requested_by_operator = Column(String, nullable=True, index=True)
@@ -312,18 +377,27 @@ class AutomationRecoveryAction(Base):
 class AutopilotActivationRequest(Base):
     __tablename__ = "autopilot_activation_requests"
     __table_args__ = (
-        UniqueConstraint("vehicle_request_id", name="uq_autopilot_activation_requests_vehicle_request_id"),
+        UniqueConstraint(
+            "vehicle_request_id",
+            name="uq_autopilot_activation_requests_vehicle_request_id",
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
     status = Column(String, nullable=False, default="requested", index=True)
     readiness_snapshot_json = Column(JSON, default=dict)
     requested_at = Column(DateTime, default=utc_now, index=True)
-    requested_by_buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
+    requested_by_buyer_id = Column(
+        Integer, ForeignKey("buyers.id"), nullable=True, index=True
+    )
     reviewed_at = Column(DateTime, nullable=True)
-    reviewed_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    reviewed_by_operator_id = Column(
+        Integer, ForeignKey("operator_users.id"), nullable=True, index=True
+    )
     kickoff_plan_json = Column(JSON, default=dict)
     blocked_reason = Column(String, nullable=True)
     created_at = Column(DateTime, default=utc_now)
@@ -333,21 +407,37 @@ class AutopilotActivationRequest(Base):
 class AutopilotActivationPayment(Base):
     __tablename__ = "autopilot_activation_payments"
     __table_args__ = (
-        UniqueConstraint("activation_request_id", name="uq_autopilot_activation_payments_activation"),
-        UniqueConstraint("idempotency_key", name="uq_autopilot_activation_payments_idempotency_key"),
-        Index("ix_autopilot_payments_refund_credit_status", "refund_credit_eligibility_status"),
+        UniqueConstraint(
+            "activation_request_id", name="uq_autopilot_activation_payments_activation"
+        ),
+        UniqueConstraint(
+            "idempotency_key", name="uq_autopilot_activation_payments_idempotency_key"
+        ),
+        Index(
+            "ix_autopilot_payments_refund_credit_status",
+            "refund_credit_eligibility_status",
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
-    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
+    activation_request_id = Column(
+        Integer,
+        ForeignKey("autopilot_activation_requests.id"),
+        nullable=False,
+        index=True,
+    )
     provider = Column(String, nullable=False, default="stripe", index=True)
     status = Column(String, nullable=False, default="not_started", index=True)
     mode = Column(String, nullable=False, default="disabled", index=True)
     amount_cents = Column(Integer, nullable=True)
     currency = Column(String, nullable=False, default="usd")
-    beta_policy_version = Column(String, nullable=False, default="founding-autopilot-beta-v1")
+    beta_policy_version = Column(
+        String, nullable=False, default="founding-autopilot-beta-v1"
+    )
     idempotency_key = Column(String, nullable=False, index=True)
     checkout_session_id = Column(String, nullable=True, index=True)
     payment_intent_id = Column(String, nullable=True, index=True)
@@ -358,7 +448,9 @@ class AutopilotActivationPayment(Base):
     status_history_json = Column(JSON, default=list)
     metadata_json = Column(JSON, default=dict)
     refund_or_credit_window_ends_at = Column(DateTime, nullable=True)
-    refund_credit_eligibility_status = Column(String, nullable=True, default="not_evaluated")
+    refund_credit_eligibility_status = Column(
+        String, nullable=True, default="not_evaluated"
+    )
     refund_credit_basis_json = Column(JSON, default=dict)
     eligibility_checked_at = Column(DateTime, nullable=True)
     checkout_created_at = Column(DateTime, nullable=True)
@@ -377,9 +469,18 @@ class AutopilotPreflightReport(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
-    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=False, index=True)
-    approval_gate_id = Column(Integer, ForeignKey("approval_gates.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
+    activation_request_id = Column(
+        Integer,
+        ForeignKey("autopilot_activation_requests.id"),
+        nullable=False,
+        index=True,
+    )
+    approval_gate_id = Column(
+        Integer, ForeignKey("approval_gates.id"), nullable=True, index=True
+    )
     status = Column(String, nullable=False, index=True)
     readiness_snapshot_json = Column(JSON, default=dict)
     kickoff_draft_snapshot_json = Column(JSON, default=dict)
@@ -391,7 +492,9 @@ class AutopilotPreflightReport(Base):
     warnings_json = Column(JSON, default=list)
     forbidden_side_effects_confirmed = Column(Boolean, default=False)
     side_effect_counts_json = Column(JSON, default=dict)
-    created_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    created_by_operator_id = Column(
+        Integer, ForeignKey("operator_users.id"), nullable=True, index=True
+    )
     created_at = Column(DateTime, default=utc_now, index=True)
 
 
@@ -400,10 +503,24 @@ class AutopilotOutreachRun(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
-    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=False, index=True)
-    preflight_report_id = Column(Integer, ForeignKey("autopilot_preflight_reports.id"), nullable=False, index=True)
-    approval_gate_id = Column(Integer, ForeignKey("approval_gates.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
+    activation_request_id = Column(
+        Integer,
+        ForeignKey("autopilot_activation_requests.id"),
+        nullable=False,
+        index=True,
+    )
+    preflight_report_id = Column(
+        Integer,
+        ForeignKey("autopilot_preflight_reports.id"),
+        nullable=False,
+        index=True,
+    )
+    approval_gate_id = Column(
+        Integer, ForeignKey("approval_gates.id"), nullable=True, index=True
+    )
     status = Column(String, nullable=False, index=True)
     idempotency_key = Column(String, nullable=False, unique=True, index=True)
     recommended_first_channel = Column(String, nullable=True)
@@ -414,7 +531,9 @@ class AutopilotOutreachRun(Base):
     policy_decision_json = Column(JSON, default=dict)
     forbidden_side_effects_confirmed = Column(Boolean, default=False)
     side_effect_counts_json = Column(JSON, default=dict)
-    staged_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    staged_by_operator_id = Column(
+        Integer, ForeignKey("operator_users.id"), nullable=True, index=True
+    )
     staged_at = Column(DateTime, default=utc_now, index=True)
     expires_at = Column(DateTime, nullable=True, index=True)
     cancelled_at = Column(DateTime, nullable=True, index=True)
@@ -426,14 +545,25 @@ class AutopilotOutreachRun(Base):
 class AutopilotDealerTargetSet(Base):
     __tablename__ = "autopilot_dealer_target_sets"
     __table_args__ = (
-        UniqueConstraint("idempotency_key", name="uq_autopilot_dealer_target_sets_idempotency_key"),
+        UniqueConstraint(
+            "idempotency_key", name="uq_autopilot_dealer_target_sets_idempotency_key"
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
-    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=False, index=True)
-    outreach_run_id = Column(Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
+    activation_request_id = Column(
+        Integer,
+        ForeignKey("autopilot_activation_requests.id"),
+        nullable=False,
+        index=True,
+    )
+    outreach_run_id = Column(
+        Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=False, index=True
+    )
     status = Column(String, nullable=False, index=True)
     idempotency_key = Column(String, nullable=False, index=True)
     source = Column(String, nullable=False, default="staged_run_snapshot")
@@ -445,7 +575,9 @@ class AutopilotDealerTargetSet(Base):
     missing_context_target_count = Column(Integer, default=0)
     side_effect_counts_json = Column(JSON, default=dict)
     forbidden_side_effects_confirmed = Column(Boolean, default=False)
-    created_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    created_by_operator_id = Column(
+        Integer, ForeignKey("operator_users.id"), nullable=True, index=True
+    )
     created_at = Column(DateTime, default=utc_now, index=True)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
@@ -454,7 +586,12 @@ class AutopilotDealerTarget(Base):
     __tablename__ = "autopilot_dealer_targets"
 
     id = Column(Integer, primary_key=True, index=True)
-    target_set_id = Column(Integer, ForeignKey("autopilot_dealer_target_sets.id"), nullable=False, index=True)
+    target_set_id = Column(
+        Integer,
+        ForeignKey("autopilot_dealer_target_sets.id"),
+        nullable=False,
+        index=True,
+    )
     dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
     dealer_name = Column(String, nullable=False)
     channel = Column(String, nullable=False, index=True)
@@ -463,10 +600,16 @@ class AutopilotDealerTarget(Base):
     route_priority = Column(Integer, nullable=True)
     trust_score = Column(Float, nullable=True)
     launch_eligibility_status = Column(String, nullable=True)
-    contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True, index=True)
-    outbound_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True, index=True)
+    contact_point_id = Column(
+        Integer, ForeignKey("dealer_contact_points.id"), nullable=True, index=True
+    )
+    outbound_message_id = Column(
+        Integer, ForeignKey("messages.id"), nullable=True, index=True
+    )
     outreach_sent_at = Column(DateTime, nullable=True)
-    first_response_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True, index=True)
+    first_response_message_id = Column(
+        Integer, ForeignKey("messages.id"), nullable=True, index=True
+    )
     first_response_at = Column(DateTime, nullable=True)
     first_quote_id = Column(Integer, ForeignKey("quotes.id"), nullable=True, index=True)
     first_quote_at = Column(DateTime, nullable=True)
@@ -487,16 +630,34 @@ class AutopilotDealerTarget(Base):
 class AutopilotTargetEnvelopeSet(Base):
     __tablename__ = "autopilot_target_envelope_sets"
     __table_args__ = (
-        UniqueConstraint("idempotency_key", name="uq_autopilot_target_envelope_sets_idempotency_key"),
+        UniqueConstraint(
+            "idempotency_key", name="uq_autopilot_target_envelope_sets_idempotency_key"
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
-    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=False, index=True)
-    outreach_run_id = Column(Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=False, index=True)
-    target_set_id = Column(Integer, ForeignKey("autopilot_dealer_target_sets.id"), nullable=False, index=True)
-    target_review_gate_id = Column(Integer, ForeignKey("approval_gates.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
+    activation_request_id = Column(
+        Integer,
+        ForeignKey("autopilot_activation_requests.id"),
+        nullable=False,
+        index=True,
+    )
+    outreach_run_id = Column(
+        Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=False, index=True
+    )
+    target_set_id = Column(
+        Integer,
+        ForeignKey("autopilot_dealer_target_sets.id"),
+        nullable=False,
+        index=True,
+    )
+    target_review_gate_id = Column(
+        Integer, ForeignKey("approval_gates.id"), nullable=True, index=True
+    )
     status = Column(String, nullable=False, index=True)
     idempotency_key = Column(String, nullable=False, index=True)
     envelope_count = Column(Integer, default=0)
@@ -505,7 +666,9 @@ class AutopilotTargetEnvelopeSet(Base):
     missing_context_count = Column(Integer, default=0)
     side_effect_counts_json = Column(JSON, default=dict)
     forbidden_side_effects_confirmed = Column(Boolean, default=False)
-    created_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    created_by_operator_id = Column(
+        Integer, ForeignKey("operator_users.id"), nullable=True, index=True
+    )
     created_at = Column(DateTime, default=utc_now, index=True)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
@@ -514,8 +677,15 @@ class AutopilotTargetEnvelope(Base):
     __tablename__ = "autopilot_target_envelopes"
 
     id = Column(Integer, primary_key=True, index=True)
-    envelope_set_id = Column(Integer, ForeignKey("autopilot_target_envelope_sets.id"), nullable=False, index=True)
-    target_id = Column(Integer, ForeignKey("autopilot_dealer_targets.id"), nullable=False, index=True)
+    envelope_set_id = Column(
+        Integer,
+        ForeignKey("autopilot_target_envelope_sets.id"),
+        nullable=False,
+        index=True,
+    )
+    target_id = Column(
+        Integer, ForeignKey("autopilot_dealer_targets.id"), nullable=False, index=True
+    )
     dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
     dealer_name = Column(String, nullable=False)
     channel = Column(String, nullable=False, index=True)
@@ -537,15 +707,32 @@ class AutopilotTargetEnvelope(Base):
 class AutopilotNoopExecutionReport(Base):
     __tablename__ = "autopilot_noop_execution_reports"
     __table_args__ = (
-        UniqueConstraint("idempotency_key", name="uq_autopilot_noop_execution_reports_idempotency_key"),
+        UniqueConstraint(
+            "idempotency_key",
+            name="uq_autopilot_noop_execution_reports_idempotency_key",
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
-    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=False, index=True)
-    outreach_run_id = Column(Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=False, index=True)
-    envelope_set_id = Column(Integer, ForeignKey("autopilot_target_envelope_sets.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
+    activation_request_id = Column(
+        Integer,
+        ForeignKey("autopilot_activation_requests.id"),
+        nullable=False,
+        index=True,
+    )
+    outreach_run_id = Column(
+        Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=False, index=True
+    )
+    envelope_set_id = Column(
+        Integer,
+        ForeignKey("autopilot_target_envelope_sets.id"),
+        nullable=False,
+        index=True,
+    )
     status = Column(String, nullable=False, index=True)
     idempotency_key = Column(String, nullable=False, index=True)
     adapter_name = Column(String, nullable=False, default="noop", index=True)
@@ -556,7 +743,9 @@ class AutopilotNoopExecutionReport(Base):
     simulated_missing_context_count = Column(Integer, default=0)
     side_effect_counts_json = Column(JSON, default=dict)
     forbidden_side_effects_confirmed = Column(Boolean, default=False)
-    created_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True, index=True)
+    created_by_operator_id = Column(
+        Integer, ForeignKey("operator_users.id"), nullable=True, index=True
+    )
     created_at = Column(DateTime, default=utc_now, index=True)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
@@ -565,8 +754,15 @@ class AutopilotNoopExecutionItem(Base):
     __tablename__ = "autopilot_noop_execution_items"
 
     id = Column(Integer, primary_key=True, index=True)
-    report_id = Column(Integer, ForeignKey("autopilot_noop_execution_reports.id"), nullable=False, index=True)
-    target_envelope_id = Column(Integer, ForeignKey("autopilot_target_envelopes.id"), nullable=False, index=True)
+    report_id = Column(
+        Integer,
+        ForeignKey("autopilot_noop_execution_reports.id"),
+        nullable=False,
+        index=True,
+    )
+    target_envelope_id = Column(
+        Integer, ForeignKey("autopilot_target_envelopes.id"), nullable=False, index=True
+    )
     dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
     dealer_name = Column(String, nullable=False)
     channel = Column(String, nullable=False, index=True)
@@ -585,7 +781,9 @@ class AutopilotNoopExecutionItem(Base):
 class AutopilotPreLiveReleaseCandidateSnapshot(Base):
     __tablename__ = "autopilot_pre_live_release_candidate_snapshots"
     __table_args__ = (
-        UniqueConstraint("fingerprint", name="uq_autopilot_pre_live_rc_snap_fingerprint"),
+        UniqueConstraint(
+            "fingerprint", name="uq_autopilot_pre_live_rc_snap_fingerprint"
+        ),
         Index("ix_autopilot_pre_live_rc_operator", "created_by_operator_id"),
     )
 
@@ -593,9 +791,18 @@ class AutopilotPreLiveReleaseCandidateSnapshot(Base):
     snapshot_key = Column(String, nullable=False, unique=True, index=True)
     status = Column(String, nullable=False, index=True)
     ready_for_go_review = Column(Boolean, default=False, index=True)
-    activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=True, index=True)
-    outreach_run_id = Column(Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    activation_request_id = Column(
+        Integer,
+        ForeignKey("autopilot_activation_requests.id"),
+        nullable=True,
+        index=True,
+    )
+    outreach_run_id = Column(
+        Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=True, index=True
+    )
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True
+    )
     runbook_generated_at = Column(DateTime, nullable=True, index=True)
     snapshot_payload_json = Column(JSON, default=dict)
     provider_registry_json = Column(JSON, default=dict)
@@ -615,7 +822,9 @@ class AutopilotPreLiveReleaseCandidateSnapshot(Base):
     outbound_record_created = Column(Boolean, default=False)
     outreach_triggered = Column(Boolean, default=False)
     forbidden_side_effects_confirmed = Column(Boolean, default=True)
-    created_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True)
+    created_by_operator_id = Column(
+        Integer, ForeignKey("operator_users.id"), nullable=True
+    )
     created_at = Column(DateTime, default=utc_now, index=True)
 
 
@@ -632,7 +841,9 @@ class AutopilotExecutionProviderApprovalEvidence(Base):
     note = Column(Text, nullable=True)
     source_ref = Column(String, nullable=True)
     reviewer = Column(String, nullable=False, index=True)
-    reviewer_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True)
+    reviewer_operator_id = Column(
+        Integer, ForeignKey("operator_users.id"), nullable=True
+    )
     created_at = Column(DateTime, default=utc_now, index=True)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
@@ -670,9 +881,13 @@ class WebformRecipe(Base):
 class WebformAttempt(Base):
     __tablename__ = "webform_attempts"
     id = Column(Integer, primary_key=True, index=True)
-    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=False, index=True)
+    conversation_id = Column(
+        Integer, ForeignKey("conversations.id"), nullable=False, index=True
+    )
     dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=False, index=True)
-    dealer_contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True)
+    dealer_contact_point_id = Column(
+        Integer, ForeignKey("dealer_contact_points.id"), nullable=True
+    )
     webform_recipe_id = Column(Integer, ForeignKey("webform_recipes.id"), nullable=True)
     provider = Column(String, nullable=False, default="playwright")
     status = Column(String, nullable=False, default="prepared")
@@ -687,7 +902,9 @@ class WebformAttempt(Base):
 class MaskedNumberBinding(Base):
     __tablename__ = "masked_number_bindings"
     id = Column(Integer, primary_key=True, index=True)
-    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=False, index=True)
+    conversation_id = Column(
+        Integer, ForeignKey("conversations.id"), nullable=False, index=True
+    )
     dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
     provider = Column(String, nullable=False, default="self_managed_twilio")
@@ -702,8 +919,12 @@ class MaskedNumberBinding(Base):
 class SmsBridgeState(Base):
     __tablename__ = "sms_bridge_states"
     id = Column(Integer, primary_key=True, index=True)
-    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=False, index=True)
-    masked_number_binding_id = Column(Integer, ForeignKey("masked_number_bindings.id"), nullable=True)
+    conversation_id = Column(
+        Integer, ForeignKey("conversations.id"), nullable=False, index=True
+    )
+    masked_number_binding_id = Column(
+        Integer, ForeignKey("masked_number_bindings.id"), nullable=True
+    )
     state = Column(String, nullable=False, default="awaiting_dealer_sms")
     dealer_phone = Column(String, nullable=True)
     salesperson_email = Column(String, nullable=True)
@@ -721,10 +942,18 @@ class SmsBridgeState(Base):
 class ContactEvidence(Base):
     __tablename__ = "contact_evidence"
     id = Column(Integer, primary_key=True, index=True)
-    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
-    dealer_contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True)
-    contact_discovery_attempt_id = Column(Integer, ForeignKey("contact_discovery_attempts.id"), nullable=True)
-    webform_attempt_id = Column(Integer, ForeignKey("webform_attempts.id"), nullable=True)
+    conversation_id = Column(
+        Integer, ForeignKey("conversations.id"), nullable=True, index=True
+    )
+    dealer_contact_point_id = Column(
+        Integer, ForeignKey("dealer_contact_points.id"), nullable=True
+    )
+    contact_discovery_attempt_id = Column(
+        Integer, ForeignKey("contact_discovery_attempts.id"), nullable=True
+    )
+    webform_attempt_id = Column(
+        Integer, ForeignKey("webform_attempts.id"), nullable=True
+    )
     artifact_id = Column(String, ForeignKey("artifacts.id"), nullable=True)
     evidence_type = Column(String, nullable=False)
     payload_json = Column(JSON, default=dict)
@@ -735,14 +964,18 @@ class ContactDiscoveryAttempt(Base):
     __tablename__ = "contact_discovery_attempts"
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
     dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=False, index=True)
     discovery_channel = Column(String, nullable=False, default="page_scan")
     status = Column(String, nullable=False, default="running")
     entry_url = Column(String, nullable=True)
     final_url = Column(String, nullable=True)
     chat_widget_origin = Column(String, nullable=True)
-    contact_point_id = Column(Integer, ForeignKey("dealer_contact_points.id"), nullable=True)
+    contact_point_id = Column(
+        Integer, ForeignKey("dealer_contact_points.id"), nullable=True
+    )
     failure_reason = Column(String, nullable=True)
     started_at = Column(DateTime, default=utc_now)
     finished_at = Column(DateTime, nullable=True)
@@ -758,9 +991,13 @@ class ContactDiscoveryAttempt(Base):
 class VoiceCallAttempt(Base):
     __tablename__ = "voice_call_attempts"
     id = Column(Integer, primary_key=True, index=True)
-    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
+    conversation_id = Column(
+        Integer, ForeignKey("conversations.id"), nullable=True, index=True
+    )
     dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True
+    )
     twilio_call_sid = Column(String, unique=True, nullable=True, index=True)
     parent_call_sid = Column(String, nullable=True, index=True)
     target_phone = Column(String, nullable=False)
@@ -794,7 +1031,9 @@ class VoiceCallAttempt(Base):
 class WebchatTranscript(Base):
     __tablename__ = "webchat_transcripts"
     id = Column(Integer, primary_key=True, index=True)
-    contact_discovery_attempt_id = Column(Integer, ForeignKey("contact_discovery_attempts.id"), nullable=False, index=True)
+    contact_discovery_attempt_id = Column(
+        Integer, ForeignKey("contact_discovery_attempts.id"), nullable=False, index=True
+    )
     conversation_role = Column(String, nullable=False)
     sequence_no = Column(Integer, nullable=False)
     message_text = Column(Text, nullable=False)
@@ -809,7 +1048,9 @@ class Artifact(Base):
     __tablename__ = "artifacts"
     id = Column(String, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True
+    )
     conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True)
     filename = Column(String, nullable=False)
     content_type = Column(String, nullable=False)
@@ -828,12 +1069,25 @@ class ClosingAudit(Base):
     __tablename__ = "closing_audits"
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
     quote_id = Column(Integer, ForeignKey("quotes.id"), nullable=True, index=True)
-    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
-    upload_artifact_id = Column(String, ForeignKey("artifacts.id"), nullable=True, index=True)
-    document_type = Column(Enum(ClosingDocumentType), nullable=False, default=ClosingDocumentType.OTHER)
-    status = Column(Enum(ClosingAuditStatus), nullable=False, default=ClosingAuditStatus.UPLOADED, index=True)
+    conversation_id = Column(
+        Integer, ForeignKey("conversations.id"), nullable=True, index=True
+    )
+    upload_artifact_id = Column(
+        String, ForeignKey("artifacts.id"), nullable=True, index=True
+    )
+    document_type = Column(
+        Enum(ClosingDocumentType), nullable=False, default=ClosingDocumentType.OTHER
+    )
+    status = Column(
+        Enum(ClosingAuditStatus),
+        nullable=False,
+        default=ClosingAuditStatus.UPLOADED,
+        index=True,
+    )
     expected_total_otd = Column(Float, nullable=True)
     detected_total_due = Column(Float, nullable=True)
     detected_cash_due = Column(Float, nullable=True)
@@ -865,8 +1119,12 @@ class ClosingAudit(Base):
 class ClosingDriftItem(Base):
     __tablename__ = "closing_drift_items"
     id = Column(Integer, primary_key=True, index=True)
-    closing_audit_id = Column(Integer, ForeignKey("closing_audits.id"), nullable=False, index=True)
-    drift_type = Column(Enum(ClosingDriftType), nullable=False, default=ClosingDriftType.OTHER)
+    closing_audit_id = Column(
+        Integer, ForeignKey("closing_audits.id"), nullable=False, index=True
+    )
+    drift_type = Column(
+        Enum(ClosingDriftType), nullable=False, default=ClosingDriftType.OTHER
+    )
     label = Column(String, nullable=False)
     explanation = Column(Text, nullable=True)
     expected_amount = Column(Float, nullable=True)
@@ -875,19 +1133,26 @@ class ClosingDriftItem(Base):
     expected_value = Column(String, nullable=True)
     observed_value = Column(String, nullable=True)
     delta_value = Column(String, nullable=True)
-    severity = Column(Enum(ClosingDriftSeverity), nullable=False, default=ClosingDriftSeverity.INFO)
+    severity = Column(
+        Enum(ClosingDriftSeverity), nullable=False, default=ClosingDriftSeverity.INFO
+    )
     requires_approval = Column(Boolean, nullable=False, default=False)
-    approval_gate_id = Column(Integer, ForeignKey("approval_gates.id"), nullable=True, index=True)
+    approval_gate_id = Column(
+        Integer, ForeignKey("approval_gates.id"), nullable=True, index=True
+    )
     evidence_text = Column(Text, nullable=True)
     acknowledged_at = Column(DateTime, nullable=True)
     acknowledged_by_buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True)
     created_at = Column(DateTime, default=utc_now)
 
+
 class InventoryUnit(Base):
     __tablename__ = "inventory_units"
     id = Column(Integer, primary_key=True, index=True)
     dealer_id = Column(Integer, ForeignKey("dealers.id"))
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True
+    )
     year_range = Column(String, nullable=True)
     make = Column(String, nullable=True)
     model = Column(String, nullable=True)
@@ -953,10 +1218,16 @@ class DealerDomainPolicy(Base):
 class InventorySnapshot(Base):
     __tablename__ = "inventory_snapshots"
     id = Column(Integer, primary_key=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
     dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
-    inventory_unit_id = Column(Integer, ForeignKey("inventory_units.id"), nullable=True, index=True)
-    source_id = Column(Integer, ForeignKey("inventory_sources.id"), nullable=False, index=True)
+    inventory_unit_id = Column(
+        Integer, ForeignKey("inventory_units.id"), nullable=True, index=True
+    )
+    source_id = Column(
+        Integer, ForeignKey("inventory_sources.id"), nullable=False, index=True
+    )
     source_url = Column(String, nullable=False)
     observed_at = Column(DateTime, nullable=False, default=utc_now)
     freshness_hours = Column(Float, default=0.0)
@@ -988,9 +1259,15 @@ class InventorySnapshot(Base):
 class MarketComparableSet(Base):
     __tablename__ = "market_comparable_sets"
     id = Column(Integer, primary_key=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
-    target_inventory_snapshot_id = Column(Integer, ForeignKey("inventory_snapshots.id"), nullable=False, index=True)
-    source_id = Column(Integer, ForeignKey("inventory_sources.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
+    target_inventory_snapshot_id = Column(
+        Integer, ForeignKey("inventory_snapshots.id"), nullable=False, index=True
+    )
+    source_id = Column(
+        Integer, ForeignKey("inventory_sources.id"), nullable=False, index=True
+    )
     computed_at = Column(DateTime, nullable=False, default=utc_now)
     radius_miles = Column(Integer, default=50)
     comparable_count = Column(Integer, default=0)
@@ -1010,11 +1287,19 @@ class MarketComparableSet(Base):
 class OutreachHook(Base):
     __tablename__ = "outreach_hooks"
     id = Column(Integer, primary_key=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
     dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=False, index=True)
-    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True, index=True)
-    inventory_snapshot_id = Column(Integer, ForeignKey("inventory_snapshots.id"), nullable=True, index=True)
-    market_comparable_set_id = Column(Integer, ForeignKey("market_comparable_sets.id"), nullable=True, index=True)
+    conversation_id = Column(
+        Integer, ForeignKey("conversations.id"), nullable=True, index=True
+    )
+    inventory_snapshot_id = Column(
+        Integer, ForeignKey("inventory_snapshots.id"), nullable=True, index=True
+    )
+    market_comparable_set_id = Column(
+        Integer, ForeignKey("market_comparable_sets.id"), nullable=True, index=True
+    )
     hook_type = Column(String, nullable=False, default="generic_itemized_otd")
     claim_level = Column(String, nullable=False, default="none")
     subject = Column(String, nullable=False)
@@ -1029,13 +1314,16 @@ class OutreachHook(Base):
 class SourcingJob(Base):
     __tablename__ = "sourcing_jobs"
     id = Column(Integer, primary_key=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True
+    )
     status = Column(String, nullable=False, default="queued", index=True)
     source_plan_json = Column(JSON, default=dict)
     started_at = Column(DateTime, nullable=True)
     completed_at = Column(DateTime, nullable=True)
     error_message = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now)
+
 
 class Conversation(Base):
     __tablename__ = "conversations"
@@ -1060,12 +1348,17 @@ class Conversation(Base):
     created_at = Column(DateTime, default=utc_now)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
+
 class Message(Base):
     __tablename__ = "messages"
     id = Column(Integer, primary_key=True, index=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"))
-    autopilot_outreach_run_id = Column(Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=True, index=True)
-    autopilot_dealer_target_id = Column(Integer, ForeignKey("autopilot_dealer_targets.id"), nullable=True, index=True)
+    autopilot_outreach_run_id = Column(
+        Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=True, index=True
+    )
+    autopilot_dealer_target_id = Column(
+        Integer, ForeignKey("autopilot_dealer_targets.id"), nullable=True, index=True
+    )
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
     provider = Column(String, default="unknown")
     provider_message_id = Column(String, nullable=True, index=True)
@@ -1101,14 +1394,21 @@ class Message(Base):
     parsed_entities_json = Column(JSON, default=dict)
     created_at = Column(DateTime, default=utc_now)
 
+
 class Quote(Base):
     __tablename__ = "quotes"
     id = Column(Integer, primary_key=True, index=True)
     conversation_id = Column(Integer, ForeignKey("conversations.id"))
-    autopilot_outreach_run_id = Column(Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=True, index=True)
-    autopilot_dealer_target_id = Column(Integer, ForeignKey("autopilot_dealer_targets.id"), nullable=True, index=True)
+    autopilot_outreach_run_id = Column(
+        Integer, ForeignKey("autopilot_outreach_runs.id"), nullable=True, index=True
+    )
+    autopilot_dealer_target_id = Column(
+        Integer, ForeignKey("autopilot_dealer_targets.id"), nullable=True, index=True
+    )
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True
+    )
     dealer_id = Column(Integer, ForeignKey("dealers.id"))
     inventory_unit_id = Column(Integer, ForeignKey("inventory_units.id"), nullable=True)
     source_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
@@ -1126,9 +1426,15 @@ class Quote(Base):
     other_fees_total = Column(Float)
     out_the_door_total = Column(Float)
     clean_out_the_door_total = Column(Float)
-    source_ranked_msrp_resolution_id = Column(Integer, ForeignKey("msrp_resolutions.id"), nullable=True)
-    vehicle_identity_snapshot_id = Column(Integer, ForeignKey("vehicle_identity_snapshots.id"), nullable=True)
-    target_price_snapshot_id = Column(Integer, ForeignKey("target_price_snapshots.id"), nullable=True)
+    source_ranked_msrp_resolution_id = Column(
+        Integer, ForeignKey("msrp_resolutions.id"), nullable=True
+    )
+    vehicle_identity_snapshot_id = Column(
+        Integer, ForeignKey("vehicle_identity_snapshots.id"), nullable=True
+    )
+    target_price_snapshot_id = Column(
+        Integer, ForeignKey("target_price_snapshots.id"), nullable=True
+    )
     comparability_status = Column(String, nullable=True)
     non_comparable_reason_codes_json = Column(JSON, default=list)
     comparable_score = Column(Float)
@@ -1139,6 +1445,7 @@ class Quote(Base):
     status = Column(Enum(QuoteStatus))
     created_at = Column(DateTime, default=utc_now)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
 
 class FeeLine(Base):
     __tablename__ = "fee_lines"
@@ -1154,6 +1461,7 @@ class FeeLine(Base):
     notes = Column(String, nullable=True)
     created_at = Column(DateTime, default=utc_now)
 
+
 class DealerEventTag(Base):
     __tablename__ = "dealer_event_tags"
     id = Column(Integer, primary_key=True, index=True)
@@ -1165,11 +1473,14 @@ class DealerEventTag(Base):
     evidence_ref = Column(String)
     created_at = Column(DateTime, default=utc_now)
 
+
 class ApprovalGate(Base):
     __tablename__ = "approval_gates"
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"))
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True
+    )
     conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True)
     message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
     gate_type = Column(Enum(GateType))
@@ -1181,6 +1492,7 @@ class ApprovalGate(Base):
     resolved_at = Column(DateTime, nullable=True)
     decided_at = Column(DateTime, nullable=True)
 
+
 class PolicyRule(Base):
     __tablename__ = "policy_rules"
     id = Column(Integer, primary_key=True, index=True)
@@ -1191,6 +1503,7 @@ class PolicyRule(Base):
     config_json = Column(JSON)
     active_from = Column(DateTime)
     active_to = Column(DateTime, nullable=True)
+
 
 class AuditEvent(Base):
     __tablename__ = "audit_events"
@@ -1235,21 +1548,27 @@ class ZenGuideSession(Base):
 class ZenGuideMessage(Base):
     __tablename__ = "zenguide_messages"
     id = Column(Integer, primary_key=True, index=True)
-    session_id = Column(Integer, ForeignKey("zenguide_sessions.id"), nullable=False, index=True)
+    session_id = Column(
+        Integer, ForeignKey("zenguide_sessions.id"), nullable=False, index=True
+    )
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
     role = Column(String, nullable=False, index=True)
     content = Column(Text, nullable=False)
     structured_payload = Column(JSON, default=dict)
     source_record_refs = Column(JSON, default=list)
     model_trace_id = Column(String, nullable=True, index=True)
-    policy_decision_id = Column(Integer, ForeignKey("policy_decisions.id"), nullable=True, index=True)
+    policy_decision_id = Column(
+        Integer, ForeignKey("policy_decisions.id"), nullable=True, index=True
+    )
     created_at = Column(DateTime, default=utc_now, index=True)
 
 
 class ZenGuideRecommendation(Base):
     __tablename__ = "zenguide_recommendations"
     id = Column(Integer, primary_key=True, index=True)
-    session_id = Column(Integer, ForeignKey("zenguide_sessions.id"), nullable=False, index=True)
+    session_id = Column(
+        Integer, ForeignKey("zenguide_sessions.id"), nullable=False, index=True
+    )
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
     context_type = Column(String, nullable=False, index=True)
     context_id = Column(String, nullable=True, index=True)
@@ -1269,14 +1588,18 @@ class ZenGuideActionDraft(Base):
     __tablename__ = "zenguide_action_drafts"
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    session_id = Column(Integer, ForeignKey("zenguide_sessions.id"), nullable=True, index=True)
+    session_id = Column(
+        Integer, ForeignKey("zenguide_sessions.id"), nullable=True, index=True
+    )
     action_type = Column(String, nullable=False, index=True)
     target_entity_type = Column(String, nullable=True, index=True)
     target_entity_id = Column(String, nullable=True, index=True)
     draft_subject = Column(String, nullable=True)
     draft_body = Column(Text, nullable=False)
     structured_payload = Column(JSON, default=dict)
-    policy_decision_id = Column(Integer, ForeignKey("policy_decisions.id"), nullable=True, index=True)
+    policy_decision_id = Column(
+        Integer, ForeignKey("policy_decisions.id"), nullable=True, index=True
+    )
     status = Column(String, nullable=False, default="draft", index=True)
     created_at = Column(DateTime, default=utc_now, index=True)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
@@ -1286,7 +1609,9 @@ class ZenGuideContextSnapshot(Base):
     __tablename__ = "zenguide_context_snapshots"
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
-    session_id = Column(Integer, ForeignKey("zenguide_sessions.id"), nullable=True, index=True)
+    session_id = Column(
+        Integer, ForeignKey("zenguide_sessions.id"), nullable=True, index=True
+    )
     context_type = Column(String, nullable=False, index=True)
     context_id = Column(String, nullable=True, index=True)
     summary_json = Column(JSON, default=dict)
@@ -1320,7 +1645,9 @@ class ProductEvent(Base):
     actor_type = Column(String, nullable=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
     anonymous_id = Column(String, nullable=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True, index=True
+    )
     entity_type = Column(String, nullable=True, index=True)
     entity_id = Column(String, nullable=True, index=True)
     source = Column(String, nullable=True)
@@ -1332,7 +1659,9 @@ class ProductEvent(Base):
 class LaunchInterest(Base):
     __tablename__ = "launch_interests"
     __table_args__ = (
-        UniqueConstraint("normalized_email", "package_id", name="uq_launch_interests_email_package"),
+        UniqueConstraint(
+            "normalized_email", "package_id", name="uq_launch_interests_email_package"
+        ),
         Index("ix_launch_interests_email_package", "normalized_email", "package_id"),
     )
 
@@ -1344,10 +1673,18 @@ class LaunchInterest(Base):
     vehicle_year_make_model = Column(String, nullable=True)
     timing = Column(String, nullable=True)
     source = Column(String, nullable=True)
-    status = Column(String, nullable=False, default="new", server_default="new", index=True)
+    status = Column(
+        String, nullable=False, default="new", server_default="new", index=True
+    )
     internal_note = Column(String, nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
-    invite_approval_status = Column(String, nullable=False, default="not_reviewed", server_default="not_reviewed", index=True)
+    invite_approval_status = Column(
+        String,
+        nullable=False,
+        default="not_reviewed",
+        server_default="not_reviewed",
+        index=True,
+    )
     invite_approval_note = Column(String, nullable=True)
     invite_approval_reviewed_at = Column(DateTime, nullable=True)
     invite_approval_reviewed_by = Column(String, nullable=True)
@@ -1359,18 +1696,35 @@ class LaunchInterest(Base):
 class LaunchInterestEvidenceSnapshot(Base):
     __tablename__ = "launch_interest_evidence_snapshots"
     __table_args__ = (
-        UniqueConstraint("fingerprint", name="uq_launch_interest_evidence_snap_fingerprint"),
-        Index("ix_launch_interest_evidence_snapshots_operator", "created_by_operator_id"),
+        UniqueConstraint(
+            "fingerprint", name="uq_launch_interest_evidence_snap_fingerprint"
+        ),
+        Index(
+            "ix_launch_interest_evidence_snapshots_operator", "created_by_operator_id"
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
-    launch_interest_id = Column(Integer, ForeignKey("launch_interests.id"), nullable=False, index=True)
+    launch_interest_id = Column(
+        Integer, ForeignKey("launch_interests.id"), nullable=False, index=True
+    )
     snapshot_key = Column(String, nullable=False, unique=True, index=True)
-    snapshot_version = Column(String, nullable=False, default="founding-access-invite-evidence-snapshot-v1", server_default="founding-access-invite-evidence-snapshot-v1")
+    snapshot_version = Column(
+        String,
+        nullable=False,
+        default="founding-access-invite-evidence-snapshot-v1",
+        server_default="founding-access-invite-evidence-snapshot-v1",
+    )
     status = Column(String, nullable=False, index=True)
     launch_ready = Column(Boolean, default=False, index=True)
     launch_readiness_score = Column(Integer, default=0)
-    invite_approval_status = Column(String, nullable=False, default="not_reviewed", server_default="not_reviewed", index=True)
+    invite_approval_status = Column(
+        String,
+        nullable=False,
+        default="not_reviewed",
+        server_default="not_reviewed",
+        index=True,
+    )
     source_updated_at = Column(DateTime, nullable=True, index=True)
     snapshot_payload_json = Column(JSON, default=dict)
     readiness_snapshot_json = Column(JSON, default=dict)
@@ -1392,25 +1746,42 @@ class LaunchInterestEvidenceSnapshot(Base):
     no_subscription_started = Column(Boolean, default=True)
     no_dealer_outreach_started = Column(Boolean, default=True)
     no_stripe_runtime_used = Column(Boolean, default=True)
-    created_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True)
+    created_by_operator_id = Column(
+        Integer, ForeignKey("operator_users.id"), nullable=True
+    )
     created_at = Column(DateTime, default=utc_now, index=True)
 
 
 class LaunchInterestReleaseCandidateBundle(Base):
     __tablename__ = "launch_interest_release_candidate_bundles"
     __table_args__ = (
-        UniqueConstraint("fingerprint", name="uq_launch_interest_release_bundle_fingerprint"),
+        UniqueConstraint(
+            "fingerprint", name="uq_launch_interest_release_bundle_fingerprint"
+        ),
         Index("ix_launch_interest_release_bundles_operator", "created_by_operator_id"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
-    launch_interest_id = Column(Integer, ForeignKey("launch_interests.id"), nullable=False, index=True)
+    launch_interest_id = Column(
+        Integer, ForeignKey("launch_interests.id"), nullable=False, index=True
+    )
     bundle_key = Column(String, nullable=False, unique=True, index=True)
-    bundle_version = Column(String, nullable=False, default="founding-access-release-candidate-bundle-v1", server_default="founding-access-release-candidate-bundle-v1")
+    bundle_version = Column(
+        String,
+        nullable=False,
+        default="founding-access-release-candidate-bundle-v1",
+        server_default="founding-access-release-candidate-bundle-v1",
+    )
     status = Column(String, nullable=False, index=True)
     launch_ready = Column(Boolean, default=False, index=True)
     readiness_score = Column(Integer, default=0)
-    approval_status = Column(String, nullable=False, default="not_reviewed", server_default="not_reviewed", index=True)
+    approval_status = Column(
+        String,
+        nullable=False,
+        default="not_reviewed",
+        server_default="not_reviewed",
+        index=True,
+    )
     source_updated_at = Column(DateTime, nullable=True, index=True)
     evidence_snapshot_ids = Column(JSON, default=list)
     bundle_payload_json = Column(JSON, default=dict)
@@ -1437,14 +1808,18 @@ class LaunchInterestReleaseCandidateBundle(Base):
     no_subscription_started = Column(Boolean, default=True)
     no_dealer_outreach_started = Column(Boolean, default=True)
     no_stripe_runtime_used = Column(Boolean, default=True)
-    created_by_operator_id = Column(Integer, ForeignKey("operator_users.id"), nullable=True)
+    created_by_operator_id = Column(
+        Integer, ForeignKey("operator_users.id"), nullable=True
+    )
     created_at = Column(DateTime, default=utc_now, index=True)
 
 
 class BenchmarkSnapshot(Base):
     __tablename__ = "benchmark_snapshots"
     id = Column(Integer, primary_key=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=False
+    )
     basis_quote_id = Column(Integer, ForeignKey("quotes.id"), nullable=True)
     sample_size = Column(Integer, default=0)
     best_clean_otd = Column(Float, nullable=False)
@@ -1486,7 +1861,9 @@ class MessageAttachment(Base):
 class VehicleIdentitySnapshot(Base):
     __tablename__ = "vehicle_identity_snapshots"
     id = Column(Integer, primary_key=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True
+    )
     inventory_unit_id = Column(Integer, ForeignKey("inventory_units.id"), nullable=True)
     vin = Column(String, nullable=True, index=True)
     stock_number = Column(String, nullable=True)
@@ -1509,7 +1886,9 @@ class VehicleIdentitySnapshot(Base):
 class MsrpResolution(Base):
     __tablename__ = "msrp_resolutions"
     id = Column(Integer, primary_key=True, index=True)
-    vehicle_identity_snapshot_id = Column(Integer, ForeignKey("vehicle_identity_snapshots.id"), nullable=True)
+    vehicle_identity_snapshot_id = Column(
+        Integer, ForeignKey("vehicle_identity_snapshots.id"), nullable=True
+    )
     base_msrp = Column(Float, nullable=True)
     factory_options_total = Column(Float, nullable=True)
     destination_charge = Column(Float, nullable=True)
@@ -1528,9 +1907,13 @@ class MsrpResolution(Base):
 class TargetPriceSnapshot(Base):
     __tablename__ = "target_price_snapshots"
     id = Column(Integer, primary_key=True, index=True)
-    vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=True)
+    vehicle_request_id = Column(
+        Integer, ForeignKey("vehicle_requests.id"), nullable=True
+    )
     inventory_unit_id = Column(Integer, ForeignKey("inventory_units.id"), nullable=True)
-    msrp_resolution_id = Column(Integer, ForeignKey("msrp_resolutions.id"), nullable=True)
+    msrp_resolution_id = Column(
+        Integer, ForeignKey("msrp_resolutions.id"), nullable=True
+    )
     pricing_mode = Column(String, nullable=False, default="provisional")
     target_mode = Column(String, nullable=False, default="provisional")
     target_selling_price = Column(Float, nullable=True)
@@ -1591,3 +1974,9 @@ class IncentiveRuleVersion(Base):
     effective_from = Column(String, nullable=True)
     effective_to = Column(String, nullable=True)
     created_at = Column(DateTime, default=utc_now)
+
+
+class PublicAuditRecord(Base):
+    __tablename__ = "public_audit_records"
+    id = Column(Integer, primary_key=True, index=True)
+    domain_key = Column(String, unique=True, index=True)
