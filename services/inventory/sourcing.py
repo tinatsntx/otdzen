@@ -7,6 +7,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from statistics import median
 from typing import Any
 from urllib.parse import urlparse
@@ -426,7 +427,7 @@ class DealerVdpExtractor:
 
     def _money_after_labels(self, text: str, labels: tuple[str, ...]) -> float | None:
         for label in labels:
-            pattern = re.compile(rf"{re.escape(label)}\s*[:\-]?\s*.{{0,40}}?", re.IGNORECASE)
+            pattern = _get_money_after_label_pattern(label)
             for match in pattern.finditer(text):
                 money_match = MONEY_PATTERN.search(text[match.end() : match.end() + 80])
                 if money_match:
@@ -480,6 +481,11 @@ class DealerVdpExtractor:
         match = re.search(r"\b([A-Z][A-Za-z0-9&' -]{2,60} (?:Chevrolet|Toyota|Honda|Ford|Lexus|Subaru|Hyundai|Kia|Nissan|GMC|Cadillac))\b", text)
         return match.group(1).strip() if match else None
 
+
+
+@lru_cache(maxsize=32)
+def _get_money_after_label_pattern(label: str) -> re.Pattern:
+    return re.compile(rf"{re.escape(label)}\s*[:\-]?\s*.{{0,40}}?", re.IGNORECASE)
 
 class InventorySourcingService:
     def __init__(self) -> None:
