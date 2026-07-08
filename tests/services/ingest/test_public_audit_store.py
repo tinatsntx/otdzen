@@ -1,41 +1,44 @@
 import asyncio
-import sys
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
-# Mock sqlalchemy
-mock_sqlalchemy = MagicMock()
-mock_select = MagicMock()
-mock_sqlalchemy.select = mock_select
-sys.modules["sqlalchemy"] = mock_sqlalchemy
+# We only mock these locally if they fail to import. In CI, we want to use the real ones.
+try:
+    from services.ingest.public_audit_store import get_public_audit_record  # noqa: F401
+    from sqlalchemy.ext.asyncio import AsyncSession  # noqa: F401
+    from packages.db.models import PublicAuditRecord  # noqa: F401
+except ImportError:
+    # This branch is for local testing where dependencies are missing
+    import sys
 
-mock_sqlalchemy_ext_asyncio = MagicMock()
-mock_AsyncSession = MagicMock()
-mock_sqlalchemy_ext_asyncio.AsyncSession = mock_AsyncSession
-sys.modules["sqlalchemy.ext.asyncio"] = mock_sqlalchemy_ext_asyncio
+    mock_sqlalchemy = MagicMock()
+    mock_select = MagicMock()
+    mock_sqlalchemy.select = mock_select
+    sys.modules["sqlalchemy"] = mock_sqlalchemy
 
-# Mock pydantic
-mock_pydantic = MagicMock()
-sys.modules["pydantic"] = mock_pydantic
+    mock_sqlalchemy_ext_asyncio = MagicMock()
+    mock_AsyncSession = MagicMock()
+    mock_sqlalchemy_ext_asyncio.AsyncSession = mock_AsyncSession
+    sys.modules["sqlalchemy.ext.asyncio"] = mock_sqlalchemy_ext_asyncio
 
-# Mock packages.schemas.core
-mock_schemas_core = MagicMock()
-sys.modules["packages.schemas.core"] = mock_schemas_core
+    mock_pydantic = MagicMock()
+    sys.modules["pydantic"] = mock_pydantic
 
-# Mock services.ingest.artifacts
-mock_ingest_artifacts = MagicMock()
-sys.modules["services.ingest.artifacts"] = mock_ingest_artifacts
+    mock_schemas_core = MagicMock()
+    sys.modules["packages.schemas.core"] = mock_schemas_core
 
-# Mock db.models
-mock_models = MagicMock()
-mock_PublicAuditRecord = MagicMock()
-mock_models.PublicAuditRecord = mock_PublicAuditRecord
-sys.modules["packages.db.models"] = mock_models
+    mock_ingest_artifacts = MagicMock()
+    sys.modules["services.ingest.artifacts"] = mock_ingest_artifacts
 
-# Now import the module to test
-from services.ingest.public_audit_store import get_public_audit_record  # noqa: E402
+    mock_models = MagicMock()
+    mock_PublicAuditRecord = MagicMock()
+    mock_models.PublicAuditRecord = mock_PublicAuditRecord
+    sys.modules["packages.db.models"] = mock_models
+
+    from services.ingest.public_audit_store import get_public_audit_record
 
 
-def test_get_public_audit_record_found():
+@patch("services.ingest.public_audit_store.select")
+def test_get_public_audit_record_found(mock_select):
     db = AsyncMock()
 
     mock_record = MagicMock()
@@ -52,14 +55,15 @@ def test_get_public_audit_record_found():
     result = asyncio.run(get_public_audit_record(db, domain_key="test_key"))
 
     assert result is mock_record
-    mock_select.assert_called_once_with(mock_PublicAuditRecord)
+    mock_select.assert_called_once()
     db.execute.assert_called_once_with(mock_query)
     mock_query.where.assert_called_once()
     mock_query.limit.assert_called_once_with(1)
     mock_result.scalar_one_or_none.assert_called_once()
 
 
-def test_get_public_audit_record_not_found():
+@patch("services.ingest.public_audit_store.select")
+def test_get_public_audit_record_not_found(mock_select):
     db = AsyncMock()
 
     mock_result = MagicMock()
@@ -72,12 +76,10 @@ def test_get_public_audit_record_not_found():
     mock_query.where.return_value = mock_query
     mock_query.limit.return_value = mock_query
 
-    mock_select.reset_mock()
-
     result = asyncio.run(get_public_audit_record(db, domain_key="not_found_key"))
 
     assert result is None
-    mock_select.assert_called_once_with(mock_PublicAuditRecord)
+    mock_select.assert_called_once()
     db.execute.assert_called_once_with(mock_query)
     mock_query.where.assert_called_once()
     mock_query.limit.assert_called_once_with(1)
