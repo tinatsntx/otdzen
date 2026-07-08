@@ -187,3 +187,74 @@ def test_noop_execution_reruns_policy_and_blocks_mutated_envelope_copy(monkeypat
         assert after_counts == before_counts
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+def test_autopilot_noop_execution_idempotency_key(monkeypatch):
+    from services.orchestrator.autopilot_noop_execution import autopilot_noop_execution_idempotency_key
+
+    class MockRun:
+        id = 1
+        status = "staged"
+        activation_request_id = 10
+        vehicle_request_id = 100
+
+    class MockEnvelopeSet:
+        id = 2
+        status = "ready"
+
+    class MockEnvelope:
+        def __init__(self, id, template_id, draft_fingerprint):
+            self.id = id
+            self.status = "simulated_ready"
+            self.template_id = template_id
+            self.template_version = "v1"
+            self.draft_fingerprint = draft_fingerprint
+            self.launch_eligibility_status = "eligible"
+            self.policy_decision_json = {"allowed": True}
+
+    run = MockRun()
+    envelope_set = MockEnvelopeSet()
+
+    final_readiness = {
+        "status": "ready",
+        "ready": True,
+        "checklist": [
+            {
+                "key": "test_key",
+                "status": "passed",
+                "blocking": False,
+                "source_entity_type": "some_type",
+                "source_entity_id": 123
+            }
+        ]
+    }
+
+    env1 = MockEnvelope(1001, "tmp_1", "abc")
+    envelopes = [env1]
+
+    key1 = autopilot_noop_execution_idempotency_key(
+        run=run,
+        envelope_set=envelope_set,
+        final_readiness=final_readiness,
+        envelopes=envelopes
+    )
+
+    key2 = autopilot_noop_execution_idempotency_key(
+        run=run,
+        envelope_set=envelope_set,
+        final_readiness=final_readiness,
+        envelopes=envelopes
+    )
+
+    assert key1 == key2
+    assert key1.startswith(f"autopilot-noop-execution:{run.id}:{envelope_set.id}:")
+
+    env2 = MockEnvelope(1001, "tmp_2", "abc") # changed template_id
+
+    key3 = autopilot_noop_execution_idempotency_key(
+        run=run,
+        envelope_set=envelope_set,
+        final_readiness=final_readiness,
+        envelopes=[env2]
+    )
+
+    assert key1 != key3
