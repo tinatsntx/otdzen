@@ -5,7 +5,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from packages.core.enums import ConversationChannel, ConversationState, FinanceMode, GateStatus, GateType, MessageDirection, RequestStatus
+from packages.core.enums import (
+    ConversationChannel,
+    ConversationState,
+    FinanceMode,
+    GateStatus,
+    GateType,
+    MessageDirection,
+    RequestStatus,
+)
 from packages.db.database import Base, get_db
 from packages.db.models import (
     ApprovalGate,
@@ -20,6 +28,7 @@ from packages.db.models import (
     VoiceCallAttempt,
 )
 from services.api.main import app
+from services.automation.recovery import normalize_recovery_action_type
 
 
 def _client() -> TestClient:
@@ -116,7 +125,17 @@ async def _seed_recovery_context(session) -> None:
         summary="Buyer approval required",
         status=GateStatus.PENDING,
     )
-    session.add_all([buyer, dealer, vehicle_request, conversation, recoverable_message, gated_message, gate])
+    session.add_all(
+        [
+            buyer,
+            dealer,
+            vehicle_request,
+            conversation,
+            recoverable_message,
+            gated_message,
+            gate,
+        ]
+    )
     await session.flush()
 
 
@@ -147,13 +166,19 @@ async def _run_with_db(monkeypatch, scenario):
         await engine.dispose()
 
 
-def test_recovery_plan_is_operator_protected_and_dry_run_does_not_touch_routes(monkeypatch):
+def test_recovery_plan_is_operator_protected_and_dry_run_does_not_touch_routes(
+    monkeypatch,
+):
     async def scenario(session_factory):
         client = _client()
         unauthenticated = client.post(
             "/api/admin/automation-health/recovery-plan",
             headers={"x-otdzen-internal-key": "topsecret"},
-            json={"idempotency_key": "plan-route-1", "action_type": "refresh_route_strategy", "conversation_id": 1},
+            json={
+                "idempotency_key": "plan-route-1",
+                "action_type": "refresh_route_strategy",
+                "conversation_id": 1,
+            },
         )
         assert unauthenticated.status_code == 403
         unauthenticated_list = client.get(
@@ -165,7 +190,11 @@ def test_recovery_plan_is_operator_protected_and_dry_run_does_not_touch_routes(m
         response = client.post(
             "/api/admin/automation-health/recovery-plan",
             headers=_operator_headers(),
-            json={"idempotency_key": "plan-route-1", "action_type": "refresh_route_strategy", "conversation_id": 1},
+            json={
+                "idempotency_key": "plan-route-1",
+                "action_type": "refresh_route_strategy",
+                "conversation_id": 1,
+            },
         )
         assert response.status_code == 200
         payload = response.json()
@@ -173,7 +202,9 @@ def test_recovery_plan_is_operator_protected_and_dry_run_does_not_touch_routes(m
         assert payload["dry_run"] is True
 
         async with session_factory() as session:
-            route_count = len((await session.execute(select(RouteStrategy))).scalars().all())
+            route_count = len(
+                (await session.execute(select(RouteStrategy))).scalars().all()
+            )
             assert route_count == 0
 
     asyncio.run(_run_with_db(monkeypatch, scenario))
@@ -187,25 +218,52 @@ def test_refresh_route_strategy_executes_once_for_same_idempotency_key(monkeypat
             "action_type": "refresh_route_strategy",
             "conversation_id": 1,
         }
-        first = client.post("/api/admin/automation-health/recovery-actions", headers=_operator_headers(), json=body)
-        second = client.post("/api/admin/automation-health/recovery-actions", headers=_operator_headers(), json=body)
+        first = client.post(
+            "/api/admin/automation-health/recovery-actions",
+            headers=_operator_headers(),
+            json=body,
+        )
+        second = client.post(
+            "/api/admin/automation-health/recovery-actions",
+            headers=_operator_headers(),
+            json=body,
+        )
 
         assert first.status_code == 200
         assert second.status_code == 200
         assert first.json()["id"] == second.json()["id"]
         assert first.json()["status"] == "executed"
-        listed = client.get("/api/admin/automation-health/recovery-actions?status=executed", headers=_operator_headers())
+        listed = client.get(
+            "/api/admin/automation-health/recovery-actions?status=executed",
+            headers=_operator_headers(),
+        )
         assert listed.status_code == 200
         listed_payload = listed.json()
         assert len(listed_payload) == 1
         assert listed_payload[0]["id"] == first.json()["id"]
 
         async with session_factory() as session:
-            route_strategies = (await session.execute(select(RouteStrategy))).scalars().all()
+            route_strategies = (
+                (await session.execute(select(RouteStrategy))).scalars().all()
+            )
             assert len(route_strategies) == 1
-            actions = (await session.execute(select(AutomationRecoveryAction))).scalars().all()
+            actions = (
+                (await session.execute(select(AutomationRecoveryAction)))
+                .scalars()
+                .all()
+            )
             assert len(actions) == 1
-            events = (await session.execute(select(AuditEvent).where(AuditEvent.event_type == "automation_recovery.executed"))).scalars().all()
+            events = (
+                (
+                    await session.execute(
+                        select(AuditEvent).where(
+                            AuditEvent.event_type == "automation_recovery.executed"
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
             assert len(events) == 1
 
     asyncio.run(_run_with_db(monkeypatch, scenario))
@@ -311,3 +369,46 @@ def test_plan_only_voice_recovery_does_not_create_voice_attempt(monkeypatch):
             assert attempts == []
 
     asyncio.run(_run_with_db(monkeypatch, scenario))
+
+
+def test_normalize_recovery_action_type():
+    # Empty values return 'operator_review'
+    assert normalize_recovery_action_type(None) == "operator_review"
+    assert normalize_recovery_action_type("") == "operator_review"
+    assert normalize_recovery_action_type("   ") == "operator_review"
+
+    # Action names are properly formatted
+    assert (
+        normalize_recovery_action_type(" RETRY-failed-email-or-draft ")
+        == "prepare_email_retry_draft"
+    )
+    assert normalize_recovery_action_type("SOME-action_type") == "some_action_type"
+
+    # Aliases are resolved correctly
+    assert (
+        normalize_recovery_action_type("retry_failed_email_or_draft")
+        == "prepare_email_retry_draft"
+    )
+    assert (
+        normalize_recovery_action_type("prepare_webform_retry")
+        == "prepare_webform_retry_plan"
+    )
+    assert (
+        normalize_recovery_action_type("prepare_sms_bridge_followup")
+        == "prepare_sms_followup_plan"
+    )
+    assert (
+        normalize_recovery_action_type("prepare_voice_contact_retry")
+        == "prepare_voice_contact_plan"
+    )
+    assert (
+        normalize_recovery_action_type("rerun_contact_discovery")
+        == "prepare_contact_discovery_plan"
+    )
+    assert (
+        normalize_recovery_action_type("mark_policy_blocked_no_action")
+        == "policy_blocked_no_action"
+    )
+
+    # Unknown actions are returned correctly in their normalized form
+    assert normalize_recovery_action_type("unknown_action") == "unknown_action"
