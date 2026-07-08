@@ -2,17 +2,7 @@ import logging
 import sys
 from unittest.mock import MagicMock
 
-# Mock stripe before import
-mock_stripe = MagicMock()
-
-
-class StripeError(Exception):
-    pass
-
-
-mock_stripe.error.StripeError = StripeError
-sys.modules["stripe"] = mock_stripe
-sys.modules["stripe.error"] = mock_stripe.error
+# Mock sqlalchemy and others before importing the actual module so it runs smoothly
 sys.modules["sqlalchemy"] = MagicMock()
 sys.modules["sqlalchemy.ext"] = MagicMock()
 sys.modules["sqlalchemy.ext.asyncio"] = MagicMock()
@@ -22,21 +12,24 @@ sys.modules["packages.core.time"] = MagicMock()
 sys.modules["packages.db"] = MagicMock()
 sys.modules["packages.db.models"] = MagicMock()
 
-from services.billing.autopilot_activation import get_stripe_payment_link  # noqa: E402
+from unittest.mock import patch
+import stripe
 
+from services.billing.autopilot_activation import get_stripe_payment_link
 
-def test_get_stripe_payment_link_success():
+@patch("stripe.checkout.Session.retrieve")
+def test_get_stripe_payment_link_success(mock_retrieve):
     mock_session = MagicMock()
     mock_session.url = "https://checkout.stripe.com/pay/cs_test_123"
-    mock_stripe.checkout.Session.retrieve.return_value = mock_session
+    mock_retrieve.return_value = mock_session
 
     url = get_stripe_payment_link("cs_test_123")
     assert url == "https://checkout.stripe.com/pay/cs_test_123"
-    mock_stripe.checkout.Session.retrieve.assert_called_with("cs_test_123")
+    mock_retrieve.assert_called_with("cs_test_123")
 
-
-def test_get_stripe_payment_link_stripe_error(caplog):
-    mock_stripe.checkout.Session.retrieve.side_effect = StripeError("API is down")
+@patch("stripe.checkout.Session.retrieve")
+def test_get_stripe_payment_link_stripe_error(mock_retrieve, caplog):
+    mock_retrieve.side_effect = stripe.StripeError("API is down")
 
     with caplog.at_level(logging.ERROR):
         url = get_stripe_payment_link("cs_test_123")

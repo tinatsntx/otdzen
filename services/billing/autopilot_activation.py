@@ -59,7 +59,7 @@ def get_stripe_payment_link(session_id: str) -> str:
     try:
         session = stripe.checkout.Session.retrieve(session_id)
         return session.url
-    except stripe.error.StripeError as e:
+    except stripe.StripeError as e:
         logger.error(f"Stripe API error: {e}")
         return ""
 
