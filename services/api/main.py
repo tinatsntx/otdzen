@@ -16,7 +16,21 @@ import re
 import secrets
 from typing import Any
 
-from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import (
+    BackgroundTasks,
+    Body,
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
@@ -53,7 +67,6 @@ from packages.db.models import (
     AutopilotDealerTarget,
     AutopilotDealerTargetSet,
     AutopilotExecutionProviderApprovalEvidence,
-    AutopilotLaunchEligibilityRule,
     AutopilotNoopExecutionItem,
     AutopilotNoopExecutionReport,
     AutopilotOutreachRun,
@@ -76,7 +89,6 @@ from packages.db.models import (
     DealerEventTag,
     Dealer,
     DealerContactPoint,
-    DealerDomainPolicy,
     EmailDeliveryEvent,
     FeeLine,
     InventorySnapshot,
@@ -93,7 +105,6 @@ from packages.db.models import (
     OutreachHook,
     Quote,
     RouteStrategy,
-    SmsMessage,
     SmsBridgeState,
     SourcingJob,
     VehicleRequest,
@@ -163,7 +174,6 @@ from packages.schemas.core import (
     BuyerRegisterRequest,
     BuyerSmsConsentOut,
     BuyerSmsConsentRequest,
-    BuyerSmsWebhookOut,
     BootstrapInventoryHookRequest,
     ClosingAuditAcknowledgeRequest,
     ClosingAuditClarificationRequest,
@@ -184,12 +194,8 @@ from packages.schemas.core import (
     ComputeTargetPriceResponse,
     PricePlanOut,
     PolicyEvalRequest,
-    PolicyRuleOut,
     ProductEventSummaryOut,
-    QuoteParseArtifactRequest,
     QuoteParseResult,
-    NormalizedQuoteOut,
-    LeaderboardRowOut,
     LaunchInterestCreate,
     LaunchInterestEvidenceSnapshotListOut,
     LaunchInterestEvidenceSnapshotOut,
@@ -221,7 +227,10 @@ from packages.schemas.core import (
 )
 from services.analytics.autopilot_outcomes import build_autopilot_quote_yield_summary
 from services.analytics.events import build_product_event_summary, record_product_event
-from services.orchestrator.autopilot_activation import build_autopilot_kickoff_draft, build_autopilot_kickoff_plan
+from services.orchestrator.autopilot_activation import (
+    build_autopilot_kickoff_draft,
+    build_autopilot_kickoff_plan,
+)
 from services.automation.health import ChannelRuntimeConfig, build_automation_health
 from services.automation.recovery import (
     build_recovery_plan,
@@ -229,7 +238,11 @@ from services.automation.recovery import (
     recovery_plan_payload,
     serialize_recovery_action,
 )
-from services.api.audit import record_audit_event, record_request_audit_event, serialize_audit_event
+from services.api.audit import (
+    record_audit_event,
+    record_request_audit_event,
+    serialize_audit_event,
+)
 from services.api.buyer_accounts import (
     authenticate_buyer,
     create_buyer_account,
@@ -264,7 +277,10 @@ from services.api.google_auth import (
     set_buyer_session_cookie,
     set_google_oauth_state_cookie,
 )
-from services.api.internal_records import is_internal_buyer_record, is_internal_dealer_record
+from services.api.internal_records import (
+    is_internal_buyer_record,
+    is_internal_dealer_record,
+)
 from services.api.oidc import (
     OIDCAuthenticationError,
     OIDCConfigurationError,
@@ -279,7 +295,10 @@ from services.api.operator_accounts import (
     serialize_operator_user,
     sync_operator_users_from_env,
 )
-from services.api.subscriber_notifications import notify_new_subscriber, subscriber_alerts_enabled
+from services.api.subscriber_notifications import (
+    notify_new_subscriber,
+    subscriber_alerts_enabled,
+)
 from services.api.security import (
     ApiAccessMiddleware,
     RateLimitMiddleware,
@@ -316,7 +335,11 @@ from services.identity.stripe_identity import (
     stripe_identity_config,
     upsert_buyer_phone_contact_method,
 )
-from services.evaluation.benchmarking import DealCandidate, BenchmarkSnapshotValues, build_benchmark_snapshot
+from services.evaluation.benchmarking import (
+    DealCandidate,
+    BenchmarkSnapshotValues,
+    build_benchmark_snapshot,
+)
 from services.ingest.artifacts import artifact_size_limit_bytes, prepare_artifact
 from services.ingest.parser import (
     llm_parser_enabled,
@@ -349,7 +372,11 @@ from services.messaging.dealer_tags import (
 )
 from services.messaging.email_renderer import render_freeform_html_fallback
 from services.messaging.email_threading import build_outbound_thread_headers
-from services.messaging.routing import find_recipe_for_contact_point, seed_contact_points_for_dealer, select_route_strategy
+from services.messaging.routing import (
+    find_recipe_for_contact_point,
+    seed_contact_points_for_dealer,
+    select_route_strategy,
+)
 from services.messaging.sms_bridge import (
     allocate_masked_number_binding,
     bootstrap_email_handoff_from_bridge,
@@ -407,7 +434,10 @@ from services.messaging.voice_agent import (
     voice_terminal_end_delay_seconds,
     voicemail_drop_enabled,
 )
-from services.messaging.threading import extract_thread_headers, match_conversation_for_inbound
+from services.messaging.threading import (
+    extract_thread_headers,
+    match_conversation_for_inbound,
+)
 from services.messaging.templates import (
     OUTBOUND_TEMPLATE_VERSION,
     ensure_disclosure,
@@ -448,7 +478,10 @@ from services.messaging.webchat_discovery.models import (
     CONTACT_DISCOVERY_REQUIRES_LOGIN,
     CONTACT_DISCOVERY_WIDGET_LOAD_TIMEOUT,
 )
-from services.messaging.webforms import build_webform_submission_payload, execute_webform_recipe
+from services.messaging.webforms import (
+    build_webform_submission_payload,
+    execute_webform_recipe,
+)
 from services.closing.audit import audit_closing_terms, closing_audit_from_payload
 from services.orchestrator.autopilot_evidence import build_autopilot_evidence_pack
 from services.orchestrator.autopilot_execution_readiness import (
@@ -463,8 +496,12 @@ from services.orchestrator.autopilot_noop_execution import (
     noop_execution_event_payload,
     run_autopilot_noop_execution,
 )
-from services.orchestrator.autopilot_live_execution_gate import evaluate_autopilot_live_execution_gate
-from services.orchestrator.autopilot_pre_live_runbook import build_autopilot_pre_live_runbook
+from services.orchestrator.autopilot_live_execution_gate import (
+    evaluate_autopilot_live_execution_gate,
+)
+from services.orchestrator.autopilot_pre_live_runbook import (
+    build_autopilot_pre_live_runbook,
+)
 from services.orchestrator.autopilot_pre_live_snapshot import (
     build_pre_live_release_candidate_snapshot_drift,
     create_pre_live_release_candidate_snapshot,
@@ -495,7 +532,10 @@ from services.orchestrator.autopilot_envelopes import (
     latest_autopilot_target_envelope_set_for_target_set,
     load_autopilot_target_envelopes,
 )
-from services.orchestrator.autopilot_readiness import AutopilotReadinessSignals, evaluate_autopilot_readiness
+from services.orchestrator.autopilot_readiness import (
+    AutopilotReadinessSignals,
+    evaluate_autopilot_readiness,
+)
 from services.orchestrator.autopilot_targeting import (
     AutopilotTargetingError,
     build_autopilot_dealer_target_set,
@@ -545,9 +585,17 @@ _outbound_retry_task: asyncio.Task[None] | None = None
 
 async def _start_background_workers() -> None:
     global _imap_poller_task, _outbound_retry_task
-    if _imap_poller_task is None and background_workers_enabled() and email_adapter.imap_enabled:
+    if (
+        _imap_poller_task is None
+        and background_workers_enabled()
+        and email_adapter.imap_enabled
+    ):
         _imap_poller_task = asyncio.create_task(imap_polling_loop())
-    if _outbound_retry_task is None and background_workers_enabled() and email_adapter.is_configured():
+    if (
+        _outbound_retry_task is None
+        and background_workers_enabled()
+        and email_adapter.is_configured()
+    ):
         _outbound_retry_task = asyncio.create_task(outbound_retry_loop())
 
 
@@ -580,7 +628,13 @@ async def app_lifespan(_app: FastAPI):
         await _stop_background_workers()
 
 
-app = FastAPI(title="OTDZEN API", docs_url=None, redoc_url=None, openapi_url=None, lifespan=app_lifespan)
+app = FastAPI(
+    title="OTDZEN API",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=app_lifespan,
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -612,18 +666,28 @@ BUYER_NAME_HEADER = "x-otdzen-buyer-name"
 OPERATOR_EMAIL_HEADER = "x-otdzen-operator-email"
 OPERATOR_NAME_HEADER = "x-otdzen-operator-name"
 OPERATOR_ROLE_HEADER = "x-otdzen-operator-role"
-LAUNCH_PRICING_PATH = Path(__file__).resolve().parents[2] / "packages" / "core" / "launch_pricing.json"
+LAUNCH_PRICING_PATH = (
+    Path(__file__).resolve().parents[2] / "packages" / "core" / "launch_pricing.json"
+)
 LAUNCH_INTEREST_CONFIRMATION_MESSAGE = (
     "You're on the founding access list. No payment was collected. "
     "No subscription was started. We'll email you when this package is ready."
 )
 LAUNCH_INTEREST_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-LAUNCH_INTEREST_OPERATOR_EMAIL_RE = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
+LAUNCH_INTEREST_OPERATOR_EMAIL_RE = re.compile(
+    r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"
+)
 LAUNCH_INTEREST_OPERATOR_PHONE_RE = re.compile(
     r"(?<!\w)(?:\+?1[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}(?!\w)"
 )
 LAUNCH_INTEREST_OPERATOR_ZIP_RE = re.compile(r"\b\d{5}(?:-\d{4})?\b")
-LAUNCH_INTEREST_ALLOWED_STATUSES = {"new", "reviewed", "invited", "waitlisted", "archived"}
+LAUNCH_INTEREST_ALLOWED_STATUSES = {
+    "new",
+    "reviewed",
+    "invited",
+    "waitlisted",
+    "archived",
+}
 LAUNCH_INVITE_APPROVAL_ALLOWED_STATUSES = {
     "not_reviewed",
     "approved_for_future_send",
@@ -637,7 +701,11 @@ LAUNCH_INTEREST_READINESS_READY_SCORE = 100
 
 
 def background_workers_enabled() -> bool:
-    return os.getenv("OTDZEN_DISABLE_BACKGROUND_WORKERS", "").strip().lower() not in {"1", "true", "yes"}
+    return os.getenv("OTDZEN_DISABLE_BACKGROUND_WORKERS", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+    }
 
 
 def outbound_retry_seconds() -> int:
@@ -654,7 +722,9 @@ def load_public_launch_package_ids() -> set[str]:
     try:
         payload = json.loads(LAUNCH_PRICING_PATH.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        logger.exception("Unable to load canonical launch pricing from %s", LAUNCH_PRICING_PATH)
+        logger.exception(
+            "Unable to load canonical launch pricing from %s", LAUNCH_PRICING_PATH
+        )
         return set()
 
     package_ids: set[str] = set()
@@ -704,7 +774,9 @@ def launch_invite_approval_status(value: str | None) -> str:
 def require_launch_invite_approval_status(value: str | None) -> str:
     normalized = str(value or "").strip().lower()
     if normalized not in LAUNCH_INVITE_APPROVAL_ALLOWED_STATUSES:
-        raise HTTPException(status_code=422, detail="Unknown launch invite approval status")
+        raise HTTPException(
+            status_code=422, detail="Unknown launch invite approval status"
+        )
     return normalized
 
 
@@ -730,7 +802,9 @@ def normalize_launch_invite_approval_note(value: str | None) -> str | None:
     return normalized
 
 
-def redact_launch_interest_operator_text(value: str | None, *, max_length: int) -> str | None:
+def redact_launch_interest_operator_text(
+    value: str | None, *, max_length: int
+) -> str | None:
     normalized = normalize_launch_interest_text(value, max_length=max_length * 2)
     if not normalized:
         return None
@@ -741,7 +815,9 @@ def redact_launch_interest_operator_text(value: str | None, *, max_length: int) 
     return redacted[:max_length] if redacted else None
 
 
-def strip_launch_interest_sensitive_text(value: str | None, *, max_length: int) -> str | None:
+def strip_launch_interest_sensitive_text(
+    value: str | None, *, max_length: int
+) -> str | None:
     normalized = normalize_launch_interest_text(value, max_length=max_length * 2)
     if not normalized:
         return None
@@ -773,11 +849,21 @@ def mask_launch_interest_email(value: str | None) -> str:
 def launch_interest_location_summary(value: str | None) -> dict[str, str | None]:
     normalized = " ".join((value or "").strip().split())
     if not normalized:
-        return {"state": None, "zip_prefix": None, "location_label": "Unknown", "bucket": "Unknown"}
+        return {
+            "state": None,
+            "zip_prefix": None,
+            "location_label": "Unknown",
+            "bucket": "Unknown",
+        }
 
     state = normalize_us_state_code(normalized)
     if state:
-        return {"state": state, "zip_prefix": None, "location_label": state, "bucket": state}
+        return {
+            "state": state,
+            "zip_prefix": None,
+            "location_label": state,
+            "bucket": state,
+        }
 
     digits = "".join(char for char in normalized if char.isdigit())
     if len(digits) >= 3:
@@ -789,7 +875,12 @@ def launch_interest_location_summary(value: str | None) -> dict[str, str | None]
             "bucket": f"ZIP {zip_prefix}",
         }
 
-    return {"state": None, "zip_prefix": None, "location_label": "Provided", "bucket": "Provided"}
+    return {
+        "state": None,
+        "zip_prefix": None,
+        "location_label": "Provided",
+        "bucket": "Provided",
+    }
 
 
 def launch_interest_timing_bucket(value: str | None) -> str:
@@ -798,11 +889,30 @@ def launch_interest_timing_bucket(value: str | None) -> str:
         return "Not specified"
 
     lower = normalized.lower()
-    if any(token in lower for token in ("this month", "asap", "immediate", "right now", "today", "this week", "next week")):
+    if any(
+        token in lower
+        for token in (
+            "this month",
+            "asap",
+            "immediate",
+            "right now",
+            "today",
+            "this week",
+            "next week",
+        )
+    ):
         return "This month"
-    if re.search(r"\b(?:30|thirty)\s*(?:day|days)?\b", lower) or "1 month" in lower or "one month" in lower:
+    if (
+        re.search(r"\b(?:30|thirty)\s*(?:day|days)?\b", lower)
+        or "1 month" in lower
+        or "one month" in lower
+    ):
         return "30 days"
-    if re.search(r"\b(?:60|sixty)\s*(?:day|days)?\b", lower) or "2 months" in lower or "two months" in lower:
+    if (
+        re.search(r"\b(?:60|sixty)\s*(?:day|days)?\b", lower)
+        or "2 months" in lower
+        or "two months" in lower
+    ):
         return "60 days"
     if (
         re.search(r"\b(?:90|ninety)\s*(?:day|days)?\b", lower)
@@ -881,7 +991,8 @@ def evaluate_launch_interest_readiness(interest: LaunchInterest) -> dict[str, An
         )
 
     return {
-        "launch_ready": status == "reviewed" and score >= LAUNCH_INTEREST_READINESS_READY_SCORE,
+        "launch_ready": status == "reviewed"
+        and score >= LAUNCH_INTEREST_READINESS_READY_SCORE,
         "launch_readiness_score": min(score, LAUNCH_INTEREST_READINESS_READY_SCORE),
         "launch_readiness_reasons": reasons,
     }
@@ -891,7 +1002,11 @@ def format_launch_interest_package_label(value: str | None) -> str:
     normalized = normalize_launch_interest_text(value, max_length=80)
     if not normalized:
         return "Unknown package"
-    return " ".join(part[:1].upper() + part[1:] for part in normalized.replace("-", "_").split("_") if part)
+    return " ".join(
+        part[:1].upper() + part[1:]
+        for part in normalized.replace("-", "_").split("_")
+        if part
+    )
 
 
 def format_launch_interest_status_label(value: str | None) -> str:
@@ -926,7 +1041,9 @@ def build_launch_interest_prep_pack(
 
     vehicle_timing_signals: list[str] = []
     if vehicle["vehicle_context_provided"]:
-        vehicle_timing_signals.append(f"Vehicle supplied: {format_launch_interest_vehicle_label(vehicle)}")
+        vehicle_timing_signals.append(
+            f"Vehicle supplied: {format_launch_interest_vehicle_label(vehicle)}"
+        )
     else:
         vehicle_timing_signals.append("Vehicle missing")
 
@@ -937,15 +1054,17 @@ def build_launch_interest_prep_pack(
 
     ready = bool(readiness["launch_ready"])
     if status == "invited":
-        recommended_next_step = "Already invited; do not re-enter the launch invite queue."
+        recommended_next_step = (
+            "Already invited; do not re-enter the launch invite queue."
+        )
     elif status == "waitlisted":
-        recommended_next_step = "Keep waitlisted until an operator changes status after manual review."
+        recommended_next_step = (
+            "Keep waitlisted until an operator changes status after manual review."
+        )
     elif status == "archived":
         recommended_next_step = "Archived; no launch access follow-up."
     elif ready:
-        recommended_next_step = (
-            "Manually review buyer context and decide whether to grant launch access outside OTDZEN automation."
-        )
+        recommended_next_step = "Manually review buyer context and decide whether to grant launch access outside OTDZEN automation."
     else:
         recommended_next_step = "Complete the missing readiness context before any manual launch-access decision."
 
@@ -1001,7 +1120,11 @@ def build_launch_interest_invite_template(
         if vehicle["vehicle_context_provided"]
         else "Vehicle missing"
     )
-    timing_signal = f"Timing supplied: {timing_bucket}" if timing_bucket != "Not specified" else "Timing missing"
+    timing_signal = (
+        f"Timing supplied: {timing_bucket}"
+        if timing_bucket != "Not specified"
+        else "Timing missing"
+    )
     status_label = format_launch_interest_status_label(status)
     state_summary = f"state {state_signal}" if location["state"] else "state missing"
 
@@ -1033,12 +1156,12 @@ def build_launch_interest_invite_template(
             "This record is waitlisted. Keep the buyer in control and revisit the launch-access decision "
             "after manual operator review."
         )
-        what_happens_next = "Keep waitlisted until an operator changes status after manual review."
+        what_happens_next = (
+            "Keep waitlisted until an operator changes status after manual review."
+        )
     elif status == "archived":
         invite_subject = "OTDZEN founding access: archived"
-        invite_preview = (
-            "This record is archived. Do not use invite content for launch access follow-up from this queue row."
-        )
+        invite_preview = "This record is archived. Do not use invite content for launch access follow-up from this queue row."
         what_happens_next = "Archived; no launch access follow-up."
     elif ready:
         invite_subject = f"OTDZEN founding access: {package_label} next step"
@@ -1091,7 +1214,9 @@ def build_launch_interest_invite_template(
 
 
 def launch_interest_duplicate_update_count(interest: LaunchInterest) -> int:
-    metadata = interest.metadata_json if isinstance(interest.metadata_json, dict) else {}
+    metadata = (
+        interest.metadata_json if isinstance(interest.metadata_json, dict) else {}
+    )
     raw_count = metadata.get("duplicate_submission_count")
     if raw_count is None and metadata.get("last_duplicate_submission_at"):
         return 1
@@ -1106,7 +1231,9 @@ def launch_interest_has_duplicate_update(interest: LaunchInterest) -> bool:
 
 
 def launch_interest_duplicate_metadata(interest: LaunchInterest) -> dict[str, Any]:
-    metadata = interest.metadata_json if isinstance(interest.metadata_json, dict) else {}
+    metadata = (
+        interest.metadata_json if isinstance(interest.metadata_json, dict) else {}
+    )
     duplicate_count = launch_interest_duplicate_update_count(interest) + 1
     return {
         **metadata,
@@ -1116,7 +1243,9 @@ def launch_interest_duplicate_metadata(interest: LaunchInterest) -> dict[str, An
     }
 
 
-LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION = "founding-access-invite-evidence-snapshot-v1"
+LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION = (
+    "founding-access-invite-evidence-snapshot-v1"
+)
 
 
 def canonical_launch_interest_snapshot_json(value: Any) -> str:
@@ -1124,7 +1253,9 @@ def canonical_launch_interest_snapshot_json(value: Any) -> str:
 
 
 def launch_interest_snapshot_hash(value: Any) -> str:
-    return hashlib.sha256(canonical_launch_interest_snapshot_json(value).encode("utf-8")).hexdigest()
+    return hashlib.sha256(
+        canonical_launch_interest_snapshot_json(value).encode("utf-8")
+    ).hexdigest()
 
 
 def launch_interest_snapshot_timestamp(value: datetime | None) -> str | None:
@@ -1191,7 +1322,9 @@ def build_launch_interest_evidence_snapshot_payload(
         "future_send_approval_only": True,
         "approval_note_present": bool(interest.invite_approval_note),
         "approval_note_length": len(interest.invite_approval_note or ""),
-        "approval_reviewed_at": launch_interest_snapshot_timestamp(interest.invite_approval_reviewed_at),
+        "approval_reviewed_at": launch_interest_snapshot_timestamp(
+            interest.invite_approval_reviewed_at
+        ),
         "approval_reviewer": redact_launch_interest_operator_text(
             interest.invite_approval_reviewed_by,
             max_length=80,
@@ -1259,16 +1392,21 @@ def serialize_launch_interest_evidence_snapshot(
     *,
     current_fingerprint: str | None = None,
 ) -> dict[str, Any]:
-    state_fingerprint_match = current_fingerprint is None or current_fingerprint == snapshot.fingerprint
+    state_fingerprint_match = (
+        current_fingerprint is None or current_fingerprint == snapshot.fingerprint
+    )
     return {
         "id": snapshot.id,
         "launch_interest_id": snapshot.launch_interest_id,
         "snapshot_key": snapshot.snapshot_key,
-        "snapshot_version": snapshot.snapshot_version or LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION,
+        "snapshot_version": snapshot.snapshot_version
+        or LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION,
         "status": launch_interest_status(snapshot.status),
         "launch_ready": bool(snapshot.launch_ready),
         "launch_readiness_score": int(snapshot.launch_readiness_score or 0),
-        "invite_approval_status": launch_invite_approval_status(snapshot.invite_approval_status),
+        "invite_approval_status": launch_invite_approval_status(
+            snapshot.invite_approval_status
+        ),
         "source_updated_at": snapshot.source_updated_at,
         "snapshot_payload_json": snapshot.snapshot_payload_json or {},
         "readiness_snapshot_json": snapshot.readiness_snapshot_json or {},
@@ -1305,8 +1443,14 @@ async def serialize_launch_interest_evidence_snapshot_with_current_state(
     current_interest = await db.get(LaunchInterest, snapshot.launch_interest_id)
     current_fingerprint: str | None = None
     if current_interest is not None:
-        current_fingerprint = str(build_launch_interest_evidence_snapshot_payload(current_interest)["fingerprint"])
-    return serialize_launch_interest_evidence_snapshot(snapshot, current_fingerprint=current_fingerprint)
+        current_fingerprint = str(
+            build_launch_interest_evidence_snapshot_payload(current_interest)[
+                "fingerprint"
+            ]
+        )
+    return serialize_launch_interest_evidence_snapshot(
+        snapshot, current_fingerprint=current_fingerprint
+    )
 
 
 async def create_launch_interest_evidence_snapshot(
@@ -1319,7 +1463,8 @@ async def create_launch_interest_evidence_snapshot(
     existing = (
         await db.execute(
             select(LaunchInterestEvidenceSnapshot).where(
-                LaunchInterestEvidenceSnapshot.fingerprint == str(payload["fingerprint"])
+                LaunchInterestEvidenceSnapshot.fingerprint
+                == str(payload["fingerprint"])
             )
         )
     ).scalar_one_or_none()
@@ -1369,13 +1514,19 @@ async def create_launch_interest_evidence_snapshot(
         reconciled = (
             await db.execute(
                 select(LaunchInterestEvidenceSnapshot).where(
-                    LaunchInterestEvidenceSnapshot.fingerprint == str(payload["fingerprint"])
+                    LaunchInterestEvidenceSnapshot.fingerprint
+                    == str(payload["fingerprint"])
                 )
             )
         ).scalar_one_or_none()
         if reconciled is None:
-            logger.exception("Launch interest evidence snapshot unique conflict could not be reconciled")
-            raise HTTPException(status_code=409, detail="Launch interest evidence snapshot could not be reconciled")
+            logger.exception(
+                "Launch interest evidence snapshot unique conflict could not be reconciled"
+            )
+            raise HTTPException(
+                status_code=409,
+                detail="Launch interest evidence snapshot could not be reconciled",
+            )
         return serialize_launch_interest_evidence_snapshot(
             reconciled,
             current_fingerprint=str(payload["fingerprint"]),
@@ -1386,7 +1537,9 @@ async def create_launch_interest_evidence_snapshot(
     ), True
 
 
-LAUNCH_INTEREST_RELEASE_CANDIDATE_BUNDLE_VERSION = "founding-access-release-candidate-bundle-v1"
+LAUNCH_INTEREST_RELEASE_CANDIDATE_BUNDLE_VERSION = (
+    "founding-access-release-candidate-bundle-v1"
+)
 
 
 def launch_interest_release_candidate_safety_boundaries() -> dict[str, Any]:
@@ -1441,7 +1594,9 @@ def build_launch_interest_release_candidate_evidence_refs(
     interest: LaunchInterest,
     evidence_snapshots: list[LaunchInterestEvidenceSnapshot],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
-    current_evidence_fingerprint = str(build_launch_interest_evidence_snapshot_payload(interest)["fingerprint"])
+    current_evidence_fingerprint = str(
+        build_launch_interest_evidence_snapshot_payload(interest)["fingerprint"]
+    )
     refs: list[dict[str, Any]] = []
     fingerprint_refs: list[dict[str, Any]] = []
     for snapshot in evidence_snapshots:
@@ -1449,12 +1604,15 @@ def build_launch_interest_release_candidate_evidence_refs(
         ref = {
             "id": snapshot.id,
             "snapshot_key": snapshot.snapshot_key,
-            "snapshot_version": snapshot.snapshot_version or LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION,
+            "snapshot_version": snapshot.snapshot_version
+            or LAUNCH_INTEREST_EVIDENCE_SNAPSHOT_VERSION,
             "fingerprint": snapshot.fingerprint,
             "status": launch_interest_status(snapshot.status),
             "launch_ready": bool(snapshot.launch_ready),
             "launch_readiness_score": int(snapshot.launch_readiness_score or 0),
-            "invite_approval_status": launch_invite_approval_status(snapshot.invite_approval_status),
+            "invite_approval_status": launch_invite_approval_status(
+                snapshot.invite_approval_status
+            ),
             "state_fingerprint_match": state_match,
             "stale_snapshot": not state_match,
             "created_at": launch_interest_snapshot_timestamp(snapshot.created_at),
@@ -1491,7 +1649,9 @@ def build_launch_interest_release_candidate_bundle_payload(
     invite_template = build_launch_interest_invite_template(interest, readiness)
     approval_status = launch_invite_approval_status(interest.invite_approval_status)
     evidence_refs, fingerprint_evidence_refs, stale_snapshot = (
-        build_launch_interest_release_candidate_evidence_refs(interest, evidence_snapshots)
+        build_launch_interest_release_candidate_evidence_refs(
+            interest, evidence_snapshots
+        )
     )
     source_status = launch_interest_status(interest.status)
     safety_boundaries = launch_interest_release_candidate_safety_boundaries()
@@ -1516,7 +1676,9 @@ def build_launch_interest_release_candidate_bundle_payload(
         "future_send_approval_only": True,
         "approval_note_present": bool(interest.invite_approval_note),
         "approval_note_length": len(interest.invite_approval_note or ""),
-        "approval_reviewed_at": launch_interest_snapshot_timestamp(interest.invite_approval_reviewed_at),
+        "approval_reviewed_at": launch_interest_snapshot_timestamp(
+            interest.invite_approval_reviewed_at
+        ),
         "approval_reviewer": redact_launch_interest_operator_text(
             interest.invite_approval_reviewed_by,
             max_length=80,
@@ -1539,12 +1701,16 @@ def build_launch_interest_release_candidate_bundle_payload(
         blockers.append("Invite approval gate is not approved for future send.")
     if not evidence_refs:
         blockers.append("Missing immutable evidence snapshot.")
-    if not invite_template.get("invite_subject") or not invite_template.get("invite_preview"):
+    if not invite_template.get("invite_subject") or not invite_template.get(
+        "invite_preview"
+    ):
         blockers.append("Missing invite template.")
     if stale_snapshot:
         blockers.append("Evidence snapshot is stale.")
     if source_status == "waitlisted":
-        warnings.append("Waitlisted record requires manual capacity review before launch access.")
+        warnings.append(
+            "Waitlisted record requires manual capacity review before launch access."
+        )
 
     if not blockers:
         release_candidate_status = "ready_for_launch_review"
@@ -1555,7 +1721,8 @@ def build_launch_interest_release_candidate_bundle_payload(
 
     release_gate_snapshot = {
         "release_candidate_status": release_candidate_status,
-        "ready_for_launch_review": release_candidate_status == "ready_for_launch_review",
+        "ready_for_launch_review": release_candidate_status
+        == "ready_for_launch_review",
         "blockers": blockers,
         "warnings": warnings,
         "requires_manual_operator_review": True,
@@ -1601,7 +1768,9 @@ def build_launch_interest_release_candidate_bundle_payload(
         "readiness_score": int(readiness["launch_readiness_score"]),
         "approval_status": approval_status,
         "source_updated_at": interest.updated_at,
-        "evidence_snapshot_ids": [int(ref["id"]) for ref in evidence_refs if ref.get("id") is not None],
+        "evidence_snapshot_ids": [
+            int(ref["id"]) for ref in evidence_refs if ref.get("id") is not None
+        ],
         "bundle_payload_json": bundle_payload,
         "readiness_snapshot_json": readiness_snapshot,
         "prep_pack_snapshot_json": prep_pack,
@@ -1635,15 +1804,26 @@ def serialize_launch_interest_release_candidate_bundle(
     *,
     current_fingerprint: str | None = None,
 ) -> dict[str, Any]:
-    state_fingerprint_match = current_fingerprint is None or current_fingerprint == bundle.fingerprint
-    stored_payload = bundle.bundle_payload_json if isinstance(bundle.bundle_payload_json, dict) else {}
-    release_gate_snapshot = bundle.release_gate_snapshot_json if isinstance(bundle.release_gate_snapshot_json, dict) else {}
+    state_fingerprint_match = (
+        current_fingerprint is None or current_fingerprint == bundle.fingerprint
+    )
+    stored_payload = (
+        bundle.bundle_payload_json
+        if isinstance(bundle.bundle_payload_json, dict)
+        else {}
+    )
+    release_gate_snapshot = (
+        bundle.release_gate_snapshot_json
+        if isinstance(bundle.release_gate_snapshot_json, dict)
+        else {}
+    )
     stale_snapshot = bool(release_gate_snapshot.get("stale_snapshot"))
     return {
         "id": bundle.id,
         "launch_interest_id": bundle.launch_interest_id,
         "bundle_key": bundle.bundle_key,
-        "bundle_version": bundle.bundle_version or LAUNCH_INTEREST_RELEASE_CANDIDATE_BUNDLE_VERSION,
+        "bundle_version": bundle.bundle_version
+        or LAUNCH_INTEREST_RELEASE_CANDIDATE_BUNDLE_VERSION,
         "status": bundle.status,
         "launch_ready": bool(bundle.launch_ready),
         "readiness_score": int(bundle.readiness_score or 0),
@@ -1690,14 +1870,18 @@ async def serialize_launch_interest_release_candidate_bundle_with_current_state(
     current_interest = await db.get(LaunchInterest, bundle.launch_interest_id)
     current_fingerprint: str | None = None
     if current_interest is not None:
-        evidence_snapshots = await load_launch_interest_evidence_snapshots_for_bundle(db, current_interest.id)
+        evidence_snapshots = await load_launch_interest_evidence_snapshots_for_bundle(
+            db, current_interest.id
+        )
         current_fingerprint = str(
             build_launch_interest_release_candidate_bundle_payload(
                 current_interest,
                 evidence_snapshots,
             )["fingerprint"]
         )
-    return serialize_launch_interest_release_candidate_bundle(bundle, current_fingerprint=current_fingerprint)
+    return serialize_launch_interest_release_candidate_bundle(
+        bundle, current_fingerprint=current_fingerprint
+    )
 
 
 async def create_launch_interest_release_candidate_bundle(
@@ -1706,12 +1890,17 @@ async def create_launch_interest_release_candidate_bundle(
     *,
     operator_user_id: int | None = None,
 ) -> tuple[dict[str, Any], bool]:
-    evidence_snapshots = await load_launch_interest_evidence_snapshots_for_bundle(db, interest.id)
-    payload = build_launch_interest_release_candidate_bundle_payload(interest, evidence_snapshots)
+    evidence_snapshots = await load_launch_interest_evidence_snapshots_for_bundle(
+        db, interest.id
+    )
+    payload = build_launch_interest_release_candidate_bundle_payload(
+        interest, evidence_snapshots
+    )
     existing = (
         await db.execute(
             select(LaunchInterestReleaseCandidateBundle).where(
-                LaunchInterestReleaseCandidateBundle.fingerprint == str(payload["fingerprint"])
+                LaunchInterestReleaseCandidateBundle.fingerprint
+                == str(payload["fingerprint"])
             )
         )
     ).scalar_one_or_none()
@@ -1766,13 +1955,19 @@ async def create_launch_interest_release_candidate_bundle(
         reconciled = (
             await db.execute(
                 select(LaunchInterestReleaseCandidateBundle).where(
-                    LaunchInterestReleaseCandidateBundle.fingerprint == str(payload["fingerprint"])
+                    LaunchInterestReleaseCandidateBundle.fingerprint
+                    == str(payload["fingerprint"])
                 )
             )
         ).scalar_one_or_none()
         if reconciled is None:
-            logger.exception("Launch interest release candidate bundle unique conflict could not be reconciled")
-            raise HTTPException(status_code=409, detail="Launch interest release candidate bundle could not be reconciled")
+            logger.exception(
+                "Launch interest release candidate bundle unique conflict could not be reconciled"
+            )
+            raise HTTPException(
+                status_code=409,
+                detail="Launch interest release candidate bundle could not be reconciled",
+            )
         return serialize_launch_interest_release_candidate_bundle(
             reconciled,
             current_fingerprint=str(payload["fingerprint"]),
@@ -1783,7 +1978,9 @@ async def create_launch_interest_release_candidate_bundle(
     ), True
 
 
-def serialize_launch_interest_recent_submission(interest: LaunchInterest) -> dict[str, Any]:
+def serialize_launch_interest_recent_submission(
+    interest: LaunchInterest,
+) -> dict[str, Any]:
     location = launch_interest_location_summary(interest.zip_or_state)
     vehicle = parse_launch_interest_vehicle(interest.vehicle_year_make_model)
     return {
@@ -1809,10 +2006,14 @@ def serialize_launch_interest_queue_item(interest: LaunchInterest) -> dict[str, 
         **serialize_launch_interest_recent_submission(interest),
         **readiness,
         "launch_prep_pack": build_launch_interest_prep_pack(interest, readiness),
-        "launch_invite_template": build_launch_interest_invite_template(interest, readiness),
+        "launch_invite_template": build_launch_interest_invite_template(
+            interest, readiness
+        ),
         "internal_note": interest.internal_note,
         "reviewed_at": interest.reviewed_at,
-        "invite_approval_status": launch_invite_approval_status(interest.invite_approval_status),
+        "invite_approval_status": launch_invite_approval_status(
+            interest.invite_approval_status
+        ),
         "invite_approval_note": interest.invite_approval_note,
         "invite_approval_reviewed_at": interest.invite_approval_reviewed_at,
         "invite_approval_reviewer": redact_launch_interest_operator_text(
@@ -1825,7 +2026,9 @@ def serialize_launch_interest_queue_item(interest: LaunchInterest) -> dict[str, 
     }
 
 
-def launch_interest_matches_state_filter(interest: LaunchInterest, state_filter: str | None) -> bool:
+def launch_interest_matches_state_filter(
+    interest: LaunchInterest, state_filter: str | None
+) -> bool:
     if not state_filter:
         return True
     location = launch_interest_location_summary(interest.zip_or_state)
@@ -1841,13 +2044,20 @@ def launch_interest_matches_state_filter(interest: LaunchInterest, state_filter:
     }
 
 
-def launch_interest_matches_timing_filter(interest: LaunchInterest, timing_filter: str | None) -> bool:
+def launch_interest_matches_timing_filter(
+    interest: LaunchInterest, timing_filter: str | None
+) -> bool:
     if not timing_filter:
         return True
-    return launch_interest_timing_bucket(interest.timing).lower() == timing_filter.strip().lower()
+    return (
+        launch_interest_timing_bucket(interest.timing).lower()
+        == timing_filter.strip().lower()
+    )
 
 
-def launch_interest_priority_key(interest: LaunchInterest) -> tuple[bool, int, datetime, int]:
+def launch_interest_priority_key(
+    interest: LaunchInterest,
+) -> tuple[bool, int, datetime, int]:
     readiness = evaluate_launch_interest_readiness(interest)
     return (
         bool(readiness["launch_ready"]),
@@ -1857,7 +2067,9 @@ def launch_interest_priority_key(interest: LaunchInterest) -> tuple[bool, int, d
     )
 
 
-async def build_launch_interest_summary(db: AsyncSession, *, recent_limit: int = 10) -> dict[str, Any]:
+async def build_launch_interest_summary(
+    db: AsyncSession, *, recent_limit: int = 10
+) -> dict[str, Any]:
     result = await db.execute(select(LaunchInterest))
     interests = result.scalars().all()
 
@@ -1866,11 +2078,19 @@ async def build_launch_interest_summary(db: AsyncSession, *, recent_limit: int =
         str(launch_interest_location_summary(interest.zip_or_state)["bucket"])
         for interest in interests
     )
-    by_timing = Counter(launch_interest_timing_bucket(interest.timing) for interest in interests)
-    with_vehicle_count = sum(
-        1 for interest in interests if parse_launch_interest_vehicle(interest.vehicle_year_make_model)["vehicle_context_provided"]
+    by_timing = Counter(
+        launch_interest_timing_bucket(interest.timing) for interest in interests
     )
-    idempotent_update_count = sum(launch_interest_duplicate_update_count(interest) for interest in interests)
+    with_vehicle_count = sum(
+        1
+        for interest in interests
+        if parse_launch_interest_vehicle(interest.vehicle_year_make_model)[
+            "vehicle_context_provided"
+        ]
+    )
+    idempotent_update_count = sum(
+        launch_interest_duplicate_update_count(interest) for interest in interests
+    )
 
     recent = sorted(
         interests,
@@ -1889,7 +2109,9 @@ async def build_launch_interest_summary(db: AsyncSession, *, recent_limit: int =
         "by_timing": dict(sorted(by_timing.items())),
         "with_vehicle_count": with_vehicle_count,
         "idempotent_update_count": idempotent_update_count,
-        "recent_submissions": [serialize_launch_interest_recent_submission(interest) for interest in recent],
+        "recent_submissions": [
+            serialize_launch_interest_recent_submission(interest) for interest in recent
+        ],
         "no_payment_collected": True,
         "no_subscription_started": True,
         "no_checkout_session_created": True,
@@ -1920,7 +2142,13 @@ async def build_launch_interest_queue(
         query = query.where(LaunchInterest.package_id == normalized_package)
     if normalized_status:
         if normalized_status == "new":
-            query = query.where(or_(LaunchInterest.status == "new", LaunchInterest.status.is_(None), LaunchInterest.status == ""))
+            query = query.where(
+                or_(
+                    LaunchInterest.status == "new",
+                    LaunchInterest.status.is_(None),
+                    LaunchInterest.status == "",
+                )
+            )
         else:
             query = query.where(LaunchInterest.status == normalized_status)
 
@@ -1931,7 +2159,9 @@ async def build_launch_interest_queue(
         if launch_interest_matches_state_filter(interest, normalized_state)
         and launch_interest_matches_timing_filter(interest, normalized_timing)
     ]
-    prioritized_interests = sorted(filtered_interests, key=launch_interest_priority_key, reverse=True)
+    prioritized_interests = sorted(
+        filtered_interests, key=launch_interest_priority_key, reverse=True
+    )
 
     return {
         "generated_at": utc_now(),
@@ -1943,7 +2173,10 @@ async def build_launch_interest_queue(
             "timing": normalized_timing,
             "limit": limit,
         },
-        "submissions": [serialize_launch_interest_queue_item(interest) for interest in prioritized_interests[:limit]],
+        "submissions": [
+            serialize_launch_interest_queue_item(interest)
+            for interest in prioritized_interests[:limit]
+        ],
         "no_payment_collected": True,
         "no_subscription_started": True,
         "no_checkout_session_created": True,
@@ -1978,7 +2211,9 @@ async def outbound_retry_loop() -> None:
     while True:
         try:
             async with AsyncSessionLocal() as db:
-                sent_count = await auto_send_bootstrapped_messages(db, request=None, request_id=None)
+                sent_count = await auto_send_bootstrapped_messages(
+                    db, request=None, request_id=None
+                )
                 if sent_count > 0:
                     await record_request_audit_event(
                         db,
@@ -2068,7 +2303,9 @@ class QuoteContext:
     financials: QuoteFinancials
 
 
-def serialize_model(instance: Any, *, exclude: set[str] | None = None) -> dict[str, Any]:
+def serialize_model(
+    instance: Any, *, exclude: set[str] | None = None
+) -> dict[str, Any]:
     excluded = exclude or set()
     serialized: dict[str, Any] = {}
     for key, value in instance.__dict__.items():
@@ -2098,11 +2335,17 @@ def serialize_message_attachment(attachment: MessageAttachment) -> dict[str, Any
 def serialize_dealer_event_tag(tag: DealerEventTag) -> dict[str, Any]:
     payload = serialize_model(tag)
     definition = dealer_tag_definition(tag.tag)
-    payload["auto_applied"] = bool(definition and tag.confidence >= definition.auto_apply_threshold)
+    payload["auto_applied"] = bool(
+        definition and tag.confidence >= definition.auto_apply_threshold
+    )
     payload["board_square"] = definition.board_square if definition else None
-    payload["email_applicability"] = definition.email_applicability if definition else None
+    payload["email_applicability"] = (
+        definition.email_applicability if definition else None
+    )
     payload["category"] = definition.category if definition else None
-    payload["recommended_next_reply"] = definition.recommended_next_reply if definition else None
+    payload["recommended_next_reply"] = (
+        definition.recommended_next_reply if definition else None
+    )
     payload["internal_action"] = definition.internal_action if definition else None
     return payload
 
@@ -2116,7 +2359,9 @@ def format_money_value(value: float | None) -> str | None:
 def serialize_closing_audit_event(event: AuditEvent) -> dict[str, Any]:
     payload = dict(event.payload_json or {})
     payload.setdefault("id", f"closing-audit-{event.id}")
-    payload.setdefault("created_at", event.created_at.isoformat() if event.created_at else None)
+    payload.setdefault(
+        "created_at", event.created_at.isoformat() if event.created_at else None
+    )
     return closing_audit_from_payload(payload).model_dump()
 
 
@@ -2183,11 +2428,18 @@ def map_closing_drift_severity(severity: str | None) -> ClosingDriftSeverity:
     return ClosingDriftSeverity.INFO
 
 
-def closing_drift_requires_approval(item: ClosingDriftItemOut, material_drift: bool) -> bool:
-    return bool(item.requires_approval) or (item.severity or "").lower() in {"block", "critical"}
+def closing_drift_requires_approval(
+    item: ClosingDriftItemOut, material_drift: bool
+) -> bool:
+    return bool(item.requires_approval) or (item.severity or "").lower() in {
+        "block",
+        "critical",
+    }
 
 
-def map_closing_approval_gate_type(value: str | None, item: ClosingDriftItemOut) -> GateType:
+def map_closing_approval_gate_type(
+    value: str | None, item: ClosingDriftItemOut
+) -> GateType:
     normalized = (value or "").strip().lower()
     by_value = {gate_type.value: gate_type for gate_type in GateType}
     by_name = {gate_type.name.lower(): gate_type for gate_type in GateType}
@@ -2200,7 +2452,10 @@ def map_closing_approval_gate_type(value: str | None, item: ClosingDriftItemOut)
         return GateType.DEPOSIT
     if drift_type == ClosingDriftType.TITLE_REGISTRATION_COMMITMENT.value:
         return GateType.TITLE_REGISTRATION
-    if drift_type in {ClosingDriftType.TRADE_VALUE_CHANGED.value, ClosingDriftType.TRADE_PAYOFF_CHANGED.value}:
+    if drift_type in {
+        ClosingDriftType.TRADE_VALUE_CHANGED.value,
+        ClosingDriftType.TRADE_PAYOFF_CHANGED.value,
+    }:
         return GateType.TRADE
     if drift_type == ClosingDriftType.IDENTITY_OR_CREDIT_SENSITIVE.value:
         return GateType.CREDIT_APP
@@ -2225,7 +2480,9 @@ async def serialize_closing_drift_item(
     gate_type = None
     gate_summary = None
     if item.approval_gate_id is not None:
-        gate = gates_by_id.get(item.approval_gate_id) if gates_by_id is not None else gate
+        gate = (
+            gates_by_id.get(item.approval_gate_id) if gates_by_id is not None else gate
+        )
         if gate is None:
             gate = await db.get(ApprovalGate, item.approval_gate_id)
         gate_type = enum_value(gate.gate_type) if gate is not None else None
@@ -2268,17 +2525,35 @@ async def serialize_closing_audit_record(
     )
     drift_items = drift_result.scalars().all()
 
-    gate_ids = sorted({item.approval_gate_id for item in drift_items if item.approval_gate_id is not None})
+    gate_ids = sorted(
+        {
+            item.approval_gate_id
+            for item in drift_items
+            if item.approval_gate_id is not None
+        }
+    )
     gates_by_id: dict[int, ApprovalGate] = {}
     if gate_ids:
-        gate_result = await db.execute(select(ApprovalGate).where(ApprovalGate.id.in_(gate_ids)))
+        gate_result = await db.execute(
+            select(ApprovalGate).where(ApprovalGate.id.in_(gate_ids))
+        )
         gates_by_id = {gate.id: gate for gate in gate_result.scalars().all()}
-    gate_status_by_id = {gate_id: enum_value(gate.status) for gate_id, gate in gates_by_id.items()}
+    gate_status_by_id = {
+        gate_id: enum_value(gate.status) for gate_id, gate in gates_by_id.items()
+    }
     approval_gate_id = gate_ids[0] if gate_ids else None
 
-    artifact = await db.get(Artifact, audit.upload_artifact_id) if audit.upload_artifact_id else None
-    latest_quote = await db.get(Quote, audit.quote_id) if audit.quote_id is not None else None
-    raw_parser_output = audit.raw_parser_output if isinstance(audit.raw_parser_output, dict) else {}
+    artifact = (
+        await db.get(Artifact, audit.upload_artifact_id)
+        if audit.upload_artifact_id
+        else None
+    )
+    latest_quote = (
+        await db.get(Quote, audit.quote_id) if audit.quote_id is not None else None
+    )
+    raw_parser_output = (
+        audit.raw_parser_output if isinstance(audit.raw_parser_output, dict) else {}
+    )
     detected_terms = raw_parser_output.get("detected_terms")
     if not isinstance(detected_terms, dict):
         detected_terms = {
@@ -2298,9 +2573,17 @@ async def serialize_closing_audit_record(
             if audit.material_drift
             else "Proceed carefully, but keep the paperwork attached to the request record."
         )
-    clarification_message = await db.get(Message, audit.clarification_message_id) if audit.clarification_message_id else None
+    clarification_message = (
+        await db.get(Message, audit.clarification_message_id)
+        if audit.clarification_message_id
+        else None
+    )
     acknowledgeable_count = sum(1 for item in drift_items if not item.requires_approval)
-    acknowledged_count = sum(1 for item in drift_items if not item.requires_approval and item.acknowledged_at is not None)
+    acknowledged_count = sum(
+        1
+        for item in drift_items
+        if not item.requires_approval and item.acknowledged_at is not None
+    )
 
     payload = ClosingAuditOut(
         id=audit.id,
@@ -2319,8 +2602,12 @@ async def serialize_closing_audit_record(
         recommended_action=recommended_action,
         material_drift=bool(audit.material_drift),
         approval_gate_id=approval_gate_id,
-        approval_gate_status=gate_status_by_id.get(approval_gate_id) if approval_gate_id is not None else None,
-        latest_quote_clean_otd=latest_quote.clean_out_the_door_total if latest_quote is not None else None,
+        approval_gate_status=gate_status_by_id.get(approval_gate_id)
+        if approval_gate_id is not None
+        else None,
+        latest_quote_clean_otd=latest_quote.clean_out_the_door_total
+        if latest_quote is not None
+        else None,
         expected_total_otd=audit.expected_total_otd,
         detected_total_due=audit.detected_total_due,
         detected_cash_due=audit.detected_cash_due,
@@ -2345,22 +2632,36 @@ async def serialize_closing_audit_record(
         acknowledgeable_drift_item_count=acknowledgeable_count,
         clarification_message_id=audit.clarification_message_id,
         clarification_requested_at=audit.clarification_requested_at,
-        clarification_delivery_status=clarification_message.delivery_status if clarification_message is not None else None,
-        clarification_policy_status=clarification_message.policy_status if clarification_message is not None else None,
+        clarification_delivery_status=clarification_message.delivery_status
+        if clarification_message is not None
+        else None,
+        clarification_policy_status=clarification_message.policy_status
+        if clarification_message is not None
+        else None,
         clarification_policy_decision=(
             clarification_message.policy_decision_json
-            if clarification_message is not None and isinstance(clarification_message.policy_decision_json, dict)
+            if clarification_message is not None
+            and isinstance(clarification_message.policy_decision_json, dict)
             else None
         ),
-        extracted_text_preview=(artifact.extracted_text or "")[:2500] if artifact is not None and include_detail else None,
+        extracted_text_preview=(artifact.extracted_text or "")[:2500]
+        if artifact is not None and include_detail
+        else None,
         detected_terms=detected_terms,
         drift_items=[
             ClosingDriftItemOut.model_validate(
-                await serialize_closing_drift_item(db, item, gate_status_by_id=gate_status_by_id, gates_by_id=gates_by_id)
+                await serialize_closing_drift_item(
+                    db,
+                    item,
+                    gate_status_by_id=gate_status_by_id,
+                    gates_by_id=gates_by_id,
+                )
             )
             for item in drift_items
         ],
-        source_artifact=await serialize_artifact(db, artifact) if artifact is not None and include_detail else None,
+        source_artifact=await serialize_artifact(db, artifact)
+        if artifact is not None and include_detail
+        else None,
     )
     return payload.model_dump()
 
@@ -2413,7 +2714,9 @@ def serialize_voice_call_attempt(attempt: VoiceCallAttempt) -> dict[str, Any]:
         payload["structured_result_json"] = {}
     if payload.get("raw_event_json") is None:
         payload["raw_event_json"] = {}
-    payload["transcript_preview"] = (attempt.transcript_text or "").strip()[:500] or None
+    payload["transcript_preview"] = (attempt.transcript_text or "").strip()[
+        :500
+    ] or None
     payload["do_not_call"] = bool(attempt.do_not_call_requested_at)
     return payload
 
@@ -2426,9 +2729,17 @@ def mask_phone_number(value: str | None) -> str | None:
 
 
 def serialize_conversation_voice_attempt(attempt: VoiceCallAttempt) -> dict[str, Any]:
-    structured_result = attempt.structured_result_json if isinstance(attempt.structured_result_json, dict) else {}
+    structured_result = (
+        attempt.structured_result_json
+        if isinstance(attempt.structured_result_json, dict)
+        else {}
+    )
     invalid_contact_reason = structured_result.get("invalid_contact_reason")
-    if not invalid_contact_reason and attempt.call_result == "failed" and not attempt.followup_contact_email:
+    if (
+        not invalid_contact_reason
+        and attempt.call_result == "failed"
+        and not attempt.followup_contact_email
+    ):
         invalid_contact_reason = structured_result.get("rejection_reason")
     return {
         "id": attempt.id,
@@ -2449,7 +2760,9 @@ def serialize_conversation_voice_attempt(attempt: VoiceCallAttempt) -> dict[str,
         "followup_channel": attempt.followup_channel,
         "followup_contact_name": attempt.followup_contact_name,
         "followup_contact_email": attempt.followup_contact_email,
-        "invalid_contact_reason": str(invalid_contact_reason) if invalid_contact_reason else None,
+        "invalid_contact_reason": str(invalid_contact_reason)
+        if invalid_contact_reason
+        else None,
         "created_at": attempt.created_at.isoformat() if attempt.created_at else None,
         "updated_at": attempt.updated_at.isoformat() if attempt.updated_at else None,
     }
@@ -2474,7 +2787,9 @@ async def serialize_contact_discovery_attempt(
     if payload.get("trust_reasons_json") is None:
         payload["trust_reasons_json"] = []
     transcript_count_result = await db.execute(
-        select(func.count(WebchatTranscript.id)).where(WebchatTranscript.contact_discovery_attempt_id == attempt.id)
+        select(func.count(WebchatTranscript.id)).where(
+            WebchatTranscript.contact_discovery_attempt_id == attempt.id
+        )
     )
     evidence_result = await db.execute(
         select(ContactEvidence)
@@ -2482,11 +2797,15 @@ async def serialize_contact_discovery_attempt(
         .order_by(ContactEvidence.id.asc())
     )
     payload["transcript_count"] = int(transcript_count_result.scalar_one() or 0)
-    payload["evidence"] = [serialize_contact_evidence(item) for item in evidence_result.scalars().all()]
+    payload["evidence"] = [
+        serialize_contact_evidence(item) for item in evidence_result.scalars().all()
+    ]
     return payload
 
 
-async def serialize_webform_attempt(db: AsyncSession, attempt: WebformAttempt) -> dict[str, Any]:
+async def serialize_webform_attempt(
+    db: AsyncSession, attempt: WebformAttempt
+) -> dict[str, Any]:
     payload = serialize_model(attempt)
     if payload.get("request_payload_json") is None:
         payload["request_payload_json"] = {}
@@ -2497,11 +2816,15 @@ async def serialize_webform_attempt(db: AsyncSession, attempt: WebformAttempt) -
         .where(ContactEvidence.webform_attempt_id == attempt.id)
         .order_by(ContactEvidence.id.asc())
     )
-    payload["evidence"] = [serialize_contact_evidence(item) for item in evidence_result.scalars().all()]
+    payload["evidence"] = [
+        serialize_contact_evidence(item) for item in evidence_result.scalars().all()
+    ]
     return payload
 
 
-async def load_message_dealer_tags(db: AsyncSession, message_id: int) -> list[dict[str, Any]]:
+async def load_message_dealer_tags(
+    db: AsyncSession, message_id: int
+) -> list[dict[str, Any]]:
     tag_result = await db.execute(
         select(DealerEventTag)
         .where(DealerEventTag.message_id == message_id)
@@ -2510,7 +2833,9 @@ async def load_message_dealer_tags(db: AsyncSession, message_id: int) -> list[di
     return [serialize_dealer_event_tag(tag) for tag in tag_result.scalars().all()]
 
 
-async def load_conversation_dealer_tags(db: AsyncSession, conversation_id: int) -> list[dict[str, Any]]:
+async def load_conversation_dealer_tags(
+    db: AsyncSession, conversation_id: int
+) -> list[dict[str, Any]]:
     tag_result = await db.execute(
         select(DealerEventTag)
         .where(DealerEventTag.conversation_id == conversation_id)
@@ -2526,17 +2851,31 @@ async def load_conversation_dealer_tags(db: AsyncSession, conversation_id: int) 
 
 async def serialize_message(db: AsyncSession, message: Message) -> dict[str, Any]:
     payload = serialize_model(message, exclude={"raw_payload"})
-    payload["direction"] = message.direction.value if hasattr(message.direction, "value") else message.direction
-    payload["channel"] = message.channel.value if hasattr(message.channel, "value") else message.channel
+    payload["direction"] = (
+        message.direction.value
+        if hasattr(message.direction, "value")
+        else message.direction
+    )
+    payload["channel"] = (
+        message.channel.value if hasattr(message.channel, "value") else message.channel
+    )
     raw_payload = message.raw_payload if isinstance(message.raw_payload, dict) else {}
     invalid_contact_reason = None
-    if (message.delivery_status or "") == "invalid_contact" or (message.policy_status or "") == "invalid_contact":
-        invalid_contact_reason = raw_payload.get("invalidated_reason") or raw_payload.get("invalid_contact_reason") or "invalid_contact"
+    if (message.delivery_status or "") == "invalid_contact" or (
+        message.policy_status or ""
+    ) == "invalid_contact":
+        invalid_contact_reason = (
+            raw_payload.get("invalidated_reason")
+            or raw_payload.get("invalid_contact_reason")
+            or "invalid_contact"
+        )
         payload["to_address"] = None
         payload["external_to"] = None
     payload["invalid_contact_reason"] = invalid_contact_reason
     attachment_result = await db.execute(
-        select(MessageAttachment).where(MessageAttachment.message_id == message.id).order_by(MessageAttachment.id.asc())
+        select(MessageAttachment)
+        .where(MessageAttachment.message_id == message.id)
+        .order_by(MessageAttachment.id.asc())
     )
     delivery_result = await db.execute(
         select(EmailDeliveryEvent)
@@ -2544,7 +2883,8 @@ async def serialize_message(db: AsyncSession, message: Message) -> dict[str, Any
         .order_by(EmailDeliveryEvent.occurred_at.asc(), EmailDeliveryEvent.id.asc())
     )
     payload["attachments"] = [
-        serialize_message_attachment(attachment) for attachment in attachment_result.scalars().all()
+        serialize_message_attachment(attachment)
+        for attachment in attachment_result.scalars().all()
     ]
     payload["delivery_events"] = [
         serialize_delivery_event(event) for event in delivery_result.scalars().all()
@@ -2554,7 +2894,9 @@ async def serialize_message(db: AsyncSession, message: Message) -> dict[str, Any
 
 
 def serialize_fee_line(fee: FeeLine) -> dict[str, Any]:
-    line_type = fee.line_type.value if hasattr(fee.line_type, "value") else str(fee.line_type)
+    line_type = (
+        fee.line_type.value if hasattr(fee.line_type, "value") else str(fee.line_type)
+    )
     flag_reason = fee_flag_reason(fee)
     return {
         "id": fee.id,
@@ -2569,14 +2911,21 @@ def serialize_fee_line(fee: FeeLine) -> dict[str, Any]:
 
 
 def fee_flag_reason(fee: FeeLine) -> str | None:
-    line_type = fee.line_type.value if hasattr(fee.line_type, "value") else str(fee.line_type)
-    if not (fee.is_suspicious or (line_type == FeeLineType.ADDON.value and not fee.is_mandatory)):
+    line_type = (
+        fee.line_type.value if hasattr(fee.line_type, "value") else str(fee.line_type)
+    )
+    if not (
+        fee.is_suspicious
+        or (line_type == FeeLineType.ADDON.value and not fee.is_mandatory)
+    ):
         return None
 
     label = (fee.label or "").lower()
     if "protection" in label:
         return "Protection products are dealer add-ons, not government taxes, title, or registration fees."
-    if any(token in label for token in ("nitrogen", "etch", "paint", "tint", "coating")):
+    if any(
+        token in label for token in ("nitrogen", "etch", "paint", "tint", "coating")
+    ):
         return "This looks like a dealer-installed appearance/protection product that can usually be removed or discounted."
     if line_type == FeeLineType.ADDON.value and not fee.is_mandatory:
         return "Marked optional or removable, so it is excluded from clean OTD."
@@ -2584,13 +2933,17 @@ def fee_flag_reason(fee: FeeLine) -> str | None:
 
 
 async def serialize_quote(db: AsyncSession, quote: Quote) -> dict[str, Any]:
-    fee_result = await db.execute(select(FeeLine).where(FeeLine.quote_id == quote.id).order_by(FeeLine.id.asc()))
+    fee_result = await db.execute(
+        select(FeeLine).where(FeeLine.quote_id == quote.id).order_by(FeeLine.id.asc())
+    )
     fee_lines = fee_result.scalars().all()
     serialized_quote = serialize_model(quote)
     financials = quote_financials_from_models(quote, fee_lines)
     serialized_quote["fees"] = [serialize_fee_line(fee) for fee in fee_lines]
     serialized_quote["has_suspicious_fees"] = financials.suspicious_fees_cents > 0
-    serialized_quote["suspicious_fees_total"] = cents_to_float(financials.suspicious_fees_cents)
+    serialized_quote["suspicious_fees_total"] = cents_to_float(
+        financials.suspicious_fees_cents
+    )
     serialized_quote["clean_out_the_door_total"] = (
         quote.clean_out_the_door_total
         if quote.clean_out_the_door_total is not None
@@ -2600,7 +2953,9 @@ async def serialize_quote(db: AsyncSession, quote: Quote) -> dict[str, Any]:
 
 
 def normalized_fee_type(fee: FeeLine) -> str:
-    line_type = fee.line_type.value if hasattr(fee.line_type, "value") else str(fee.line_type)
+    line_type = (
+        fee.line_type.value if hasattr(fee.line_type, "value") else str(fee.line_type)
+    )
     return {
         FeeLineType.DOC.value: "doc_fee",
         FeeLineType.ADDON.value: "dealer_add_on",
@@ -2628,7 +2983,9 @@ def serialize_normalized_fee_line(fee: FeeLine) -> dict[str, Any]:
 
 def normalized_quote_status(quote: Quote) -> str:
     status = quote.status.value if hasattr(quote.status, "value") else str(quote.status)
-    if status == QuoteStatus.DRAFT.value and bool(getattr(quote, "needs_clarification", False)):
+    if status == QuoteStatus.DRAFT.value and bool(
+        getattr(quote, "needs_clarification", False)
+    ):
         return QuoteStatus.NEEDS_CLARIFICATION.value
     return status
 
@@ -2641,7 +2998,9 @@ def quote_raw_parser_output(quote: Quote) -> dict[str, Any]:
 
 
 async def serialize_normalized_quote(db: AsyncSession, quote: Quote) -> dict[str, Any]:
-    fee_result = await db.execute(select(FeeLine).where(FeeLine.quote_id == quote.id).order_by(FeeLine.id.asc()))
+    fee_result = await db.execute(
+        select(FeeLine).where(FeeLine.quote_id == quote.id).order_by(FeeLine.id.asc())
+    )
     fee_lines = fee_result.scalars().all()
     raw_output = quote_raw_parser_output(quote)
     financials = quote_financials_from_models(quote, fee_lines)
@@ -2668,7 +3027,13 @@ async def serialize_normalized_quote(db: AsyncSession, quote: Quote) -> dict[str
         "dealer_id": quote.dealer_id,
         "upload_artifact_id": quote.source_artifact_id,
         "source_type": getattr(quote, "source_type", None)
-        or ("upload" if quote.source_artifact_id else "email" if quote.source_message_id else "parser_stub"),
+        or (
+            "upload"
+            if quote.source_artifact_id
+            else "email"
+            if quote.source_message_id
+            else "parser_stub"
+        ),
         "status": normalized_quote_status(quote),
         "msrp": raw_output.get("msrp"),
         "sale_price": quote.vehicle_price,
@@ -2688,8 +3053,12 @@ async def serialize_normalized_quote(db: AsyncSession, quote: Quote) -> dict[str
         "clarification_reason": clarification_reason,
         "raw_parser_output": raw_output,
         "fee_lines": [serialize_normalized_fee_line(fee) for fee in fee_lines],
-        "created_at": quote.created_at.isoformat() if getattr(quote, "created_at", None) else None,
-        "updated_at": quote.updated_at.isoformat() if getattr(quote, "updated_at", None) else None,
+        "created_at": quote.created_at.isoformat()
+        if getattr(quote, "created_at", None)
+        else None,
+        "updated_at": quote.updated_at.isoformat()
+        if getattr(quote, "updated_at", None)
+        else None,
     }
 
 
@@ -2706,7 +3075,10 @@ async def ensure_artifact_access(
     if artifact.buyer_id is not None and artifact.buyer_id != buyer.id:
         raise HTTPException(status_code=404, detail="Upload artifact not found")
     if artifact.vehicle_request_id is None:
-        raise HTTPException(status_code=400, detail="Upload artifact is not attached to a vehicle request")
+        raise HTTPException(
+            status_code=400,
+            detail="Upload artifact is not attached to a vehicle request",
+        )
     await ensure_request_access(db, request, artifact.vehicle_request_id)
     return artifact
 
@@ -2720,7 +3092,11 @@ async def ensure_quote_access(
     if quote is None:
         raise HTTPException(status_code=404, detail="Quote not found")
 
-    conversation = await db.get(Conversation, quote.conversation_id) if quote.conversation_id else None
+    conversation = (
+        await db.get(Conversation, quote.conversation_id)
+        if quote.conversation_id
+        else None
+    )
     request_id = getattr(quote, "vehicle_request_id", None) or (
         conversation.vehicle_request_id if conversation is not None else None
     )
@@ -2734,7 +3110,9 @@ async def load_quote_ids_by_artifact_id(
     db: AsyncSession,
     artifact_ids: list[str],
 ) -> dict[str, list[int]]:
-    unique_ids = list(dict.fromkeys(artifact_id for artifact_id in artifact_ids if artifact_id))
+    unique_ids = list(
+        dict.fromkeys(artifact_id for artifact_id in artifact_ids if artifact_id)
+    )
     if not unique_ids:
         return {}
 
@@ -2743,7 +3121,9 @@ async def load_quote_ids_by_artifact_id(
         .where(Quote.source_artifact_id.in_(unique_ids))
         .order_by(Quote.source_artifact_id.asc(), Quote.id.desc())
     )
-    quote_ids_by_artifact: dict[str, list[int]] = {artifact_id: [] for artifact_id in unique_ids}
+    quote_ids_by_artifact: dict[str, list[int]] = {
+        artifact_id: [] for artifact_id in unique_ids
+    }
     for artifact_id, quote_id in quote_result.all():
         if artifact_id:
             quote_ids_by_artifact.setdefault(artifact_id, []).append(quote_id)
@@ -2758,15 +3138,24 @@ async def serialize_artifact(
 ) -> dict[str, Any]:
     serialized_artifact = serialize_model(artifact, exclude={"blob_bytes"})
     if quote_ids is None:
-        quote_ids = (await load_quote_ids_by_artifact_id(db, [artifact.id])).get(artifact.id, [])
+        quote_ids = (await load_quote_ids_by_artifact_id(db, [artifact.id])).get(
+            artifact.id, []
+        )
     serialized_artifact["quote_ids"] = quote_ids
     return serialized_artifact
 
 
 def artifact_content_disposition(artifact: Artifact) -> str:
     content_type = (artifact.content_type or "").split(";", 1)[0].strip().lower()
-    disposition = "inline" if content_type in {"application/pdf", "image/jpeg", "image/png", "text/plain"} else "attachment"
-    filename = re.sub(r"[^A-Za-z0-9._ -]+", "_", artifact.filename or "artifact.bin").strip() or "artifact.bin"
+    disposition = (
+        "inline"
+        if content_type in {"application/pdf", "image/jpeg", "image/png", "text/plain"}
+        else "attachment"
+    )
+    filename = (
+        re.sub(r"[^A-Za-z0-9._ -]+", "_", artifact.filename or "artifact.bin").strip()
+        or "artifact.bin"
+    )
     return f'{disposition}; filename="{filename}"'
 
 
@@ -2777,7 +3166,9 @@ def serialize_inventory_unit(unit: InventoryUnit) -> dict[str, Any]:
     return serialized
 
 
-async def load_inventory_source(db: AsyncSession, source_id: int | None) -> InventorySource | None:
+async def load_inventory_source(
+    db: AsyncSession, source_id: int | None
+) -> InventorySource | None:
     if source_id is None:
         return None
     return await db.get(InventorySource, source_id)
@@ -2869,9 +3260,13 @@ def infer_artifact_type(filename: str | None, content_type: str | None) -> str:
     normalized_type = (content_type or "").split(";", 1)[0].strip().lower()
     if normalized_type == "application/pdf" or normalized_name.endswith(".pdf"):
         return "quote_pdf"
-    if normalized_type.startswith("image/") or normalized_name.endswith((".png", ".jpg", ".jpeg", ".webp")):
+    if normalized_type.startswith("image/") or normalized_name.endswith(
+        (".png", ".jpg", ".jpeg", ".webp")
+    ):
         return "quote_image"
-    if normalized_type in {"text/plain", "text/html"} or normalized_name.endswith((".txt", ".html", ".htm")):
+    if normalized_type in {"text/plain", "text/html"} or normalized_name.endswith(
+        (".txt", ".html", ".htm")
+    ):
         return "quote_text"
     if normalized_type == "message/rfc822" or normalized_name.endswith(".eml"):
         return "email_attachment"
@@ -2890,7 +3285,10 @@ async def list_closing_audit_events_for_request(
     )
     audits = audit_result.scalars().all()
     if audits:
-        return [await serialize_closing_audit_record(db, audit, include_detail=False) for audit in audits]
+        return [
+            await serialize_closing_audit_record(db, audit, include_detail=False)
+            for audit in audits
+        ]
 
     result = await db.execute(
         select(AuditEvent)
@@ -2904,7 +3302,9 @@ async def list_closing_audit_events_for_request(
     return [serialize_closing_audit_event(event) for event in result.scalars().all()]
 
 
-async def latest_quote_for_conversation(db: AsyncSession, conversation_id: int) -> Quote | None:
+async def latest_quote_for_conversation(
+    db: AsyncSession, conversation_id: int
+) -> Quote | None:
     result = await db.execute(
         select(Quote)
         .where(Quote.conversation_id == conversation_id)
@@ -2935,18 +3335,26 @@ async def persist_manual_dealer_tag(
     return tag
 
 
-async def serialize_conversation(db: AsyncSession, conversation: Conversation) -> dict[str, Any]:
-    dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+async def serialize_conversation(
+    db: AsyncSession, conversation: Conversation
+) -> dict[str, Any]:
+    dealer = (
+        await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+    )
     contact_target = (
         await resolve_conversation_sms_target(db, conversation)
         if conversation.channel == ConversationChannel.SMS
         else resolve_conversation_email_target(conversation, dealer)
     )
     message_result = await db.execute(
-        select(Message).where(Message.conversation_id == conversation.id).order_by(Message.id.asc())
+        select(Message)
+        .where(Message.conversation_id == conversation.id)
+        .order_by(Message.id.asc())
     )
     quote_result = await db.execute(
-        select(Quote).where(Quote.conversation_id == conversation.id).order_by(Quote.id.desc())
+        select(Quote)
+        .where(Quote.conversation_id == conversation.id)
+        .order_by(Quote.id.desc())
     )
     voice_attempt_result = await db.execute(
         select(VoiceCallAttempt)
@@ -2955,8 +3363,12 @@ async def serialize_conversation(db: AsyncSession, conversation: Conversation) -
     )
     return {
         "id": conversation.id,
-        "state": conversation.state.value if hasattr(conversation.state, "value") else str(conversation.state),
-        "channel": conversation.channel.value if hasattr(conversation.channel, "value") else str(conversation.channel),
+        "state": conversation.state.value
+        if hasattr(conversation.state, "value")
+        else str(conversation.state),
+        "channel": conversation.channel.value
+        if hasattr(conversation.channel, "value")
+        else str(conversation.channel),
         "subject_line": conversation.subject_line,
         "dealer_email": conversation.dealer_email,
         "channel_strategy": conversation.channel_strategy,
@@ -2964,22 +3376,34 @@ async def serialize_conversation(db: AsyncSession, conversation: Conversation) -
         "masked_number_binding_id": conversation.masked_number_binding_id,
         "route_strategy_id": conversation.route_strategy_id,
         "contact_target": contact_target,
-        "last_message_at": conversation.last_message_at.isoformat() if conversation.last_message_at else None,
+        "last_message_at": conversation.last_message_at.isoformat()
+        if conversation.last_message_at
+        else None,
         "dealer": serialize_dealer(dealer) if dealer else None,
-        "messages": [await serialize_message(db, message) for message in message_result.scalars().all()],
-        "quotes": [await serialize_quote(db, quote) for quote in quote_result.scalars().all()],
+        "messages": [
+            await serialize_message(db, message)
+            for message in message_result.scalars().all()
+        ],
+        "quotes": [
+            await serialize_quote(db, quote) for quote in quote_result.scalars().all()
+        ],
         "voice_attempts": [
-            serialize_conversation_voice_attempt(attempt) for attempt in voice_attempt_result.scalars().all()
+            serialize_conversation_voice_attempt(attempt)
+            for attempt in voice_attempt_result.scalars().all()
         ],
         "dealer_tags": await load_conversation_dealer_tags(db, conversation.id),
     }
 
 
-def resolve_conversation_email_target(conversation: Conversation, dealer: Dealer | None) -> str | None:
+def resolve_conversation_email_target(
+    conversation: Conversation, dealer: Dealer | None
+) -> str | None:
     email_target = (conversation.dealer_email or "").strip().lower()
     if email_target and "@" in email_target:
         return email_target
-    dealer_email = (dealer.contact_email or "").strip().lower() if dealer is not None else ""
+    dealer_email = (
+        (dealer.contact_email or "").strip().lower() if dealer is not None else ""
+    )
     return dealer_email or None
 
 
@@ -3028,7 +3452,9 @@ async def current_buyer(request: Request, db: AsyncSession) -> Buyer | None:
             link_existing_by_email=False,
         )
         if mapped is None:
-            raise HTTPException(status_code=401, detail="OIDC identity is not linked to an active buyer")
+            raise HTTPException(
+                status_code=401, detail="OIDC identity is not linked to an active buyer"
+            )
         buyer = mapped[0]
         remember_authenticated_buyer(request, buyer)
         return buyer
@@ -3111,22 +3537,30 @@ async def serialize_buyer_profile(db: AsyncSession, buyer: Buyer) -> dict[str, A
     active_request_count_result = await db.execute(
         select(func.count(VehicleRequest.id)).where(
             VehicleRequest.buyer_id == buyer.id,
-            VehicleRequest.status.notin_([RequestStatus.COMPLETED, RequestStatus.ABANDONED]),
+            VehicleRequest.status.notin_(
+                [RequestStatus.COMPLETED, RequestStatus.ABANDONED]
+            ),
         )
     )
     latest_request_result = await db.execute(
-        select(func.max(VehicleRequest.created_at)).where(VehicleRequest.buyer_id == buyer.id)
+        select(func.max(VehicleRequest.created_at)).where(
+            VehicleRequest.buyer_id == buyer.id
+        )
     )
     latest_request_at = latest_request_result.scalar_one_or_none()
     payload["active"] = bool(buyer.active)
     payload["account_status"] = buyer.account_status
     payload["active_request_count"] = int(active_request_count_result.scalar_one() or 0)
-    payload["latest_request_at"] = latest_request_at.isoformat() if latest_request_at else None
+    payload["latest_request_at"] = (
+        latest_request_at.isoformat() if latest_request_at else None
+    )
     return payload
 
 
 def has_operator_session(request: Request) -> bool:
-    return bool(normalize_operator_email(request.headers.get(OPERATOR_EMAIL_HEADER, "")))
+    return bool(
+        normalize_operator_email(request.headers.get(OPERATOR_EMAIL_HEADER, ""))
+    )
 
 
 def remember_authenticated_buyer(request: Request, buyer: Buyer) -> None:
@@ -3143,7 +3577,9 @@ async def load_buyers_by_id(db: AsyncSession, buyer_ids: list[int]) -> dict[int,
     return {buyer.id: buyer for buyer in result.scalars().all()}
 
 
-async def load_dealers_by_id(db: AsyncSession, dealer_ids: list[int]) -> dict[int, Dealer]:
+async def load_dealers_by_id(
+    db: AsyncSession, dealer_ids: list[int]
+) -> dict[int, Dealer]:
     unique_ids = list(dict.fromkeys(dealer_id for dealer_id in dealer_ids if dealer_id))
     if not unique_ids:
         return {}
@@ -3155,15 +3591,26 @@ async def load_vehicle_requests_by_id(
     db: AsyncSession,
     request_ids: list[int],
 ) -> dict[int, VehicleRequest]:
-    unique_ids = list(dict.fromkeys(request_id for request_id in request_ids if request_id))
+    unique_ids = list(
+        dict.fromkeys(request_id for request_id in request_ids if request_id)
+    )
     if not unique_ids:
         return {}
-    result = await db.execute(select(VehicleRequest).where(VehicleRequest.id.in_(unique_ids)))
-    return {vehicle_request.id: vehicle_request for vehicle_request in result.scalars().all()}
+    result = await db.execute(
+        select(VehicleRequest).where(VehicleRequest.id.in_(unique_ids))
+    )
+    return {
+        vehicle_request.id: vehicle_request
+        for vehicle_request in result.scalars().all()
+    }
 
 
-async def load_artifacts_by_id(db: AsyncSession, artifact_ids: list[str]) -> dict[str, Artifact]:
-    unique_ids = list(dict.fromkeys(artifact_id for artifact_id in artifact_ids if artifact_id))
+async def load_artifacts_by_id(
+    db: AsyncSession, artifact_ids: list[str]
+) -> dict[str, Artifact]:
+    unique_ids = list(
+        dict.fromkeys(artifact_id for artifact_id in artifact_ids if artifact_id)
+    )
     if not unique_ids:
         return {}
     result = await db.execute(select(Artifact).where(Artifact.id.in_(unique_ids)))
@@ -3201,24 +3648,40 @@ def payload_text_values(payload: dict[str, Any], *keys: str) -> set[str]:
     return values
 
 
-async def load_conversations_by_id(db: AsyncSession, conversation_ids: list[int]) -> dict[int, Conversation]:
-    unique_ids = list(dict.fromkeys(conversation_id for conversation_id in conversation_ids if conversation_id))
+async def load_conversations_by_id(
+    db: AsyncSession, conversation_ids: list[int]
+) -> dict[int, Conversation]:
+    unique_ids = list(
+        dict.fromkeys(
+            conversation_id for conversation_id in conversation_ids if conversation_id
+        )
+    )
     if not unique_ids:
         return {}
-    result = await db.execute(select(Conversation).where(Conversation.id.in_(unique_ids)))
+    result = await db.execute(
+        select(Conversation).where(Conversation.id.in_(unique_ids))
+    )
     return {conversation.id: conversation for conversation in result.scalars().all()}
 
 
-async def load_approval_gates_by_id(db: AsyncSession, gate_ids: list[int]) -> dict[int, ApprovalGate]:
+async def load_approval_gates_by_id(
+    db: AsyncSession, gate_ids: list[int]
+) -> dict[int, ApprovalGate]:
     unique_ids = list(dict.fromkeys(gate_id for gate_id in gate_ids if gate_id))
     if not unique_ids:
         return {}
-    result = await db.execute(select(ApprovalGate).where(ApprovalGate.id.in_(unique_ids)))
+    result = await db.execute(
+        select(ApprovalGate).where(ApprovalGate.id.in_(unique_ids))
+    )
     return {gate.id: gate for gate in result.scalars().all()}
 
 
-async def load_messages_by_id(db: AsyncSession, message_ids: list[int]) -> dict[int, Message]:
-    unique_ids = list(dict.fromkeys(message_id for message_id in message_ids if message_id))
+async def load_messages_by_id(
+    db: AsyncSession, message_ids: list[int]
+) -> dict[int, Message]:
+    unique_ids = list(
+        dict.fromkeys(message_id for message_id in message_ids if message_id)
+    )
     if not unique_ids:
         return {}
     result = await db.execute(select(Message).where(Message.id.in_(unique_ids)))
@@ -3303,7 +3766,9 @@ async def build_internal_record_lookup(
         if artifact.conversation_id:
             candidate_conversation_ids.add(artifact.conversation_id)
 
-    conversations_by_id = await load_conversations_by_id(db, list(candidate_conversation_ids))
+    conversations_by_id = await load_conversations_by_id(
+        db, list(candidate_conversation_ids)
+    )
     for conversation in conversations_by_id.values():
         if conversation.buyer_id:
             candidate_buyer_ids.add(conversation.buyer_id)
@@ -3316,7 +3781,11 @@ async def build_internal_record_lookup(
             candidate_buyer_ids.add(vehicle_request.buyer_id)
 
     buyers_by_id = await load_buyers_by_id(db, list(candidate_buyer_ids))
-    internal_buyer_ids = {buyer_id for buyer_id, buyer in buyers_by_id.items() if is_internal_buyer_record(buyer)}
+    internal_buyer_ids = {
+        buyer_id
+        for buyer_id, buyer in buyers_by_id.items()
+        if is_internal_buyer_record(buyer)
+    }
     internal_request_ids = {
         request_id
         for request_id, vehicle_request in requests_by_id.items()
@@ -3325,7 +3794,8 @@ async def build_internal_record_lookup(
     internal_conversation_ids = {
         conversation_id
         for conversation_id, conversation in conversations_by_id.items()
-        if conversation.buyer_id in internal_buyer_ids or conversation.vehicle_request_id in internal_request_ids
+        if conversation.buyer_id in internal_buyer_ids
+        or conversation.vehicle_request_id in internal_request_ids
     }
     internal_gate_ids = {
         gate_id
@@ -3339,7 +3809,10 @@ async def build_internal_record_lookup(
         for message_id, message in messages_by_id.items()
         if message.buyer_id in internal_buyer_ids
         or message.conversation_id in internal_conversation_ids
-        or (message.approval_gate_id is not None and message.approval_gate_id in internal_gate_ids)
+        or (
+            message.approval_gate_id is not None
+            and message.approval_gate_id in internal_gate_ids
+        )
     }
     internal_quote_ids = {
         quote_id
@@ -3374,15 +3847,21 @@ async def filter_visible_operator_approval_gates(
     lookup = await build_internal_record_lookup(
         db,
         buyer_ids=[gate.buyer_id for gate in gates if gate.buyer_id],
-        request_ids=[gate.vehicle_request_id for gate in gates if gate.vehicle_request_id],
-        conversation_ids=[gate.conversation_id for gate in gates if gate.conversation_id],
+        request_ids=[
+            gate.vehicle_request_id for gate in gates if gate.vehicle_request_id
+        ],
+        conversation_ids=[
+            gate.conversation_id for gate in gates if gate.conversation_id
+        ],
         gate_ids=[gate.id for gate in gates if gate.id],
         message_ids=[gate.message_id for gate in gates if gate.message_id],
     )
     return [gate for gate in gates if gate.id not in lookup.gate_ids]
 
 
-def audit_event_record_links(event: AuditEvent) -> tuple[set[int], set[int], set[int], set[int], set[int], set[int], set[str]]:
+def audit_event_record_links(
+    event: AuditEvent,
+) -> tuple[set[int], set[int], set[int], set[int], set[int], set[int], set[str]]:
     payload = event.payload_json if isinstance(event.payload_json, dict) else {}
     buyer_ids: set[int] = set()
     request_ids: set[int] = set()
@@ -3416,14 +3895,30 @@ def audit_event_record_links(event: AuditEvent) -> tuple[set[int], set[int], set
     if event.entity_type in {"artifact", "upload_artifact"} and event.entity_id:
         artifact_ids.add(event.entity_id)
 
-    buyer_ids.update(payload_int_values(payload, "buyer_id", "requested_by_buyer_id", "acknowledged_by_buyer_id"))
+    buyer_ids.update(
+        payload_int_values(
+            payload, "buyer_id", "requested_by_buyer_id", "acknowledged_by_buyer_id"
+        )
+    )
     request_ids.update(payload_int_values(payload, "vehicle_request_id", "request_id"))
     conversation_ids.update(payload_int_values(payload, "conversation_id"))
     gate_ids.update(payload_int_values(payload, "approval_gate_id", "gate_id"))
     message_ids.update(payload_int_values(payload, "message_id", "source_message_id"))
     quote_ids.update(payload_int_values(payload, "quote_id"))
-    artifact_ids.update(payload_text_values(payload, "artifact_id", "upload_artifact_id", "source_artifact_id"))
-    return buyer_ids, request_ids, conversation_ids, gate_ids, message_ids, quote_ids, artifact_ids
+    artifact_ids.update(
+        payload_text_values(
+            payload, "artifact_id", "upload_artifact_id", "source_artifact_id"
+        )
+    )
+    return (
+        buyer_ids,
+        request_ids,
+        conversation_ids,
+        gate_ids,
+        message_ids,
+        quote_ids,
+        artifact_ids,
+    )
 
 
 async def filter_visible_operator_audit_events(
@@ -3434,17 +3929,35 @@ async def filter_visible_operator_audit_events(
     lookup = await build_internal_record_lookup(
         db,
         buyer_ids=[buyer_id for links in event_links.values() for buyer_id in links[0]],
-        request_ids=[request_id for links in event_links.values() for request_id in links[1]],
-        conversation_ids=[conversation_id for links in event_links.values() for conversation_id in links[2]],
+        request_ids=[
+            request_id for links in event_links.values() for request_id in links[1]
+        ],
+        conversation_ids=[
+            conversation_id
+            for links in event_links.values()
+            for conversation_id in links[2]
+        ],
         gate_ids=[gate_id for links in event_links.values() for gate_id in links[3]],
-        message_ids=[message_id for links in event_links.values() for message_id in links[4]],
+        message_ids=[
+            message_id for links in event_links.values() for message_id in links[4]
+        ],
         quote_ids=[quote_id for links in event_links.values() for quote_id in links[5]],
-        artifact_ids=[artifact_id for links in event_links.values() for artifact_id in links[6]],
+        artifact_ids=[
+            artifact_id for links in event_links.values() for artifact_id in links[6]
+        ],
     )
 
     visible_events: list[AuditEvent] = []
     for event in events:
-        buyer_ids, request_ids, conversation_ids, gate_ids, message_ids, quote_ids, artifact_ids = event_links[event.id]
+        (
+            buyer_ids,
+            request_ids,
+            conversation_ids,
+            gate_ids,
+            message_ids,
+            quote_ids,
+            artifact_ids,
+        ) = event_links[event.id]
         if buyer_ids & lookup.buyer_ids:
             continue
         if request_ids & lookup.request_ids:
@@ -3470,16 +3983,26 @@ async def load_request_conversation_pairs(
     exclude_internal_dealers: bool = False,
 ) -> list[tuple[Conversation, Dealer | None]]:
     conversation_result = await db.execute(
-        select(Conversation).where(Conversation.vehicle_request_id == request_id).order_by(Conversation.id.asc())
+        select(Conversation)
+        .where(Conversation.vehicle_request_id == request_id)
+        .order_by(Conversation.id.asc())
     )
     conversations = conversation_result.scalars().all()
     dealers_by_id = await load_dealers_by_id(
         db,
-        [conversation.dealer_id for conversation in conversations if conversation.dealer_id],
+        [
+            conversation.dealer_id
+            for conversation in conversations
+            if conversation.dealer_id
+        ],
     )
     pairs: list[tuple[Conversation, Dealer | None]] = []
     for conversation in conversations:
-        dealer = dealers_by_id.get(conversation.dealer_id) if conversation.dealer_id else None
+        dealer = (
+            dealers_by_id.get(conversation.dealer_id)
+            if conversation.dealer_id
+            else None
+        )
         if exclude_internal_dealers and is_internal_dealer_record(dealer):
             continue
         pairs.append((conversation, dealer))
@@ -3487,15 +4010,25 @@ async def load_request_conversation_pairs(
 
 
 async def request_dealers_contacted(db: AsyncSession, request_id: int) -> int:
-    return len(await load_request_conversation_pairs(db, request_id, exclude_internal_dealers=True))
+    return len(
+        await load_request_conversation_pairs(
+            db, request_id, exclude_internal_dealers=True
+        )
+    )
 
 
-def quote_has_plausible_total(quote: Quote, vehicle_request: VehicleRequest | None) -> bool:
+def quote_has_plausible_total(
+    quote: Quote, vehicle_request: VehicleRequest | None
+) -> bool:
     total = quote.out_the_door_total
     if total is None or total <= 0:
         return False
 
-    if quote.vehicle_price is not None and quote.vehicle_price >= 10000 and total < quote.vehicle_price * 0.7:
+    if (
+        quote.vehicle_price is not None
+        and quote.vehicle_price >= 10000
+        and total < quote.vehicle_price * 0.7
+    ):
         return False
 
     target_otd = vehicle_request.target_otd if vehicle_request is not None else None
@@ -3534,7 +4067,11 @@ async def load_request_quote_contexts(
         if not quote_has_plausible_total(quote, vehicle_request):
             continue
 
-        fee_result = await db.execute(select(FeeLine).where(FeeLine.quote_id == quote.id).order_by(FeeLine.id.asc()))
+        fee_result = await db.execute(
+            select(FeeLine)
+            .where(FeeLine.quote_id == quote.id)
+            .order_by(FeeLine.id.asc())
+        )
         fees = fee_result.scalars().all()
         contexts.append(
             QuoteContext(
@@ -3550,14 +4087,22 @@ async def load_request_quote_contexts(
 
 
 async def request_best_otd(db: AsyncSession, request_id: int) -> float | None:
-    contexts = await load_request_quote_contexts(db, request_id, exclude_internal_dealers=True)
+    contexts = await load_request_quote_contexts(
+        db, request_id, exclude_internal_dealers=True
+    )
     if not contexts:
         return None
-    return min(context.quote.out_the_door_total for context in contexts if context.quote.out_the_door_total is not None)
+    return min(
+        context.quote.out_the_door_total
+        for context in contexts
+        if context.quote.out_the_door_total is not None
+    )
 
 
 async def request_best_clean_otd(db: AsyncSession, request_id: int) -> float | None:
-    contexts = await load_request_quote_contexts(db, request_id, exclude_internal_dealers=True)
+    contexts = await load_request_quote_contexts(
+        db, request_id, exclude_internal_dealers=True
+    )
     if not contexts:
         return None
     best_cents = min(context.financials.clean_otd_cents for context in contexts)
@@ -3579,7 +4124,10 @@ def build_request_status_note(
 ) -> str | None:
     market_label = describe_request_market(purchase_state, search_city)
 
-    if dealers_contacted >= dealer_outreach_cap and matching_dealer_count > dealers_contacted:
+    if (
+        dealers_contacted >= dealer_outreach_cap
+        and matching_dealer_count > dealers_contacted
+    ):
         return (
             f"{membership_label} plan automatically contacted the first {dealer_outreach_cap} eligible "
             f"{vehicle_request.make} dealers for this request. Upgrade to widen AI dealer competition."
@@ -3649,7 +4197,11 @@ async def summarize_request_status(
     search_city = normalize_market_city(vehicle_request.search_city)
     coverage = await summarize_request_dealer_coverage(vehicle_request, db)
     if not buyer_loaded:
-        buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+        buyer = (
+            await db.get(Buyer, vehicle_request.buyer_id)
+            if vehicle_request.buyer_id
+            else None
+        )
     membership_plan = get_buyer_membership_plan(buyer)
 
     effective_status = vehicle_request.status
@@ -3659,9 +4211,16 @@ async def summarize_request_status(
     }:
         effective_status = RequestStatus.AWAITING_QUOTES
     elif dealers_contacted == 0:
-        if vehicle_request.status in {RequestStatus.SOURCING, RequestStatus.NO_DEALER_COVERAGE} and coverage.matching_dealer_count == 0:
+        if (
+            vehicle_request.status
+            in {RequestStatus.SOURCING, RequestStatus.NO_DEALER_COVERAGE}
+            and coverage.matching_dealer_count == 0
+        ):
             effective_status = RequestStatus.NO_DEALER_COVERAGE
-        elif vehicle_request.status == RequestStatus.NO_DEALER_COVERAGE and coverage.matching_dealer_count > 0:
+        elif (
+            vehicle_request.status == RequestStatus.NO_DEALER_COVERAGE
+            and coverage.matching_dealer_count > 0
+        ):
             effective_status = RequestStatus.SOURCING
 
     if (
@@ -3720,9 +4279,18 @@ async def serialize_vehicle_request_summary(
 ) -> dict[str, Any]:
     serialized_request = serialize_model(vehicle_request)
     if not buyer_loaded:
-        buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+        buyer = (
+            await db.get(Buyer, vehicle_request.buyer_id)
+            if vehicle_request.buyer_id
+            else None
+        )
     dealers_contacted = await request_dealers_contacted(db, vehicle_request.id)
-    effective_status, purchase_state, status_note, coverage = await summarize_request_status(
+    (
+        effective_status,
+        purchase_state,
+        status_note,
+        coverage,
+    ) = await summarize_request_status(
         db,
         vehicle_request,
         dealers_contacted=dealers_contacted,
@@ -3731,8 +4299,12 @@ async def serialize_vehicle_request_summary(
     )
     serialized_request["status"] = effective_status.value
     serialized_request["purchase_state"] = purchase_state
-    serialized_request["registration_state"] = normalize_us_state_code(vehicle_request.registration_state) or purchase_state
-    serialized_request["search_city"] = normalize_market_city(vehicle_request.search_city)
+    serialized_request["registration_state"] = (
+        normalize_us_state_code(vehicle_request.registration_state) or purchase_state
+    )
+    serialized_request["search_city"] = normalize_market_city(
+        vehicle_request.search_city
+    )
     serialized_request["status_note"] = status_note
     serialized_request["dealers_contacted"] = dealers_contacted
     serialized_request["internal_record"] = is_internal_buyer_record(buyer)
@@ -3743,7 +4315,9 @@ async def serialize_vehicle_request_summary(
         and not contact_discovery_chat_first_enabled()
     )
     serialized_request["best_otd"] = await request_best_otd(db, vehicle_request.id)
-    serialized_request["best_clean_otd"] = await request_best_clean_otd(db, vehicle_request.id)
+    serialized_request["best_clean_otd"] = await request_best_clean_otd(
+        db, vehicle_request.id
+    )
     return serialized_request
 
 
@@ -3767,18 +4341,33 @@ def coverage_outreach_status(
     if quote_count > 0:
         return "quote_received", "Dealer pricing received and attached to this request."
     if has_inbound:
-        return "dealer_replied", "Dealer replied but no normalized quote is attached yet."
+        return (
+            "dealer_replied",
+            "Dealer replied but no normalized quote is attached yet.",
+        )
     if has_sent_sms_outbound:
-        return "awaiting_reply", "SMS outreach was sent to the dealer phone captured from the website and is awaiting reply."
+        return (
+            "awaiting_reply",
+            "SMS outreach was sent to the dealer phone captured from the website and is awaiting reply.",
+        )
     if has_sent_outbound or conversation.state == ConversationState.AWAITING_DEALER:
-        return "awaiting_reply", "Initial outreach was sent and is awaiting dealer response."
+        return (
+            "awaiting_reply",
+            "Initial outreach was sent and is awaiting dealer response.",
+        )
     if has_draft_sms_outbound:
         return "queued_for_send", "Dealer SMS outreach is queued for send."
     if has_send_failed_outbound:
-        return "auto_retry", "Automated RFQ send hit a delivery error and will retry automatically."
+        return (
+            "auto_retry",
+            "Automated RFQ send hit a delivery error and will retry automatically.",
+        )
     if has_draft_outbound or conversation.state == ConversationState.DRAFTING:
         return "queued_for_send", "Automated RFQ is queued for send."
-    return "thread_started", "Dealer thread exists but no outbound status is available yet."
+    return (
+        "thread_started",
+        "Dealer thread exists but no outbound status is available yet.",
+    )
 
 
 def has_usable_contact_email(value: str | None) -> bool:
@@ -3786,7 +4375,9 @@ def has_usable_contact_email(value: str | None) -> bool:
     return "@" in normalized
 
 
-def _contact_discovery_metrics(attempt: ContactDiscoveryAttempt | None) -> dict[str, Any]:
+def _contact_discovery_metrics(
+    attempt: ContactDiscoveryAttempt | None,
+) -> dict[str, Any]:
     if attempt is None:
         return {}
     metrics = attempt.metrics_json
@@ -3801,7 +4392,9 @@ def _contact_discovery_metric_int(metrics: dict[str, Any], key: str) -> int:
         return 0
 
 
-def _contact_discovery_prompt_progress(attempt: ContactDiscoveryAttempt | None) -> tuple[bool, int, int]:
+def _contact_discovery_prompt_progress(
+    attempt: ContactDiscoveryAttempt | None,
+) -> tuple[bool, int, int]:
     metrics = _contact_discovery_metrics(attempt)
     chat_opened = bool(metrics.get("chat_opened"))
     sent_prompt_count = _contact_discovery_metric_int(metrics, "outbound_message_count")
@@ -3817,10 +4410,14 @@ def coverage_contact_discovery_status(
 
     latest_status = (latest_attempt.status or "").strip().lower()
     bootstrap_status = (latest_attempt.bootstrap_status or "").strip().lower()
-    chat_opened, sent_prompt_count, dealer_reply_count = _contact_discovery_prompt_progress(latest_attempt)
+    chat_opened, sent_prompt_count, dealer_reply_count = (
+        _contact_discovery_prompt_progress(latest_attempt)
+    )
     if latest_status == "running":
         return "running", "Website contact discovery is in progress for this dealer."
-    if latest_status == CONTACT_DISCOVERY_CHAT_ENGAGED or (chat_opened and sent_prompt_count > 0):
+    if latest_status == CONTACT_DISCOVERY_CHAT_ENGAGED or (
+        chat_opened and sent_prompt_count > 0
+    ):
         if dealer_reply_count > 0:
             return (
                 "engaged",
@@ -3831,7 +4428,10 @@ def coverage_contact_discovery_status(
             f"Website chat opened and OTDZEN sent {sent_prompt_count} prompt(s), but no dealer reply was captured before the attempt ended.",
         )
     if latest_attempt.contact_point_id and bootstrap_status.startswith("bootstrapped"):
-        return "bootstrapped", "Website contact discovery found a trusted contact route and started outreach."
+        return (
+            "bootstrapped",
+            "Website contact discovery found a trusted contact route and started outreach.",
+        )
     if latest_attempt.contact_point_id or latest_status == "succeeded":
         if bootstrap_status == "discovered_only":
             return (
@@ -3839,21 +4439,41 @@ def coverage_contact_discovery_status(
                 "Website contact discovery found a contact route, but it did not meet auto-bootstrap trust rules.",
             )
         return "completed", "Website contact discovery completed for this dealer."
-    return "failed", latest_attempt.failure_reason or "Website contact discovery did not find a usable contact route."
+    return (
+        "failed",
+        latest_attempt.failure_reason
+        or "Website contact discovery did not find a usable contact route.",
+    )
 
 
 def missing_contact_outreach_status(
     latest_attempt: ContactDiscoveryAttempt | None,
 ) -> tuple[str, str]:
-    discovery_status, discovery_reason = coverage_contact_discovery_status(latest_attempt)
+    discovery_status, discovery_reason = coverage_contact_discovery_status(
+        latest_attempt
+    )
     if discovery_status == "running":
-        return "contact_discovery_running", discovery_reason or "Website contact discovery is in progress for this dealer."
+        return (
+            "contact_discovery_running",
+            discovery_reason
+            or "Website contact discovery is in progress for this dealer.",
+        )
     if discovery_status == "engaged":
-        return "contact_discovery_engaged", discovery_reason or "Website chat reached a live rep."
+        return (
+            "contact_discovery_engaged",
+            discovery_reason or "Website chat reached a live rep.",
+        )
     if discovery_status in {"completed", "discovered_only"}:
-        return "contact_discovery_completed", discovery_reason or "Website contact discovery completed."
+        return (
+            "contact_discovery_completed",
+            discovery_reason or "Website contact discovery completed.",
+        )
     if discovery_status == "failed":
-        return "contact_discovery_blocked", discovery_reason or "Website contact discovery did not find a usable contact route."
+        return (
+            "contact_discovery_blocked",
+            discovery_reason
+            or "Website contact discovery did not find a usable contact route.",
+        )
     return (
         "contact_discovery_needed",
         "No direct sales email is on file for this dealer yet, and website contact discovery has not started.",
@@ -3866,22 +4486,44 @@ def auto_contact_discovery_outreach_status(
     latest_attempt: ContactDiscoveryAttempt | None,
     attempt_count: int,
 ) -> tuple[str, str]:
-    discovery_status, discovery_reason = coverage_contact_discovery_status(latest_attempt)
+    discovery_status, discovery_reason = coverage_contact_discovery_status(
+        latest_attempt
+    )
     direct_email = has_usable_contact_email(dealer.contact_email)
-    min_attempts_before_fallback = contact_discovery_min_attempts_before_email_fallback()
+    min_attempts_before_fallback = (
+        contact_discovery_min_attempts_before_email_fallback()
+    )
     if discovery_status == "running":
-        return "contact_discovery_running", discovery_reason or "Website-first sourcing is currently checking this dealer."
+        return (
+            "contact_discovery_running",
+            discovery_reason
+            or "Website-first sourcing is currently checking this dealer.",
+        )
     if discovery_status == "engaged":
         if direct_email:
             return (
                 "contact_discovery_engaged",
                 "Website chat reached a live rep first. OTDZEN is still trying to capture a direct salesperson email before falling back to the stored mailbox.",
             )
-        return "contact_discovery_engaged", discovery_reason or "Website chat reached a live rep."
+        return (
+            "contact_discovery_engaged",
+            discovery_reason or "Website chat reached a live rep.",
+        )
     if discovery_status == "bootstrapped":
-        return "contact_discovery_completed", discovery_reason or "Website contact discovery already found a contact route."
-    if discovery_status in {"discovered_only", "failed"} and attempt_count < min_attempts_before_fallback:
-        attempt_label = f"attempt {attempt_count} of {min_attempts_before_fallback}" if attempt_count > 0 else "initial pass"
+        return (
+            "contact_discovery_completed",
+            discovery_reason
+            or "Website contact discovery already found a contact route.",
+        )
+    if (
+        discovery_status in {"discovered_only", "failed"}
+        and attempt_count < min_attempts_before_fallback
+    ):
+        attempt_label = (
+            f"attempt {attempt_count} of {min_attempts_before_fallback}"
+            if attempt_count > 0
+            else "initial pass"
+        )
         return (
             "contact_discovery_queued",
             f"Website-first sourcing is still retrying live dealer chat before email fallback is allowed ({attempt_label}).",
@@ -3892,14 +4534,21 @@ def auto_contact_discovery_outreach_status(
                 "contact_discovery_fallback_ready",
                 "Website contact discovery found a contact route but held it under trust rules. Stored dealer email is available as fallback.",
             )
-        return "contact_discovery_completed", discovery_reason or "Website contact discovery completed."
+        return (
+            "contact_discovery_completed",
+            discovery_reason or "Website contact discovery completed.",
+        )
     if discovery_status == "failed":
         if direct_email:
             return (
                 "contact_discovery_fallback_ready",
                 "Website-first sourcing ran first. The stored dealer email is now the fallback path for outreach.",
             )
-        return "contact_discovery_blocked", discovery_reason or "Website contact discovery did not find a usable contact route."
+        return (
+            "contact_discovery_blocked",
+            discovery_reason
+            or "Website contact discovery did not find a usable contact route.",
+        )
     return (
         "contact_discovery_queued",
         "Website-first sourcing will check this dealer's site for an internet-sales contact before email outreach starts.",
@@ -3910,8 +4559,14 @@ async def build_request_coverage_payload(
     db: AsyncSession,
     vehicle_request: VehicleRequest,
 ) -> dict[str, Any]:
-    coverage_snapshot = await build_request_dealer_coverage(vehicle_request, db, refresh_inventory=False)
-    buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+    coverage_snapshot = await build_request_dealer_coverage(
+        vehicle_request, db, refresh_inventory=False
+    )
+    buyer = (
+        await db.get(Buyer, vehicle_request.buyer_id)
+        if vehicle_request.buyer_id
+        else None
+    )
     membership_plan = get_buyer_membership_plan(buyer)
     preferred_state = coverage_snapshot.summary.preferred_state
     website_chat_first = contact_discovery_chat_first_enabled()
@@ -3921,7 +4576,11 @@ async def build_request_coverage_payload(
         .order_by(Conversation.id.asc())
     )
     conversations = conversation_result.scalars().all()
-    conversations_by_dealer = {conversation.dealer_id: conversation for conversation in conversations if conversation.dealer_id}
+    conversations_by_dealer = {
+        conversation.dealer_id: conversation
+        for conversation in conversations
+        if conversation.dealer_id
+    }
 
     conversation_ids = [conversation.id for conversation in conversations]
     messages_by_conversation: dict[int, list[Message]] = {}
@@ -3933,24 +4592,40 @@ async def build_request_coverage_payload(
             .order_by(Message.id.asc())
         )
         for message in message_result.scalars().all():
-            messages_by_conversation.setdefault(message.conversation_id, []).append(message)
+            messages_by_conversation.setdefault(message.conversation_id, []).append(
+                message
+            )
 
-        quote_result = await db.execute(select(Quote).where(Quote.conversation_id.in_(conversation_ids)))
+        quote_result = await db.execute(
+            select(Quote).where(Quote.conversation_id.in_(conversation_ids))
+        )
         for quote in quote_result.scalars().all():
-            quote_counts_by_conversation[quote.conversation_id] = quote_counts_by_conversation.get(quote.conversation_id, 0) + 1
+            quote_counts_by_conversation[quote.conversation_id] = (
+                quote_counts_by_conversation.get(quote.conversation_id, 0) + 1
+            )
 
     brand_dealer_result = await db.execute(
-        select(Dealer).where(Dealer.active.is_(True)).order_by(Dealer.response_score.desc(), Dealer.id.asc())
+        select(Dealer)
+        .where(Dealer.active.is_(True))
+        .order_by(Dealer.response_score.desc(), Dealer.id.asc())
     )
     brand_dealers = [
-        dealer for dealer in brand_dealer_result.scalars().all() if brand_matches_make(dealer.franchise_brand, vehicle_request.make)
+        dealer
+        for dealer in brand_dealer_result.scalars().all()
+        if brand_matches_make(dealer.franchise_brand, vehicle_request.make)
     ]
     scoped_dealer_ids = {entry.dealer.id for entry in coverage_snapshot.entries}
     scoped_dealer_ids.update(conversations_by_dealer.keys())
     if not scoped_dealer_ids:
         scoped_dealer_ids = {dealer.id for dealer in brand_dealers}
-    scoped_brand_dealers = [dealer for dealer in brand_dealers if dealer.id in scoped_dealer_ids]
-    eligible_entries_by_dealer = {entry.dealer.id: entry for entry in coverage_snapshot.entries if entry.dealer.id in scoped_dealer_ids}
+    scoped_brand_dealers = [
+        dealer for dealer in brand_dealers if dealer.id in scoped_dealer_ids
+    ]
+    eligible_entries_by_dealer = {
+        entry.dealer.id: entry
+        for entry in coverage_snapshot.entries
+        if entry.dealer.id in scoped_dealer_ids
+    }
 
     contact_attempts_by_dealer: dict[int, list[ContactDiscoveryAttempt]] = {}
     latest_contact_attempt_by_dealer: dict[int, ContactDiscoveryAttempt] = {}
@@ -3959,7 +4634,9 @@ async def build_request_coverage_payload(
             select(ContactDiscoveryAttempt)
             .where(
                 ContactDiscoveryAttempt.vehicle_request_id == vehicle_request.id,
-                ContactDiscoveryAttempt.dealer_id.in_([dealer.id for dealer in scoped_brand_dealers]),
+                ContactDiscoveryAttempt.dealer_id.in_(
+                    [dealer.id for dealer in scoped_brand_dealers]
+                ),
             )
             .order_by(
                 ContactDiscoveryAttempt.dealer_id.asc(),
@@ -3978,7 +4655,9 @@ async def build_request_coverage_payload(
             select(VoiceCallAttempt)
             .where(
                 VoiceCallAttempt.vehicle_request_id == vehicle_request.id,
-                VoiceCallAttempt.dealer_id.in_([dealer.id for dealer in scoped_brand_dealers]),
+                VoiceCallAttempt.dealer_id.in_(
+                    [dealer.id for dealer in scoped_brand_dealers]
+                ),
             )
             .order_by(
                 VoiceCallAttempt.dealer_id.asc(),
@@ -4002,11 +4681,19 @@ async def build_request_coverage_payload(
             if eligible_entry is not None
             else dealer_within_search_area(vehicle_request, preferred_state, dealer)
         )
-        best_unit = eligible_entry.inventory_units[0] if eligible_entry and eligible_entry.inventory_units else None
+        best_unit = (
+            eligible_entry.inventory_units[0]
+            if eligible_entry and eligible_entry.inventory_units
+            else None
+        )
         best_price = (
             best_unit.advertised_price
             if best_unit is not None and best_unit.advertised_price is not None
-            else (best_unit.msrp if best_unit is not None and best_unit.msrp is not None else float("inf"))
+            else (
+                best_unit.msrp
+                if best_unit is not None and best_unit.msrp is not None
+                else float("inf")
+            )
         )
         return (
             0 if within_search_area else 1,
@@ -4022,8 +4709,16 @@ async def build_request_coverage_payload(
     for dealer in sorted(scoped_brand_dealers, key=dealer_rank_key)[:20]:
         entry = eligible_entries_by_dealer.get(dealer.id)
         conversation = conversations_by_dealer.get(dealer.id)
-        messages = messages_by_conversation.get(conversation.id, []) if conversation is not None else []
-        quote_count = quote_counts_by_conversation.get(conversation.id, 0) if conversation is not None else 0
+        messages = (
+            messages_by_conversation.get(conversation.id, [])
+            if conversation is not None
+            else []
+        )
+        quote_count = (
+            quote_counts_by_conversation.get(conversation.id, 0)
+            if conversation is not None
+            else 0
+        )
         latest_sent = max(
             (message.sent_at for message in messages if message.sent_at is not None),
             default=None,
@@ -4035,14 +4730,20 @@ async def build_request_coverage_payload(
         latest_voice_attempt_at = None
         if latest_voice_attempt is not None:
             latest_voice_attempt_at = (
-                latest_voice_attempt.ended_at or latest_voice_attempt.started_at or latest_voice_attempt.created_at
+                latest_voice_attempt.ended_at
+                or latest_voice_attempt.started_at
+                or latest_voice_attempt.created_at
             )
-        chat_opened, sent_prompt_count, dealer_reply_count = _contact_discovery_prompt_progress(latest_attempt)
+        chat_opened, sent_prompt_count, dealer_reply_count = (
+            _contact_discovery_prompt_progress(latest_attempt)
+        )
         discovery_status, _ = coverage_contact_discovery_status(latest_attempt)
         if conversation is not None or entry is not None:
             status, reason = coverage_outreach_status(
                 conversation,
-                has_inventory_match=bool(entry.inventory_units) if entry is not None else False,
+                has_inventory_match=bool(entry.inventory_units)
+                if entry is not None
+                else False,
                 has_draft_outbound=any(
                     message.direction == MessageDirection.OUTBOUND
                     and message.sent_at is None
@@ -4075,7 +4776,10 @@ async def build_request_coverage_payload(
                     and message.sent_at is not None
                     for message in messages
                 ),
-                has_inbound=any(message.direction == MessageDirection.INBOUND for message in messages),
+                has_inbound=any(
+                    message.direction == MessageDirection.INBOUND
+                    for message in messages
+                ),
                 quote_count=quote_count,
             )
         elif website_chat_first and default_contact_discovery_entry_url(dealer):
@@ -4086,7 +4790,9 @@ async def build_request_coverage_payload(
             )
         elif has_usable_contact_email(dealer.contact_email):
             status = "not_contacted"
-            reason = "Dealer has a direct sales email on file and is eligible for outreach."
+            reason = (
+                "Dealer has a direct sales email on file and is eligible for outreach."
+            )
         else:
             status, reason = missing_contact_outreach_status(latest_attempt)
 
@@ -4099,8 +4805,11 @@ async def build_request_coverage_payload(
             round(entry.approximate_distance_miles, 1)
             if entry is not None and entry.approximate_distance_miles is not None
             else (
-                round(dealer_distance_miles(vehicle_request, preferred_state, dealer), 1)
-                if dealer_distance_miles(vehicle_request, preferred_state, dealer) is not None
+                round(
+                    dealer_distance_miles(vehicle_request, preferred_state, dealer), 1
+                )
+                if dealer_distance_miles(vehicle_request, preferred_state, dealer)
+                is not None
                 else None
             )
         )
@@ -4109,49 +4818,88 @@ async def build_request_coverage_payload(
                 "dealer": serialize_dealer(dealer),
                 "within_search_area": within_search_area,
                 "approximate_distance_miles": approximate_distance_miles,
-                "inventory_match_count": len(entry.inventory_units) if entry is not None else 0,
-                "inventory_units": [serialize_inventory_unit(unit) for unit in (entry.inventory_units[:3] if entry is not None else [])],
-                "conversation_id": conversation.id if conversation is not None else None,
+                "inventory_match_count": len(entry.inventory_units)
+                if entry is not None
+                else 0,
+                "inventory_units": [
+                    serialize_inventory_unit(unit)
+                    for unit in (entry.inventory_units[:3] if entry is not None else [])
+                ],
+                "conversation_id": conversation.id
+                if conversation is not None
+                else None,
                 "outreach_status": status,
-                "latest_sent_at": latest_sent.isoformat() if latest_sent is not None else None,
+                "latest_sent_at": latest_sent.isoformat()
+                if latest_sent is not None
+                else None,
                 "last_activity_at": (
                     conversation.last_message_at.isoformat()
-                    if conversation is not None and conversation.last_message_at is not None
+                    if conversation is not None
+                    and conversation.last_message_at is not None
                     else None
                 ),
                 "quote_count": quote_count,
                 "status_reason": reason,
-                "contact_email_available": has_usable_contact_email(dealer.contact_email),
+                "contact_email_available": has_usable_contact_email(
+                    dealer.contact_email
+                ),
                 "contact_discovery_attempt_count": attempt_count,
                 "contact_discovery_status": discovery_status,
-                "contact_discovery_attempt_id": latest_attempt.id if latest_attempt is not None else None,
+                "contact_discovery_attempt_id": latest_attempt.id
+                if latest_attempt is not None
+                else None,
                 "contact_discovery_last_attempt_at": (
-                    (latest_attempt.finished_at or latest_attempt.started_at).isoformat()
-                    if latest_attempt is not None and (latest_attempt.finished_at or latest_attempt.started_at) is not None
+                    (
+                        latest_attempt.finished_at or latest_attempt.started_at
+                    ).isoformat()
+                    if latest_attempt is not None
+                    and (latest_attempt.finished_at or latest_attempt.started_at)
+                    is not None
                     else None
                 ),
-                "contact_discovery_failure_reason": latest_attempt.failure_reason if latest_attempt is not None else None,
+                "contact_discovery_failure_reason": latest_attempt.failure_reason
+                if latest_attempt is not None
+                else None,
                 "contact_discovery_chat_opened": chat_opened,
                 "contact_discovery_sent_prompt_count": sent_prompt_count,
                 "contact_discovery_dealer_reply_count": dealer_reply_count,
-                "contact_discovery_available": default_contact_discovery_entry_url(dealer) is not None,
+                "contact_discovery_available": default_contact_discovery_entry_url(
+                    dealer
+                )
+                is not None,
                 "voice_attempt_count": voice_attempt_count,
-                "voice_last_attempt_at": latest_voice_attempt_at.isoformat() if latest_voice_attempt_at is not None else None,
-                "voice_status": latest_voice_attempt.status if latest_voice_attempt is not None else None,
-                "voice_result": latest_voice_attempt.call_result if latest_voice_attempt is not None else None,
+                "voice_last_attempt_at": latest_voice_attempt_at.isoformat()
+                if latest_voice_attempt_at is not None
+                else None,
+                "voice_status": latest_voice_attempt.status
+                if latest_voice_attempt is not None
+                else None,
+                "voice_result": latest_voice_attempt.call_result
+                if latest_voice_attempt is not None
+                else None,
             }
         )
 
-    eligible_email_dealers = sum(1 for dealer in scoped_brand_dealers if has_usable_contact_email(dealer.contact_email))
+    eligible_email_dealers = sum(
+        1
+        for dealer in scoped_brand_dealers
+        if has_usable_contact_email(dealer.contact_email)
+    )
     contact_discovery_queued = sum(
         1
         for dealer_payload in dealers
-        if dealer_payload["outreach_status"] in {"contact_discovery_queued", "contact_discovery_running", "contact_discovery_engaged"}
+        if dealer_payload["outreach_status"]
+        in {
+            "contact_discovery_queued",
+            "contact_discovery_running",
+            "contact_discovery_engaged",
+        }
     )
     contact_discovery_successes = sum(
         1
         for attempt in latest_contact_attempt_by_dealer.values()
-        if attempt.contact_point_id is not None or (attempt.status or "").strip().lower() == "succeeded"
+        if attempt.contact_point_id is not None
+        or (attempt.status or "").strip().lower() == "succeeded"
     )
 
     return {
@@ -4165,16 +4913,25 @@ async def build_request_coverage_payload(
             for dealer in scoped_brand_dealers
             if dealer_within_search_area(vehicle_request, preferred_state, dealer)
         ),
-        "exact_inventory_dealers": sum(1 for entry in coverage_snapshot.entries if entry.inventory_units),
+        "exact_inventory_dealers": sum(
+            1 for entry in coverage_snapshot.entries if entry.inventory_units
+        ),
         "dealers_contacted": len(conversations_by_dealer),
         "eligible_email_dealers": eligible_email_dealers,
-        "dealers_missing_email": max(len(scoped_brand_dealers) - eligible_email_dealers, 0),
+        "dealers_missing_email": max(
+            len(scoped_brand_dealers) - eligible_email_dealers, 0
+        ),
         "plan_tier": membership_plan.tier,
         "plan_max_dealer_outreach": membership_plan.max_dealer_outreach,
-        "remaining_outreach_slots": max(membership_plan.max_dealer_outreach - len(conversations_by_dealer), 0),
-        "coverage_capped": len(scoped_brand_dealers) > membership_plan.max_dealer_outreach,
+        "remaining_outreach_slots": max(
+            membership_plan.max_dealer_outreach - len(conversations_by_dealer), 0
+        ),
+        "coverage_capped": len(scoped_brand_dealers)
+        > membership_plan.max_dealer_outreach,
         "contact_discovery_queued": contact_discovery_queued,
-        "contact_discovery_attempts_started": sum(len(attempts) for attempts in contact_attempts_by_dealer.values()),
+        "contact_discovery_attempts_started": sum(
+            len(attempts) for attempts in contact_attempts_by_dealer.values()
+        ),
         "contact_discovery_successes": contact_discovery_successes,
         "dealers": dealers,
     }
@@ -4184,11 +4941,15 @@ async def build_compare_rows(
     db: AsyncSession,
     vehicle_request: VehicleRequest,
 ) -> list[dict[str, Any]]:
-    contexts = await load_request_quote_contexts(db, vehicle_request.id, exclude_internal_dealers=True)
+    contexts = await load_request_quote_contexts(
+        db, vehicle_request.id, exclude_internal_dealers=True
+    )
     rows: list[dict[str, Any]] = []
 
     for context in contexts:
-        clean_otd = context.quote.clean_out_the_door_total or cents_to_float(context.financials.clean_otd_cents)
+        clean_otd = context.quote.clean_out_the_door_total or cents_to_float(
+            context.financials.clean_otd_cents
+        )
         source_artifact = (
             await db.get(Artifact, context.quote.source_artifact_id)
             if context.quote.source_artifact_id
@@ -4203,25 +4964,44 @@ async def build_compare_rows(
                     f"{vehicle_request.year_range or 'New'} {vehicle_request.make} "
                     f"{vehicle_request.model} {vehicle_request.trim}"
                 ),
-                "dealer_name": context.dealer.rooftop_name if context.dealer else "Unknown Dealer",
-                "dealer_email": context.dealer.contact_email if context.dealer else None,
+                "dealer_name": context.dealer.rooftop_name
+                if context.dealer
+                else "Unknown Dealer",
+                "dealer_email": context.dealer.contact_email
+                if context.dealer
+                else None,
                 "quoted_otd": context.quote.out_the_door_total or 0,
                 "clean_otd": clean_otd,
-                "suspicious_fees_total": cents_to_float(context.financials.suspicious_fees_cents),
-                "discount_total": (context.quote.dealer_discount or 0) + (context.quote.manufacturer_incentives or 0),
-                "delta_to_target": round(clean_otd - (vehicle_request.target_otd or 0), 2),
+                "suspicious_fees_total": cents_to_float(
+                    context.financials.suspicious_fees_cents
+                ),
+                "discount_total": (context.quote.dealer_discount or 0)
+                + (context.quote.manufacturer_incentives or 0),
+                "delta_to_target": round(
+                    clean_otd - (vehicle_request.target_otd or 0), 2
+                ),
                 "delta_to_best": 0.0,
                 "parse_confidence": context.quote.parse_confidence or 0,
-                "quote_status": context.quote.status.value if hasattr(context.quote.status, "value") else str(context.quote.status),
+                "quote_status": context.quote.status.value
+                if hasattr(context.quote.status, "value")
+                else str(context.quote.status),
                 "source_artifact_id": context.quote.source_artifact_id,
-                "source_filename": source_artifact.filename if source_artifact is not None else None,
-                "source_content_type": source_artifact.content_type if source_artifact is not None else None,
+                "source_filename": source_artifact.filename
+                if source_artifact is not None
+                else None,
+                "source_content_type": source_artifact.content_type
+                if source_artifact is not None
+                else None,
                 "suspicious_fee_lines": [
                     serialize_fee_line(fee)
                     for fee in context.fees
                     if fee.is_suspicious
                     or (
-                        (fee.line_type.value if hasattr(fee.line_type, "value") else str(fee.line_type))
+                        (
+                            fee.line_type.value
+                            if hasattr(fee.line_type, "value")
+                            else str(fee.line_type)
+                        )
                         == FeeLineType.ADDON.value
                         and not fee.is_mandatory
                     )
@@ -4247,23 +5027,44 @@ async def build_leaderboard_rows(
     db: AsyncSession,
     vehicle_request: VehicleRequest,
 ) -> list[dict[str, Any]]:
-    conversation_pairs = await load_request_conversation_pairs(db, vehicle_request.id, exclude_internal_dealers=True)
-    dealers_by_conversation = {conversation.id: dealer for conversation, dealer in conversation_pairs}
+    conversation_pairs = await load_request_conversation_pairs(
+        db, vehicle_request.id, exclude_internal_dealers=True
+    )
+    dealers_by_conversation = {
+        conversation.id: dealer for conversation, dealer in conversation_pairs
+    }
     conversation_ids = [conversation.id for conversation, _dealer in conversation_pairs]
     if not conversation_ids:
         return []
 
     quote_result = await db.execute(
         select(Quote)
-        .where(Quote.conversation_id.in_(conversation_ids), Quote.status != QuoteStatus.SUPERSEDED)
+        .where(
+            Quote.conversation_id.in_(conversation_ids),
+            Quote.status != QuoteStatus.SUPERSEDED,
+        )
         .order_by(Quote.created_at.desc().nullslast(), Quote.id.desc())
     )
+    quotes = quote_result.scalars().all()
+    quote_ids = [quote.id for quote in quotes]
+
+    fees_by_quote: dict[int, list[FeeLine]] = {}
+    if quote_ids:
+        fee_result = await db.execute(
+            select(FeeLine)
+            .where(FeeLine.quote_id.in_(quote_ids))
+            .order_by(FeeLine.id.asc())
+        )
+        for fee in fee_result.scalars().all():
+            fees_by_quote.setdefault(fee.quote_id, []).append(fee)
+
     rows: list[dict[str, Any]] = []
-    for quote in quote_result.scalars().all():
-        fee_result = await db.execute(select(FeeLine).where(FeeLine.quote_id == quote.id).order_by(FeeLine.id.asc()))
-        fees = fee_result.scalars().all()
+    for quote in quotes:
+        fees = fees_by_quote.get(quote.id, [])
         financials = quote_financials_from_models(quote, fees)
-        clean_otd = quote.clean_out_the_door_total or cents_to_float(financials.clean_otd_cents)
+        clean_otd = quote.clean_out_the_door_total or cents_to_float(
+            financials.clean_otd_cents
+        )
         dealer = dealers_by_conversation.get(quote.conversation_id)
         suspicious_count = sum(1 for fee in fees if fee.is_suspicious)
         status = normalized_quote_status(quote)
@@ -4273,22 +5074,30 @@ async def build_leaderboard_rows(
                 "best_current_offer": False,
                 "quote_id": quote.id,
                 "conversation_id": quote.conversation_id,
-                "dealer_name": dealer.rooftop_name if dealer else "Uploaded Quote Dealer",
+                "dealer_name": dealer.rooftop_name
+                if dealer
+                else "Uploaded Quote Dealer",
                 "dealer_email": dealer.contact_email if dealer else None,
                 "msrp": quote_raw_parser_output(quote).get("msrp"),
                 "sale_price": quote.vehicle_price,
                 "incentives": quote.manufacturer_incentives or 0,
                 "dealer_add_ons": quote.dealer_addons_total or 0,
-                "dealer_controlled_fees": (quote.dealer_addons_total or 0) + (quote.doc_fee or 0) + (quote.other_fees_total or 0),
+                "dealer_controlled_fees": (quote.dealer_addons_total or 0)
+                + (quote.doc_fee or 0)
+                + (quote.other_fees_total or 0),
                 "tax_title_registration": (quote.tax or 0) + (quote.registration or 0),
                 "total_otd": quote.out_the_door_total or 0,
                 "comparable_total_otd": clean_otd,
                 "confidence_score": quote.parse_confidence or 0,
                 "suspicious_fee_count": suspicious_count,
                 "status": status,
-                "created_at": quote.created_at.isoformat() if getattr(quote, "created_at", None) else None,
+                "created_at": quote.created_at.isoformat()
+                if getattr(quote, "created_at", None)
+                else None,
                 "_sort_created_at": quote.created_at or datetime.min,
-                "_sort_created_at_ts": quote.created_at.timestamp() if getattr(quote, "created_at", None) else 0,
+                "_sort_created_at_ts": quote.created_at.timestamp()
+                if getattr(quote, "created_at", None)
+                else 0,
             }
         )
 
@@ -4313,12 +5122,16 @@ async def get_or_create_benchmark_snapshot(
     db: AsyncSession,
     vehicle_request: VehicleRequest,
 ) -> tuple[BenchmarkSnapshot, BenchmarkSnapshotValues, list[QuoteContext], bool]:
-    contexts = await load_request_quote_contexts(db, vehicle_request.id, exclude_internal_dealers=True)
+    contexts = await load_request_quote_contexts(
+        db, vehicle_request.id, exclude_internal_dealers=True
+    )
     candidates = [
         DealCandidate(
             quote_id=context.quote.id,
             conversation_id=context.conversation.id,
-            dealer_name=context.dealer.rooftop_name if context.dealer else "Unknown Dealer",
+            dealer_name=context.dealer.rooftop_name
+            if context.dealer
+            else "Unknown Dealer",
             clean_otd_cents=context.financials.clean_otd_cents,
             quoted_otd_cents=context.financials.quoted_otd_cents,
             suspicious_fees_cents=context.financials.suspicious_fees_cents,
@@ -4327,7 +5140,11 @@ async def get_or_create_benchmark_snapshot(
         for context in contexts
     ]
     values = build_benchmark_snapshot(vehicle_request, candidates)
-    basis_quote_id = min(candidates, key=lambda item: item.clean_otd_cents).quote_id if candidates else None
+    basis_quote_id = (
+        min(candidates, key=lambda item: item.clean_otd_cents).quote_id
+        if candidates
+        else None
+    )
 
     latest_result = await db.execute(
         select(BenchmarkSnapshot)
@@ -4382,8 +5199,12 @@ async def build_strategy_payload(
     db: AsyncSession,
     vehicle_request: VehicleRequest,
 ) -> dict[str, Any]:
-    snapshot, values, contexts, _created = await get_or_create_benchmark_snapshot(db, vehicle_request)
-    best_clean_otd = min((context.financials.clean_otd_cents for context in contexts), default=None)
+    snapshot, values, contexts, _created = await get_or_create_benchmark_snapshot(
+        db, vehicle_request
+    )
+    best_clean_otd = min(
+        (context.financials.clean_otd_cents for context in contexts), default=None
+    )
     explanation = [
         (
             f"Based on {values.sample_size} live quote(s), the current clean OTD floor is "
@@ -4405,8 +5226,12 @@ async def build_strategy_payload(
         "target_otd_high": cents_to_float(values.target_high_otd_cents),
         "strong_deal_threshold": cents_to_float(values.strong_deal_threshold_cents),
         "walk_away_threshold": cents_to_float(values.walk_away_threshold_cents),
-        "recommended_next_counter": cents_to_float(values.recommended_next_counter_cents),
-        "current_best_clean_otd": cents_to_float(best_clean_otd) if best_clean_otd is not None else None,
+        "recommended_next_counter": cents_to_float(
+            values.recommended_next_counter_cents
+        ),
+        "current_best_clean_otd": cents_to_float(best_clean_otd)
+        if best_clean_otd is not None
+        else None,
         "explanation": explanation,
     }
 
@@ -4546,10 +5371,16 @@ def parse_source_artifact_id(
     for artifact in attachment_artifacts:
         if artifact.extracted_text:
             return artifact.id
-    return message.raw_payload_path if not (message.body_text or "").strip() and message.body_html else None
+    return (
+        message.raw_payload_path
+        if not (message.body_text or "").strip() and message.body_html
+        else None
+    )
 
 
-async def conversation_has_pending_outbound_message(db: AsyncSession, conversation_id: int) -> bool:
+async def conversation_has_pending_outbound_message(
+    db: AsyncSession, conversation_id: int
+) -> bool:
     result = await db.execute(
         select(Message.id)
         .where(
@@ -4572,7 +5403,9 @@ async def persist_detected_dealer_tags(
     raw_text: str,
     buyer: Buyer | None,
 ) -> list[Any]:
-    existing_tag_result = await db.execute(select(DealerEventTag).where(DealerEventTag.message_id == message.id))
+    existing_tag_result = await db.execute(
+        select(DealerEventTag).where(DealerEventTag.message_id == message.id)
+    )
     for existing_tag in existing_tag_result.scalars().all():
         await db.delete(existing_tag)
 
@@ -4587,7 +5420,10 @@ async def persist_detected_dealer_tags(
     prior_conversation_tag_result = await db.execute(
         select(DealerEventTag.tag).where(
             DealerEventTag.conversation_id == conversation.id,
-            or_(DealerEventTag.message_id.is_(None), DealerEventTag.message_id != message.id)
+            or_(
+                DealerEventTag.message_id.is_(None),
+                DealerEventTag.message_id != message.id,
+            )
             if message.id is not None
             else True,
         )
@@ -4598,7 +5434,9 @@ async def persist_detected_dealer_tags(
         subject=message.subject,
         from_address=message.from_address,
         parsed_quote=parsed,
-        prior_quote_totals=[value for value in prior_quote_result.scalars().all() if value is not None],
+        prior_quote_totals=[
+            value for value in prior_quote_result.scalars().all() if value is not None
+        ],
         prior_conversation_tags=prior_conversation_tag_result.scalars().all(),
         buyer_names=[buyer.legal_name] if buyer and buyer.legal_name else [],
     )
@@ -4635,7 +5473,10 @@ async def draft_inbound_follow_up(
     reason = ""
     reply_driver_tag = pick_reply_driving_tag(detected_tags)
     if reply_driver_tag is not None:
-        if reply_driver_tag.tag_id in {"agent_detection_or_ai_redirect", "agent_recognized_by_dealer"}:
+        if reply_driver_tag.tag_id in {
+            "agent_detection_or_ai_redirect",
+            "agent_recognized_by_dealer",
+        }:
             rendered_template = render_agent_identity_response(
                 vehicle_request,
                 thread_subject=conversation.subject_line or inbound_message.subject,
@@ -4674,7 +5515,9 @@ async def draft_inbound_follow_up(
                 **rendered_template.render_metadata,
                 "auto_reply_reason": reason,
                 "source_message_id": inbound_message.id,
-                "reply_driver_tag": reply_driver_tag.tag_id if reply_driver_tag is not None else None,
+                "reply_driver_tag": reply_driver_tag.tag_id
+                if reply_driver_tag is not None
+                else None,
             },
         ),
         delivery_status="draft",
@@ -4694,7 +5537,9 @@ async def draft_inbound_follow_up(
             "conversation_id": conversation.id,
             "source_message_id": inbound_message.id,
             "reason": reason,
-            "reply_driver_tag": reply_driver_tag.tag_id if reply_driver_tag is not None else None,
+            "reply_driver_tag": reply_driver_tag.tag_id
+            if reply_driver_tag is not None
+            else None,
         },
     )
     return draft
@@ -4715,7 +5560,11 @@ async def auto_send_inbound_reply(
     if dealer is None:
         return False
 
-    channel_name = message.channel.value if hasattr(message.channel, "value") else str(message.channel)
+    channel_name = (
+        message.channel.value
+        if hasattr(message.channel, "value")
+        else str(message.channel)
+    )
     if channel_name == ConversationChannel.SMS.value:
         if not twilio_outbound_configured():
             return False
@@ -4819,19 +5668,24 @@ async def build_message_attachment_artifacts(
     return artifacts
 
 
-def template_payload(template_name: str | None, render_metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+def template_payload(
+    template_name: str | None, render_metadata: dict[str, Any] | None = None
+) -> dict[str, Any]:
     metadata = dict(render_metadata or {})
     if template_name:
         metadata.setdefault("template_name", template_name)
     return {"render": metadata}
 
 
-async def latest_thread_reference(db: AsyncSession, conversation_id: int) -> dict[str, str | None]:
+async def latest_thread_reference(
+    db: AsyncSession, conversation_id: int
+) -> dict[str, str | None]:
     message_result = await db.execute(
         select(Message)
         .where(
             Message.conversation_id == conversation_id,
-            (Message.internet_message_id.is_not(None)) | (Message.external_message_id.is_not(None)),
+            (Message.internet_message_id.is_not(None))
+            | (Message.external_message_id.is_not(None)),
         )
         .order_by(Message.id.desc())
         .limit(1)
@@ -4841,7 +5695,8 @@ async def latest_thread_reference(db: AsyncSession, conversation_id: int) -> dic
         return {"subject": None, "message_id": None, "references": None}
     return {
         "subject": latest_message.subject,
-        "message_id": latest_message.internet_message_id or latest_message.external_message_id,
+        "message_id": latest_message.internet_message_id
+        or latest_message.external_message_id,
         "references": latest_message.references_raw,
     }
 
@@ -4880,7 +5735,9 @@ async def create_or_update_approval_gate(
 ) -> ApprovalGate:
     if vehicle_request_id is None:
         conversation = await db.get(Conversation, conversation_id)
-        vehicle_request_id = conversation.vehicle_request_id if conversation is not None else None
+        vehicle_request_id = (
+            conversation.vehicle_request_id if conversation is not None else None
+        )
     existing_result = await db.execute(
         select(ApprovalGate)
         .where(
@@ -4896,7 +5753,9 @@ async def create_or_update_approval_gate(
     if existing_gate is not None:
         existing_gate.summary = summary
         existing_gate.metadata_json = metadata
-        existing_gate.vehicle_request_id = existing_gate.vehicle_request_id or vehicle_request_id
+        existing_gate.vehicle_request_id = (
+            existing_gate.vehicle_request_id or vehicle_request_id
+        )
         return existing_gate
 
     gate = ApprovalGate(
@@ -4931,7 +5790,9 @@ async def create_or_update_approval_gate(
 
 
 def policy_decision_payload(policy_decision: Any) -> dict[str, Any]:
-    gate_type = getattr(policy_decision, "gate_type", None) or policy_decision.gate_required
+    gate_type = (
+        getattr(policy_decision, "gate_type", None) or policy_decision.gate_required
+    )
     payload = {
         "allowed": bool(policy_decision.allowed),
         "requires_buyer_approval": bool(
@@ -4940,10 +5801,15 @@ def policy_decision_payload(policy_decision: Any) -> dict[str, Any]:
         "gate_type": gate_type,
         "reason": policy_decision.reason,
         "disclosure_required": bool(
-            getattr(policy_decision, "disclosure_required", False) or policy_decision.injected_disclosure
+            getattr(policy_decision, "disclosure_required", False)
+            or policy_decision.injected_disclosure
         ),
         "injected_disclosure": policy_decision.injected_disclosure,
-        "blocked_terms": list(getattr(policy_decision, "blocked_terms", None) or policy_decision.matched_terms or []),
+        "blocked_terms": list(
+            getattr(policy_decision, "blocked_terms", None)
+            or policy_decision.matched_terms
+            or []
+        ),
         "matched_terms": policy_decision.matched_terms,
         "severity": policy_decision.severity,
         "reasons": policy_decision.reasons,
@@ -4962,7 +5828,11 @@ async def prepare_outbound_message_via_policy(
     conversation: Conversation,
     dealer: Dealer | None,
 ) -> dict[str, Any]:
-    channel_name = message.channel.value if hasattr(message.channel, "value") else str(message.channel or "email")
+    channel_name = (
+        message.channel.value
+        if hasattr(message.channel, "value")
+        else str(message.channel or "email")
+    )
     policy_decision = await policy_service.evaluate_outbound_message(
         subject=message.subject,
         body=message.body_text,
@@ -4996,7 +5866,9 @@ async def prepare_outbound_message_via_policy(
     if not policy_decision.allowed:
         message.requires_buyer_approval = bool(policy_decision.gate_required)
         message.delivery_status = "blocked"
-        message.policy_status = "approval_required" if policy_decision.gate_required else "blocked"
+        message.policy_status = (
+            "approval_required" if policy_decision.gate_required else "blocked"
+        )
         gate_payload = None
         if policy_decision.gate_required:
             gate_type = GateType(policy_decision.gate_required)
@@ -5006,7 +5878,8 @@ async def prepare_outbound_message_via_policy(
                 conversation_id=conversation.id,
                 message_id=message.id,
                 gate_type=gate_type,
-                summary=policy_decision.reason or f"Approval required for {gate_type.value}",
+                summary=policy_decision.reason
+                or f"Approval required for {gate_type.value}",
                 metadata={
                     "matched_terms": policy_decision.matched_terms,
                     "blocked_terms": decision_payload["blocked_terms"],
@@ -5054,7 +5927,9 @@ async def prepare_outbound_message_via_policy(
 
     message.requires_buyer_approval = False
     message.delivery_status = "draft"
-    message.policy_status = "allowed" if policy_decision.severity == "allow" else policy_decision.severity
+    message.policy_status = (
+        "allowed" if policy_decision.severity == "allow" else policy_decision.severity
+    )
     message.raw_payload = {
         **(message.raw_payload if isinstance(message.raw_payload, dict) else {}),
         "email_adapter": {
@@ -5095,8 +5970,16 @@ async def send_message_via_policy(
     conversation: Conversation,
     dealer: Dealer,
 ) -> dict[str, Any]:
-    channel_name = message.channel.value if hasattr(message.channel, "value") else str(message.channel)
-    sms_state = await latest_sms_bridge_state(db, conversation.id) if channel_name == "sms" else None
+    channel_name = (
+        message.channel.value
+        if hasattr(message.channel, "value")
+        else str(message.channel)
+    )
+    sms_state = (
+        await latest_sms_bridge_state(db, conversation.id)
+        if channel_name == "sms"
+        else None
+    )
     resolved_target = (
         await resolve_conversation_sms_target(db, conversation)
         if channel_name == "sms"
@@ -5171,7 +6054,10 @@ async def send_message_via_policy(
             await db.commit()
             raise HTTPException(
                 status_code=400,
-                detail={"message": policy_decision.reason or "Outbound message failed policy validation"},
+                detail={
+                    "message": policy_decision.reason
+                    or "Outbound message failed policy validation"
+                },
             )
         gate_type = GateType(policy_decision.gate_required)
         gate_override = await find_gate_override(
@@ -5187,7 +6073,8 @@ async def send_message_via_policy(
                 conversation_id=conversation.id,
                 message_id=message.id,
                 gate_type=gate_type,
-                summary=policy_decision.reason or f"Approval required for {gate_type.value}",
+                summary=policy_decision.reason
+                or f"Approval required for {gate_type.value}",
                 metadata={
                     "matched_terms": policy_decision.matched_terms,
                     "message_subject": message.subject,
@@ -5251,7 +6138,9 @@ async def send_message_via_policy(
     if channel_name == "sms":
         target_number = resolved_target
         if not target_number:
-            raise HTTPException(status_code=400, detail="Dealer SMS target is not configured")
+            raise HTTPException(
+                status_code=400, detail="Dealer SMS target is not configured"
+            )
         send_result = send_outbound_sms(
             to_number=target_number,
             body_text=message.body_text or "",
@@ -5287,9 +6176,15 @@ async def send_message_via_policy(
             "response": send_result.response_payload,
             "messaging_service_sid": send_result.messaging_service_sid,
         }
-        message.delivery_status = str(send_result.response_payload.get("status") or "queued").strip().lower()
+        message.delivery_status = (
+            str(send_result.response_payload.get("status") or "queued").strip().lower()
+        )
         message.parse_status = "not_applicable"
-        message.policy_status = "allowed" if policy_decision.severity == "allow" else policy_decision.severity
+        message.policy_status = (
+            "allowed"
+            if policy_decision.severity == "allow"
+            else policy_decision.severity
+        )
         conversation.state = ConversationState.AWAITING_DEALER
         conversation.last_message_at = now
         conversation.preferred_record_channel = ConversationChannel.SMS.value
@@ -5349,7 +6244,9 @@ async def send_message_via_policy(
 
     target_email = resolved_target
     if not target_email:
-        raise HTTPException(status_code=400, detail="Dealer contact email is not configured")
+        raise HTTPException(
+            status_code=400, detail="Dealer contact email is not configured"
+        )
 
     latest_reference = await latest_thread_reference(db, conversation.id)
     thread_headers = build_outbound_thread_headers(
@@ -5396,7 +6293,11 @@ async def send_message_via_policy(
     message.from_address = email_adapter.from_email or None
     message.in_reply_to = thread_headers.in_reply_to
     message.references_raw = thread_headers.references
-    message.thread_id = conversation.external_thread_key or conversation.thread_token or message.thread_id
+    message.thread_id = (
+        conversation.external_thread_key
+        or conversation.thread_token
+        or message.thread_id
+    )
     message.raw_payload_path = outbound_artifact.id
     existing_raw_payload = dict(message.raw_payload or {})
     render_payload = dict(existing_raw_payload.get("render") or {})
@@ -5427,11 +6328,15 @@ async def send_message_via_policy(
     }
     message.delivery_status = "queued"
     message.parse_status = "not_applicable"
-    message.policy_status = "allowed" if policy_decision.severity == "allow" else policy_decision.severity
+    message.policy_status = (
+        "allowed" if policy_decision.severity == "allow" else policy_decision.severity
+    )
     conversation.state = ConversationState.AWAITING_DEALER
     conversation.last_message_at = now
     conversation.subject_line = thread_headers.subject
-    conversation.disclosure_version = conversation.disclosure_version or OUTBOUND_TEMPLATE_VERSION
+    conversation.disclosure_version = (
+        conversation.disclosure_version or OUTBOUND_TEMPLATE_VERSION
+    )
     if send_result.provider_message_id and not conversation.external_thread_key:
         conversation.external_thread_key = send_result.provider_message_id
     db.add(
@@ -5495,7 +6400,15 @@ def request_actor_email(request: Request | None) -> str | None:
     return buyer_email or None
 
 
-VOICE_ACTIVE_STATUSES = {"created", "queued", "initiated", "ringing", "answered", "in-progress", "connecting"}
+VOICE_ACTIVE_STATUSES = {
+    "created",
+    "queued",
+    "initiated",
+    "ringing",
+    "answered",
+    "in-progress",
+    "connecting",
+}
 VOICE_COOLDOWN_RESULTS = {"busy", "no_answer"}
 _voice_relay_sessions: dict[str, VoiceRelaySession] = {}
 
@@ -5503,10 +6416,15 @@ _voice_relay_sessions: dict[str, VoiceRelaySession] = {}
 def dealer_voice_suppressed(dealer: Dealer | None) -> bool:
     if dealer is None:
         return False
-    return bool(getattr(dealer, "do_not_call", False) or getattr(dealer, "suppress_voice", False))
+    return bool(
+        getattr(dealer, "do_not_call", False)
+        or getattr(dealer, "suppress_voice", False)
+    )
 
 
-def voice_call_attempt_key(attempt_id: int | None, call_sid: str | None, session_id: str | None = None) -> str:
+def voice_call_attempt_key(
+    attempt_id: int | None, call_sid: str | None, session_id: str | None = None
+) -> str:
     if call_sid:
         return f"call:{call_sid}"
     if attempt_id is not None:
@@ -5561,7 +6479,9 @@ async def voice_attempt_for_call(
 ) -> VoiceCallAttempt | None:
     if call_sid:
         result = await db.execute(
-            select(VoiceCallAttempt).where(VoiceCallAttempt.twilio_call_sid == call_sid).limit(1)
+            select(VoiceCallAttempt)
+            .where(VoiceCallAttempt.twilio_call_sid == call_sid)
+            .limit(1)
         )
         attempt = result.scalar_one_or_none()
         if attempt is not None:
@@ -5587,7 +6507,9 @@ async def next_voice_attempt_number(
 
 
 def _safe_call_duration(payload: dict[str, Any]) -> int | None:
-    raw_value = str(payload.get("CallDuration") or payload.get("Duration") or "").strip()
+    raw_value = str(
+        payload.get("CallDuration") or payload.get("Duration") or ""
+    ).strip()
     if not raw_value:
         return None
     try:
@@ -5628,15 +6550,25 @@ async def persist_voice_contact_result(
     if attempt.call_result != "human_contact_captured":
         return None
 
-    email_address = normalize_voice_contact_email(attempt.followup_contact_email or structured.get("contact_email"))
+    email_address = normalize_voice_contact_email(
+        attempt.followup_contact_email or structured.get("contact_email")
+    )
     if not email_address or not attempt.dealer_id:
         return None
 
     dealer = await db.get(Dealer, attempt.dealer_id)
     if dealer is None:
         return None
-    conversation = await db.get(Conversation, attempt.conversation_id) if attempt.conversation_id else None
-    vehicle_request = await db.get(VehicleRequest, attempt.vehicle_request_id) if attempt.vehicle_request_id else None
+    conversation = (
+        await db.get(Conversation, attempt.conversation_id)
+        if attempt.conversation_id
+        else None
+    )
+    vehicle_request = (
+        await db.get(VehicleRequest, attempt.vehicle_request_id)
+        if attempt.vehicle_request_id
+        else None
+    )
 
     contact_point = await ensure_email_contact_point(
         db,
@@ -5664,7 +6596,9 @@ async def persist_voice_contact_result(
         conversation.channel = ConversationChannel.EMAIL
         conversation.dealer_email = email_address
         if vehicle_request is not None and not conversation.subject_line:
-            conversation.subject_line = render_initial_quote_request(vehicle_request).subject
+            conversation.subject_line = render_initial_quote_request(
+                vehicle_request
+            ).subject
         conversation.channel_strategy = "voice_contact_acquisition"
         conversation.preferred_record_channel = "email"
         existing_evidence_result = await db.execute(
@@ -5707,14 +6641,21 @@ async def persist_voice_contact_result(
     )
     reusable_pending_message: Message | None = None
     for message in existing_voice_message_result.scalars().all():
-        raw_payload = message.raw_payload if isinstance(message.raw_payload, dict) else {}
+        raw_payload = (
+            message.raw_payload if isinstance(message.raw_payload, dict) else {}
+        )
         raw_attempt_id = raw_payload.get("voice_call_attempt_id")
         try:
-            message_attempt_id = int(raw_attempt_id) if raw_attempt_id is not None else None
+            message_attempt_id = (
+                int(raw_attempt_id) if raw_attempt_id is not None else None
+            )
         except (TypeError, ValueError):
             message_attempt_id = None
         message_to = normalize_voice_contact_email(message.to_address)
-        is_voice_capture = raw_payload.get("source") == "voice_ai_contact_capture" or message_attempt_id is not None
+        is_voice_capture = (
+            raw_payload.get("source") == "voice_ai_contact_capture"
+            or message_attempt_id is not None
+        )
         if message_attempt_id == attempt.id:
             if message.sent_at is None:
                 message.to_address = email_address
@@ -5725,19 +6666,34 @@ async def persist_voice_contact_result(
                 }
                 conversation.state = ConversationState.DRAFTING
             return message
-        if message.sent_at is not None and is_voice_capture and message_to == email_address:
+        if (
+            message.sent_at is not None
+            and is_voice_capture
+            and message_to == email_address
+        ):
             return message
-        if reusable_pending_message is None and message.sent_at is None and (message.delivery_status or "") in {
-            "draft",
-            "send_failed",
-        }:
+        if (
+            reusable_pending_message is None
+            and message.sent_at is None
+            and (message.delivery_status or "")
+            in {
+                "draft",
+                "send_failed",
+            }
+        ):
             reusable_pending_message = message
 
     if reusable_pending_message is not None:
         reusable_pending_message.to_address = email_address
-        reusable_pending_message.provider = reusable_pending_message.provider or "voice_contact_capture"
+        reusable_pending_message.provider = (
+            reusable_pending_message.provider or "voice_contact_capture"
+        )
         reusable_pending_message.raw_payload = {
-            **(reusable_pending_message.raw_payload if isinstance(reusable_pending_message.raw_payload, dict) else {}),
+            **(
+                reusable_pending_message.raw_payload
+                if isinstance(reusable_pending_message.raw_payload, dict)
+                else {}
+            ),
             "voice_call_attempt_id": attempt.id,
             "source": "voice_ai_contact_capture",
         }
@@ -5759,7 +6715,11 @@ async def persist_voice_contact_result(
     if existing_message is not None:
         existing_message.to_address = email_address
         existing_message.raw_payload = {
-            **(existing_message.raw_payload if isinstance(existing_message.raw_payload, dict) else {}),
+            **(
+                existing_message.raw_payload
+                if isinstance(existing_message.raw_payload, dict)
+                else {}
+            ),
             "voice_call_attempt_id": attempt.id,
             "source": "voice_ai_contact_capture",
         }
@@ -5801,7 +6761,11 @@ async def send_voice_contact_message_if_ready(
         return
     if (message.delivery_status or "") not in {"draft", "send_failed"}:
         return
-    channel_name = message.channel.value if hasattr(message.channel, "value") else str(message.channel)
+    channel_name = (
+        message.channel.value
+        if hasattr(message.channel, "value")
+        else str(message.channel)
+    )
     if channel_name != ConversationChannel.EMAIL.value:
         return
     if not email_adapter.is_configured():
@@ -5814,7 +6778,9 @@ async def send_voice_contact_message_if_ready(
     if dealer is None:
         return
     try:
-        await send_message_via_policy(db, request, message=message, conversation=conversation, dealer=dealer)
+        await send_message_via_policy(
+            db, request, message=message, conversation=conversation, dealer=dealer
+        )
     except HTTPException:
         return
     except RuntimeError as exc:
@@ -5834,7 +6800,9 @@ async def send_voice_contact_message_if_ready(
             },
         )
     except Exception:
-        logger.exception("Voice contact capture automatic send failed for message %s", message.id)
+        logger.exception(
+            "Voice contact capture automatic send failed for message %s", message.id
+        )
         message.delivery_status = "send_failed"
         message.policy_status = "send_failed"
         await record_request_audit_event(
@@ -5861,21 +6829,44 @@ async def apply_voice_structured_result(
     request: Request | None = None,
 ) -> Message | None:
     now = utc_now()
-    call_result = str(structured.get("call_result") or attempt.call_result or "failed").strip()
+    call_result = str(
+        structured.get("call_result") or attempt.call_result or "failed"
+    ).strip()
     attempt.call_result = call_result
     attempt.structured_result_json = structured
-    attempt.summary = str(structured.get("short_summary") or attempt.summary or "").strip() or None
-    attempt.followup_channel = str(structured.get("preferred_followup_channel") or attempt.followup_channel or "").strip() or None
-    attempt.followup_contact_name = str(structured.get("contact_name") or attempt.followup_contact_name or "").strip() or None
-    structured_email = normalize_voice_contact_email(str(structured.get("contact_email") or "").strip())
+    attempt.summary = (
+        str(structured.get("short_summary") or attempt.summary or "").strip() or None
+    )
+    attempt.followup_channel = (
+        str(
+            structured.get("preferred_followup_channel")
+            or attempt.followup_channel
+            or ""
+        ).strip()
+        or None
+    )
+    attempt.followup_contact_name = (
+        str(
+            structured.get("contact_name") or attempt.followup_contact_name or ""
+        ).strip()
+        or None
+    )
+    structured_email = normalize_voice_contact_email(
+        str(structured.get("contact_email") or "").strip()
+    )
     if structured_email:
         attempt.followup_contact_email = structured_email
     elif call_result != "human_contact_captured":
         attempt.followup_contact_email = None
     attempt.followup_contact_phone = normalize_voice_phone(
-        str(structured.get("contact_phone") or attempt.followup_contact_phone or "").strip()
+        str(
+            structured.get("contact_phone") or attempt.followup_contact_phone or ""
+        ).strip()
     )
-    attempt.stock_number = str(structured.get("stock_number") or attempt.stock_number or "").strip() or None
+    attempt.stock_number = (
+        str(structured.get("stock_number") or attempt.stock_number or "").strip()
+        or None
+    )
     attempt.vin = str(structured.get("vin") or attempt.vin or "").strip() or None
     if transcript_text:
         attempt.transcript_text = transcript_text
@@ -5896,7 +6887,9 @@ def default_contact_discovery_entry_url(dealer: Dealer) -> str | None:
     return f"https://{domain}"
 
 
-def contact_discovery_cooldown_until(attempt: ContactDiscoveryAttempt | None) -> datetime | None:
+def contact_discovery_cooldown_until(
+    attempt: ContactDiscoveryAttempt | None,
+) -> datetime | None:
     return contact_discovery_cooldown_deadline(
         attempt.status if attempt is not None else None,
         attempt.finished_at if attempt is not None else None,
@@ -6048,10 +7041,14 @@ async def bootstrap_email_from_contact_discovery(
 ) -> tuple[Conversation, Message, bool, str | None, bool]:
     normalized_email = (contact_point.contact_value or "").strip().lower()
     if "@" not in normalized_email:
-        raise ValueError("Discovered contact point does not contain a valid email address")
+        raise ValueError(
+            "Discovered contact point does not contain a valid email address"
+        )
 
     dealer.contact_email = normalized_email
-    coverage_snapshot = await build_request_dealer_coverage(vehicle_request, db, refresh_inventory=False)
+    coverage_snapshot = await build_request_dealer_coverage(
+        vehicle_request, db, refresh_inventory=False
+    )
     lead_unit = next(
         (
             entry.inventory_units[0]
@@ -6060,7 +7057,11 @@ async def bootstrap_email_from_contact_discovery(
         ),
         None,
     )
-    conversation, draft, created_draft = await bootstrap_email_conversation_for_request_dealer(
+    (
+        conversation,
+        draft,
+        created_draft,
+    ) = await bootstrap_email_conversation_for_request_dealer(
         vehicle_request,
         dealer,
         db,
@@ -6081,15 +7082,25 @@ async def bootstrap_email_from_contact_discovery(
             )
             auto_sent = True
         except HTTPException as exc:
-            send_error = json.dumps(exc.detail) if isinstance(exc.detail, dict) else str(exc.detail)
+            send_error = (
+                json.dumps(exc.detail)
+                if isinstance(exc.detail, dict)
+                else str(exc.detail)
+            )
         except RuntimeError as exc:
             send_error = str(exc)
     return conversation, draft, auto_sent, send_error, created_draft
 
 
-def discovered_phone_candidates_from_browser_result(result: BrowserDiscoveryResult) -> list[str]:
+def discovered_phone_candidates_from_browser_result(
+    result: BrowserDiscoveryResult,
+) -> list[str]:
     metrics = result.metrics_json if isinstance(result.metrics_json, dict) else {}
-    workflow_summary = metrics.get("workflow_summary") if isinstance(metrics.get("workflow_summary"), dict) else {}
+    workflow_summary = (
+        metrics.get("workflow_summary")
+        if isinstance(metrics.get("workflow_summary"), dict)
+        else {}
+    )
     raw_candidates: list[str] = []
     for bucket in (
         workflow_summary.get("phones"),
@@ -6154,7 +7165,9 @@ def map_delivery_status(event_type: str) -> str:
     }.get(event_type.lower(), event_type.lower())
 
 
-def extract_rfc822_parts(raw_message: bytes) -> tuple[dict[str, str | None], str, str | None, list[tuple[str, str | None, bytes]]]:
+def extract_rfc822_parts(
+    raw_message: bytes,
+) -> tuple[dict[str, str | None], str, str | None, list[tuple[str, str | None, bytes]]]:
     parsed_message = BytesParser(policy=email_default_policy).parsebytes(raw_message)
     headers = {
         "subject": str(parsed_message.get("subject", "")).strip() or None,
@@ -6218,19 +7231,25 @@ async def parse_inbound_message(
     attachment_artifacts: list[Artifact],
     parse_source_text: str | None = None,
 ) -> tuple[Quote | None, QuoteParseResult | None]:
-    parse_source_text = parse_source_text or build_parse_source_text(message, attachment_artifacts=attachment_artifacts)
+    parse_source_text = parse_source_text or build_parse_source_text(
+        message, attachment_artifacts=attachment_artifacts
+    )
     created_quote, parsed = await parse_and_persist_quote_result(
         db,
         conversation=conversation,
         raw_text=parse_source_text,
         source_message_id=message.id,
-        source_artifact_id=parse_source_artifact_id(message, attachment_artifacts=attachment_artifacts),
+        source_artifact_id=parse_source_artifact_id(
+            message, attachment_artifacts=attachment_artifacts
+        ),
     )
     if parsed is None:
         message.parse_status = "skipped"
         return None, None
     if created_quote is None:
-        message.parse_status = "needs_clarification" if message_needs_clarification(parsed) else "skipped"
+        message.parse_status = (
+            "needs_clarification" if message_needs_clarification(parsed) else "skipped"
+        )
         if message.parse_status == "needs_clarification":
             await record_request_audit_event(
                 db,
@@ -6308,7 +7327,9 @@ async def ingest_inbound_message(
     if imap_uid:
         duplicate_filters.append(Message.imap_uid == imap_uid)
     if duplicate_filters:
-        duplicate_result = await db.execute(select(Message).where(or_(*duplicate_filters)).limit(1))
+        duplicate_result = await db.execute(
+            select(Message).where(or_(*duplicate_filters)).limit(1)
+        )
         duplicate_message = duplicate_result.scalar_one_or_none()
         if duplicate_message is not None:
             return {"status": "duplicate", "message_id": duplicate_message.id}
@@ -6337,7 +7358,9 @@ async def ingest_inbound_message(
         external_message_id=internet_message_id,
         in_reply_to=headers["in_reply_to"],
         references_raw=headers["references"],
-        thread_id=conversation.external_thread_key or headers["references"] or internet_message_id,
+        thread_id=conversation.external_thread_key
+        or headers["references"]
+        or internet_message_id,
         raw_payload_path=raw_artifact.id,
         raw_payload=payload,
         delivery_status="received",
@@ -6374,7 +7397,9 @@ async def ingest_inbound_message(
         },
     )
 
-    parse_source_text = build_parse_source_text(message, attachment_artifacts=attachment_artifacts)
+    parse_source_text = build_parse_source_text(
+        message, attachment_artifacts=attachment_artifacts
+    )
     created_quote, parsed = await parse_inbound_message(
         db,
         request=request,
@@ -6383,7 +7408,9 @@ async def ingest_inbound_message(
         attachment_artifacts=attachment_artifacts,
         parse_source_text=parse_source_text,
     )
-    buyer = await db.get(Buyer, conversation.buyer_id) if conversation.buyer_id else None
+    buyer = (
+        await db.get(Buyer, conversation.buyer_id) if conversation.buyer_id else None
+    )
     detected_tags = await persist_detected_dealer_tags(
         db,
         conversation=conversation,
@@ -6406,7 +7433,9 @@ async def ingest_inbound_message(
                 "tags": [tag.tag_id for tag in detected_tags],
             },
         )
-    dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+    dealer = (
+        await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+    )
     boost_dealer_response_score(
         dealer,
         created_quote=created_quote,
@@ -6426,13 +7455,17 @@ async def ingest_inbound_message(
             detected_tags=detected_tags,
         )
         if drafted_follow_up is not None:
-            render_payload = dict((drafted_follow_up.raw_payload or {}).get("render") or {})
+            render_payload = dict(
+                (drafted_follow_up.raw_payload or {}).get("render") or {}
+            )
             await auto_send_inbound_reply(
                 db,
                 request,
                 message=drafted_follow_up,
                 conversation=conversation,
-                reason=str(render_payload.get("auto_reply_reason") or "inbound_follow_up"),
+                reason=str(
+                    render_payload.get("auto_reply_reason") or "inbound_follow_up"
+                ),
             )
     await db.commit()
 
@@ -6443,7 +7476,9 @@ async def ingest_inbound_message(
         and not message_needs_clarification(parsed)
         and vehicle_request is not None
     ):
-        quote_reply = await evaluate_quote_and_draft_counter(created_quote, vehicle_request, conversation, db)
+        quote_reply = await evaluate_quote_and_draft_counter(
+            created_quote, vehicle_request, conversation, db
+        )
         if quote_reply is not None:
             render_payload = dict((quote_reply.raw_payload or {}).get("render") or {})
             await auto_send_inbound_reply(
@@ -6455,13 +7490,17 @@ async def ingest_inbound_message(
             )
 
     return {
-        "status": "needs_clarification" if message.parse_status == "needs_clarification" else "processed",
+        "status": "needs_clarification"
+        if message.parse_status == "needs_clarification"
+        else "processed",
         "message_id": message.id,
         "quote_id": created_quote.id if created_quote else None,
     }
 
 
-async def locate_message_for_delivery_event(db: AsyncSession, event: dict[str, Any]) -> Message | None:
+async def locate_message_for_delivery_event(
+    db: AsyncSession, event: dict[str, Any]
+) -> Message | None:
     message_id = str(event.get("message_id", "")).strip()
     if message_id.isdigit():
         message = await db.get(Message, int(message_id))
@@ -6479,7 +7518,9 @@ async def locate_message_for_delivery_event(db: AsyncSession, event: dict[str, A
     if not filters:
         return None
 
-    result = await db.execute(select(Message).where(or_(*filters)).order_by(Message.id.desc()).limit(1))
+    result = await db.execute(
+        select(Message).where(or_(*filters)).order_by(Message.id.desc()).limit(1)
+    )
     return result.scalar_one_or_none()
 
 
@@ -6520,7 +7561,9 @@ async def process_delivery_events(
             occurred_at = utc_now()
         message.delivery_status = map_delivery_status(event_type)
         if not message.provider_message_id:
-            message.provider_message_id = str(event.get("sg_message_id", "")).strip() or None
+            message.provider_message_id = (
+                str(event.get("sg_message_id", "")).strip() or None
+            )
         smtp_message_id = str(event.get("smtp-id", "")).strip().strip("<>")
         if smtp_message_id and not message.internet_message_id:
             message.internet_message_id = smtp_message_id
@@ -6566,7 +7609,9 @@ async def poll_imap_inbox(
     unmatched = 0
 
     for envelope in envelopes:
-        headers, body_text, body_html, attachments = extract_rfc822_parts(envelope.raw_message)
+        headers, body_text, body_html, attachments = extract_rfc822_parts(
+            envelope.raw_message
+        )
         payload = {
             "from": headers["from"],
             "to": headers["to"],
@@ -6632,7 +7677,9 @@ async def auto_send_bootstrapped_messages(
         .order_by(Message.id.asc())
     )
     if request_id is not None:
-        message_query = message_query.where(Conversation.vehicle_request_id == request_id)
+        message_query = message_query.where(
+            Conversation.vehicle_request_id == request_id
+        )
 
     message_result = await db.execute(message_query)
     sent_count = 0
@@ -6641,7 +7688,11 @@ async def auto_send_bootstrapped_messages(
         if conversation is None:
             continue
         dealer = await db.get(Dealer, conversation.dealer_id)
-        channel_name = message.channel.value if hasattr(message.channel, "value") else str(message.channel)
+        channel_name = (
+            message.channel.value
+            if hasattr(message.channel, "value")
+            else str(message.channel)
+        )
         if dealer is None:
             continue
         if channel_name == "sms" and not twilio_outbound_configured():
@@ -6663,7 +7714,11 @@ async def auto_send_bootstrapped_messages(
             message.policy_status = "send_failed"
             if channel_name == "sms":
                 message.raw_payload = {
-                    **(message.raw_payload if isinstance(message.raw_payload, dict) else {}),
+                    **(
+                        message.raw_payload
+                        if isinstance(message.raw_payload, dict)
+                        else {}
+                    ),
                     "auto_send_retry_blocked": True,
                     "last_auto_send_error": str(exc)[:500],
                     "last_auto_send_failed_at": utc_now().isoformat(),
@@ -6684,12 +7739,18 @@ async def auto_send_bootstrapped_messages(
             await db.commit()
             continue
         except Exception:
-            logger.exception("Automatic outbound send failed for message %s", message.id)
+            logger.exception(
+                "Automatic outbound send failed for message %s", message.id
+            )
             message.delivery_status = "send_failed"
             message.policy_status = "send_failed"
             if channel_name == "sms":
                 message.raw_payload = {
-                    **(message.raw_payload if isinstance(message.raw_payload, dict) else {}),
+                    **(
+                        message.raw_payload
+                        if isinstance(message.raw_payload, dict)
+                        else {}
+                    ),
                     "auto_send_retry_blocked": True,
                     "last_auto_send_error": "Unhandled automatic send failure",
                     "last_auto_send_failed_at": utc_now().isoformat(),
@@ -6752,7 +7813,9 @@ async def source_created_vehicle_request_background(
 
             sent_count = 0
             try:
-                sent_count = await auto_send_bootstrapped_messages(db, None, request_id=request_id)
+                sent_count = await auto_send_bootstrapped_messages(
+                    db, None, request_id=request_id
+                )
             except RuntimeError:
                 sent_count = 0
             if sent_count > 0:
@@ -6767,7 +7830,9 @@ async def source_created_vehicle_request_background(
                 await db.commit()
         except Exception:
             await db.rollback()
-            logger.exception("Background sourcing failed for vehicle request %s", request_id)
+            logger.exception(
+                "Background sourcing failed for vehicle request %s", request_id
+            )
             failure_request = await db.get(VehicleRequest, request_id)
             if failure_request is None:
                 return
@@ -6837,7 +7902,9 @@ async def get_vehicle_catalog_colors(
     db: AsyncSession = Depends(get_db),
 ) -> VehicleCatalogOptionsOut:
     await require_buyer(request, db)
-    return await vehicle_catalog_service.list_exterior_colors(make=make, model=model, year=year)
+    return await vehicle_catalog_service.list_exterior_colors(
+        make=make, model=model, year=year
+    )
 
 
 @app.get("/api/vehicle-catalog/pricing-guidance")
@@ -6887,13 +7954,17 @@ async def create_launch_interest(
 
     valid_package_ids = load_public_launch_package_ids()
     if package_id not in valid_package_ids:
-        raise HTTPException(status_code=400, detail="Package is not available for founding access")
+        raise HTTPException(
+            status_code=400, detail="Package is not available for founding access"
+        )
 
     zip_or_state = normalize_launch_interest_text(req.zip_or_state, max_length=32)
     if not zip_or_state or len(zip_or_state) < 2:
         raise HTTPException(status_code=422, detail="ZIP or state is required")
 
-    vehicle_year_make_model = normalize_launch_interest_text(req.vehicle_year_make_model, max_length=160)
+    vehicle_year_make_model = normalize_launch_interest_text(
+        req.vehicle_year_make_model, max_length=160
+    )
     timing = normalize_launch_interest_text(req.timing, max_length=80)
     source = normalize_launch_interest_text(req.source, max_length=80) or "homepage"
 
@@ -6912,7 +7983,9 @@ async def create_launch_interest(
         existing_interest.vehicle_year_make_model = vehicle_year_make_model
         existing_interest.timing = timing
         existing_interest.source = source
-        existing_interest.metadata_json = launch_interest_duplicate_metadata(existing_interest)
+        existing_interest.metadata_json = launch_interest_duplicate_metadata(
+            existing_interest
+        )
         existing_interest.updated_at = utc_now()
 
     if interest is None:
@@ -6943,7 +8016,9 @@ async def create_launch_interest(
         interest = result.scalar_one_or_none()
         if interest is None:
             logger.exception("Launch interest unique conflict could not be reconciled")
-            raise HTTPException(status_code=409, detail="Launch interest could not be reconciled")
+            raise HTTPException(
+                status_code=409, detail="Launch interest could not be reconciled"
+            )
         duplicate = True
         apply_duplicate_update(interest)
         await db.flush()
@@ -7099,9 +8174,13 @@ def apple_auth_failure_redirect(reason: str) -> RedirectResponse:
     return response
 
 
-async def record_apple_auth_failure(db: AsyncSession, *, reason: str, detail: str) -> None:
+async def record_apple_auth_failure(
+    db: AsyncSession, *, reason: str, detail: str
+) -> None:
     safe_detail = detail.strip()[:240]
-    logger.warning("apple_auth_callback_failed reason=%s detail=%s", reason, safe_detail)
+    logger.warning(
+        "apple_auth_callback_failed reason=%s detail=%s", reason, safe_detail
+    )
     try:
         await record_audit_event(
             db,
@@ -7137,7 +8216,11 @@ async def apple_oauth_start(
         event_type="auth.apple.start",
         entity_type="auth_provider",
         entity_id="apple",
-        payload={"auth_provider": "apple", "scope": "name email", "response_mode": "form_post"},
+        payload={
+            "auth_provider": "apple",
+            "scope": "name email",
+            "response_mode": "form_post",
+        },
     )
     await db.commit()
 
@@ -7157,7 +8240,9 @@ async def google_oauth_callback(
     if error:
         raise HTTPException(status_code=401, detail=f"Google OAuth failed: {error}")
     if not code or not state:
-        raise HTTPException(status_code=400, detail="Google OAuth callback is missing code or state")
+        raise HTTPException(
+            status_code=400, detail="Google OAuth callback is missing code or state"
+        )
 
     stored_state = read_google_oauth_state(request.cookies.get(GOOGLE_OAUTH_COOKIE))
     if stored_state is None or not secrets.compare_digest(stored_state.state, state):
@@ -7238,10 +8323,14 @@ async def apple_oauth_callback_get(
     error: str | None = Query(default=None),
 ) -> RedirectResponse:
     if error:
-        response = RedirectResponse(f"{frontend_url()}/auth?error=invalid", status_code=303)
+        response = RedirectResponse(
+            f"{frontend_url()}/auth?error=invalid", status_code=303
+        )
         clear_apple_oauth_state_cookie(response)
         return response
-    raise HTTPException(status_code=405, detail="Apple Sign In uses POST form_post callbacks")
+    raise HTTPException(
+        status_code=405, detail="Apple Sign In uses POST form_post callbacks"
+    )
 
 
 @app.post("/api/auth/apple/callback", name="apple_oauth_callback")
@@ -7369,7 +8458,9 @@ async def login_buyer(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     if not password_auth_allowed():
-        raise HTTPException(status_code=403, detail="Password authentication is disabled")
+        raise HTTPException(
+            status_code=403, detail="Password authentication is disabled"
+        )
     buyer = await authenticate_buyer(db, req.email, req.password)
     if buyer is None:
         raise HTTPException(status_code=401, detail="Invalid credentials")
@@ -7415,7 +8506,9 @@ async def reset_buyer_password_route(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     if not password_auth_allowed():
-        raise HTTPException(status_code=403, detail="Password authentication is disabled")
+        raise HTTPException(
+            status_code=403, detail="Password authentication is disabled"
+        )
     buyer = await reset_buyer_password(
         db,
         email=req.email,
@@ -7500,7 +8593,9 @@ async def oidc_authorization_code_callback(
 
 
 @app.get("/api/auth/me")
-async def get_buyer_me(request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+async def get_buyer_me(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
     buyer = await require_buyer(request, db)
     return serialize_buyer(buyer)
 
@@ -7525,36 +8620,56 @@ async def list_buyers(
         batch = result.scalars().all()
         if not batch:
             break
-        visible_buyers.extend(buyer for buyer in batch if not is_internal_buyer_record(buyer))
+        visible_buyers.extend(
+            buyer for buyer in batch if not is_internal_buyer_record(buyer)
+        )
         offset += len(batch)
-    return [await serialize_buyer_profile(db, buyer) for buyer in visible_buyers[:limit]]
+    return [
+        await serialize_buyer_profile(db, buyer) for buyer in visible_buyers[:limit]
+    ]
 
 
 @app.get("/api/dashboard/stats")
-async def get_dashboard_stats(request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+async def get_dashboard_stats(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
     buyer = await current_buyer(request, db)
     operator_session = buyer is None and has_operator_session(request)
     if buyer is None and not operator_session:
         raise HTTPException(status_code=401, detail="Buyer authentication required")
-    approvals_query = select(func.count(ApprovalGate.id)).where(ApprovalGate.status == GateStatus.PENDING)
+    approvals_query = select(func.count(ApprovalGate.id)).where(
+        ApprovalGate.status == GateStatus.PENDING
+    )
     active_request_query = select(VehicleRequest).where(
         VehicleRequest.status.notin_([RequestStatus.COMPLETED, RequestStatus.ABANDONED])
     )
     if buyer is not None:
-        active_request_query = active_request_query.where(VehicleRequest.buyer_id == buyer.id)
+        active_request_query = active_request_query.where(
+            VehicleRequest.buyer_id == buyer.id
+        )
         approvals_query = approvals_query.where(ApprovalGate.buyer_id == buyer.id)
-    active_request_query = active_request_query.order_by(VehicleRequest.updated_at.desc(), VehicleRequest.id.desc())
+    active_request_query = active_request_query.order_by(
+        VehicleRequest.updated_at.desc(), VehicleRequest.id.desc()
+    )
 
     active_request_result = await db.execute(active_request_query)
     active_requests_list = active_request_result.scalars().all()
     if operator_session:
         buyers_by_id = await load_buyers_by_id(
             db,
-            [vehicle_request.buyer_id for vehicle_request in active_requests_list if vehicle_request.buyer_id],
+            [
+                vehicle_request.buyer_id
+                for vehicle_request in active_requests_list
+                if vehicle_request.buyer_id
+            ],
         )
         filtered_requests: list[VehicleRequest] = []
         for vehicle_request in active_requests_list:
-            buyer_record = buyers_by_id.get(vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+            buyer_record = (
+                buyers_by_id.get(vehicle_request.buyer_id)
+                if vehicle_request.buyer_id
+                else None
+            )
             if is_internal_buyer_record(buyer_record):
                 continue
             filtered_requests.append(vehicle_request)
@@ -7567,27 +8682,44 @@ async def get_dashboard_stats(request: Request, db: AsyncSession = Depends(get_d
             .where(ApprovalGate.status == GateStatus.PENDING)
             .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
         )
-        pending_approvals = len(await filter_visible_operator_approval_gates(db, pending_gate_result.scalars().all()))
+        pending_approvals = len(
+            await filter_visible_operator_approval_gates(
+                db, pending_gate_result.scalars().all()
+            )
+        )
     else:
         pending_approvals = int((await db.execute(approvals_query)).scalar_one() or 0)
     if active_requests_list:
-        active_request_ids = [vehicle_request.id for vehicle_request in active_requests_list]
+        active_request_ids = [
+            vehicle_request.id for vehicle_request in active_requests_list
+        ]
         quote_count_query = select(func.count(Quote.id)).where(
             Quote.conversation_id.in_(
-                select(Conversation.id).where(Conversation.vehicle_request_id.in_(active_request_ids))
+                select(Conversation.id).where(
+                    Conversation.vehicle_request_id.in_(active_request_ids)
+                )
             )
         )
         quotes_received = int((await db.execute(quote_count_query)).scalar_one() or 0)
     else:
         quotes_received = 0
 
-    latest_audit_query = select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(1)
+    latest_audit_query = (
+        select(AuditEvent)
+        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+        .limit(1)
+    )
     if buyer is not None:
         latest_audit_query = latest_audit_query.where(
-            (AuditEvent.actor_id == str(buyer.id)) | (AuditEvent.entity_id == str(buyer.id))
+            (AuditEvent.actor_id == str(buyer.id))
+            | (AuditEvent.entity_id == str(buyer.id))
         )
     latest_audit = (await db.execute(latest_audit_query)).scalar_one_or_none()
-    last_activity = latest_audit.created_at.isoformat() if latest_audit and latest_audit.created_at else "No activity yet"
+    last_activity = (
+        latest_audit.created_at.isoformat()
+        if latest_audit and latest_audit.created_at
+        else "No activity yet"
+    )
 
     return {
         "active_requests": active_requests,
@@ -7607,43 +8739,59 @@ async def list_vehicle_requests(
     operator_session = buyer is None and has_operator_session(request)
     if buyer is None and not operator_session:
         raise HTTPException(status_code=401, detail="Buyer authentication required")
-    request_query = select(VehicleRequest).order_by(VehicleRequest.created_at.desc().nullslast(), VehicleRequest.id.desc())
+    request_query = select(VehicleRequest).order_by(
+        VehicleRequest.created_at.desc().nullslast(), VehicleRequest.id.desc()
+    )
     if buyer is not None:
         request_query = request_query.where(VehicleRequest.buyer_id == buyer.id)
     if not include_inactive:
         request_query = request_query.where(
-            VehicleRequest.status.notin_([RequestStatus.COMPLETED, RequestStatus.ABANDONED])
+            VehicleRequest.status.notin_(
+                [RequestStatus.COMPLETED, RequestStatus.ABANDONED]
+            )
         )
     result = await db.execute(request_query)
     requests = result.scalars().all()
     buyers_by_id = await load_buyers_by_id(
         db,
-        [vehicle_request.buyer_id for vehicle_request in requests if vehicle_request.buyer_id],
+        [
+            vehicle_request.buyer_id
+            for vehicle_request in requests
+            if vehicle_request.buyer_id
+        ],
     )
     if operator_session:
         requests = [
             vehicle_request
             for vehicle_request in requests
             if not is_internal_buyer_record(
-                buyers_by_id.get(vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+                buyers_by_id.get(vehicle_request.buyer_id)
+                if vehicle_request.buyer_id
+                else None
             )
         ]
     return [
         await serialize_vehicle_request_summary(
             db,
             vehicle_request,
-            buyer=buyers_by_id.get(vehicle_request.buyer_id) if vehicle_request.buyer_id else None,
+            buyer=buyers_by_id.get(vehicle_request.buyer_id)
+            if vehicle_request.buyer_id
+            else None,
             buyer_loaded=True,
         )
         for vehicle_request in requests
     ]
 
 
-async def serialize_created_vehicle_request_response(db: AsyncSession, vehicle_request: VehicleRequest) -> dict[str, Any]:
+async def serialize_created_vehicle_request_response(
+    db: AsyncSession, vehicle_request: VehicleRequest
+) -> dict[str, Any]:
     try:
         payload = await serialize_vehicle_request_summary(db, vehicle_request)
     except Exception:
-        logger.exception("Failed to enrich created vehicle request %s response", vehicle_request.id)
+        logger.exception(
+            "Failed to enrich created vehicle request %s response", vehicle_request.id
+        )
         payload = serialize_model(vehicle_request)
         payload["status_note"] = "Request created. Dealer sourcing is queued."
         payload["purchase_state"] = vehicle_request.purchase_state
@@ -7723,8 +8871,16 @@ async def import_public_audit_quote_context(
     )
     quote.source_type = "public_audit"
     quote.needs_clarification = bool(audit.clarification or parsed.is_ambiguous)
-    quote.status = QuoteStatus.NEEDS_CLARIFICATION if quote.needs_clarification else QuoteStatus.PARSED
-    quote.clarification_reason = audit.clarification.question if audit.clarification else quote.clarification_reason
+    quote.status = (
+        QuoteStatus.NEEDS_CLARIFICATION
+        if quote.needs_clarification
+        else QuoteStatus.PARSED
+    )
+    quote.clarification_reason = (
+        audit.clarification.question
+        if audit.clarification
+        else quote.clarification_reason
+    )
     raw_output = dict(quote.raw_parser_output or {})
     raw_output["public_audit_import"] = {
         "audit_session_present": audit.audit_session_id is not None,
@@ -7785,10 +8941,14 @@ async def create_vehicle_request(
                 entity_id=req.public_audit_session_id,
                 source="buyer_workspace",
                 route=request.url.path,
-                properties=public_audit_conversion_properties(None, failure_reason="session_not_found"),
+                properties=public_audit_conversion_properties(
+                    None, failure_reason="session_not_found"
+                ),
             )
             await db.commit()
-            raise HTTPException(status_code=400, detail="Public audit session could not be imported")
+            raise HTTPException(
+                status_code=400, detail="Public audit session could not be imported"
+            )
 
         imported_request = await find_public_audit_imported_request(
             db,
@@ -7812,7 +8972,10 @@ async def create_vehicle_request(
                     ),
                 )
                 await db.commit()
-                raise HTTPException(status_code=409, detail="Public audit session has already been imported")
+                raise HTTPException(
+                    status_code=409,
+                    detail="Public audit session has already been imported",
+                )
 
             await record_product_event(
                 db,
@@ -7825,7 +8988,9 @@ async def create_vehicle_request(
                 entity_id=req.public_audit_session_id,
                 source="buyer_workspace",
                 route=request.url.path,
-                properties=public_audit_conversion_properties(existing_public_audit, duplicate_import=True),
+                properties=public_audit_conversion_properties(
+                    existing_public_audit, duplicate_import=True
+                ),
             )
             await record_product_event(
                 db,
@@ -7845,7 +9010,9 @@ async def create_vehicle_request(
                 ),
             )
             await db.commit()
-            return await serialize_created_vehicle_request_response(db, imported_request)
+            return await serialize_created_vehicle_request_response(
+                db, imported_request
+            )
 
     membership_plan = get_buyer_membership_plan(buyer_record)
     active_request_count = await count_active_requests_for_buyer(db, buyer_record.id)
@@ -7858,11 +9025,18 @@ async def create_vehicle_request(
             ),
         )
 
-    purchase_state = normalize_us_state_code(req.purchase_state) or normalize_us_state_code(buyer_record.home_state)
-    registration_state = normalize_us_state_code(req.registration_state) or purchase_state
+    purchase_state = normalize_us_state_code(
+        req.purchase_state
+    ) or normalize_us_state_code(buyer_record.home_state)
+    registration_state = (
+        normalize_us_state_code(req.registration_state) or purchase_state
+    )
     search_city = normalize_market_city(req.search_city)
     if purchase_state is None:
-        raise HTTPException(status_code=400, detail="Purchase state is required to source nearby dealers")
+        raise HTTPException(
+            status_code=400,
+            detail="Purchase state is required to source nearby dealers",
+        )
 
     if not await vehicle_catalog_service.is_supported_model(
         make=req.make,
@@ -7890,7 +9064,9 @@ async def create_vehicle_request(
 
     buyer_sms_phone = normalize_sms_phone(req.buyer_sms_phone)
     if req.sms_opt_in and not buyer_sms_phone:
-        raise HTTPException(status_code=400, detail="Mobile phone is required for SMS opt-in")
+        raise HTTPException(
+            status_code=400, detail="Mobile phone is required for SMS opt-in"
+        )
     if buyer_sms_phone and not buyer_record.phone:
         buyer_record.phone = buyer_sms_phone
 
@@ -7917,8 +9093,10 @@ async def create_vehicle_request(
         buyer_id=buyer_record.id,
         purchase_state=purchase_state,
         registration_state=registration_state,
-        pricing_mode=req.pricing_mode or ("buyer_defined" if req.target_otd is not None else "provisional"),
-        target_mode=req.target_mode or ("buyer_defined" if req.target_otd is not None else "provisional"),
+        pricing_mode=req.pricing_mode
+        or ("buyer_defined" if req.target_otd is not None else "provisional"),
+        target_mode=req.target_mode
+        or ("buyer_defined" if req.target_otd is not None else "provisional"),
         pricing_confidence=req.pricing_confidence or "low",
         search_city=search_city,
         buyer_sms_phone=buyer_sms_phone,
@@ -7926,7 +9104,9 @@ async def create_vehicle_request(
         sms_opt_in_text_version=SMS_OPT_IN_TEXT_VERSION if sms_opt_in else None,
         sms_opt_in_text=SMS_OPT_IN_TEXT if sms_opt_in else None,
         sms_opt_in_timestamp=sms_opt_in_timestamp,
-        sms_opt_in_source_path=sanitize_source_path(req.sms_opt_in_source_path) if sms_opt_in else None,
+        sms_opt_in_source_path=sanitize_source_path(req.sms_opt_in_source_path)
+        if sms_opt_in
+        else None,
         sms_opt_in_ip=client_ip_from_request(request) if sms_opt_in else None,
         sms_opt_in_user_agent=user_agent_from_request(request) if sms_opt_in else None,
         status=RequestStatus.SOURCING,
@@ -8013,7 +9193,9 @@ async def create_vehicle_request(
             "buyer_id": db_request.buyer_id,
             "make": db_request.make,
             "model": db_request.model,
-            "finance_mode": db_request.finance_mode.value if hasattr(db_request.finance_mode, "value") else str(db_request.finance_mode),
+            "finance_mode": db_request.finance_mode.value
+            if hasattr(db_request.finance_mode, "value")
+            else str(db_request.finance_mode),
         },
     )
     await record_product_event(
@@ -8076,7 +9258,11 @@ def automation_runtime_config() -> ChannelRuntimeConfig:
     return ChannelRuntimeConfig(
         email_provider=email_adapter.provider,
         email_configured=email_configured,
-        email_enabled=bool(email_configured or email_adapter.parse_enabled or email_adapter.imap_enabled),
+        email_enabled=bool(
+            email_configured
+            or email_adapter.parse_enabled
+            or email_adapter.imap_enabled
+        ),
         webform_configured=True,
         webform_enabled=True,
         sms_configured=twilio_outbound_configured(),
@@ -8085,11 +9271,15 @@ def automation_runtime_config() -> ChannelRuntimeConfig:
         voice_enabled=twilio_voice_enabled(),
         contact_discovery_configured=True,
         contact_discovery_enabled=not contact_discovery_kill_switch_enabled(),
-        live_chat_enabled=contact_discovery_chat_fallback_enabled() or contact_discovery_rep_chat_enabled(),
+        live_chat_enabled=contact_discovery_chat_fallback_enabled()
+        or contact_discovery_rep_chat_enabled(),
     )
 
 
-@app.get("/api/vehicle-requests/{request_id}/automation-health", response_model=AutomationHealthOut)
+@app.get(
+    "/api/vehicle-requests/{request_id}/automation-health",
+    response_model=AutomationHealthOut,
+)
 async def get_request_automation_health(
     request_id: int,
     request: Request,
@@ -8138,7 +9328,10 @@ async def get_autopilot_activation_for_request(
     result = await db.execute(
         select(AutopilotActivationRequest)
         .where(AutopilotActivationRequest.vehicle_request_id == vehicle_request_id)
-        .order_by(AutopilotActivationRequest.created_at.desc(), AutopilotActivationRequest.id.desc())
+        .order_by(
+            AutopilotActivationRequest.created_at.desc(),
+            AutopilotActivationRequest.id.desc(),
+        )
         .limit(1)
     )
     return result.scalar_one_or_none()
@@ -8151,15 +9344,21 @@ async def build_identity_gate_for_buyer_request(
     vehicle_request_id: int,
     activation: AutopilotActivationRequest | None = None,
 ) -> dict[str, Any]:
-    identity_record = await get_identity_verification(db, buyer_id=buyer_id, vehicle_request_id=vehicle_request_id)
-    consent = await get_sms_consent(db, buyer_id=buyer_id, vehicle_request_id=vehicle_request_id)
+    identity_record = await get_identity_verification(
+        db, buyer_id=buyer_id, vehicle_request_id=vehicle_request_id
+    )
+    consent = await get_sms_consent(
+        db, buyer_id=buyer_id, vehicle_request_id=vehicle_request_id
+    )
     if activation is None:
         activation = await get_autopilot_activation_for_identity_gate(
             db,
             buyer_id=buyer_id,
             vehicle_request_id=vehicle_request_id,
         )
-    return identity_gate_summary(identity_record, consent=consent, activation=activation)
+    return identity_gate_summary(
+        identity_record, consent=consent, activation=activation
+    )
 
 
 async def resolve_latest_identity_vehicle_request_for_buyer(
@@ -8178,7 +9377,9 @@ async def resolve_latest_identity_vehicle_request_for_buyer(
         .limit(5)
     )
     for identity_record in identity_result.scalars().all():
-        vehicle_request = await db.get(VehicleRequest, identity_record.vehicle_request_id)
+        vehicle_request = await db.get(
+            VehicleRequest, identity_record.vehicle_request_id
+        )
         if vehicle_request is not None and vehicle_request.buyer_id == buyer.id:
             activation = await get_autopilot_activation_for_identity_gate(
                 db,
@@ -8226,7 +9427,9 @@ def serialize_autopilot_activation_summary(
     }
 
 
-def serialize_buyer_contact_method(contact_method: BuyerContactMethod) -> dict[str, Any]:
+def serialize_buyer_contact_method(
+    contact_method: BuyerContactMethod,
+) -> dict[str, Any]:
     return {
         "contact_method_id": contact_method.id,
         "buyer_id": contact_method.buyer_id,
@@ -8236,11 +9439,15 @@ def serialize_buyer_contact_method(contact_method: BuyerContactMethod) -> dict[s
         "value_last4": contact_method.value_last4,
         "verified": bool(contact_method.verified),
         "verified_source": contact_method.verified_source,
-        "updated_at": contact_method.updated_at.isoformat() if contact_method.updated_at else None,
+        "updated_at": contact_method.updated_at.isoformat()
+        if contact_method.updated_at
+        else None,
     }
 
 
-def serialize_buyer_sms_consent(consent: BuyerCommunicationConsent, *, identity_gate: dict[str, Any]) -> dict[str, Any]:
+def serialize_buyer_sms_consent(
+    consent: BuyerCommunicationConsent, *, identity_gate: dict[str, Any]
+) -> dict[str, Any]:
     return {
         "consent_id": consent.id,
         "buyer_id": consent.buyer_id,
@@ -8255,7 +9462,9 @@ def serialize_buyer_sms_consent(consent: BuyerCommunicationConsent, *, identity_
     }
 
 
-def serialize_vehicle_request_operator_summary(vehicle_request: VehicleRequest | None) -> dict[str, Any]:
+def serialize_vehicle_request_operator_summary(
+    vehicle_request: VehicleRequest | None,
+) -> dict[str, Any]:
     if vehicle_request is None:
         return {}
     return {
@@ -8272,7 +9481,9 @@ def serialize_vehicle_request_operator_summary(vehicle_request: VehicleRequest |
         "finance_mode": vehicle_request.finance_mode.value
         if hasattr(vehicle_request.finance_mode, "value")
         else vehicle_request.finance_mode,
-        "status": vehicle_request.status.value if hasattr(vehicle_request.status, "value") else vehicle_request.status,
+        "status": vehicle_request.status.value
+        if hasattr(vehicle_request.status, "value")
+        else vehicle_request.status,
     }
 
 
@@ -8294,8 +9505,14 @@ async def serialize_autopilot_activation(
     include_summaries: bool = True,
 ) -> AutopilotActivationRequestOut:
     buyer = await db.get(Buyer, activation.buyer_id) if include_summaries else None
-    vehicle_request = await db.get(VehicleRequest, activation.vehicle_request_id) if include_summaries else None
-    payment = await get_autopilot_activation_payment(db, activation_request_id=activation.id)
+    vehicle_request = (
+        await db.get(VehicleRequest, activation.vehicle_request_id)
+        if include_summaries
+        else None
+    )
+    payment = await get_autopilot_activation_payment(
+        db, activation_request_id=activation.id
+    )
     identity_gate = await build_identity_gate_for_buyer_request(
         db,
         buyer_id=activation.buyer_id,
@@ -8317,8 +9534,12 @@ async def serialize_autopilot_activation(
         created_at=activation.created_at,
         updated_at=activation.updated_at,
         buyer_summary=serialize_buyer_operator_summary(buyer),
-        vehicle_request_summary=serialize_vehicle_request_operator_summary(vehicle_request),
-        payment_gate=AutopilotActivationPaymentGateOut.model_validate(payment_gate_summary(payment)),
+        vehicle_request_summary=serialize_vehicle_request_operator_summary(
+            vehicle_request
+        ),
+        payment_gate=AutopilotActivationPaymentGateOut.model_validate(
+            payment_gate_summary(payment)
+        ),
         identity_gate=AutopilotIdentityGateOut.model_validate(identity_gate),
     )
 
@@ -8353,13 +9574,20 @@ async def filter_visible_operator_autopilot_activations(
 ) -> list[AutopilotActivationRequest]:
     lookup = await build_internal_record_lookup(
         db,
-        buyer_ids=[activation.buyer_id for activation in activations if activation.buyer_id],
-        request_ids=[activation.vehicle_request_id for activation in activations if activation.vehicle_request_id],
+        buyer_ids=[
+            activation.buyer_id for activation in activations if activation.buyer_id
+        ],
+        request_ids=[
+            activation.vehicle_request_id
+            for activation in activations
+            if activation.vehicle_request_id
+        ],
     )
     return [
         activation
         for activation in activations
-        if activation.buyer_id not in lookup.buyer_ids and activation.vehicle_request_id not in lookup.request_ids
+        if activation.buyer_id not in lookup.buyer_ids
+        and activation.vehicle_request_id not in lookup.request_ids
     ]
 
 
@@ -8370,7 +9598,9 @@ async def ensure_visible_operator_autopilot_activation(
     activation = await db.get(AutopilotActivationRequest, activation_id)
     if activation is None:
         raise HTTPException(status_code=404, detail="Autopilot activation not found")
-    visible_activations = await filter_visible_operator_autopilot_activations(db, [activation])
+    visible_activations = await filter_visible_operator_autopilot_activations(
+        db, [activation]
+    )
     if not visible_activations:
         raise HTTPException(status_code=404, detail="Autopilot activation not found")
     return activation
@@ -8398,17 +9628,24 @@ async def build_autopilot_readiness_response(
     artifact_count = int(
         (
             await db.execute(
-                select(func.count(Artifact.id)).where(Artifact.vehicle_request_id == request_id)
+                select(func.count(Artifact.id)).where(
+                    Artifact.vehicle_request_id == request_id
+                )
             )
         ).scalar_one()
         or 0
     )
-    conversation_count = len(await load_request_conversation_pairs(db, request_id, exclude_internal_dealers=True))
+    conversation_count = len(
+        await load_request_conversation_pairs(
+            db, request_id, exclude_internal_dealers=True
+        )
+    )
     dealer_result = await db.execute(select(Dealer).where(Dealer.active.is_(True)))
     matching_dealer_count = sum(
         1
         for dealer in dealer_result.scalars().all()
-        if not is_internal_dealer_record(dealer) and brand_matches_make(dealer.franchise_brand, vehicle_request.make)
+        if not is_internal_dealer_record(dealer)
+        and brand_matches_make(dealer.franchise_brand, vehicle_request.make)
     )
     pending_approval_count = int(
         (
@@ -8419,7 +9656,9 @@ async def build_autopilot_readiness_response(
                     or_(
                         ApprovalGate.vehicle_request_id == request_id,
                         ApprovalGate.conversation_id.in_(
-                            select(Conversation.id).where(Conversation.vehicle_request_id == request_id)
+                            select(Conversation.id).where(
+                                Conversation.vehicle_request_id == request_id
+                            )
                         ),
                     ),
                 )
@@ -8427,8 +9666,12 @@ async def build_autopilot_readiness_response(
         ).scalar_one()
         or 0
     )
-    public_audit_imported = "Imported public quote audit session" in (vehicle_request.notes or "")
-    activation = await get_autopilot_activation_for_request(db, vehicle_request_id=request_id)
+    public_audit_imported = "Imported public quote audit session" in (
+        vehicle_request.notes or ""
+    )
+    activation = await get_autopilot_activation_for_request(
+        db, vehicle_request_id=request_id
+    )
     signals = AutopilotReadinessSignals(
         quote_count=quote_count,
         artifact_count=artifact_count,
@@ -8451,7 +9694,9 @@ async def build_autopilot_readiness_response(
         )
     )
     if activation is not None:
-        activation_payment = await get_autopilot_activation_payment(db, activation_request_id=activation.id)
+        activation_payment = await get_autopilot_activation_payment(
+            db, activation_request_id=activation.id
+        )
         activation_identity_gate = await build_identity_gate_for_buyer_request(
             db,
             buyer_id=activation.buyer_id,
@@ -8470,7 +9715,9 @@ async def build_autopilot_readiness_response(
     return readiness
 
 
-def autopilot_readiness_event_payload(readiness: AutopilotReadinessOut) -> dict[str, Any]:
+def autopilot_readiness_event_payload(
+    readiness: AutopilotReadinessOut,
+) -> dict[str, Any]:
     return {
         "ready": readiness.ready,
         "status": readiness.status,
@@ -8495,7 +9742,9 @@ async def create_or_update_autopilot_activation(
     readiness_payload: dict[str, Any],
 ) -> tuple[AutopilotActivationRequest, bool]:
     now = utc_now()
-    activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+    activation = await get_autopilot_activation_for_request(
+        db, vehicle_request_id=vehicle_request.id
+    )
     if activation is None:
         activation = AutopilotActivationRequest(
             buyer_id=buyer.id,
@@ -8514,7 +9763,11 @@ async def create_or_update_autopilot_activation(
         return activation, True
 
     activation.buyer_id = buyer.id
-    activation.status = "requested" if activation.status != "kickoff_plan_prepared" else activation.status
+    activation.status = (
+        "requested"
+        if activation.status != "kickoff_plan_prepared"
+        else activation.status
+    )
     activation.readiness_snapshot_json = readiness_payload
     activation.requested_at = activation.requested_at or now
     activation.requested_by_buyer_id = activation.requested_by_buyer_id or buyer.id
@@ -8540,11 +9793,19 @@ AUTOPILOT_SENSITIVE_BUYER_APPROVAL_GATE_TYPES = {
 
 
 def autopilot_outreach_authorization_satisfied(status: str | None) -> bool:
-    return status in {AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS, "approved_no_outreach_started"}
+    return status in {
+        AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS,
+        "approved_no_outreach_started",
+    }
 
 
-def _autopilot_policy_payload_requires_buyer_approval(policy_payload: dict[str, Any]) -> bool:
-    return _autopilot_policy_gate_type(policy_payload) in AUTOPILOT_SENSITIVE_BUYER_APPROVAL_GATE_TYPES
+def _autopilot_policy_payload_requires_buyer_approval(
+    policy_payload: dict[str, Any],
+) -> bool:
+    return (
+        _autopilot_policy_gate_type(policy_payload)
+        in AUTOPILOT_SENSITIVE_BUYER_APPROVAL_GATE_TYPES
+    )
 
 
 def autopilot_policy_allows_with_authorization(
@@ -8568,12 +9829,16 @@ def _autopilot_policy_gate_type(policy_payload: dict[str, Any]) -> GateType:
         return GateType.OTHER
 
 
-def _autopilot_policy_decision_summary(policy_payload: dict[str, Any]) -> dict[str, Any]:
+def _autopilot_policy_decision_summary(
+    policy_payload: dict[str, Any],
+) -> dict[str, Any]:
     return {
         "allowed": bool(policy_payload.get("allowed")),
         "severity": policy_payload.get("severity"),
         "reason": policy_payload.get("reason"),
-        "requires_buyer_approval": _autopilot_policy_payload_requires_buyer_approval(policy_payload),
+        "requires_buyer_approval": _autopilot_policy_payload_requires_buyer_approval(
+            policy_payload
+        ),
         "gate_type": policy_payload.get("gate_type"),
         "reasons": list(policy_payload.get("reasons") or []),
     }
@@ -8594,9 +9859,13 @@ def _autopilot_policy_review_snapshot(
         "reviewed_by": "ai_policy_pipeline",
         "manual_operator_review_required": False,
         "policy_allowed": bool(policy_payload.get("allowed")),
-        "requires_buyer_approval": _autopilot_policy_payload_requires_buyer_approval(policy_payload),
+        "requires_buyer_approval": _autopilot_policy_payload_requires_buyer_approval(
+            policy_payload
+        ),
         "approval_gate_id": approval_gate.id if approval_gate is not None else None,
-        "approval_gate_status": enum_value(approval_gate.status) if approval_gate is not None else None,
+        "approval_gate_status": enum_value(approval_gate.status)
+        if approval_gate is not None
+        else None,
         "gate_type": policy_payload.get("gate_type"),
         "template_id": packet.get("template_id"),
         "template_version": packet.get("template_version"),
@@ -8639,18 +9908,29 @@ def _autopilot_authorization_snapshot_from_policy_review(
     return {
         "status": status,
         "approval_gate_id": approval_gate.id if approval_gate is not None else None,
-        "approval_gate_status": enum_value(approval_gate.status) if approval_gate is not None else None,
-        "gate_type": enum_value(approval_gate.gate_type) if approval_gate is not None else None,
+        "approval_gate_status": enum_value(approval_gate.status)
+        if approval_gate is not None
+        else None,
+        "gate_type": enum_value(approval_gate.gate_type)
+        if approval_gate is not None
+        else None,
         "requested_at": checked_at,
-        "decided_at": checked_at if status == AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS else None,
+        "decided_at": checked_at
+        if status == AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS
+        else None,
         "reviewed_by": "ai_policy_pipeline",
         "manual_operator_review_required": False,
         "scope_summary": {
             **scope,
             "automated_policy_review": True,
-            "policy_safe_outreach_authorized": status == AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS,
-            "requires_buyer_approval": _autopilot_policy_payload_requires_buyer_approval(policy_payload),
-            "policy_decision_summary": _autopilot_policy_decision_summary(policy_payload),
+            "policy_safe_outreach_authorized": status
+            == AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS,
+            "requires_buyer_approval": _autopilot_policy_payload_requires_buyer_approval(
+                policy_payload
+            ),
+            "policy_decision_summary": _autopilot_policy_decision_summary(
+                policy_payload
+            ),
         },
         "outreach_triggered": False,
         "forbidden_side_effects_confirmed": True,
@@ -8729,15 +10009,25 @@ async def run_autopilot_automated_policy_review(
     vehicle_request: VehicleRequest,
     route: str | None = None,
 ) -> bool:
-    plan = activation.kickoff_plan_json if isinstance(activation.kickoff_plan_json, dict) else {}
+    plan = (
+        activation.kickoff_plan_json
+        if isinstance(activation.kickoff_plan_json, dict)
+        else {}
+    )
     base_plan = build_autopilot_kickoff_plan(
         vehicle_request=vehicle_request,
         readiness_snapshot=activation.readiness_snapshot_json or {},
     )
-    packet = plan.get("kickoff_draft_packet") if isinstance(plan.get("kickoff_draft_packet"), dict) else None
+    packet = (
+        plan.get("kickoff_draft_packet")
+        if isinstance(plan.get("kickoff_draft_packet"), dict)
+        else None
+    )
     created_or_refreshed = False
     if packet is None:
-        dealer_set_summary = await build_autopilot_dealer_set_summary(db, vehicle_request=vehicle_request)
+        dealer_set_summary = await build_autopilot_dealer_set_summary(
+            db, vehicle_request=vehicle_request
+        )
         packet = build_autopilot_kickoff_draft(
             vehicle_request=vehicle_request,
             dealer_set_summary=dealer_set_summary,
@@ -8747,19 +10037,29 @@ async def run_autopilot_automated_policy_review(
         created_or_refreshed = True
     else:
         dealer_set_summary = (
-            packet.get("dealer_set_summary") if isinstance(packet.get("dealer_set_summary"), dict) else {}
+            packet.get("dealer_set_summary")
+            if isinstance(packet.get("dealer_set_summary"), dict)
+            else {}
         )
 
-    policy_payload = packet.get("policy_decision_json") if isinstance(packet.get("policy_decision_json"), dict) else {}
+    policy_payload = (
+        packet.get("policy_decision_json")
+        if isinstance(packet.get("policy_decision_json"), dict)
+        else {}
+    )
     if packet.get("draft_status") != "missing_context" and not policy_payload:
-        quote_context = await quote_context_summary(db, vehicle_request_id=vehicle_request.id)
+        quote_context = await quote_context_summary(
+            db, vehicle_request_id=vehicle_request.id
+        )
         try:
             policy_decision = await policy_service.evaluate_outbound_message(
                 subject=str(packet.get("subject") or ""),
                 body=str(packet.get("body_text") or ""),
                 channel="email",
                 quote_data_available=bool(quote_context["quote_data_available"]),
-                verified_quote_available=bool(quote_context["verified_quote_available"]),
+                verified_quote_available=bool(
+                    quote_context["verified_quote_available"]
+                ),
             )
             policy_payload = policy_decision_payload(policy_decision)
         except Exception as exc:
@@ -8773,8 +10073,12 @@ async def run_autopilot_automated_policy_review(
                 "reasons": ["policy_service_error"],
                 "audit_payload": {"error_type": exc.__class__.__name__},
             }
-        policy_payload = apply_autopilot_policy_check_metadata(packet, policy_payload, checked_at=utc_now().isoformat())
-        if not bool(policy_payload.get("allowed")) and not _autopilot_policy_payload_requires_buyer_approval(policy_payload):
+        policy_payload = apply_autopilot_policy_check_metadata(
+            packet, policy_payload, checked_at=utc_now().isoformat()
+        )
+        if not bool(
+            policy_payload.get("allowed")
+        ) and not _autopilot_policy_payload_requires_buyer_approval(policy_payload):
             packet["draft_status"] = "blocked"
             packet["blocking_reasons"] = list(policy_payload.get("reasons") or []) or [
                 str(policy_payload.get("reason") or "Policy blocked the draft.")
@@ -8782,7 +10086,11 @@ async def run_autopilot_automated_policy_review(
         created_or_refreshed = True
 
     checked_at = (
-        str(policy_payload.get("policy_checked_at") or packet.get("policy_checked_at") or "")
+        str(
+            policy_payload.get("policy_checked_at")
+            or packet.get("policy_checked_at")
+            or ""
+        )
         or utc_now().isoformat()
     )
     approval_gate: ApprovalGate | None = None
@@ -8795,14 +10103,20 @@ async def run_autopilot_automated_policy_review(
             policy_payload=policy_payload,
         )
         authorization_status = AUTOPILOT_POLICY_REQUIRED_AUTHORIZATION_STATUS
-    elif bool(policy_payload.get("allowed")) and packet.get("draft_status") == "prepared":
+    elif (
+        bool(policy_payload.get("allowed")) and packet.get("draft_status") == "prepared"
+    ):
         authorization_status = AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS
     elif packet.get("draft_status") == "missing_context":
         authorization_status = "no_draft_yet"
     else:
         authorization_status = AUTOPILOT_POLICY_BLOCKED_AUTHORIZATION_STATUS
 
-    existing_review = plan.get("automated_policy_review") if isinstance(plan.get("automated_policy_review"), dict) else {}
+    existing_review = (
+        plan.get("automated_policy_review")
+        if isinstance(plan.get("automated_policy_review"), dict)
+        else {}
+    )
     review_snapshot = _autopilot_policy_review_snapshot(
         status=authorization_status,
         packet=packet,
@@ -8834,17 +10148,23 @@ async def run_autopilot_automated_policy_review(
         activation.blocked_reason = None
     elif packet.get("draft_status") == "missing_context":
         activation.status = "blocked_missing_requirements"
-        activation.blocked_reason = "; ".join(packet.get("blocking_reasons") or ["Missing Autopilot kickoff context."])
+        activation.blocked_reason = "; ".join(
+            packet.get("blocking_reasons") or ["Missing Autopilot kickoff context."]
+        )
     else:
         activation.status = "blocked_missing_requirements"
-        activation.blocked_reason = str(policy_payload.get("reason") or "Policy blocked the Autopilot kickoff draft.")
+        activation.blocked_reason = str(
+            policy_payload.get("reason")
+            or "Policy blocked the Autopilot kickoff draft."
+        )
     activation.reviewed_at = activation.reviewed_at or utc_now()
     activation.reviewed_by_operator_id = None
     activation.updated_at = utc_now()
 
     should_record_event = (
         created_or_refreshed
-        or existing_review.get("draft_fingerprint") != review_snapshot.get("draft_fingerprint")
+        or existing_review.get("draft_fingerprint")
+        != review_snapshot.get("draft_fingerprint")
         or existing_review.get("status") != review_snapshot.get("status")
     )
     if not should_record_event:
@@ -8897,14 +10217,19 @@ async def run_autopilot_automated_policy_review(
     return True
 
 
-@app.get("/api/vehicle-requests/{request_id}/autopilot-readiness", response_model=AutopilotReadinessOut)
+@app.get(
+    "/api/vehicle-requests/{request_id}/autopilot-readiness",
+    response_model=AutopilotReadinessOut,
+)
 async def get_autopilot_readiness(
     request_id: int,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotReadinessOut:
     buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
-    readiness = await build_autopilot_readiness_response(db, buyer=buyer, vehicle_request=vehicle_request)
+    readiness = await build_autopilot_readiness_response(
+        db, buyer=buyer, vehicle_request=vehicle_request
+    )
     payload = autopilot_readiness_event_payload(readiness)
     await record_audit_event(
         db,
@@ -8931,14 +10256,19 @@ async def get_autopilot_readiness(
     return readiness
 
 
-@app.post("/api/vehicle-requests/{request_id}/request-autopilot", response_model=AutopilotReadinessOut)
+@app.post(
+    "/api/vehicle-requests/{request_id}/request-autopilot",
+    response_model=AutopilotReadinessOut,
+)
 async def request_autopilot(
     request_id: int,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotReadinessOut:
     buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
-    readiness = await build_autopilot_readiness_response(db, buyer=buyer, vehicle_request=vehicle_request)
+    readiness = await build_autopilot_readiness_response(
+        db, buyer=buyer, vehicle_request=vehicle_request
+    )
     payload = autopilot_readiness_event_payload(readiness)
     if not readiness.ready:
         await record_audit_event(
@@ -8996,7 +10326,9 @@ async def request_autopilot(
         return readiness
 
     if readiness.activation_requested:
-        activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+        activation = await get_autopilot_activation_for_request(
+            db, vehicle_request_id=vehicle_request.id
+        )
         if activation is not None:
             await run_autopilot_automated_policy_review(
                 db,
@@ -9004,7 +10336,9 @@ async def request_autopilot(
                 vehicle_request=vehicle_request,
                 route=request.url.path,
             )
-            payment = await ensure_autopilot_activation_payment(db, activation=activation)
+            payment = await ensure_autopilot_activation_payment(
+                db, activation=activation
+            )
             identity_gate = await build_identity_gate_for_buyer_request(
                 db,
                 buyer_id=activation.buyer_id,
@@ -9131,38 +10465,55 @@ async def request_autopilot(
     return requested_readiness
 
 
-@app.get("/api/vehicle-requests/{request_id}/autopilot-activation", response_model=AutopilotActivationStatusOut)
+@app.get(
+    "/api/vehicle-requests/{request_id}/autopilot-activation",
+    response_model=AutopilotActivationStatusOut,
+)
 async def get_vehicle_request_autopilot_activation(
     request_id: int,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotActivationStatusOut:
     buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
-    activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+    activation = await get_autopilot_activation_for_request(
+        db, vehicle_request_id=vehicle_request.id
+    )
     if activation is not None and activation.buyer_id != buyer.id:
         raise HTTPException(status_code=404, detail="Autopilot activation not found")
     return AutopilotActivationStatusOut(
         vehicle_request_id=vehicle_request.id,
-        activation=await serialize_autopilot_activation(db, activation) if activation is not None else None,
+        activation=await serialize_autopilot_activation(db, activation)
+        if activation is not None
+        else None,
     )
 
 
-@app.get("/api/vehicle-requests/{request_id}/autopilot-payment-gate", response_model=AutopilotActivationPaymentGateOut)
+@app.get(
+    "/api/vehicle-requests/{request_id}/autopilot-payment-gate",
+    response_model=AutopilotActivationPaymentGateOut,
+)
 async def get_vehicle_request_autopilot_payment_gate(
     request_id: int,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotActivationPaymentGateOut:
     buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
-    activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+    activation = await get_autopilot_activation_for_request(
+        db, vehicle_request_id=vehicle_request.id
+    )
     if activation is None or activation.buyer_id != buyer.id:
         raise HTTPException(status_code=404, detail="Autopilot activation not found")
     payment = await ensure_autopilot_activation_payment(db, activation=activation)
     await db.commit()
-    return AutopilotActivationPaymentGateOut.model_validate(payment_gate_summary(payment))
+    return AutopilotActivationPaymentGateOut.model_validate(
+        payment_gate_summary(payment)
+    )
 
 
-@app.post("/api/vehicle-requests/{request_id}/autopilot-payment-gate/checkout", response_model=AutopilotActivationCheckoutOut)
+@app.post(
+    "/api/vehicle-requests/{request_id}/autopilot-payment-gate/checkout",
+    response_model=AutopilotActivationCheckoutOut,
+)
 async def create_vehicle_request_autopilot_activation_checkout(
     request_id: int,
     request: Request,
@@ -9170,7 +10521,9 @@ async def create_vehicle_request_autopilot_activation_checkout(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotActivationCheckoutOut:
     buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
-    activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+    activation = await get_autopilot_activation_for_request(
+        db, vehicle_request_id=vehicle_request.id
+    )
     if activation is None or activation.buyer_id != buyer.id:
         raise HTTPException(status_code=404, detail="Autopilot activation not found")
     try:
@@ -9199,12 +10552,16 @@ async def create_vehicle_request_autopilot_activation_checkout(
             },
         )
         await db.commit()
-        raise HTTPException(status_code=502, detail="Autopilot activation checkout could not be created") from exc
+        raise HTTPException(
+            status_code=502, detail="Autopilot activation checkout could not be created"
+        ) from exc
 
     payment = checkout["payment"]
     event_suffix = "created" if checkout.get("checkout_available") else "blocked"
     event_payload = {
-        **payment_event_payload(payment, previous_status=checkout.get("previous_status")),
+        **payment_event_payload(
+            payment, previous_status=checkout.get("previous_status")
+        ),
         "checkout_available": bool(checkout.get("checkout_available")),
         "blocked_reasons": list(checkout.get("blocked_reasons") or []),
     }
@@ -9232,7 +10589,9 @@ async def create_vehicle_request_autopilot_activation_checkout(
     await db.commit()
     await db.refresh(payment)
     return AutopilotActivationCheckoutOut(
-        payment_gate=AutopilotActivationPaymentGateOut.model_validate(checkout["payment_gate"]),
+        payment_gate=AutopilotActivationPaymentGateOut.model_validate(
+            checkout["payment_gate"]
+        ),
         checkout_url=checkout.get("checkout_url"),
         checkout_available=bool(checkout.get("checkout_available")),
         external_provider_called=bool(checkout.get("external_provider_called")),
@@ -9240,31 +10599,45 @@ async def create_vehicle_request_autopilot_activation_checkout(
     )
 
 
-def _safe_identity_return_url(vehicle_request_id: int, requested_url: str | None) -> str:
+def _safe_identity_return_url(
+    vehicle_request_id: int, requested_url: str | None
+) -> str:
     config = stripe_identity_config()
     default_url = default_identity_return_url(vehicle_request_id, config=config)
     candidate = (requested_url or "").strip()
-    if candidate and candidate.startswith(f"{config.app_url}/autopilot/identity/complete"):
+    if candidate and candidate.startswith(
+        f"{config.app_url}/autopilot/identity/complete"
+    ):
         return candidate
     return default_url
 
 
-@app.post("/api/identity/verification-session", response_model=StripeIdentityVerificationSessionOut)
+@app.post(
+    "/api/identity/verification-session",
+    response_model=StripeIdentityVerificationSessionOut,
+)
 async def create_identity_verification_session(
     request: Request,
     payload: StripeIdentityVerificationSessionRequest,
     db: AsyncSession = Depends(get_db),
 ) -> StripeIdentityVerificationSessionOut:
-    buyer, vehicle_request = await ensure_buyer_request_access(db, request, payload.vehicle_request_id)
+    buyer, vehicle_request = await ensure_buyer_request_access(
+        db, request, payload.vehicle_request_id
+    )
     activation = await get_autopilot_activation_for_identity_gate(
         db,
         buyer_id=buyer.id,
         vehicle_request_id=vehicle_request.id,
     )
     if activation is None:
-        raise HTTPException(status_code=400, detail="Autopilot activation is required before Identity verification.")
+        raise HTTPException(
+            status_code=400,
+            detail="Autopilot activation is required before Identity verification.",
+        )
     if activation.status == "cancelled":
-        raise HTTPException(status_code=400, detail="Autopilot activation is cancelled.")
+        raise HTTPException(
+            status_code=400, detail="Autopilot activation is cancelled."
+        )
     result = await create_or_reuse_identity_verification_session(
         db,
         buyer=buyer,
@@ -9314,9 +10687,14 @@ async def get_identity_status(
 ) -> StripeIdentityStatusOut:
     if vehicle_request_id is None:
         buyer = await require_buyer(request, db)
-        vehicle_request, activation = await resolve_latest_identity_vehicle_request_for_buyer(db, buyer=buyer)
+        (
+            vehicle_request,
+            activation,
+        ) = await resolve_latest_identity_vehicle_request_for_buyer(db, buyer=buyer)
     else:
-        buyer, vehicle_request = await ensure_buyer_request_access(db, request, vehicle_request_id)
+        buyer, vehicle_request = await ensure_buyer_request_access(
+            db, request, vehicle_request_id
+        )
         activation = await get_autopilot_activation_for_identity_gate(
             db,
             buyer_id=buyer.id,
@@ -9353,7 +10731,9 @@ async def upsert_buyer_phone_contact_method_route(
     buyer = await require_buyer(request, db)
     vehicle_request = None
     if payload.vehicle_request_id is not None:
-        access_buyer, vehicle_request = await ensure_buyer_request_access(db, request, payload.vehicle_request_id)
+        access_buyer, vehicle_request = await ensure_buyer_request_access(
+            db, request, payload.vehicle_request_id
+        )
         if access_buyer.id != buyer.id:
             raise HTTPException(status_code=404, detail="Request not found")
     try:
@@ -9375,14 +10755,18 @@ async def upsert_buyer_phone_contact_method_route(
         entity_id=str(contact_method.id),
         payload={
             "buyer_id": buyer.id,
-            "vehicle_request_id": vehicle_request.id if vehicle_request is not None else None,
+            "vehicle_request_id": vehicle_request.id
+            if vehicle_request is not None
+            else None,
             "contact_type": contact_method.contact_type,
             "value_last4": contact_method.value_last4,
             "raw_phone_stored": False,
         },
     )
     await db.commit()
-    return BuyerPhoneContactMethodOut.model_validate(serialize_buyer_contact_method(contact_method))
+    return BuyerPhoneContactMethodOut.model_validate(
+        serialize_buyer_contact_method(contact_method)
+    )
 
 
 @app.post("/api/buyer/sms-consent", response_model=BuyerSmsConsentOut)
@@ -9391,7 +10775,9 @@ async def update_buyer_sms_consent(
     payload: BuyerSmsConsentRequest,
     db: AsyncSession = Depends(get_db),
 ) -> BuyerSmsConsentOut:
-    buyer, vehicle_request = await ensure_buyer_request_access(db, request, payload.vehicle_request_id)
+    buyer, vehicle_request = await ensure_buyer_request_access(
+        db, request, payload.vehicle_request_id
+    )
     try:
         consent = await record_sms_consent_decision(
             db,
@@ -9429,7 +10815,9 @@ async def update_buyer_sms_consent(
         },
     )
     await db.commit()
-    return BuyerSmsConsentOut.model_validate(serialize_buyer_sms_consent(consent, identity_gate=identity_gate))
+    return BuyerSmsConsentOut.model_validate(
+        serialize_buyer_sms_consent(consent, identity_gate=identity_gate)
+    )
 
 
 @app.post("/api/webhooks/stripe", response_model=StripeIdentityWebhookOut)
@@ -9441,13 +10829,19 @@ async def stripe_identity_webhook(
     config = stripe_identity_config()
     payload = await request.body()
     if not config.webhook_secret:
-        raise HTTPException(status_code=503, detail="Stripe Identity webhook secret is not configured")
-    if not verify_stripe_webhook_signature(payload, request.headers.get("Stripe-Signature"), config.webhook_secret):
+        raise HTTPException(
+            status_code=503, detail="Stripe Identity webhook secret is not configured"
+        )
+    if not verify_stripe_webhook_signature(
+        payload, request.headers.get("Stripe-Signature"), config.webhook_secret
+    ):
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature")
     try:
         event = json.loads(payload.decode("utf-8"))
     except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload") from exc
+        raise HTTPException(
+            status_code=400, detail="Invalid Stripe webhook payload"
+        ) from exc
     if not isinstance(event, dict):
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload")
 
@@ -9484,11 +10878,16 @@ async def stripe_identity_webhook(
     return StripeIdentityWebhookOut(
         processed=bool(result.get("processed")),
         reason=str(result.get("reason") or "unknown"),
-        identity_gate=AutopilotIdentityGateOut.model_validate(gate) if gate is not None else None,
+        identity_gate=AutopilotIdentityGateOut.model_validate(gate)
+        if gate is not None
+        else None,
     )
 
 
-@app.post("/api/webhooks/stripe/autopilot-activation", response_model=AutopilotStripeWebhookOut)
+@app.post(
+    "/api/webhooks/stripe/autopilot-activation",
+    response_model=AutopilotStripeWebhookOut,
+)
 async def stripe_autopilot_activation_webhook(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -9496,20 +10895,28 @@ async def stripe_autopilot_activation_webhook(
     config = autopilot_stripe_config()
     payload = await request.body()
     if not config.webhook_secret:
-        raise HTTPException(status_code=503, detail="Stripe webhook secret is not configured")
-    if not verify_stripe_webhook_signature(payload, request.headers.get("Stripe-Signature"), config.webhook_secret):
+        raise HTTPException(
+            status_code=503, detail="Stripe webhook secret is not configured"
+        )
+    if not verify_stripe_webhook_signature(
+        payload, request.headers.get("Stripe-Signature"), config.webhook_secret
+    ):
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature")
     try:
         event = json.loads(payload.decode("utf-8"))
     except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload") from exc
+        raise HTTPException(
+            status_code=400, detail="Invalid Stripe webhook payload"
+        ) from exc
     if not isinstance(event, dict):
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload")
 
     result = await apply_stripe_autopilot_activation_webhook_event(db, event)
     payment = result.get("payment")
     if isinstance(payment, AutopilotActivationPayment):
-        event_payload = payment_event_payload(payment, previous_status=result.get("previous_status"))
+        event_payload = payment_event_payload(
+            payment, previous_status=result.get("previous_status")
+        )
         await record_audit_event(
             db,
             actor_type="system",
@@ -9545,24 +10952,33 @@ async def stripe_autopilot_activation_webhook(
         processed=bool(result.get("processed")),
         reason=str(result.get("reason") or "unknown"),
         payment_gate=(
-            AutopilotActivationPaymentGateOut.model_validate(payment_gate_summary(payment))
+            AutopilotActivationPaymentGateOut.model_validate(
+                payment_gate_summary(payment)
+            )
             if isinstance(payment, AutopilotActivationPayment)
             else None
         ),
     )
 
 
-@app.get("/api/vehicle-requests/{request_id}/autopilot-authorization", response_model=AutopilotAuthorizationOut)
+@app.get(
+    "/api/vehicle-requests/{request_id}/autopilot-authorization",
+    response_model=AutopilotAuthorizationOut,
+)
 async def get_vehicle_request_autopilot_authorization(
     request_id: int,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotAuthorizationOut:
     buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
-    activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+    activation = await get_autopilot_activation_for_request(
+        db, vehicle_request_id=vehicle_request.id
+    )
     if activation is not None and activation.buyer_id != buyer.id:
         raise HTTPException(status_code=404, detail="Autopilot authorization not found")
-    return await serialize_autopilot_authorization(db, vehicle_request=vehicle_request, activation=activation)
+    return await serialize_autopilot_authorization(
+        db, vehicle_request=vehicle_request, activation=activation
+    )
 
 
 async def resolve_vehicle_request_autopilot_authorization(
@@ -9572,11 +10988,15 @@ async def resolve_vehicle_request_autopilot_authorization(
     db: AsyncSession,
 ) -> AutopilotAuthorizationOut:
     buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
-    activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+    activation = await get_autopilot_activation_for_request(
+        db, vehicle_request_id=vehicle_request.id
+    )
     if activation is None or activation.buyer_id != buyer.id:
         raise HTTPException(status_code=404, detail="Autopilot authorization not found")
     gates = await autopilot_authorization_gates(db, activation=activation)
-    pending_gate = next((gate for gate in gates if gate.status == GateStatus.PENDING), None)
+    pending_gate = next(
+        (gate for gate in gates if gate.status == GateStatus.PENDING), None
+    )
     current_gate = choose_autopilot_authorization_gate(gates)
     if pending_gate is None:
         if current_gate is not None and (
@@ -9590,17 +11010,30 @@ async def resolve_vehicle_request_autopilot_authorization(
                 gate=current_gate,
             )
         if current_gate is not None:
-            raise HTTPException(status_code=409, detail="Autopilot authorization has already been decided")
-        raise HTTPException(status_code=404, detail="Pending Autopilot authorization not found")
+            raise HTTPException(
+                status_code=409,
+                detail="Autopilot authorization has already been decided",
+            )
+        raise HTTPException(
+            status_code=404, detail="Pending Autopilot authorization not found"
+        )
 
     now = utc_now()
-    pending_gate.status = GateStatus.APPROVED if action == "approve" else GateStatus.REJECTED
+    pending_gate.status = (
+        GateStatus.APPROVED if action == "approve" else GateStatus.REJECTED
+    )
     pending_gate.resolved_at = now
     pending_gate.decided_at = now
     pending_gate.decision_reason = f"autopilot_authorization_{action}"
-    scope = pending_gate.metadata_json if isinstance(pending_gate.metadata_json, dict) else {}
+    scope = (
+        pending_gate.metadata_json
+        if isinstance(pending_gate.metadata_json, dict)
+        else {}
+    )
     status = autopilot_authorization_status_for_gate(activation, pending_gate)
-    update_activation_authorization_snapshot(activation, gate=pending_gate, status=status, scope=scope)
+    update_activation_authorization_snapshot(
+        activation, gate=pending_gate, status=status, scope=scope
+    )
     event_suffix = "approved" if action == "approve" else "rejected"
     await record_audit_event(
         db,
@@ -9649,22 +11082,32 @@ async def resolve_vehicle_request_autopilot_authorization(
     )
 
 
-@app.post("/api/vehicle-requests/{request_id}/autopilot-authorization/approve", response_model=AutopilotAuthorizationOut)
+@app.post(
+    "/api/vehicle-requests/{request_id}/autopilot-authorization/approve",
+    response_model=AutopilotAuthorizationOut,
+)
 async def approve_vehicle_request_autopilot_authorization(
     request_id: int,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotAuthorizationOut:
-    return await resolve_vehicle_request_autopilot_authorization(request_id, "approve", request, db)
+    return await resolve_vehicle_request_autopilot_authorization(
+        request_id, "approve", request, db
+    )
 
 
-@app.post("/api/vehicle-requests/{request_id}/autopilot-authorization/reject", response_model=AutopilotAuthorizationOut)
+@app.post(
+    "/api/vehicle-requests/{request_id}/autopilot-authorization/reject",
+    response_model=AutopilotAuthorizationOut,
+)
 async def reject_vehicle_request_autopilot_authorization(
     request_id: int,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotAuthorizationOut:
-    return await resolve_vehicle_request_autopilot_authorization(request_id, "reject", request, db)
+    return await resolve_vehicle_request_autopilot_authorization(
+        request_id, "reject", request, db
+    )
 
 
 @app.patch("/api/vehicle-requests/{request_id}")
@@ -9682,16 +11125,22 @@ async def patch_vehicle_request(
     if "walk_away_otd" in updates or "target_otd" in updates:
         new_target = updates.get("target_otd", vehicle_request.target_otd)
         new_walk_away = updates.get("walk_away_otd", vehicle_request.walk_away_otd)
-        if new_walk_away is not None and new_target is not None and new_walk_away < new_target:
+        if (
+            new_walk_away is not None
+            and new_target is not None
+            and new_walk_away < new_target
+        ):
             raise HTTPException(
                 status_code=400,
-                detail="Walk-away OTD must be greater than or equal to Target OTD."
+                detail="Walk-away OTD must be greater than or equal to Target OTD.",
             )
 
     if "purchase_state" in updates and updates["purchase_state"] is not None:
         updates["purchase_state"] = normalize_us_state_code(updates["purchase_state"])
     if "registration_state" in updates and updates["registration_state"] is not None:
-        updates["registration_state"] = normalize_us_state_code(updates["registration_state"])
+        updates["registration_state"] = normalize_us_state_code(
+            updates["registration_state"]
+        )
     if "search_city" in updates and updates["search_city"] is not None:
         updates["search_city"] = normalize_market_city(updates["search_city"])
     if updates.get("radius_miles") is not None:
@@ -9707,7 +11156,10 @@ async def patch_vehicle_request(
         event_type="vehicle_request.updated",
         entity_type="vehicle_request",
         entity_id=str(vehicle_request.id),
-        payload={"updated_fields": sorted(updates.keys()), "buyer_id": vehicle_request.buyer_id},
+        payload={
+            "updated_fields": sorted(updates.keys()),
+            "buyer_id": vehicle_request.buyer_id,
+        },
     )
     await record_request_audit_event(
         db,
@@ -9715,7 +11167,10 @@ async def patch_vehicle_request(
         event_type="vehicle_request_updated",
         entity_type="vehicle_request",
         entity_id=str(vehicle_request.id),
-        payload={"updated_fields": sorted(updates.keys()), "buyer_id": vehicle_request.buyer_id},
+        payload={
+            "updated_fields": sorted(updates.keys()),
+            "buyer_id": vehicle_request.buyer_id,
+        },
     )
     await db.commit()
     await db.refresh(vehicle_request)
@@ -9730,7 +11185,11 @@ async def archive_vehicle_request(
 ) -> dict[str, Any]:
     vehicle_request = await ensure_request_access(db, request, request_id)
     if vehicle_request.status != RequestStatus.ABANDONED:
-        previous_status = vehicle_request.status.value if hasattr(vehicle_request.status, "value") else str(vehicle_request.status)
+        previous_status = (
+            vehicle_request.status.value
+            if hasattr(vehicle_request.status, "value")
+            else str(vehicle_request.status)
+        )
         vehicle_request.status = RequestStatus.ABANDONED
         await record_request_audit_event(
             db,
@@ -9777,7 +11236,9 @@ async def create_request_sourcing_job(
 ) -> SourcingJobOut:
     vehicle_request = await ensure_request_access(db, request, request_id)
     if not req.new_only:
-        raise HTTPException(status_code=400, detail="Only new-vehicle sourcing is supported")
+        raise HTTPException(
+            status_code=400, detail="Only new-vehicle sourcing is supported"
+        )
     source_plan = {
         "radius_miles": req.radius_miles,
         "sources": req.sources,
@@ -9816,7 +11277,9 @@ async def create_request_sourcing_job(
             payload={"vehicle_request_id": vehicle_request.id, "error": str(exc)[:300]},
         )
         await db.commit()
-        raise HTTPException(status_code=500, detail="Inventory sourcing failed") from exc
+        raise HTTPException(
+            status_code=500, detail="Inventory sourcing failed"
+        ) from exc
 
     for snapshot in snapshots:
         await record_request_audit_event(
@@ -9848,7 +11311,9 @@ async def create_request_sourcing_job(
                 },
             )
     await db.commit()
-    return SourcingJobOut(sourcing_job_id=job.id, status=job.status, created_snapshots=len(snapshots))
+    return SourcingJobOut(
+        sourcing_job_id=job.id, status=job.status, created_snapshots=len(snapshots)
+    )
 
 
 @app.get("/api/vehicle-requests/{request_id}/inventory-candidates")
@@ -9858,7 +11323,9 @@ async def list_request_inventory_candidates(
     db: AsyncSession = Depends(get_db),
 ) -> list[InventoryCandidateOut]:
     await ensure_request_access(db, request, request_id)
-    candidates = await inventory_sourcing_service.list_candidates(db, vehicle_request_id=request_id)
+    candidates = await inventory_sourcing_service.list_candidates(
+        db, vehicle_request_id=request_id
+    )
     return [InventoryCandidateOut.model_validate(candidate) for candidate in candidates]
 
 
@@ -9872,7 +11339,9 @@ async def create_inventory_market_comparables(
     snapshot = await db.get(InventorySnapshot, snapshot_id)
     if snapshot is None:
         raise HTTPException(status_code=404, detail="Inventory snapshot not found")
-    vehicle_request = await ensure_request_access(db, request, snapshot.vehicle_request_id)
+    vehicle_request = await ensure_request_access(
+        db, request, snapshot.vehicle_request_id
+    )
     payload = req or MarketComparableCreate()
     comparable_set, allowed_claim_level = await compute_market_comparable_set(
         db,
@@ -9897,7 +11366,9 @@ async def create_inventory_market_comparables(
     )
     await db.commit()
     return MarketComparableSetOut.model_validate(
-        serialize_market_comparable_set(comparable_set, allowed_claim_level=allowed_claim_level)
+        serialize_market_comparable_set(
+            comparable_set, allowed_claim_level=allowed_claim_level
+        )
     )
 
 
@@ -9915,13 +11386,20 @@ async def bootstrap_conversation_with_inventory_hook(
     if snapshot is None or snapshot.vehicle_request_id != vehicle_request.id:
         raise HTTPException(status_code=404, detail="Inventory snapshot not found")
     if snapshot.dealer_id is not None and snapshot.dealer_id != dealer.id:
-        raise HTTPException(status_code=400, detail="Inventory snapshot does not belong to this dealer")
+        raise HTTPException(
+            status_code=400, detail="Inventory snapshot does not belong to this dealer"
+        )
     source = await load_inventory_source(db, snapshot.source_id)
     comparable_set = None
     if req.market_comparable_set_id is not None:
         comparable_set = await db.get(MarketComparableSet, req.market_comparable_set_id)
-        if comparable_set is None or comparable_set.target_inventory_snapshot_id != snapshot.id:
-            raise HTTPException(status_code=404, detail="Market comparable set not found")
+        if (
+            comparable_set is None
+            or comparable_set.target_inventory_snapshot_id != snapshot.id
+        ):
+            raise HTTPException(
+                status_code=404, detail="Market comparable set not found"
+            )
 
     generated = generate_inventory_outreach_hook(
         vehicle_request=vehicle_request,
@@ -9939,10 +11417,17 @@ async def bootstrap_conversation_with_inventory_hook(
         source_terms_status=source.terms_review_status if source is not None else None,
         source_robots_status=source.robots_status if source is not None else None,
         freshness_hours=snapshot.freshness_hours,
-        buyer_authorized=vehicle_request.buyer_id is not None and vehicle_request.status != RequestStatus.ABANDONED,
-        comparable_count=comparable_set.comparable_count if comparable_set is not None else None,
-        dealer_count=comparable_set.dealer_count if comparable_set is not None else None,
-        market_gap_confidence=comparable_set.confidence_score if comparable_set is not None else None,
+        buyer_authorized=vehicle_request.buyer_id is not None
+        and vehicle_request.status != RequestStatus.ABANDONED,
+        comparable_count=comparable_set.comparable_count
+        if comparable_set is not None
+        else None,
+        dealer_count=comparable_set.dealer_count
+        if comparable_set is not None
+        else None,
+        market_gap_confidence=comparable_set.confidence_score
+        if comparable_set is not None
+        else None,
         channel=ConversationChannel.EMAIL.value,
     )
     body_text = generated.body_text
@@ -9953,7 +11438,9 @@ async def bootstrap_conversation_with_inventory_hook(
         vehicle_request_id=vehicle_request.id,
         dealer_id=dealer.id,
         inventory_snapshot_id=snapshot.id,
-        market_comparable_set_id=comparable_set.id if comparable_set is not None else None,
+        market_comparable_set_id=comparable_set.id
+        if comparable_set is not None
+        else None,
         hook_type=generated.hook_type,
         claim_level=generated.claim_level,
         subject=generated.subject,
@@ -9997,7 +11484,8 @@ async def bootstrap_conversation_with_inventory_hook(
             serialize_outreach_hook_response(
                 hook,
                 policy_status="blocked",
-                reasons=decision.reasons or ([decision.reason] if decision.reason else []),
+                reasons=decision.reasons
+                or ([decision.reason] if decision.reason else []),
             )
         )
 
@@ -10005,8 +11493,14 @@ async def bootstrap_conversation_with_inventory_hook(
     if req.create_conversation:
         normalized_email = (dealer.contact_email or "").strip().lower()
         if not normalized_email:
-            raise HTTPException(status_code=400, detail="Dealer contact email is not configured")
-        conversation, message, created_draft = await create_inventory_hook_conversation_draft(
+            raise HTTPException(
+                status_code=400, detail="Dealer contact email is not configured"
+            )
+        (
+            conversation,
+            message,
+            created_draft,
+        ) = await create_inventory_hook_conversation_draft(
             db,
             vehicle_request=vehicle_request,
             dealer=dealer,
@@ -10081,8 +11575,12 @@ async def create_inventory_hook_conversation_draft(
         conversation.subject_line = hook.subject
         conversation.dealer_email = dealer_email
         conversation.last_message_at = utc_now()
-        conversation.disclosure_version = conversation.disclosure_version or OUTBOUND_TEMPLATE_VERSION
-        conversation.policy_snapshot_id = conversation.policy_snapshot_id or "inventory-hook-v1"
+        conversation.disclosure_version = (
+            conversation.disclosure_version or OUTBOUND_TEMPLATE_VERSION
+        )
+        conversation.policy_snapshot_id = (
+            conversation.policy_snapshot_id or "inventory-hook-v1"
+        )
 
     pending_result = await db.execute(
         select(Message)
@@ -10096,7 +11594,9 @@ async def create_inventory_hook_conversation_draft(
         .order_by(Message.id.asc())
     )
     for pending in pending_result.scalars().all():
-        raw_payload = pending.raw_payload if isinstance(pending.raw_payload, dict) else {}
+        raw_payload = (
+            pending.raw_payload if isinstance(pending.raw_payload, dict) else {}
+        )
         if (
             raw_payload.get("inventory_snapshot_id") == hook.inventory_snapshot_id
             and raw_payload.get("hook_type") == hook.hook_type
@@ -10163,9 +11663,14 @@ async def get_conversations(
 ) -> list[dict[str, Any]]:
     await ensure_request_access(db, request, request_id)
     conversation_result = await db.execute(
-        select(Conversation).where(Conversation.vehicle_request_id == request_id).order_by(Conversation.id.asc())
+        select(Conversation)
+        .where(Conversation.vehicle_request_id == request_id)
+        .order_by(Conversation.id.asc())
     )
-    return [await serialize_conversation(db, conversation) for conversation in conversation_result.scalars().all()]
+    return [
+        await serialize_conversation(db, conversation)
+        for conversation in conversation_result.scalars().all()
+    ]
 
 
 @app.get("/api/conversations/{conversation_id}")
@@ -10191,7 +11696,9 @@ async def send_next_conversation_message(
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    vehicle_request = await ensure_request_access(db, request, conversation.vehicle_request_id)
+    vehicle_request = await ensure_request_access(
+        db, request, conversation.vehicle_request_id
+    )
     dealer = await db.get(Dealer, conversation.dealer_id)
     if dealer is None:
         raise HTTPException(status_code=400, detail="Dealer is not configured")
@@ -10261,7 +11768,10 @@ async def pause_conversation(
         event_type="conversation_paused",
         entity_type="conversation",
         entity_id=str(conversation.id),
-        payload={"buyer_id": conversation.buyer_id, "vehicle_request_id": conversation.vehicle_request_id},
+        payload={
+            "buyer_id": conversation.buyer_id,
+            "vehicle_request_id": conversation.vehicle_request_id,
+        },
     )
     await db.commit()
     return await serialize_conversation(db, conversation)
@@ -10285,7 +11795,10 @@ async def resume_conversation(
         event_type="conversation_resumed",
         entity_type="conversation",
         entity_id=str(conversation.id),
-        payload={"buyer_id": conversation.buyer_id, "vehicle_request_id": conversation.vehicle_request_id},
+        payload={
+            "buyer_id": conversation.buyer_id,
+            "vehicle_request_id": conversation.vehicle_request_id,
+        },
     )
     await db.commit()
     return await serialize_conversation(db, conversation)
@@ -10299,10 +11812,14 @@ async def list_request_artifacts(
 ) -> list[dict[str, Any]]:
     await ensure_request_access(db, request, request_id)
     artifact_result = await db.execute(
-        select(Artifact).where(Artifact.vehicle_request_id == request_id).order_by(Artifact.created_at.desc())
+        select(Artifact)
+        .where(Artifact.vehicle_request_id == request_id)
+        .order_by(Artifact.created_at.desc())
     )
     artifacts = artifact_result.scalars().all()
-    quote_ids_by_artifact = await load_quote_ids_by_artifact_id(db, [artifact.id for artifact in artifacts])
+    quote_ids_by_artifact = await load_quote_ids_by_artifact_id(
+        db, [artifact.id for artifact in artifacts]
+    )
     return [
         await serialize_artifact(
             db,
@@ -10360,7 +11877,9 @@ async def get_closing_audit_detail(
     )
 
 
-@app.post("/api/vehicle-requests/{request_id}/closing-audits", response_model=ClosingAuditOut)
+@app.post(
+    "/api/vehicle-requests/{request_id}/closing-audits", response_model=ClosingAuditOut
+)
 async def create_request_closing_audit(
     request_id: int,
     request: Request,
@@ -10380,7 +11899,9 @@ async def create_request_closing_audit(
     if not file_bytes:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
     if len(file_bytes) > artifact_size_limit_bytes():
-        raise HTTPException(status_code=413, detail="Artifact exceeds configured size limit")
+        raise HTTPException(
+            status_code=413, detail="Artifact exceeds configured size limit"
+        )
 
     conversation: Conversation | None = None
     if conversation_id is not None:
@@ -10466,7 +11987,9 @@ async def create_request_closing_audit(
             raise HTTPException(status_code=404, detail="Quote not found")
         quote_conversation = await db.get(Conversation, selected_quote.conversation_id)
         quote_request_id = selected_quote.vehicle_request_id or (
-            quote_conversation.vehicle_request_id if quote_conversation is not None else None
+            quote_conversation.vehicle_request_id
+            if quote_conversation is not None
+            else None
         )
         quote_buyer_id = selected_quote.buyer_id or (
             quote_conversation.buyer_id if quote_conversation is not None else None
@@ -10499,7 +12022,9 @@ async def create_request_closing_audit(
 
     baseline_total_due = expected_total_due
     if baseline_total_due is None and latest_quote is not None:
-        baseline_total_due = latest_quote.clean_out_the_door_total or latest_quote.out_the_door_total
+        baseline_total_due = (
+            latest_quote.clean_out_the_door_total or latest_quote.out_the_door_total
+        )
     if baseline_total_due is None:
         baseline_total_due = vehicle_request.target_otd
 
@@ -10514,7 +12039,8 @@ async def create_request_closing_audit(
         status=computation.status,
         expected_total_otd=baseline_total_due,
         detected_total_due=detected_terms.get("total_due"),
-        detected_cash_due=detected_terms.get("cash_due") or detected_terms.get("total_due"),
+        detected_cash_due=detected_terms.get("cash_due")
+        or detected_terms.get("total_due"),
         detected_monthly_payment=detected_terms.get("monthly_payment"),
         detected_apr=detected_terms.get("apr_percent"),
         detected_term_months=detected_terms.get("term_months"),
@@ -10529,7 +12055,8 @@ async def create_request_closing_audit(
         material_drift=computation.material_drift,
         drift_summary=computation.summary,
         confidence_score=computation.confidence_score,
-        needs_buyer_review=computation.material_drift or computation.needs_clarification,
+        needs_buyer_review=computation.material_drift
+        or computation.needs_clarification,
         raw_parser_output={
             "parser_version": "closing_audit_stub_v1",
             "artifact_id": artifact.id,
@@ -10557,7 +12084,8 @@ async def create_request_closing_audit(
             "quote_id": latest_quote.id if latest_quote is not None else None,
             "conversation_id": conversation.id if conversation is not None else None,
             "material_drift": computation.material_drift,
-            "needs_buyer_review": computation.material_drift or computation.needs_clarification,
+            "needs_buyer_review": computation.material_drift
+            or computation.needs_clarification,
             "confidence_score": computation.confidence_score,
             "drift_item_count": len(computation.drift_items),
         },
@@ -10584,8 +12112,13 @@ async def create_request_closing_audit(
                 "drift_items": [
                     drift_item.model_dump()
                     for drift_item in computation.drift_items
-                    if closing_drift_requires_approval(drift_item, computation.material_drift)
-                    and map_closing_approval_gate_type(drift_item.approval_gate_type, drift_item) == gate_type
+                    if closing_drift_requires_approval(
+                        drift_item, computation.material_drift
+                    )
+                    and map_closing_approval_gate_type(
+                        drift_item.approval_gate_type, drift_item
+                    )
+                    == gate_type
                 ],
             },
             status=GateStatus.PENDING,
@@ -10605,7 +12138,9 @@ async def create_request_closing_audit(
             properties={
                 "closing_audit_id": closing_audit.id,
                 "gate_type": gate_type.value,
-                "conversation_id": conversation.id if conversation is not None else None,
+                "conversation_id": conversation.id
+                if conversation is not None
+                else None,
             },
         )
         approval_gates_by_type[gate_type] = approval_gate
@@ -10632,14 +12167,24 @@ async def create_request_closing_audit(
             )
 
     for item in computation.drift_items:
-        requires_approval = closing_drift_requires_approval(item, computation.material_drift)
-        gate_type = map_closing_approval_gate_type(item.approval_gate_type, item) if requires_approval else None
-        approval_gate = approval_gates_by_type.get(gate_type) if gate_type is not None else None
+        requires_approval = closing_drift_requires_approval(
+            item, computation.material_drift
+        )
+        gate_type = (
+            map_closing_approval_gate_type(item.approval_gate_type, item)
+            if requires_approval
+            else None
+        )
+        approval_gate = (
+            approval_gates_by_type.get(gate_type) if gate_type is not None else None
+        )
         drift_type = item.drift_type or map_closing_drift_type(item.label).value
         db.add(
             ClosingDriftItem(
                 closing_audit_id=closing_audit.id,
-                drift_type=ClosingDriftType(drift_type) if drift_type in {value.value for value in ClosingDriftType} else map_closing_drift_type(item.label),
+                drift_type=ClosingDriftType(drift_type)
+                if drift_type in {value.value for value in ClosingDriftType}
+                else map_closing_drift_type(item.label),
                 label=item.label,
                 explanation=item.explanation,
                 expected_amount=item.expected_amount,
@@ -10650,7 +12195,9 @@ async def create_request_closing_audit(
                 delta_value=item.delta_value,
                 severity=map_closing_drift_severity(item.severity),
                 requires_approval=requires_approval,
-                approval_gate_id=approval_gate.id if approval_gate is not None and requires_approval else None,
+                approval_gate_id=approval_gate.id
+                if approval_gate is not None and requires_approval
+                else None,
                 evidence_text=(item.evidence_text or "")[:500] or None,
             )
         )
@@ -10664,7 +12211,10 @@ async def create_request_closing_audit(
                 tag_id="closing_drift_detected",
                 evidence_ref=artifact.filename,
             )
-        if any(item.label == "Dealer add-ons present at close" for item in computation.drift_items):
+        if any(
+            item.label == "Dealer add-ons present at close"
+            for item in computation.drift_items
+        ):
             await persist_manual_dealer_tag(
                 db,
                 conversation_id=conversation.id,
@@ -10672,7 +12222,10 @@ async def create_request_closing_audit(
                 tag_id="closing_add_on_insertion",
                 evidence_ref=artifact.filename,
             )
-        if any(item.label == "Finance terms on cash deal" for item in computation.drift_items):
+        if any(
+            item.label == "Finance terms on cash deal"
+            for item in computation.drift_items
+        ):
             await persist_manual_dealer_tag(
                 db,
                 conversation_id=conversation.id,
@@ -10682,7 +12235,9 @@ async def create_request_closing_audit(
             )
 
     await db.flush()
-    response_payload = await serialize_closing_audit_record(db, closing_audit, include_detail=True)
+    response_payload = await serialize_closing_audit_record(
+        db, closing_audit, include_detail=True
+    )
 
     await record_request_audit_event(
         db,
@@ -10709,7 +12264,9 @@ async def create_request_closing_audit(
     return ClosingAuditOut.model_validate(response_payload)
 
 
-@app.post("/api/closing-audits/{closing_audit_id}/acknowledge", response_model=ClosingAuditOut)
+@app.post(
+    "/api/closing-audits/{closing_audit_id}/acknowledge", response_model=ClosingAuditOut
+)
 async def acknowledge_closing_audit(
     closing_audit_id: int,
     request: Request,
@@ -10729,7 +12286,9 @@ async def acknowledge_closing_audit(
     )
     drift_items = drift_result.scalars().all()
     acknowledgeable_items = [item for item in drift_items if not item.requires_approval]
-    if not acknowledgeable_items and any(item.requires_approval for item in drift_items):
+    if not acknowledgeable_items and any(
+        item.requires_approval for item in drift_items
+    ):
         raise HTTPException(
             status_code=409,
             detail="Approval-required closing findings cannot be acknowledged here.",
@@ -10742,7 +12301,9 @@ async def acknowledge_closing_audit(
             item.acknowledged_by_buyer_id = buyer.id
     closing_audit.acknowledged_at = now
     closing_audit.acknowledged_by_buyer_id = buyer.id
-    closing_audit.acknowledgement_note = (payload.note if payload is not None else None) or None
+    closing_audit.acknowledgement_note = (
+        payload.note if payload is not None else None
+    ) or None
     closing_audit.updated_at = now
 
     await record_request_audit_event(
@@ -10755,7 +12316,9 @@ async def acknowledge_closing_audit(
             "request_id": closing_audit.vehicle_request_id,
             "buyer_id": buyer.id,
             "acknowledged_drift_item_ids": [item.id for item in acknowledgeable_items],
-            "approval_required_item_count": sum(1 for item in drift_items if item.requires_approval),
+            "approval_required_item_count": sum(
+                1 for item in drift_items if item.requires_approval
+            ),
             "note_present": bool(payload and payload.note),
         },
     )
@@ -10765,7 +12328,9 @@ async def acknowledge_closing_audit(
     )
 
 
-def build_closing_clarification_copy(closing_audit: ClosingAudit, drift_items: list[ClosingDriftItem]) -> tuple[str, str]:
+def build_closing_clarification_copy(
+    closing_audit: ClosingAudit, drift_items: list[ClosingDriftItem]
+) -> tuple[str, str]:
     critical_labels = [item.label for item in drift_items if item.requires_approval]
     review_labels = [item.label for item in drift_items if not item.requires_approval]
     subject = "Clarification needed on final paperwork"
@@ -10776,7 +12341,10 @@ def build_closing_clarification_copy(closing_audit: ClosingAudit, drift_items: l
         "",
         f"OTDZEN review ID: {closing_audit.id}",
     ]
-    if closing_audit.expected_total_otd is not None or closing_audit.detected_total_due is not None:
+    if (
+        closing_audit.expected_total_otd is not None
+        or closing_audit.detected_total_due is not None
+    ):
         body_lines.extend(
             [
                 f"Expected total: {format_money_value(closing_audit.expected_total_otd) or 'not available'}",
@@ -10784,9 +12352,21 @@ def build_closing_clarification_copy(closing_audit: ClosingAudit, drift_items: l
             ]
         )
     if critical_labels:
-        body_lines.extend(["", "Items requiring buyer review:", *[f"- {label}" for label in critical_labels[:8]]])
+        body_lines.extend(
+            [
+                "",
+                "Items requiring buyer review:",
+                *[f"- {label}" for label in critical_labels[:8]],
+            ]
+        )
     if review_labels:
-        body_lines.extend(["", "Other items needing explanation:", *[f"- {label}" for label in review_labels[:8]]])
+        body_lines.extend(
+            [
+                "",
+                "Other items needing explanation:",
+                *[f"- {label}" for label in review_labels[:8]],
+            ]
+        )
     body_lines.extend(
         [
             "",
@@ -10821,16 +12401,28 @@ async def request_closing_audit_clarification(
     )
     drift_items = drift_result.scalars().all()
 
-    existing_message = await db.get(Message, closing_audit.clarification_message_id) if closing_audit.clarification_message_id else None
+    existing_message = (
+        await db.get(Message, closing_audit.clarification_message_id)
+        if closing_audit.clarification_message_id
+        else None
+    )
     if existing_message is not None:
         return {
             "status": existing_message.delivery_status or "draft",
-            "closing_audit": await serialize_closing_audit_record(db, closing_audit, include_detail=True),
+            "closing_audit": await serialize_closing_audit_record(
+                db, closing_audit, include_detail=True
+            ),
             "message": await serialize_message(db, existing_message),
-            "policy_decision": existing_message.policy_decision_json if isinstance(existing_message.policy_decision_json, dict) else None,
+            "policy_decision": existing_message.policy_decision_json
+            if isinstance(existing_message.policy_decision_json, dict)
+            else None,
         }
 
-    conversation = await db.get(Conversation, closing_audit.conversation_id) if closing_audit.conversation_id else None
+    conversation = (
+        await db.get(Conversation, closing_audit.conversation_id)
+        if closing_audit.conversation_id
+        else None
+    )
     if conversation is None:
         conversation_result = await db.execute(
             select(Conversation)
@@ -10845,7 +12437,9 @@ async def request_closing_audit_clarification(
 
     subject, body_text = build_closing_clarification_copy(closing_audit, drift_items)
     if payload is not None and payload.note:
-        body_text = f"{body_text}\n\nBuyer note for context: {payload.note.strip()[:500]}"
+        body_text = (
+            f"{body_text}\n\nBuyer note for context: {payload.note.strip()[:500]}"
+        )
 
     if conversation is None:
         policy_decision = await policy_service.evaluate_outbound_message(
@@ -10884,12 +12478,16 @@ async def request_closing_audit_clarification(
         await db.commit()
         return {
             "status": "preview_blocked" if not policy_decision.allowed else "preview",
-            "closing_audit": await serialize_closing_audit_record(db, closing_audit, include_detail=True),
+            "closing_audit": await serialize_closing_audit_record(
+                db, closing_audit, include_detail=True
+            ),
             "draft_preview": {"subject": subject, "body_text": body_text},
             "policy_decision": decision_payload,
         }
 
-    dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+    dealer = (
+        await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+    )
     message = Message(
         conversation_id=conversation.id,
         buyer_id=buyer.id,
@@ -10899,7 +12497,9 @@ async def request_closing_audit_clarification(
         subject=subject,
         body_text=body_text,
         body_html=None,
-        to_address=resolve_conversation_email_target(conversation, dealer) if dealer is not None else conversation.dealer_email,
+        to_address=resolve_conversation_email_target(conversation, dealer)
+        if dealer is not None
+        else conversation.dealer_email,
         raw_payload={
             "closing_audit_id": closing_audit.id,
             "prepared_by": "closing_audit_clarification",
@@ -10954,7 +12554,9 @@ async def request_closing_audit_clarification(
     await db.commit()
     return {
         "status": policy_result.get("status"),
-        "closing_audit": await serialize_closing_audit_record(db, closing_audit, include_detail=True),
+        "closing_audit": await serialize_closing_audit_record(
+            db, closing_audit, include_detail=True
+        ),
         "message": policy_result.get("message"),
         "policy_decision": policy_result.get("policy_decision"),
     }
@@ -11090,7 +12692,8 @@ async def get_request_activity(
     event_result = await db.execute(
         select(AuditEvent)
         .where(
-            (AuditEvent.entity_type == "vehicle_request") & (AuditEvent.entity_id == str(request_id))
+            (AuditEvent.entity_type == "vehicle_request")
+            & (AuditEvent.entity_id == str(request_id))
         )
         .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
     )
@@ -11100,7 +12703,9 @@ async def get_request_activity(
 @app.get("/api/dealers")
 async def list_dealers(db: AsyncSession = Depends(get_db)) -> list[dict[str, Any]]:
     dealer_result = await db.execute(
-        select(Dealer).order_by(Dealer.active.desc(), Dealer.response_score.desc(), Dealer.id.asc())
+        select(Dealer).order_by(
+            Dealer.active.desc(), Dealer.response_score.desc(), Dealer.id.asc()
+        )
     )
     return [serialize_dealer(dealer) for dealer in dealer_result.scalars().all()]
 
@@ -11134,7 +12739,9 @@ async def create_dealer(
     replay_sent_count = 0
     for replay_request_id in replay_result.request_ids:
         try:
-            replay_sent_count += await auto_send_bootstrapped_messages(db, request, request_id=replay_request_id)
+            replay_sent_count += await auto_send_bootstrapped_messages(
+                db, request, request_id=replay_request_id
+            )
         except RuntimeError:
             continue
     await record_request_audit_event(
@@ -11184,7 +12791,9 @@ async def update_dealer_status(
     if replay_result:
         for replay_request_id in replay_result.request_ids:
             try:
-                replay_sent_count += await auto_send_bootstrapped_messages(db, request, request_id=replay_request_id)
+                replay_sent_count += await auto_send_bootstrapped_messages(
+                    db, request, request_id=replay_request_id
+                )
             except RuntimeError:
                 continue
     await record_request_audit_event(
@@ -11197,15 +12806,21 @@ async def update_dealer_status(
             "active": dealer.active,
             "contact_email": dealer.contact_email,
             "replayed_request_ids": replay_result.request_ids if replay_result else [],
-            "bootstrapped_conversations": replay_result.bootstrapped_conversations if replay_result else 0,
+            "bootstrapped_conversations": replay_result.bootstrapped_conversations
+            if replay_result
+            else 0,
             "sent_conversations": replay_sent_count,
         },
     )
     await db.commit()
     await db.refresh(dealer)
     serialized = serialize_dealer(dealer)
-    serialized["replayed_request_ids"] = replay_result.request_ids if replay_result else []
-    serialized["bootstrapped_conversations"] = replay_result.bootstrapped_conversations if replay_result else 0
+    serialized["replayed_request_ids"] = (
+        replay_result.request_ids if replay_result else []
+    )
+    serialized["bootstrapped_conversations"] = (
+        replay_result.bootstrapped_conversations if replay_result else 0
+    )
     serialized["sent_conversations"] = replay_sent_count
     return serialized
 
@@ -11227,15 +12842,25 @@ async def execute_contact_discovery_run(
             vehicle_request_id=vehicle_request.id,
             reason="kill_switch_enabled",
         )
-        raise HTTPException(status_code=503, detail="Contact discovery is disabled by kill switch")
+        raise HTTPException(
+            status_code=503, detail="Contact discovery is disabled by kill switch"
+        )
 
     supplied_entry_url = (run_request.entry_url or "").strip()
     entry_url = supplied_entry_url or default_contact_discovery_entry_url(dealer)
     if not entry_url:
-        raise HTTPException(status_code=400, detail="Dealer contact discovery requires an entry URL or dealer domain")
-    safety_reason = contact_discovery_url_safety_reason(entry_url, dealer.primary_domain)
+        raise HTTPException(
+            status_code=400,
+            detail="Dealer contact discovery requires an entry URL or dealer domain",
+        )
+    safety_reason = contact_discovery_url_safety_reason(
+        entry_url, dealer.primary_domain
+    )
     if safety_reason is not None:
-        raise HTTPException(status_code=400, detail=f"Contact discovery entry URL is not allowed: {safety_reason}")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Contact discovery entry URL is not allowed: {safety_reason}",
+        )
     entry_url = normalize_contact_discovery_navigation_url(entry_url)
 
     log_contact_discovery_event(
@@ -11260,9 +12885,15 @@ async def execute_contact_discovery_run(
         and cooldown_until is not None
         and cooldown_until > utc_now()
     ):
-        serialized_attempt = await serialize_contact_discovery_attempt(db, latest_attempt)
+        serialized_attempt = await serialize_contact_discovery_attempt(
+            db, latest_attempt
+        )
         serialized_attempt["cooldown_until"] = cooldown_until.isoformat()
-        contact_point = await db.get(DealerContactPoint, latest_attempt.contact_point_id) if latest_attempt.contact_point_id else None
+        contact_point = (
+            await db.get(DealerContactPoint, latest_attempt.contact_point_id)
+            if latest_attempt.contact_point_id
+            else None
+        )
         increment_metric("contact_discovery.cooldown_reused")
         log_contact_discovery_event(
             "contact_discovery.run_summary",
@@ -11275,7 +12906,9 @@ async def execute_contact_discovery_run(
         )
         return {
             "attempt": serialized_attempt,
-            "contact_point": serialize_dealer_contact_point(contact_point) if contact_point is not None else None,
+            "contact_point": serialize_dealer_contact_point(contact_point)
+            if contact_point is not None
+            else None,
             "conversation": None,
             "draft_message": None,
             "auto_sent": False,
@@ -11283,7 +12916,11 @@ async def execute_contact_discovery_run(
             "reused_cooldown": True,
         }
 
-    existing_contact = None if run_request.force_refresh else await best_active_email_contact_point(db, dealer_id=dealer.id)
+    existing_contact = (
+        None
+        if run_request.force_refresh
+        else await best_active_email_contact_point(db, dealer_id=dealer.id)
+    )
     if existing_contact is not None:
         existing_trust = evaluate_email_trust(
             email_address=existing_contact.contact_value,
@@ -11316,7 +12953,13 @@ async def execute_contact_discovery_run(
         auto_sent = False
         send_error = None
         if existing_trust.should_bootstrap:
-            conversation, draft, auto_sent, send_error, created_draft = await bootstrap_email_from_contact_discovery(
+            (
+                conversation,
+                draft,
+                auto_sent,
+                send_error,
+                created_draft,
+            ) = await bootstrap_email_from_contact_discovery(
                 db,
                 request=request,
                 vehicle_request=vehicle_request,
@@ -11324,13 +12967,15 @@ async def execute_contact_discovery_run(
                 contact_point=existing_contact,
                 auto_send_email=run_request.auto_send_email,
             )
-            attempt.bootstrap_status = "bootstrapped_existing_contact" if created_draft else "existing_conversation_reused"
+            attempt.bootstrap_status = (
+                "bootstrapped_existing_contact"
+                if created_draft
+                else "existing_conversation_reused"
+            )
             increment_metric("contact_discovery.bootstrap_success")
         else:
             attempt.bootstrap_status = "discovered_only"
-            attempt.bootstrap_decision_reason = (
-                f"trust_score_below_threshold:{existing_trust.trust_score:.2f}<{contact_discovery_trust_threshold():.2f}"
-            )
+            attempt.bootstrap_decision_reason = f"trust_score_below_threshold:{existing_trust.trust_score:.2f}<{contact_discovery_trust_threshold():.2f}"
             existing_contact.metadata_json = {
                 **(existing_contact.metadata_json or {}),
                 "bootstrap_eligible": False,
@@ -11347,7 +12992,9 @@ async def execute_contact_discovery_run(
                 "dealer_id": dealer.id,
                 "vehicle_request_id": vehicle_request.id,
                 "contact_point_id": existing_contact.id,
-                "conversation_id": conversation.id if conversation is not None else None,
+                "conversation_id": conversation.id
+                if conversation is not None
+                else None,
                 "auto_sent": auto_sent,
                 "bootstrap_status": attempt.bootstrap_status,
             },
@@ -11366,15 +13013,21 @@ async def execute_contact_discovery_run(
         return {
             "attempt": await serialize_contact_discovery_attempt(db, attempt),
             "contact_point": serialize_dealer_contact_point(existing_contact),
-            "conversation": await serialize_conversation(db, conversation) if conversation is not None else None,
-            "draft_message": await serialize_message(db, draft) if draft is not None else None,
+            "conversation": await serialize_conversation(db, conversation)
+            if conversation is not None
+            else None,
+            "draft_message": await serialize_message(db, draft)
+            if draft is not None
+            else None,
             "auto_sent": auto_sent,
             "send_error": send_error,
             "reused_cooldown": False,
         }
 
     discovery_template = render_contact_discovery_request(vehicle_request)
-    alias_email = email_adapter.from_email or os.getenv("EMAIL_FROM", "quotes@otdzen.com")
+    alias_email = email_adapter.from_email or os.getenv(
+        "EMAIL_FROM", "quotes@otdzen.com"
+    )
     policy_decision = await policy_service.evaluate_contact_discovery(
         message_body=discovery_template.body_text,
         dealer_domain=dealer.primary_domain,
@@ -11488,7 +13141,9 @@ async def execute_contact_discovery_run(
         uploaded_by_email=request_actor_email(request),
     )
 
-    discovered_phone_candidates = discovered_phone_candidates_from_browser_result(result)
+    discovered_phone_candidates = discovered_phone_candidates_from_browser_result(
+        result
+    )
     phone_contact_point = None
     if discovered_phone_candidates:
         phone_contact_point = await ensure_sms_contact_point(
@@ -11528,7 +13183,9 @@ async def execute_contact_discovery_run(
             email_address=result.contact_email.value,
             label=result.contact_email.label or "sales",
             contact_role=result.contact_email.label or "sales",
-            route_priority=5 if result.contact_email.source_type == "chat_response" else 8,
+            route_priority=5
+            if result.contact_email.source_type == "chat_response"
+            else 8,
             score=result.contact_email.confidence,
             discovery_source=result.contact_email.source_type,
             metadata_json={
@@ -11543,13 +13200,21 @@ async def execute_contact_discovery_run(
         attempt.status = CONTACT_DISCOVERY_FOUND_EMAIL
         dealer.contact_email = (contact_point.contact_value or "").strip().lower()
         evidence_result = await db.execute(
-            select(ContactEvidence).where(ContactEvidence.contact_discovery_attempt_id == attempt.id)
+            select(ContactEvidence).where(
+                ContactEvidence.contact_discovery_attempt_id == attempt.id
+            )
         )
         for evidence in evidence_result.scalars().all():
             if evidence.dealer_contact_point_id is None:
                 evidence.dealer_contact_point_id = contact_point.id
         if trust_decision.should_bootstrap:
-            conversation, draft, auto_sent, send_error, created_draft = await bootstrap_email_from_contact_discovery(
+            (
+                conversation,
+                draft,
+                auto_sent,
+                send_error,
+                created_draft,
+            ) = await bootstrap_email_from_contact_discovery(
                 db,
                 request=request,
                 vehicle_request=vehicle_request,
@@ -11557,14 +13222,14 @@ async def execute_contact_discovery_run(
                 contact_point=contact_point,
                 auto_send_email=run_request.auto_send_email,
             )
-            attempt.bootstrap_status = "bootstrapped" if created_draft else "existing_conversation_reused"
+            attempt.bootstrap_status = (
+                "bootstrapped" if created_draft else "existing_conversation_reused"
+            )
             attempt.bootstrap_decision_reason = "trusted_domain_match"
             increment_metric("contact_discovery.bootstrap_success")
         else:
             attempt.bootstrap_status = "discovered_only"
-            attempt.bootstrap_decision_reason = (
-                f"trust_score_below_threshold:{trust_decision.trust_score:.2f}<{contact_discovery_trust_threshold():.2f}"
-            )
+            attempt.bootstrap_decision_reason = f"trust_score_below_threshold:{trust_decision.trust_score:.2f}<{contact_discovery_trust_threshold():.2f}"
             increment_metric("contact_discovery.discovered_only")
         await record_request_audit_event(
             db,
@@ -11576,7 +13241,9 @@ async def execute_contact_discovery_run(
                 "dealer_id": dealer.id,
                 "vehicle_request_id": vehicle_request.id,
                 "contact_point_id": contact_point.id,
-                "conversation_id": conversation.id if conversation is not None else None,
+                "conversation_id": conversation.id
+                if conversation is not None
+                else None,
                 "auto_sent": auto_sent,
                 "bootstrap_status": attempt.bootstrap_status,
                 "trust_score": attempt.trust_score,
@@ -11589,7 +13256,9 @@ async def execute_contact_discovery_run(
     elif result.status == CONTACT_DISCOVERY_CHAT_ENGAGED:
         attempt.status = result.status
         attempt.bootstrap_status = "chat_only"
-        attempt.bootstrap_decision_reason = result.failure_reason or "chat_engaged_waiting_manual_review"
+        attempt.bootstrap_decision_reason = (
+            result.failure_reason or "chat_engaged_waiting_manual_review"
+        )
         increment_metric("contact_discovery.chat_engaged")
         await record_request_audit_event(
             db,
@@ -11665,9 +13334,15 @@ async def execute_contact_discovery_run(
     )
     return {
         "attempt": await serialize_contact_discovery_attempt(db, attempt),
-        "contact_point": serialize_dealer_contact_point(contact_point) if contact_point is not None else None,
-        "conversation": await serialize_conversation(db, conversation) if conversation is not None else None,
-        "draft_message": await serialize_message(db, draft) if draft is not None else None,
+        "contact_point": serialize_dealer_contact_point(contact_point)
+        if contact_point is not None
+        else None,
+        "conversation": await serialize_conversation(db, conversation)
+        if conversation is not None
+        else None,
+        "draft_message": await serialize_message(db, draft)
+        if draft is not None
+        else None,
         "auto_sent": auto_sent,
         "send_error": send_error,
         "reused_cooldown": False,
@@ -11692,7 +13367,9 @@ async def run_contact_discovery_queue_iteration(
             "reason": "chat_first_disabled",
         }
 
-    candidates = await load_pending_contact_discovery_candidates(db, max_candidates=max_runs)
+    candidates = await load_pending_contact_discovery_candidates(
+        db, max_candidates=max_runs
+    )
     if not candidates:
         return {
             "queued_candidates": 0,
@@ -11750,7 +13427,9 @@ async def run_contact_discovery_queue_iteration(
                     "dealer_name": candidate.dealer.rooftop_name,
                     "entry_url": candidate.entry_url,
                     "queue_reason": candidate.queue_reason,
-                    "error": exc.detail if isinstance(exc.detail, str) else str(exc.detail),
+                    "error": exc.detail
+                    if isinstance(exc.detail, str)
+                    else str(exc.detail),
                 },
             )
             await db.commit()
@@ -11779,7 +13458,9 @@ async def run_contact_discovery_queue_iteration(
 
     fallback_bootstrapped = 0
     fallback_auto_sent = 0
-    vehicle_requests_by_id = await load_vehicle_requests_by_id(db, sorted(request_ids_to_reconcile))
+    vehicle_requests_by_id = await load_vehicle_requests_by_id(
+        db, sorted(request_ids_to_reconcile)
+    )
     for request_id in sorted(request_ids_to_reconcile):
         vehicle_request = vehicle_requests_by_id.get(request_id)
         if vehicle_request is None:
@@ -11787,7 +13468,9 @@ async def run_contact_discovery_queue_iteration(
         newly_bootstrapped = await source_dealers_for_request(vehicle_request, db)
         fallback_bootstrapped += newly_bootstrapped
         if newly_bootstrapped > 0:
-            fallback_auto_sent += await auto_send_bootstrapped_messages(db, request, request_id=request_id)
+            fallback_auto_sent += await auto_send_bootstrapped_messages(
+                db, request, request_id=request_id
+            )
 
     await db.commit()
     return {
@@ -11827,7 +13510,11 @@ async def discover_dealer_contact_points(
     if dealer is None:
         raise HTTPException(status_code=404, detail="Dealer not found")
 
-    existing_result = await db.execute(select(func.count(DealerContactPoint.id)).where(DealerContactPoint.dealer_id == dealer.id))
+    existing_result = await db.execute(
+        select(func.count(DealerContactPoint.id)).where(
+            DealerContactPoint.dealer_id == dealer.id
+        )
+    )
     before_count = int(existing_result.scalar_one() or 0)
     contact_points = await seed_contact_points_for_dealer(db, dealer)
     after_count = len(contact_points)
@@ -11837,14 +13524,19 @@ async def discover_dealer_contact_points(
         event_type="dealer.contact_points_discovered",
         entity_type="dealer",
         entity_id=str(dealer.id),
-        payload={"contact_point_count": after_count, "new_points": max(after_count - before_count, 0)},
+        payload={
+            "contact_point_count": after_count,
+            "new_points": max(after_count - before_count, 0),
+        },
     )
     await db.commit()
     return {
         "dealer_id": dealer.id,
         "contact_point_count": after_count,
         "new_points": max(after_count - before_count, 0),
-        "contact_points": [serialize_dealer_contact_point(point) for point in contact_points],
+        "contact_points": [
+            serialize_dealer_contact_point(point) for point in contact_points
+        ],
     }
 
 
@@ -11855,12 +13547,19 @@ async def run_dealer_contact_discovery(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    vehicle_request = await ensure_request_access(db, request, run_request.vehicle_request_id)
+    vehicle_request = await ensure_request_access(
+        db, request, run_request.vehicle_request_id
+    )
     buyer = await db.get(Buyer, vehicle_request.buyer_id)
     if buyer is None:
-        raise HTTPException(status_code=404, detail="Buyer not found for vehicle request")
+        raise HTTPException(
+            status_code=404, detail="Buyer not found for vehicle request"
+        )
     if run_request.buyer_id is not None and run_request.buyer_id != buyer.id:
-        raise HTTPException(status_code=403, detail="Contact discovery buyer does not match the vehicle request owner")
+        raise HTTPException(
+            status_code=403,
+            detail="Contact discovery buyer does not match the vehicle request owner",
+        )
     dealer = await db.get(Dealer, dealer_id)
     if dealer is None:
         raise HTTPException(status_code=404, detail="Dealer not found")
@@ -11882,12 +13581,20 @@ async def get_contact_discovery_attempt(
 ) -> dict[str, Any]:
     attempt = await db.get(ContactDiscoveryAttempt, attempt_id)
     if attempt is None:
-        raise HTTPException(status_code=404, detail="Contact discovery attempt not found")
+        raise HTTPException(
+            status_code=404, detail="Contact discovery attempt not found"
+        )
     await ensure_request_access(db, request, attempt.vehicle_request_id)
-    contact_point = await db.get(DealerContactPoint, attempt.contact_point_id) if attempt.contact_point_id else None
+    contact_point = (
+        await db.get(DealerContactPoint, attempt.contact_point_id)
+        if attempt.contact_point_id
+        else None
+    )
     return {
         "attempt": await serialize_contact_discovery_attempt(db, attempt),
-        "contact_point": serialize_dealer_contact_point(contact_point) if contact_point is not None else None,
+        "contact_point": serialize_dealer_contact_point(contact_point)
+        if contact_point is not None
+        else None,
     }
 
 
@@ -11899,14 +13606,18 @@ async def get_contact_discovery_transcript(
 ) -> list[dict[str, Any]]:
     attempt = await db.get(ContactDiscoveryAttempt, attempt_id)
     if attempt is None:
-        raise HTTPException(status_code=404, detail="Contact discovery attempt not found")
+        raise HTTPException(
+            status_code=404, detail="Contact discovery attempt not found"
+        )
     await ensure_request_access(db, request, attempt.vehicle_request_id)
     transcript_result = await db.execute(
         select(WebchatTranscript)
         .where(WebchatTranscript.contact_discovery_attempt_id == attempt.id)
         .order_by(WebchatTranscript.sequence_no.asc(), WebchatTranscript.id.asc())
     )
-    return [serialize_webchat_transcript(item) for item in transcript_result.scalars().all()]
+    return [
+        serialize_webchat_transcript(item) for item in transcript_result.scalars().all()
+    ]
 
 
 @app.get("/api/contact-discovery/{attempt_id}/artifacts")
@@ -11917,7 +13628,9 @@ async def get_contact_discovery_artifacts(
 ) -> list[dict[str, Any]]:
     attempt = await db.get(ContactDiscoveryAttempt, attempt_id)
     if attempt is None:
-        raise HTTPException(status_code=404, detail="Contact discovery attempt not found")
+        raise HTTPException(
+            status_code=404, detail="Contact discovery attempt not found"
+        )
     await ensure_request_access(db, request, attempt.vehicle_request_id)
     evidence_result = await db.execute(
         select(ContactEvidence)
@@ -11931,9 +13644,15 @@ async def get_contact_discovery_artifacts(
     evidence_items = evidence_result.scalars().all()
     artifacts_by_id = await load_artifacts_by_id(
         db,
-        [str(evidence.artifact_id) for evidence in evidence_items if evidence.artifact_id],
+        [
+            str(evidence.artifact_id)
+            for evidence in evidence_items
+            if evidence.artifact_id
+        ],
     )
-    quote_ids_by_artifact = await load_quote_ids_by_artifact_id(db, list(artifacts_by_id.keys()))
+    quote_ids_by_artifact = await load_quote_ids_by_artifact_id(
+        db, list(artifacts_by_id.keys())
+    )
     for evidence in evidence_items:
         artifact = artifacts_by_id.get(evidence.artifact_id)
         if artifact is None:
@@ -11959,12 +13678,18 @@ async def retry_contact_discovery_attempt(
 ) -> dict[str, Any]:
     attempt = await db.get(ContactDiscoveryAttempt, attempt_id)
     if attempt is None:
-        raise HTTPException(status_code=404, detail="Contact discovery attempt not found")
-    vehicle_request = await ensure_request_access(db, request, attempt.vehicle_request_id)
+        raise HTTPException(
+            status_code=404, detail="Contact discovery attempt not found"
+        )
+    vehicle_request = await ensure_request_access(
+        db, request, attempt.vehicle_request_id
+    )
     buyer = await db.get(Buyer, attempt.buyer_id)
     dealer = await db.get(Dealer, attempt.dealer_id)
     if buyer is None or dealer is None:
-        raise HTTPException(status_code=404, detail="Contact discovery context is incomplete")
+        raise HTTPException(
+            status_code=404, detail="Contact discovery context is incomplete"
+        )
     rerun = ContactDiscoveryRunRequest(
         buyer_id=buyer.id,
         vehicle_request_id=vehicle_request.id,
@@ -11990,12 +13715,23 @@ async def bootstrap_contact_discovery_email(
 ) -> dict[str, Any]:
     attempt = await db.get(ContactDiscoveryAttempt, attempt_id)
     if attempt is None:
-        raise HTTPException(status_code=404, detail="Contact discovery attempt not found")
-    vehicle_request = await ensure_request_access(db, request, attempt.vehicle_request_id)
+        raise HTTPException(
+            status_code=404, detail="Contact discovery attempt not found"
+        )
+    vehicle_request = await ensure_request_access(
+        db, request, attempt.vehicle_request_id
+    )
     dealer = await db.get(Dealer, attempt.dealer_id)
-    contact_point = await db.get(DealerContactPoint, attempt.contact_point_id) if attempt.contact_point_id else None
+    contact_point = (
+        await db.get(DealerContactPoint, attempt.contact_point_id)
+        if attempt.contact_point_id
+        else None
+    )
     if dealer is None or contact_point is None:
-        raise HTTPException(status_code=400, detail="Contact discovery attempt does not have a usable contact point")
+        raise HTTPException(
+            status_code=400,
+            detail="Contact discovery attempt does not have a usable contact point",
+        )
     trust_decision = evaluate_email_trust(
         email_address=contact_point.contact_value,
         dealer_domain=dealer.primary_domain,
@@ -12012,15 +13748,19 @@ async def bootstrap_contact_discovery_email(
     }
     if not trust_decision.should_bootstrap:
         attempt.bootstrap_status = "discovered_only"
-        attempt.bootstrap_decision_reason = (
-            f"manual_bootstrap_blocked:trust_score_below_threshold:{trust_decision.trust_score:.2f}<{contact_discovery_trust_threshold():.2f}"
-        )
+        attempt.bootstrap_decision_reason = f"manual_bootstrap_blocked:trust_score_below_threshold:{trust_decision.trust_score:.2f}<{contact_discovery_trust_threshold():.2f}"
         await db.commit()
         raise HTTPException(
             status_code=409,
             detail="Discovered contact point did not meet trust requirements for email bootstrap",
         )
-    conversation, draft, auto_sent, send_error, created_draft = await bootstrap_email_from_contact_discovery(
+    (
+        conversation,
+        draft,
+        auto_sent,
+        send_error,
+        created_draft,
+    ) = await bootstrap_email_from_contact_discovery(
         db,
         request=request,
         vehicle_request=vehicle_request,
@@ -12028,7 +13768,9 @@ async def bootstrap_contact_discovery_email(
         contact_point=contact_point,
         auto_send_email=True,
     )
-    attempt.bootstrap_status = "bootstrapped_manual" if created_draft else "existing_conversation_reused"
+    attempt.bootstrap_status = (
+        "bootstrapped_manual" if created_draft else "existing_conversation_reused"
+    )
     attempt.bootstrap_decision_reason = "manual_bootstrap_approved"
     increment_metric("contact_discovery.bootstrap_success")
     await record_request_audit_event(
@@ -12077,9 +13819,13 @@ async def list_webform_recipes(
 ) -> list[dict[str, Any]]:
     require_admin_operator(request)
     recipe_result = await db.execute(
-        select(WebformRecipe).order_by(WebformRecipe.active.desc(), WebformRecipe.id.desc())
+        select(WebformRecipe).order_by(
+            WebformRecipe.active.desc(), WebformRecipe.id.desc()
+        )
     )
-    return [serialize_webform_recipe(recipe) for recipe in recipe_result.scalars().all()]
+    return [
+        serialize_webform_recipe(recipe) for recipe in recipe_result.scalars().all()
+    ]
 
 
 @app.post("/api/admin/webform-recipes")
@@ -12105,7 +13851,11 @@ async def create_webform_recipe(
         event_type="webform_recipe.created",
         entity_type="webform_recipe",
         entity_id=str(recipe.id),
-        payload={"dealer_id": recipe.dealer_id, "dealer_domain": recipe.dealer_domain, "form_url": recipe.form_url},
+        payload={
+            "dealer_id": recipe.dealer_id,
+            "dealer_domain": recipe.dealer_domain,
+            "form_url": recipe.form_url,
+        },
     )
     await db.commit()
     return serialize_webform_recipe(recipe)
@@ -12185,7 +13935,11 @@ async def prepare_conversation_webform(
         event_type="webform_attempt.prepared",
         entity_type="webform_attempt",
         entity_id=str(attempt.id),
-        payload={"conversation_id": conversation.id, "contact_point_id": contact_point.id, "recipe_id": recipe.id if recipe else None},
+        payload={
+            "conversation_id": conversation.id,
+            "contact_point_id": contact_point.id,
+            "recipe_id": recipe.id if recipe else None,
+        },
     )
     await db.commit()
     return {
@@ -12333,7 +14087,9 @@ async def allocate_conversation_masked_number(
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
     await ensure_request_access(db, request, conversation.vehicle_request_id)
-    dealer = await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+    dealer = (
+        await db.get(Dealer, conversation.dealer_id) if conversation.dealer_id else None
+    )
 
     try:
         binding, state = await allocate_masked_number_binding(
@@ -12352,7 +14108,11 @@ async def allocate_conversation_masked_number(
         event_type="sms_bridge.binding_allocated",
         entity_type="conversation",
         entity_id=str(conversation.id),
-        payload={"binding_id": binding.id, "masked_number": binding.phone_number, "dealer_phone": binding.external_number},
+        payload={
+            "binding_id": binding.id,
+            "masked_number": binding.phone_number,
+            "dealer_phone": binding.external_number,
+        },
     )
     await db.commit()
     return {
@@ -12384,7 +14144,9 @@ async def release_conversation_masked_number(
     await db.commit()
     return {
         "conversation_id": conversation.id,
-        "binding": serialize_masked_number_binding(binding) if binding is not None else None,
+        "binding": serialize_masked_number_binding(binding)
+        if binding is not None
+        else None,
         "state": serialize_sms_bridge_state(state) if state is not None else None,
     }
 
@@ -12415,7 +14177,9 @@ async def bootstrap_conversation_email_handoff(
     dealer = await db.get(Dealer, conversation.dealer_id)
     vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
     if dealer is None or vehicle_request is None:
-        raise HTTPException(status_code=404, detail="Conversation context is incomplete")
+        raise HTTPException(
+            status_code=404, detail="Conversation context is incomplete"
+        )
     try:
         state, draft = await bootstrap_email_handoff_from_bridge(
             db,
@@ -12443,12 +14207,18 @@ async def bootstrap_conversation_email_handoff(
 
 
 @app.get("/api/compare-board")
-async def get_compare_board(request: Request, db: AsyncSession = Depends(get_db)) -> list[dict[str, Any]]:
+async def get_compare_board(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> list[dict[str, Any]]:
     buyer = await current_buyer(request, db)
     operator_session = buyer is None and has_operator_session(request)
     request_query = (
         select(VehicleRequest)
-        .where(VehicleRequest.status.notin_([RequestStatus.COMPLETED, RequestStatus.ABANDONED]))
+        .where(
+            VehicleRequest.status.notin_(
+                [RequestStatus.COMPLETED, RequestStatus.ABANDONED]
+            )
+        )
         .order_by(VehicleRequest.updated_at.desc(), VehicleRequest.id.desc())
     )
     if buyer is not None:
@@ -12458,7 +14228,11 @@ async def get_compare_board(request: Request, db: AsyncSession = Depends(get_db)
     rows: list[dict[str, Any]] = []
     for vehicle_request in request_result.scalars().all():
         if operator_session:
-            buyer_record = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id else None
+            buyer_record = (
+                await db.get(Buyer, vehicle_request.buyer_id)
+                if vehicle_request.buyer_id
+                else None
+            )
             if is_internal_buyer_record(buyer_record):
                 continue
         rows.extend(await build_compare_rows(db, vehicle_request))
@@ -12483,7 +14257,9 @@ async def upload_artifact(
     if not file_bytes:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
     if len(file_bytes) > artifact_size_limit_bytes():
-        raise HTTPException(status_code=413, detail="Artifact exceeds configured size limit")
+        raise HTTPException(
+            status_code=413, detail="Artifact exceeds configured size limit"
+        )
 
     buyer = await require_buyer(request, db)
     conversation: Conversation | None = None
@@ -12491,12 +14267,21 @@ async def upload_artifact(
         conversation = await db.get(Conversation, conversation_id)
         if conversation is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
-        if vehicle_request_id is not None and conversation.vehicle_request_id != vehicle_request_id:
-            raise HTTPException(status_code=400, detail="Conversation does not belong to the supplied request")
+        if (
+            vehicle_request_id is not None
+            and conversation.vehicle_request_id != vehicle_request_id
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Conversation does not belong to the supplied request",
+            )
         vehicle_request_id = conversation.vehicle_request_id
 
     if vehicle_request_id is None:
-        raise HTTPException(status_code=400, detail="Vehicle request is required for buyer quote uploads")
+        raise HTTPException(
+            status_code=400,
+            detail="Vehicle request is required for buyer quote uploads",
+        )
 
     vehicle_request = await ensure_request_access(db, request, vehicle_request_id)
 
@@ -12645,19 +14430,25 @@ async def parse_quote(
 
     artifact = await ensure_artifact_access(db, request, req.upload_artifact_id)
     buyer = await require_buyer(request, db)
-    vehicle_request = await ensure_request_access(db, request, artifact.vehicle_request_id)
+    vehicle_request = await ensure_request_access(
+        db, request, artifact.vehicle_request_id
+    )
 
     conversation: Conversation | None = None
     if req.conversation_id is not None:
         conversation = await db.get(Conversation, req.conversation_id)
         if conversation is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
-        if conversation.vehicle_request_id != vehicle_request.id or conversation.buyer_id != buyer.id:
+        if (
+            conversation.vehicle_request_id != vehicle_request.id
+            or conversation.buyer_id != buyer.id
+        ):
             raise HTTPException(status_code=404, detail="Conversation not found")
     elif artifact.conversation_id is not None:
         conversation = await db.get(Conversation, artifact.conversation_id)
         if conversation is not None and (
-            conversation.vehicle_request_id != vehicle_request.id or conversation.buyer_id != buyer.id
+            conversation.vehicle_request_id != vehicle_request.id
+            or conversation.buyer_id != buyer.id
         ):
             raise HTTPException(status_code=404, detail="Conversation not found")
 
@@ -12670,7 +14461,9 @@ async def parse_quote(
         )
         artifact.conversation_id = conversation.id
 
-    source_text = artifact.extracted_text or f"Uploaded quote artifact {artifact.filename}"
+    source_text = (
+        artifact.extracted_text or f"Uploaded quote artifact {artifact.filename}"
+    )
     await record_request_audit_event(
         db,
         request,
@@ -12696,11 +14489,16 @@ async def parse_quote(
             payload={
                 "buyer_id": buyer.id,
                 "vehicle_request_id": vehicle_request.id,
-                "parse_confidence": parsed.parse_confidence if parsed is not None else None,
+                "parse_confidence": parsed.parse_confidence
+                if parsed is not None
+                else None,
             },
         )
         await db.commit()
-        raise HTTPException(status_code=422, detail="Quote parser could not normalize a total OTD from this artifact")
+        raise HTTPException(
+            status_code=422,
+            detail="Quote parser could not normalize a total OTD from this artifact",
+        )
 
     artifact.status = "parsed"
     await record_request_audit_event(
@@ -12722,7 +14520,11 @@ async def parse_quote(
     await db.commit()
     await db.refresh(created_quote)
     normalized = await serialize_normalized_quote(db, created_quote)
-    return {"quote": normalized, "normalized_quote": normalized, "artifact": await serialize_artifact(db, artifact)}
+    return {
+        "quote": normalized,
+        "normalized_quote": normalized,
+        "artifact": await serialize_artifact(db, artifact),
+    }
 
 
 @app.get("/api/quotes/{quote_id}")
@@ -12731,7 +14533,9 @@ async def get_quote_detail(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    quote, _conversation, _vehicle_request = await ensure_quote_access(db, request, quote_id)
+    quote, _conversation, _vehicle_request = await ensure_quote_access(
+        db, request, quote_id
+    )
     return await serialize_normalized_quote(db, quote)
 
 
@@ -12741,13 +14545,20 @@ async def verify_quote(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    quote, _conversation, vehicle_request = await ensure_quote_access(db, request, quote_id)
-    previous_status = quote.status.value if hasattr(quote.status, "value") else str(quote.status)
+    quote, _conversation, vehicle_request = await ensure_quote_access(
+        db, request, quote_id
+    )
+    previous_status = (
+        quote.status.value if hasattr(quote.status, "value") else str(quote.status)
+    )
     quote.status = QuoteStatus.VERIFIED
     quote.needs_clarification = False
     quote.clarification_reason = None
     quote.updated_at = utc_now()
-    if vehicle_request.status in {RequestStatus.QUOTE_PARSED, RequestStatus.AWAITING_QUOTES}:
+    if vehicle_request.status in {
+        RequestStatus.QUOTE_PARSED,
+        RequestStatus.AWAITING_QUOTES,
+    }:
         vehicle_request.status = RequestStatus.QUOTE_VERIFIED
     await record_request_audit_event(
         db,
@@ -12785,7 +14596,9 @@ async def verify_quote(
 
 
 @app.get("/api/policies")
-async def get_policies(request: Request, db: AsyncSession = Depends(get_db)) -> list[dict[str, Any]]:
+async def get_policies(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> list[dict[str, Any]]:
     await require_buyer(request, db)
     return policy_service.describe_rules()
 
@@ -12837,7 +14650,9 @@ async def public_quote_audit(
         if not file_bytes:
             raise HTTPException(status_code=400, detail="Uploaded file is empty")
         if len(file_bytes) > artifact_size_limit_bytes():
-            raise HTTPException(status_code=413, detail="Artifact exceeds configured size limit")
+            raise HTTPException(
+                status_code=413, detail="Artifact exceeds configured size limit"
+            )
         prepared = prepare_artifact(
             filename=file.filename or "quote-upload.bin",
             content_type=file.content_type,
@@ -12869,7 +14684,9 @@ async def public_quote_audit(
     if raw_text and raw_text.strip():
         extracted_parts.append(raw_text.strip())
 
-    combined_text = "\n\n".join(part.strip() for part in extracted_parts if part and part.strip())
+    combined_text = "\n\n".join(
+        part.strip() for part in extracted_parts if part and part.strip()
+    )
     if not combined_text:
         raise HTTPException(
             status_code=400,
@@ -13064,7 +14881,9 @@ async def get_public_quote_audit(
 
 
 @app.post("/api/operator-auth/login")
-async def operator_login(req: BuyerLoginRequest, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+async def operator_login(
+    req: BuyerLoginRequest, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
     await sync_operator_users_from_env(db, commit=True)
     operator = await authenticate_operator_user(db, req.email, req.password)
     if not operator:
@@ -13080,16 +14899,25 @@ async def operator_login(req: BuyerLoginRequest, db: AsyncSession = Depends(get_
         payload={"actor_name": operator.name, "actor_role": operator.role},
     )
     await db.commit()
-    return {"id": operator.id, "email": operator.email, "name": operator.name, "role": operator.role}
+    return {
+        "id": operator.id,
+        "email": operator.email,
+        "name": operator.name,
+        "role": operator.role,
+    }
 
 
 @app.post("/api/operator-auth/logout")
-async def operator_logout(req: OperatorLogoutRequest, db: AsyncSession = Depends(get_db)) -> dict[str, str]:
+async def operator_logout(
+    req: OperatorLogoutRequest, db: AsyncSession = Depends(get_db)
+) -> dict[str, str]:
     normalized_email = normalize_operator_email(req.email)
     if not normalized_email:
         raise HTTPException(status_code=400, detail="Email is required")
 
-    result = await db.execute(select(OperatorUser).where(OperatorUser.email == normalized_email))
+    result = await db.execute(
+        select(OperatorUser).where(OperatorUser.email == normalized_email)
+    )
     operator = result.scalar_one_or_none()
     await record_audit_event(
         db,
@@ -13108,9 +14936,15 @@ async def operator_logout(req: OperatorLogoutRequest, db: AsyncSession = Depends
 
 
 @app.get("/api/operator-users")
-async def list_operator_users(request: Request, db: AsyncSession = Depends(get_db)) -> list[dict[str, Any]]:
+async def list_operator_users(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> list[dict[str, Any]]:
     require_admin_operator(request)
-    result = await db.execute(select(OperatorUser).order_by(OperatorUser.created_at.asc(), OperatorUser.id.asc()))
+    result = await db.execute(
+        select(OperatorUser).order_by(
+            OperatorUser.created_at.asc(), OperatorUser.id.asc()
+        )
+    )
     return [serialize_operator_user(operator) for operator in result.scalars().all()]
 
 
@@ -13125,7 +14959,9 @@ async def create_operator_user(
     if not normalized_email:
         raise HTTPException(status_code=400, detail="Email is required")
 
-    existing_result = await db.execute(select(OperatorUser).where(OperatorUser.email == normalized_email))
+    existing_result = await db.execute(
+        select(OperatorUser).where(OperatorUser.email == normalized_email)
+    )
     if existing_result.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Operator already exists")
 
@@ -13144,7 +14980,12 @@ async def create_operator_user(
         event_type="operator_user.created",
         entity_type="operator_user",
         entity_id=str(operator.id),
-        payload={"email": operator.email, "name": operator.name, "role": operator.role, "active": operator.active},
+        payload={
+            "email": operator.email,
+            "name": operator.name,
+            "role": operator.role,
+            "active": operator.active,
+        },
     )
     await db.commit()
     await db.refresh(operator)
@@ -13213,13 +15054,21 @@ async def get_audit_events(
     operator_session = buyer is None and has_operator_session(request)
     if buyer is None and not operator_session:
         raise HTTPException(status_code=401, detail="Buyer authentication required")
-    query = select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+    query = select(AuditEvent).order_by(
+        AuditEvent.created_at.desc(), AuditEvent.id.desc()
+    )
     if buyer is not None:
         query = query.where(
             or_(
                 AuditEvent.buyer_id == buyer.id,
-                and_(AuditEvent.actor_type == ActorType.BUYER, AuditEvent.actor_id == str(buyer.id)),
-                and_(AuditEvent.entity_type == "buyer", AuditEvent.entity_id == str(buyer.id)),
+                and_(
+                    AuditEvent.actor_type == ActorType.BUYER,
+                    AuditEvent.actor_id == str(buyer.id),
+                ),
+                and_(
+                    AuditEvent.entity_type == "buyer",
+                    AuditEvent.entity_id == str(buyer.id),
+                ),
             )
         ).limit(limit)
         result = await db.execute(query)
@@ -13268,7 +15117,9 @@ async def request_payload_from_form_or_json(request: Request) -> dict[str, Any]:
     return payload
 
 
-def twiml_xml_response(xml_text: str, *, media_type: str = "application/xml") -> Response:
+def twiml_xml_response(
+    xml_text: str, *, media_type: str = "application/xml"
+) -> Response:
     return Response(content=xml_text, media_type=media_type)
 
 
@@ -13282,7 +15133,10 @@ def extract_twilio_media(payload: dict[str, Any]) -> list[dict[str, str | None]]
         media_items.append(
             {
                 "url": str(payload.get(f"MediaUrl{index}") or "").strip() or None,
-                "content_type": str(payload.get(f"MediaContentType{index}") or "").strip() or None,
+                "content_type": str(
+                    payload.get(f"MediaContentType{index}") or ""
+                ).strip()
+                or None,
             }
         )
     return media_items
@@ -13308,7 +15162,11 @@ async def record_twilio_voice_event(
     from_number = normalize_sms_phone(payload.get("From"))
     to_number = normalize_sms_phone(payload.get("To"))
     binding = await active_masked_binding_for_number(db, to_number)
-    conversation = await db.get(Conversation, binding.conversation_id) if binding is not None else None
+    conversation = (
+        await db.get(Conversation, binding.conversation_id)
+        if binding is not None
+        else None
+    )
 
     if call_sid:
         existing_result = await db.execute(
@@ -13335,7 +15193,10 @@ async def record_twilio_voice_event(
             "from": from_number,
             "to": to_number,
             "direction": str(payload.get("Direction") or "").strip() or None,
-            "duration": str(payload.get("CallDuration") or payload.get("Duration") or "").strip() or None,
+            "duration": str(
+                payload.get("CallDuration") or payload.get("Duration") or ""
+            ).strip()
+            or None,
             "account_sid": str(payload.get("AccountSid") or "").strip() or None,
             "conversation_id": conversation.id if conversation is not None else None,
             "dealer_id": conversation.dealer_id if conversation is not None else None,
@@ -13346,7 +15207,9 @@ async def record_twilio_voice_event(
     return conversation, False
 
 
-async def latest_sms_bridge_state(db: AsyncSession, conversation_id: int) -> SmsBridgeState | None:
+async def latest_sms_bridge_state(
+    db: AsyncSession, conversation_id: int
+) -> SmsBridgeState | None:
     result = await db.execute(
         select(SmsBridgeState)
         .where(SmsBridgeState.conversation_id == conversation_id)
@@ -13416,13 +15279,21 @@ async def active_masked_binding_for_sms_inbound(
 
     if normalized_from is not None:
         exact_match = next(
-            (binding for binding in bindings if normalize_sms_phone(binding.external_number) == normalized_from),
+            (
+                binding
+                for binding in bindings
+                if normalize_sms_phone(binding.external_number) == normalized_from
+            ),
             None,
         )
         if exact_match is not None:
             return exact_match
 
-    unclaimed_bindings = [binding for binding in bindings if not normalize_sms_phone(binding.external_number)]
+    unclaimed_bindings = [
+        binding
+        for binding in bindings
+        if not normalize_sms_phone(binding.external_number)
+    ]
     if len(bindings) == 1 and len(unclaimed_bindings) == 1:
         return unclaimed_bindings[0]
 
@@ -13449,7 +15320,11 @@ async def activate_sms_opt_in_drafts(
     )
     activated: list[Message] = []
     for message in result.scalars().all():
-        raw_payload = dict(message.raw_payload or {}) if isinstance(message.raw_payload, dict) else {}
+        raw_payload = (
+            dict(message.raw_payload or {})
+            if isinstance(message.raw_payload, dict)
+            else {}
+        )
         raw_payload.pop("sms_bridge_cold_outreach", None)
         raw_payload.update(
             {
@@ -13471,7 +15346,18 @@ async def activate_sms_opt_in_drafts(
 
 def _sms_sensitive_action_mentioned(body_text: str) -> bool:
     lowered = body_text.lower()
-    sensitive_terms = ("approve", "pay", "deposit", "credit", "finance", "title", "registration", "trade", "contract", "sign")
+    sensitive_terms = (
+        "approve",
+        "pay",
+        "deposit",
+        "credit",
+        "finance",
+        "title",
+        "registration",
+        "trade",
+        "contract",
+        "sign",
+    )
     return any(term in lowered for term in sensitive_terms)
 
 
@@ -13483,7 +15369,12 @@ async def process_buyer_sms_inbound(
     raw_body = await request.body()
     payload = await request_payload_from_form_or_json(request)
     await validate_twilio_request_or_403(request, payload)
-    message_sid = str(payload.get("MessageSid") or payload.get("SmsSid") or payload.get("message_sid") or "").strip()
+    message_sid = str(
+        payload.get("MessageSid")
+        or payload.get("SmsSid")
+        or payload.get("message_sid")
+        or ""
+    ).strip()
     from_number = normalize_sms_phone(payload.get("From") or payload.get("from"))
     to_number = normalize_sms_phone(payload.get("To") or payload.get("to"))
     body_text = str(payload.get("Body") or payload.get("body") or "").strip()
@@ -13534,9 +15425,25 @@ async def process_buyer_sms_status(
     raw_body = await request.body()
     payload = await request_payload_from_form_or_json(request)
     await validate_twilio_request_or_403(request, payload)
-    message_sid = str(payload.get("MessageSid") or payload.get("SmsSid") or payload.get("message_sid") or "").strip()
-    delivery_status = str(payload.get("SmsStatus") or payload.get("MessageStatus") or payload.get("sms_status") or "").strip().lower()
-    failure_code = str(payload.get("ErrorCode") or payload.get("error_code") or "").strip() or None
+    message_sid = str(
+        payload.get("MessageSid")
+        or payload.get("SmsSid")
+        or payload.get("message_sid")
+        or ""
+    ).strip()
+    delivery_status = (
+        str(
+            payload.get("SmsStatus")
+            or payload.get("MessageStatus")
+            or payload.get("sms_status")
+            or ""
+        )
+        .strip()
+        .lower()
+    )
+    failure_code = (
+        str(payload.get("ErrorCode") or payload.get("error_code") or "").strip() or None
+    )
     if not message_sid or not delivery_status:
         await db.commit()
         return {"status": "ignored"}
@@ -13575,12 +15482,16 @@ async def process_buyer_sms_status(
     return {"status": "updated", "message_id": sms_message.id}
 
 
-async def load_sms_bridge_payload(db: AsyncSession, conversation: Conversation) -> dict[str, Any]:
+async def load_sms_bridge_payload(
+    db: AsyncSession, conversation: Conversation
+) -> dict[str, Any]:
     binding = await active_masked_binding_for_conversation(db, conversation.id)
     state = await latest_sms_bridge_state(db, conversation.id)
     return {
         "conversation_id": conversation.id,
-        "binding": serialize_masked_number_binding(binding) if binding is not None else None,
+        "binding": serialize_masked_number_binding(binding)
+        if binding is not None
+        else None,
         "state": serialize_sms_bridge_state(state) if state is not None else None,
     }
 
@@ -13591,14 +15502,18 @@ async def resolve_webform_context(
     conversation: Conversation,
     contact_point_id: int | None,
     recipe_id: int | None,
-) -> tuple[Dealer, VehicleRequest, Buyer | None, DealerContactPoint, WebformRecipe | None]:
+) -> tuple[
+    Dealer, VehicleRequest, Buyer | None, DealerContactPoint, WebformRecipe | None
+]:
     dealer = await db.get(Dealer, conversation.dealer_id)
     if dealer is None:
         raise ValueError("Dealer not found for conversation")
     vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
     if vehicle_request is None:
         raise ValueError("Vehicle request not found for conversation")
-    buyer = await db.get(Buyer, conversation.buyer_id) if conversation.buyer_id else None
+    buyer = (
+        await db.get(Buyer, conversation.buyer_id) if conversation.buyer_id else None
+    )
 
     if contact_point_id is not None:
         contact_point = await db.get(DealerContactPoint, contact_point_id)
@@ -13606,7 +15521,14 @@ async def resolve_webform_context(
             raise ValueError("Dealer contact point not found")
     else:
         contact_points = await seed_contact_points_for_dealer(db, dealer)
-        contact_point = next((point for point in contact_points if point.channel == "webform" and point.is_active), None)
+        contact_point = next(
+            (
+                point
+                for point in contact_points
+                if point.channel == "webform" and point.is_active
+            ),
+            None,
+        )
         if contact_point is None:
             raise ValueError("No active webform contact point is available")
     if contact_point.channel != "webform":
@@ -13614,7 +15536,9 @@ async def resolve_webform_context(
 
     recipe = await db.get(WebformRecipe, recipe_id) if recipe_id is not None else None
     if recipe is None:
-        recipe = await find_recipe_for_contact_point(db, dealer=dealer, contact_point=contact_point)
+        recipe = await find_recipe_for_contact_point(
+            db, dealer=dealer, contact_point=contact_point
+        )
     return dealer, vehicle_request, buyer, contact_point, recipe
 
 
@@ -13626,7 +15550,13 @@ async def prepare_webform_attempt_record(
     recipe_id: int | None,
     fields_json: dict[str, Any] | None,
 ) -> tuple[WebformAttempt, DealerContactPoint, WebformRecipe | None]:
-    dealer, vehicle_request, buyer, contact_point, recipe = await resolve_webform_context(
+    (
+        dealer,
+        vehicle_request,
+        buyer,
+        contact_point,
+        recipe,
+    ) = await resolve_webform_context(
         db,
         conversation=conversation,
         contact_point_id=contact_point_id,
@@ -13640,7 +15570,8 @@ async def prepare_webform_attempt_record(
     binding = await active_masked_binding_for_conversation(db, conversation.id)
     fields = build_webform_submission_payload(
         buyer_name=buyer.legal_name if buyer is not None else "OTDZEN Buying Desk",
-        sender_email=email_adapter.from_email or email_adapter.reply_to_address(conversation.id),
+        sender_email=email_adapter.from_email
+        or email_adapter.reply_to_address(conversation.id),
         sender_phone=binding.phone_number if binding is not None else None,
         subject=rendered.subject,
         message_body=rendered.body_text,
@@ -13691,7 +15622,9 @@ async def process_sendgrid_events_webhook(
         timestamp=request.headers.get("x-twilio-email-event-webhook-timestamp"),
         payload=raw_body,
     ):
-        raise HTTPException(status_code=403, detail="Invalid SendGrid event webhook signature")
+        raise HTTPException(
+            status_code=403, detail="Invalid SendGrid event webhook signature"
+        )
 
     await record_request_audit_event(
         db,
@@ -13727,14 +15660,22 @@ async def process_sendgrid_inbound(
         timestamp=request.headers.get("x-twilio-email-event-webhook-timestamp"),
         payload=raw_body,
     ):
-        raise HTTPException(status_code=403, detail="Invalid SendGrid inbound webhook signature")
+        raise HTTPException(
+            status_code=403, detail="Invalid SendGrid inbound webhook signature"
+        )
 
     form = await request.form()
     payload: dict[str, Any] = {}
     attachments: list[tuple[str, str | None, bytes]] = []
     for key, value in form.multi_items():
         if hasattr(value, "filename") and hasattr(value, "read"):
-            attachments.append((getattr(value, "filename", None) or key, getattr(value, "content_type", None), await value.read()))
+            attachments.append(
+                (
+                    getattr(value, "filename", None) or key,
+                    getattr(value, "content_type", None),
+                    await value.read(),
+                )
+            )
         else:
             payload[key] = str(value)
 
@@ -13759,7 +15700,9 @@ async def process_sendgrid_inbound(
         payload=payload,
         raw_payload_bytes=raw_body,
         raw_payload_filename=f"sendgrid-inbound-{utc_now().strftime('%Y%m%d%H%M%S')}.multipart",
-        raw_payload_content_type=request.headers.get("content-type", "multipart/form-data"),
+        raw_payload_content_type=request.headers.get(
+            "content-type", "multipart/form-data"
+        ),
         body_text=payload.get("text", "") or "",
         body_html=payload.get("html") or None,
         attachments=attachments,
@@ -13812,7 +15755,12 @@ async def process_twilio_sms_inbound(
     raw_body = await request.body()
     payload = await request_payload_from_form_or_json(request)
     await validate_twilio_request_or_403(request, payload)
-    message_sid = str(payload.get("MessageSid") or payload.get("SmsSid") or payload.get("message_sid") or "").strip()
+    message_sid = str(
+        payload.get("MessageSid")
+        or payload.get("SmsSid")
+        or payload.get("message_sid")
+        or ""
+    ).strip()
     media_items = extract_twilio_media(payload)
     if media_items:
         payload["media"] = media_items
@@ -13847,7 +15795,8 @@ async def process_twilio_sms_inbound(
             payload={
                 "from": from_number,
                 "to": to_number,
-                "body": str(payload.get("Body") or payload.get("body") or "").strip() or None,
+                "body": str(payload.get("Body") or payload.get("body") or "").strip()
+                or None,
                 "media_count": len(media_items),
                 "reason": "no_active_binding_for_sender",
             },
@@ -13864,7 +15813,8 @@ async def process_twilio_sms_inbound(
         duplicate_result = await db.execute(
             select(Message)
             .where(
-                (Message.provider_message_id == message_sid) | (Message.external_message_id == message_sid)
+                (Message.provider_message_id == message_sid)
+                | (Message.external_message_id == message_sid)
             )
             .limit(1)
         )
@@ -13956,7 +15906,9 @@ async def process_twilio_sms_inbound(
         raw_payload_path=raw_artifact.id,
         raw_payload=payload,
         delivery_status="received",
-        parse_status="queued" if entities.get("contains_quote_dialogue") else "not_applicable",
+        parse_status="queued"
+        if entities.get("contains_quote_dialogue")
+        else "not_applicable",
         received_at=now,
         policy_status="ingested",
         intent=entities.get("intent"),
@@ -13968,7 +15920,9 @@ async def process_twilio_sms_inbound(
     created_quote = None
     parsed_quote = None
     if entities.get("contains_quote_dialogue") and not entities.get("contains_stop"):
-        quote_history = list((state.metadata_json or {}).get("quote_dialogue_messages") or [])[-9:]
+        quote_history = list(
+            (state.metadata_json or {}).get("quote_dialogue_messages") or []
+        )[-9:]
         quote_history.append(
             {
                 "message_id": message.id,
@@ -14013,7 +15967,11 @@ async def process_twilio_sms_inbound(
 
     drafted_email = None
     bootstrapped_email = False
-    if state.salesperson_email and state.handoff_completed_at is None and state.opt_out_at is None:
+    if (
+        state.salesperson_email
+        and state.handoff_completed_at is None
+        and state.opt_out_at is None
+    ):
         dealer = await db.get(Dealer, conversation.dealer_id)
         vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
         if dealer is not None and vehicle_request is not None:
@@ -14041,7 +15999,9 @@ async def process_twilio_sms_inbound(
             "quote_dialogue": bool(entities.get("contains_quote_dialogue")),
             "quote_id": created_quote.id if created_quote is not None else None,
             "quote_parse_status": message.parse_status,
-            "quote_parse_confidence": parsed_quote.parse_confidence if parsed_quote is not None else None,
+            "quote_parse_confidence": parsed_quote.parse_confidence
+            if parsed_quote is not None
+            else None,
         },
     )
     await db.commit()
@@ -14088,13 +16048,30 @@ async def process_twilio_sms_status(
         entity_id="twilio_sms",
         payload={
             "payload_bytes": len(raw_body),
-            "message_sid": str(payload.get("MessageSid") or payload.get("SmsSid") or "").strip() or None,
+            "message_sid": str(
+                payload.get("MessageSid") or payload.get("SmsSid") or ""
+            ).strip()
+            or None,
             "request_url": public_webhook_url(request),
         },
     )
 
-    message_sid = str(payload.get("MessageSid") or payload.get("SmsSid") or payload.get("message_sid") or "").strip()
-    delivery_status = str(payload.get("SmsStatus") or payload.get("MessageStatus") or payload.get("sms_status") or "").strip().lower()
+    message_sid = str(
+        payload.get("MessageSid")
+        or payload.get("SmsSid")
+        or payload.get("message_sid")
+        or ""
+    ).strip()
+    delivery_status = (
+        str(
+            payload.get("SmsStatus")
+            or payload.get("MessageStatus")
+            or payload.get("sms_status")
+            or ""
+        )
+        .strip()
+        .lower()
+    )
     if not message_sid or not delivery_status:
         await db.commit()
         return {"status": "ignored"}
@@ -14102,7 +16079,8 @@ async def process_twilio_sms_status(
     message_result = await db.execute(
         select(Message)
         .where(
-            (Message.provider_message_id == message_sid) | (Message.external_message_id == message_sid)
+            (Message.provider_message_id == message_sid)
+            | (Message.external_message_id == message_sid)
         )
         .order_by(Message.id.desc())
         .limit(1)
@@ -14124,7 +16102,11 @@ async def process_twilio_sms_status(
     )
     if existing_event_result.scalar_one_or_none() is not None:
         await db.commit()
-        return {"status": "duplicate", "message_id": message.id, "delivery_status": delivery_status}
+        return {
+            "status": "duplicate",
+            "message_id": message.id,
+            "delivery_status": delivery_status,
+        }
 
     message.delivery_status = delivery_status
     db.add(
@@ -14143,10 +16125,18 @@ async def process_twilio_sms_status(
         event_type="message.delivery_event",
         entity_type="message",
         entity_id=str(message.id),
-        payload={"provider": "twilio_sms", "delivery_status": delivery_status, "provider_event_id": message_sid},
+        payload={
+            "provider": "twilio_sms",
+            "delivery_status": delivery_status,
+            "provider_event_id": message_sid,
+        },
     )
     await db.commit()
-    return {"status": "processed", "message_id": message.id, "delivery_status": delivery_status}
+    return {
+        "status": "processed",
+        "message_id": message.id,
+        "delivery_status": delivery_status,
+    }
 
 
 @app.get("/api/admin/voice/calls")
@@ -14157,7 +16147,9 @@ async def list_admin_voice_calls(
 ) -> list[dict[str, Any]]:
     require_admin_operator(request)
     result = await db.execute(
-        select(VoiceCallAttempt).order_by(VoiceCallAttempt.created_at.desc(), VoiceCallAttempt.id.desc()).limit(limit)
+        select(VoiceCallAttempt)
+        .order_by(VoiceCallAttempt.created_at.desc(), VoiceCallAttempt.id.desc())
+        .limit(limit)
     )
     return [serialize_voice_call_attempt(attempt) for attempt in result.scalars().all()]
 
@@ -14174,11 +16166,15 @@ async def create_admin_voice_call(
     if not twilio_voice_outbound_configured():
         raise HTTPException(status_code=503, detail="Twilio voice is not configured")
     if not voice_business_hours_open():
-        raise HTTPException(status_code=409, detail="Voice outreach is limited to business hours")
+        raise HTTPException(
+            status_code=409, detail="Voice outreach is limited to business hours"
+        )
 
     target_phone = normalize_voice_phone(req.target_phone)
     if target_phone is None:
-        raise HTTPException(status_code=400, detail="target_phone must be a valid US E.164 phone number")
+        raise HTTPException(
+            status_code=400, detail="target_phone must be a valid US E.164 phone number"
+        )
 
     conversation = await db.get(Conversation, req.conversation_id)
     if conversation is None:
@@ -14187,30 +16183,55 @@ async def create_admin_voice_call(
     if dealer is None:
         raise HTTPException(status_code=404, detail="Dealer not found")
     if conversation.dealer_id != dealer.id:
-        raise HTTPException(status_code=400, detail="Conversation does not belong to dealer")
+        raise HTTPException(
+            status_code=400, detail="Conversation does not belong to dealer"
+        )
 
     vehicle_request_id = req.vehicle_request_id or conversation.vehicle_request_id
-    if req.vehicle_request_id is not None and conversation.vehicle_request_id != req.vehicle_request_id:
-        raise HTTPException(status_code=400, detail="vehicle_request_id does not match conversation")
-    vehicle_request = await db.get(VehicleRequest, vehicle_request_id) if vehicle_request_id else None
+    if (
+        req.vehicle_request_id is not None
+        and conversation.vehicle_request_id != req.vehicle_request_id
+    ):
+        raise HTTPException(
+            status_code=400, detail="vehicle_request_id does not match conversation"
+        )
+    vehicle_request = (
+        await db.get(VehicleRequest, vehicle_request_id) if vehicle_request_id else None
+    )
     if vehicle_request_id and vehicle_request is None:
         raise HTTPException(status_code=404, detail="Vehicle request not found")
 
     if dealer_voice_suppressed(dealer):
-        raise HTTPException(status_code=409, detail="Dealer is suppressed for voice outreach")
+        raise HTTPException(
+            status_code=409, detail="Dealer is suppressed for voice outreach"
+        )
 
-    existing_active = await active_voice_attempt(db, conversation_id=conversation.id, dealer_id=dealer.id)
+    existing_active = await active_voice_attempt(
+        db, conversation_id=conversation.id, dealer_id=dealer.id
+    )
     if existing_active is not None:
-        raise HTTPException(status_code=409, detail=f"Active voice call attempt already exists: {existing_active.id}")
+        raise HTTPException(
+            status_code=409,
+            detail=f"Active voice call attempt already exists: {existing_active.id}",
+        )
 
-    latest_attempt = await latest_voice_attempt(db, conversation_id=conversation.id, dealer_id=dealer.id)
+    latest_attempt = await latest_voice_attempt(
+        db, conversation_id=conversation.id, dealer_id=dealer.id
+    )
     if (
         latest_attempt is not None
-        and (latest_attempt.call_result in VOICE_COOLDOWN_RESULTS or latest_attempt.status in {"busy", "no-answer"})
+        and (
+            latest_attempt.call_result in VOICE_COOLDOWN_RESULTS
+            or latest_attempt.status in {"busy", "no-answer"}
+        )
         and latest_attempt.created_at is not None
-        and latest_attempt.created_at > utc_now() - timedelta(seconds=voice_cooldown_seconds())
+        and latest_attempt.created_at
+        > utc_now() - timedelta(seconds=voice_cooldown_seconds())
     ):
-        raise HTTPException(status_code=409, detail="Recent no-answer or busy result is still cooling down")
+        raise HTTPException(
+            status_code=409,
+            detail="Recent no-answer or busy result is still cooling down",
+        )
 
     from_phone = normalize_voice_phone(twilio_voice_number()) or twilio_voice_number()
     attempt = VoiceCallAttempt(
@@ -14222,8 +16243,11 @@ async def create_admin_voice_call(
         direction="outbound",
         provider="twilio_voice",
         status="created",
-        attempt_number=await next_voice_attempt_number(db, conversation_id=conversation.id, dealer_id=dealer.id),
-        purpose=(req.call_purpose or "contact_acquisition").strip() or "contact_acquisition",
+        attempt_number=await next_voice_attempt_number(
+            db, conversation_id=conversation.id, dealer_id=dealer.id
+        ),
+        purpose=(req.call_purpose or "contact_acquisition").strip()
+        or "contact_acquisition",
         raw_event_json={"created_by": operator_email},
         created_at=utc_now(),
         updated_at=utc_now(),
@@ -14232,7 +16256,9 @@ async def create_admin_voice_call(
     await db.flush()
 
     try:
-        call_result = send_outbound_voice_call(to_number=target_phone, attempt_id=attempt.id)
+        call_result = send_outbound_voice_call(
+            to_number=target_phone, attempt_id=attempt.id
+        )
     except Exception as exc:
         attempt.status = "failed"
         attempt.call_result = "failed"
@@ -14247,13 +16273,22 @@ async def create_admin_voice_call(
             event_type="voice_call.create_failed",
             entity_type="voice_call_attempt",
             entity_id=str(attempt.id),
-            payload={"conversation_id": conversation.id, "dealer_id": dealer.id, "error": str(exc)},
+            payload={
+                "conversation_id": conversation.id,
+                "dealer_id": dealer.id,
+                "error": str(exc),
+            },
         )
         await db.commit()
-        raise HTTPException(status_code=502, detail="Twilio failed to create outbound call") from exc
+        raise HTTPException(
+            status_code=502, detail="Twilio failed to create outbound call"
+        ) from exc
 
     attempt.twilio_call_sid = call_result.provider_call_id or None
-    attempt.status = str(call_result.response_payload.get("status") or "queued").strip().lower() or "queued"
+    attempt.status = (
+        str(call_result.response_payload.get("status") or "queued").strip().lower()
+        or "queued"
+    )
     attempt.started_at = utc_now()
     attempt.raw_event_json = {
         **(attempt.raw_event_json or {}),
@@ -14307,9 +16342,13 @@ async def cancel_admin_voice_call(
     cancel_payload: dict[str, Any] | None = None
     if attempt.twilio_call_sid and attempt.status in VOICE_ACTIVE_STATUSES:
         try:
-            cancel_payload = cancel_outbound_voice_call(call_sid=attempt.twilio_call_sid)
+            cancel_payload = cancel_outbound_voice_call(
+                call_sid=attempt.twilio_call_sid
+            )
         except Exception as exc:
-            raise HTTPException(status_code=502, detail="Twilio failed to cancel outbound call") from exc
+            raise HTTPException(
+                status_code=502, detail="Twilio failed to cancel outbound call"
+            ) from exc
     attempt.status = "canceled"
     attempt.call_result = attempt.call_result or "failed"
     attempt.ended_at = attempt.ended_at or utc_now()
@@ -14324,7 +16363,10 @@ async def cancel_admin_voice_call(
         event_type="voice_call.canceled",
         entity_type="voice_call_attempt",
         entity_id=str(attempt.id),
-        payload={"twilio_call_sid": attempt.twilio_call_sid, "cancel_payload": cancel_payload},
+        payload={
+            "twilio_call_sid": attempt.twilio_call_sid,
+            "cancel_payload": cancel_payload,
+        },
     )
     await db.commit()
     await db.refresh(attempt)
@@ -14334,12 +16376,18 @@ async def cancel_admin_voice_call(
 def conversation_relay_action_metadata(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "call_sid": str(payload.get("CallSid") or "").strip() or None,
-        "session_id": str(payload.get("SessionId") or payload.get("SessionSid") or "").strip() or None,
+        "session_id": str(
+            payload.get("SessionId") or payload.get("SessionSid") or ""
+        ).strip()
+        or None,
         "session_status": str(payload.get("SessionStatus") or "").strip() or None,
         "call_status": str(payload.get("CallStatus") or "").strip() or None,
         "error_code": str(payload.get("ErrorCode") or "").strip() or None,
         "error_message": str(payload.get("ErrorMessage") or "").strip() or None,
-        "duration": str(payload.get("SessionDuration") or payload.get("CallDuration") or "").strip() or None,
+        "duration": str(
+            payload.get("SessionDuration") or payload.get("CallDuration") or ""
+        ).strip()
+        or None,
     }
 
 
@@ -14353,7 +16401,9 @@ def conversation_relay_handoff_reason(payload: dict[str, Any]) -> str | None:
         return None
     if not isinstance(handoff_data, dict):
         return None
-    reason = str(handoff_data.get("reasonCode") or handoff_data.get("reason") or "").strip()
+    reason = str(
+        handoff_data.get("reasonCode") or handoff_data.get("reason") or ""
+    ).strip()
     return reason or None
 
 
@@ -14378,7 +16428,9 @@ async def process_twilio_voice_ai(
         },
     )
     await db.commit()
-    return twiml_xml_response(voice_ai_response_xml(call_sid=call_sid), media_type="text/xml")
+    return twiml_xml_response(
+        voice_ai_response_xml(call_sid=call_sid), media_type="text/xml"
+    )
 
 
 @app.post("/voice/conversation-relay/action")
@@ -14411,7 +16463,10 @@ async def process_twilio_voice_conversation_relay_action(
             ),
             media_type="text/xml",
         )
-    return twiml_xml_response(voice_outbound_fallback_response_xml("The voice session has ended."), media_type="text/xml")
+    return twiml_xml_response(
+        voice_outbound_fallback_response_xml("The voice session has ended."),
+        media_type="text/xml",
+    )
 
 
 @app.post("/voice/say-preview")
@@ -14430,7 +16485,9 @@ async def process_twilio_voice_say_preview(
         or payload.get("Message")
         or ""
     ).strip()
-    preview_voice = str(payload.get("voice") or payload.get("Voice") or "").strip() or None
+    preview_voice = (
+        str(payload.get("voice") or payload.get("Voice") or "").strip() or None
+    )
     await record_request_audit_event(
         db,
         request,
@@ -14444,7 +16501,10 @@ async def process_twilio_voice_say_preview(
         },
     )
     await db.commit()
-    return twiml_xml_response(voice_say_preview_response_xml(preview_text or None, voice=preview_voice), media_type="text/xml")
+    return twiml_xml_response(
+        voice_say_preview_response_xml(preview_text or None, voice=preview_voice),
+        media_type="text/xml",
+    )
 
 
 @app.post("/twilio/voice/outbound/twiml")
@@ -14460,8 +16520,15 @@ async def process_twilio_voice_outbound_twiml(
     if attempt is not None:
         if call_sid and not attempt.twilio_call_sid:
             attempt.twilio_call_sid = call_sid
-        attempt.status = str(payload.get("CallStatus") or attempt.status or "in-progress").strip().lower()
-        attempt.parent_call_sid = str(payload.get("ParentCallSid") or attempt.parent_call_sid or "").strip() or None
+        attempt.status = (
+            str(payload.get("CallStatus") or attempt.status or "in-progress")
+            .strip()
+            .lower()
+        )
+        attempt.parent_call_sid = (
+            str(payload.get("ParentCallSid") or attempt.parent_call_sid or "").strip()
+            or None
+        )
         attempt.raw_event_json = {
             **(attempt.raw_event_json or {}),
             "outbound_twiml": payload,
@@ -14474,8 +16541,12 @@ async def process_twilio_voice_outbound_twiml(
     )
     await db.commit()
     if attempt is None:
-        return twiml_xml_response(voice_outbound_fallback_response_xml("The call attempt was not found."))
-    return twiml_xml_response(voice_outbound_relay_response_xml(attempt_id=attempt.id, call_sid=call_sid))
+        return twiml_xml_response(
+            voice_outbound_fallback_response_xml("The call attempt was not found.")
+        )
+    return twiml_xml_response(
+        voice_outbound_relay_response_xml(attempt_id=attempt.id, call_sid=call_sid)
+    )
 
 
 @app.post("/twilio/voice/outbound/action")
@@ -14489,8 +16560,14 @@ async def process_twilio_voice_outbound_action(
     call_sid = str(payload.get("CallSid") or "").strip() or None
     attempt = await voice_attempt_for_call(db, call_sid=call_sid, attempt_id=attempt_id)
     if attempt is not None:
-        attempt.status = str(payload.get("CallStatus") or attempt.status or "completed").strip().lower()
-        session_duration = _safe_call_duration({"CallDuration": payload.get("SessionDuration")})
+        attempt.status = (
+            str(payload.get("CallStatus") or attempt.status or "completed")
+            .strip()
+            .lower()
+        )
+        session_duration = _safe_call_duration(
+            {"CallDuration": payload.get("SessionDuration")}
+        )
         if session_duration is not None:
             attempt.duration_seconds = session_duration
         attempt.ended_at = attempt.ended_at or utc_now()
@@ -14499,7 +16576,9 @@ async def process_twilio_voice_outbound_action(
             "outbound_action": payload,
         }
         if attempt.transcript_text:
-            structured = extract_voice_structured_result(attempt.transcript_text, fallback_result=attempt.call_result or "failed")
+            structured = extract_voice_structured_result(
+                attempt.transcript_text, fallback_result=attempt.call_result or "failed"
+            )
             await apply_voice_structured_result(
                 db,
                 attempt=attempt,
@@ -14547,7 +16626,9 @@ async def process_twilio_voice_amd(
         elif answered_by and answered_by.startswith("machine"):
             attempt.call_result = "voicemail"
             attempt.status = "voicemail"
-            attempt.summary = "Answering Machine Detection classified the call as voicemail."
+            attempt.summary = (
+                "Answering Machine Detection classified the call as voicemail."
+            )
             if not voicemail_drop_enabled():
                 attempt.ended_at = attempt.ended_at or utc_now()
         elif answered_by == "fax":
@@ -14645,8 +16726,16 @@ async def process_twilio_voice_status(
                 )
     await db.commit()
     if duplicate:
-        return {"status": "duplicate", "call_sid": call_sid or None, "call_status": call_status or None}
-    return {"status": "processed", "call_sid": call_sid or None, "call_status": call_status or None}
+        return {
+            "status": "duplicate",
+            "call_sid": call_sid or None,
+            "call_status": call_status or None,
+        }
+    return {
+        "status": "processed",
+        "call_sid": call_sid or None,
+        "call_status": call_status or None,
+    }
 
 
 @app.websocket("/ws/twilio/conversation-relay")
@@ -14657,7 +16746,9 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
     validation_urls = [str(websocket.url)]
     if attempt_id is not None:
         validation_urls.append(conversation_relay_ws_url(attempt_id=attempt_id))
-    if not any(validate_websocket_request(url, websocket.headers) for url in validation_urls):
+    if not any(
+        validate_websocket_request(url, websocket.headers) for url in validation_urls
+    ):
         await websocket.close(code=1008)
         return
 
@@ -14674,7 +16765,9 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
         if session.attempt_id is None and not session.call_sid:
             return
         async with AsyncSessionLocal() as db:
-            attempt = await voice_attempt_for_call(db, call_sid=session.call_sid, attempt_id=session.attempt_id)
+            attempt = await voice_attempt_for_call(
+                db, call_sid=session.call_sid, attempt_id=session.attempt_id
+            )
             if attempt is None:
                 return
             if session.call_sid and not attempt.twilio_call_sid:
@@ -14698,7 +16791,11 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
             if terminal:
                 attempt.ended_at = attempt.ended_at or utc_now()
             else:
-                attempt.status = "in-progress" if attempt.status in {"created", "queued", "initiated", "ringing"} else attempt.status
+                attempt.status = (
+                    "in-progress"
+                    if attempt.status in {"created", "queued", "initiated", "ringing"}
+                    else attempt.status
+                )
             await db.commit()
 
     async def send_relay_json(payload: dict[str, Any]) -> None:
@@ -14754,7 +16851,9 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
                 )
             await persist_session(terminal=session.objective_complete)
             if session.objective_complete:
-                await asyncio.sleep(voice_terminal_end_delay_seconds(session.last_assistant_text))
+                await asyncio.sleep(
+                    voice_terminal_end_delay_seconds(session.last_assistant_text)
+                )
                 # Keep handoffData metadata-only. Twilio does not treat this field as sensitive-data safe storage.
                 await send_relay_json(
                     {
@@ -14795,22 +16894,35 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
             message = await websocket.receive_json()
             message_type = str(message.get("type") or "").strip().lower()
             if message_type == "setup":
-                custom_parameters = message.get("customParameters") if isinstance(message.get("customParameters"), dict) else {}
-                raw_custom_attempt_id = str(custom_parameters.get("attempt_id") or "").strip()
+                custom_parameters = (
+                    message.get("customParameters")
+                    if isinstance(message.get("customParameters"), dict)
+                    else {}
+                )
+                raw_custom_attempt_id = str(
+                    custom_parameters.get("attempt_id") or ""
+                ).strip()
                 if session.attempt_id is None and raw_custom_attempt_id.isdigit():
                     session.attempt_id = int(raw_custom_attempt_id)
                 session.append_setup(message)
-                session_key = voice_call_attempt_key(session.attempt_id, session.call_sid, session.session_id)
+                session_key = voice_call_attempt_key(
+                    session.attempt_id, session.call_sid, session.session_id
+                )
                 _voice_relay_sessions[session_key] = session
                 await persist_session()
             elif message_type == "prompt":
                 if message.get("last") is False:
                     continue
-                caller_text = str(message.get("voicePrompt") or message.get("prompt") or "").strip()
+                caller_text = str(
+                    message.get("voicePrompt") or message.get("prompt") or ""
+                ).strip()
                 if not caller_text:
                     continue
                 await cancel_active_response()
-                if session.is_general_voice_agent and session.live_handoff_requested_by_text(caller_text):
+                if (
+                    session.is_general_voice_agent
+                    and session.live_handoff_requested_by_text(caller_text)
+                ):
                     await send_live_handoff_end("keyword")
                     continue
                 ivr_selection = session.record_ivr_navigation(caller_text)
@@ -14826,7 +16938,9 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
                 if session.record_ivr_listen(caller_text):
                     await persist_session()
                     continue
-                active_response_task = asyncio.create_task(send_text_stream(caller_text))
+                active_response_task = asyncio.create_task(
+                    send_text_stream(caller_text)
+                )
             elif message_type == "interrupt":
                 session.append_interrupt(message)
                 await cancel_active_response()
@@ -14845,7 +16959,12 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
                 await send_relay_json(
                     {
                         "type": "end",
-                        "handoffData": json.dumps({"reasonCode": "relay_error", "attempt_id": session.attempt_id}),
+                        "handoffData": json.dumps(
+                            {
+                                "reasonCode": "relay_error",
+                                "attempt_id": session.attempt_id,
+                            }
+                        ),
                     }
                 )
             else:
@@ -14878,11 +16997,16 @@ async def get_admin_product_event_summary(
     db: AsyncSession = Depends(get_db),
 ) -> ProductEventSummaryOut:
     require_admin_operator(request)
-    summary = await build_product_event_summary(db, since_hours=since_hours, event_name=event_name)
+    summary = await build_product_event_summary(
+        db, since_hours=since_hours, event_name=event_name
+    )
     return ProductEventSummaryOut.model_validate(summary)
 
 
-@app.get("/api/admin/autopilot/quote-yield-summary", response_model=AutopilotQuoteYieldSummaryOut)
+@app.get(
+    "/api/admin/autopilot/quote-yield-summary",
+    response_model=AutopilotQuoteYieldSummaryOut,
+)
 async def get_admin_autopilot_quote_yield_summary(
     request: Request,
     since_hours: int = Query(default=720, ge=1, le=2160),
@@ -14926,7 +17050,10 @@ async def list_admin_launch_interest(
     return LaunchInterestListOut.model_validate(payload)
 
 
-@app.patch("/api/admin/launch-interest/{interest_id}", response_model=LaunchInterestQueueItemOut)
+@app.patch(
+    "/api/admin/launch-interest/{interest_id}",
+    response_model=LaunchInterestQueueItemOut,
+)
 async def update_admin_launch_interest(
     interest_id: int,
     req: LaunchInterestUpdateRequest,
@@ -14940,12 +17067,16 @@ async def update_admin_launch_interest(
 
     updates = req.model_dump(exclude_unset=True)
     if not updates:
-        return LaunchInterestQueueItemOut.model_validate(serialize_launch_interest_queue_item(interest))
+        return LaunchInterestQueueItemOut.model_validate(
+            serialize_launch_interest_queue_item(interest)
+        )
 
     now = utc_now()
     previous_status = launch_interest_status(interest.status)
     previous_note = interest.internal_note
-    previous_invite_approval_status = launch_invite_approval_status(interest.invite_approval_status)
+    previous_invite_approval_status = launch_invite_approval_status(
+        interest.invite_approval_status
+    )
     previous_invite_approval_note = interest.invite_approval_note
     status_changed = False
     note_changed = False
@@ -14959,34 +17090,54 @@ async def update_admin_launch_interest(
             interest.reviewed_at = now
 
     if "internal_note" in updates:
-        next_note = normalize_launch_interest_internal_note(updates.get("internal_note"))
+        next_note = normalize_launch_interest_internal_note(
+            updates.get("internal_note")
+        )
         note_changed = next_note != previous_note
         interest.internal_note = next_note
         if note_changed and interest.reviewed_at is None:
             interest.reviewed_at = now
 
     if "invite_approval_status" in updates:
-        next_invite_approval_status = require_launch_invite_approval_status(updates.get("invite_approval_status"))
-        invite_approval_changed = next_invite_approval_status != previous_invite_approval_status
+        next_invite_approval_status = require_launch_invite_approval_status(
+            updates.get("invite_approval_status")
+        )
+        invite_approval_changed = (
+            next_invite_approval_status != previous_invite_approval_status
+        )
         interest.invite_approval_status = next_invite_approval_status
 
     if "invite_approval_note" in updates:
-        next_invite_approval_note = normalize_launch_invite_approval_note(updates.get("invite_approval_note"))
-        invite_approval_changed = invite_approval_changed or next_invite_approval_note != previous_invite_approval_note
+        next_invite_approval_note = normalize_launch_invite_approval_note(
+            updates.get("invite_approval_note")
+        )
+        invite_approval_changed = (
+            invite_approval_changed
+            or next_invite_approval_note != previous_invite_approval_note
+        )
         interest.invite_approval_note = next_invite_approval_note
 
     if invite_approval_changed:
-        if launch_invite_approval_status(interest.invite_approval_status) == "not_reviewed":
+        if (
+            launch_invite_approval_status(interest.invite_approval_status)
+            == "not_reviewed"
+        ):
             interest.invite_approval_reviewed_at = None
             interest.invite_approval_reviewed_by = None
         else:
             interest.invite_approval_reviewed_at = now
             interest.invite_approval_reviewed_by = operator_name or operator_email
 
-    if launch_invite_approval_status(interest.invite_approval_status) == "approved_for_future_send":
+    if (
+        launch_invite_approval_status(interest.invite_approval_status)
+        == "approved_for_future_send"
+    ):
         final_readiness = evaluate_launch_interest_readiness(interest)
         if not final_readiness["launch_ready"]:
-            raise HTTPException(status_code=422, detail="Invite approval requires a launch-ready reviewed interest")
+            raise HTTPException(
+                status_code=422,
+                detail="Invite approval requires a launch-ready reviewed interest",
+            )
 
     if status_changed or note_changed or invite_approval_changed:
         interest.updated_at = now
@@ -14995,9 +17146,14 @@ async def update_admin_launch_interest(
             "package_id": interest.package_id,
             "status": launch_interest_status(interest.status),
             "reviewed_at_recorded": interest.reviewed_at is not None,
-            "invite_approval_status": launch_invite_approval_status(interest.invite_approval_status),
-            "invite_approval_reviewed_at_recorded": interest.invite_approval_reviewed_at is not None,
-            "invite_approval_reviewer_recorded": bool(interest.invite_approval_reviewed_by),
+            "invite_approval_status": launch_invite_approval_status(
+                interest.invite_approval_status
+            ),
+            "invite_approval_reviewed_at_recorded": interest.invite_approval_reviewed_at
+            is not None,
+            "invite_approval_reviewer_recorded": bool(
+                interest.invite_approval_reviewed_by
+            ),
             "invite_sent": False,
             "email_draft_created": False,
             "email_provider_called": False,
@@ -15048,10 +17204,18 @@ async def update_admin_launch_interest(
                 payload={
                     **safe_base_payload,
                     "previous_invite_approval_status": previous_invite_approval_status,
-                    "next_invite_approval_status": launch_invite_approval_status(interest.invite_approval_status),
-                    "previous_invite_approval_note_present": bool(previous_invite_approval_note),
-                    "next_invite_approval_note_present": bool(interest.invite_approval_note),
-                    "next_invite_approval_note_length": len(interest.invite_approval_note or ""),
+                    "next_invite_approval_status": launch_invite_approval_status(
+                        interest.invite_approval_status
+                    ),
+                    "previous_invite_approval_note_present": bool(
+                        previous_invite_approval_note
+                    ),
+                    "next_invite_approval_note_present": bool(
+                        interest.invite_approval_note
+                    ),
+                    "next_invite_approval_note_length": len(
+                        interest.invite_approval_note or ""
+                    ),
                 },
             )
         await record_product_event(
@@ -15071,9 +17235,12 @@ async def update_admin_launch_interest(
                 "note_present": bool(interest.internal_note),
                 "reviewed_at_recorded": interest.reviewed_at is not None,
                 "invite_approval_changed": invite_approval_changed,
-                "invite_approval_status": launch_invite_approval_status(interest.invite_approval_status),
+                "invite_approval_status": launch_invite_approval_status(
+                    interest.invite_approval_status
+                ),
                 "invite_approval_note_present": bool(interest.invite_approval_note),
-                "invite_approval_reviewed_at_recorded": interest.invite_approval_reviewed_at is not None,
+                "invite_approval_reviewed_at_recorded": interest.invite_approval_reviewed_at
+                is not None,
                 "invite_sent": False,
                 "email_draft_created": False,
                 "email_provider_called": False,
@@ -15088,18 +17255,27 @@ async def update_admin_launch_interest(
 
     await db.commit()
     await db.refresh(interest)
-    return LaunchInterestQueueItemOut.model_validate(serialize_launch_interest_queue_item(interest))
+    return LaunchInterestQueueItemOut.model_validate(
+        serialize_launch_interest_queue_item(interest)
+    )
 
 
 async def operator_user_id_for_email(db: AsyncSession, email: str) -> int | None:
     normalized = normalize_operator_email(email)
     if not normalized:
         return None
-    result = await db.execute(select(OperatorUser.id).where(OperatorUser.email == normalized, OperatorUser.active.is_(True)).limit(1))
+    result = await db.execute(
+        select(OperatorUser.id)
+        .where(OperatorUser.email == normalized, OperatorUser.active.is_(True))
+        .limit(1)
+    )
     return result.scalar_one_or_none()
 
 
-@app.get("/api/admin/launch-interest-evidence-snapshots", response_model=LaunchInterestEvidenceSnapshotListOut)
+@app.get(
+    "/api/admin/launch-interest-evidence-snapshots",
+    response_model=LaunchInterestEvidenceSnapshotListOut,
+)
 async def list_admin_launch_interest_evidence_snapshots(
     request: Request,
     launch_interest_id: int | None = Query(default=None, ge=1),
@@ -15112,13 +17288,19 @@ async def list_admin_launch_interest_evidence_snapshots(
         LaunchInterestEvidenceSnapshot.id.desc(),
     )
     if launch_interest_id is not None:
-        query = query.where(LaunchInterestEvidenceSnapshot.launch_interest_id == launch_interest_id)
+        query = query.where(
+            LaunchInterestEvidenceSnapshot.launch_interest_id == launch_interest_id
+        )
     result = await db.execute(query.limit(limit))
     snapshots = [
-        await serialize_launch_interest_evidence_snapshot_with_current_state(db, snapshot)
+        await serialize_launch_interest_evidence_snapshot_with_current_state(
+            db, snapshot
+        )
         for snapshot in result.scalars().all()
     ]
-    return LaunchInterestEvidenceSnapshotListOut.model_validate({"snapshots": snapshots})
+    return LaunchInterestEvidenceSnapshotListOut.model_validate(
+        {"snapshots": snapshots}
+    )
 
 
 @app.get(
@@ -15133,9 +17315,13 @@ async def get_admin_launch_interest_evidence_snapshot(
     require_operator(request)
     snapshot = await db.get(LaunchInterestEvidenceSnapshot, snapshot_id)
     if snapshot is None:
-        raise HTTPException(status_code=404, detail="Launch interest evidence snapshot not found")
+        raise HTTPException(
+            status_code=404, detail="Launch interest evidence snapshot not found"
+        )
     return LaunchInterestEvidenceSnapshotOut.model_validate(
-        await serialize_launch_interest_evidence_snapshot_with_current_state(db, snapshot)
+        await serialize_launch_interest_evidence_snapshot_with_current_state(
+            db, snapshot
+        )
     )
 
 
@@ -15216,13 +17402,20 @@ async def list_admin_launch_interest_release_candidate_bundles(
         LaunchInterestReleaseCandidateBundle.id.desc(),
     )
     if launch_interest_id is not None:
-        query = query.where(LaunchInterestReleaseCandidateBundle.launch_interest_id == launch_interest_id)
+        query = query.where(
+            LaunchInterestReleaseCandidateBundle.launch_interest_id
+            == launch_interest_id
+        )
     result = await db.execute(query.limit(limit))
     bundles = [
-        await serialize_launch_interest_release_candidate_bundle_with_current_state(db, bundle)
+        await serialize_launch_interest_release_candidate_bundle_with_current_state(
+            db, bundle
+        )
         for bundle in result.scalars().all()
     ]
-    return LaunchInterestReleaseCandidateBundleListOut.model_validate({"bundles": bundles})
+    return LaunchInterestReleaseCandidateBundleListOut.model_validate(
+        {"bundles": bundles}
+    )
 
 
 @app.get(
@@ -15237,9 +17430,13 @@ async def get_admin_launch_interest_release_candidate_bundle(
     require_operator(request)
     bundle = await db.get(LaunchInterestReleaseCandidateBundle, bundle_id)
     if bundle is None:
-        raise HTTPException(status_code=404, detail="Launch interest release candidate bundle not found")
+        raise HTTPException(
+            status_code=404, detail="Launch interest release candidate bundle not found"
+        )
     return LaunchInterestReleaseCandidateBundleOut.model_validate(
-        await serialize_launch_interest_release_candidate_bundle_with_current_state(db, bundle)
+        await serialize_launch_interest_release_candidate_bundle_with_current_state(
+            db, bundle
+        )
     )
 
 
@@ -15307,7 +17504,10 @@ async def create_admin_launch_interest_release_candidate_bundle(
     return LaunchInterestReleaseCandidateBundleOut.model_validate(bundle_payload)
 
 
-@app.get("/api/admin/autopilot-activations", response_model=list[AutopilotActivationListItemOut])
+@app.get(
+    "/api/admin/autopilot-activations",
+    response_model=list[AutopilotActivationListItemOut],
+)
 async def list_admin_autopilot_activations(
     request: Request,
     status: str | None = Query(default=None, min_length=1, max_length=64),
@@ -15329,7 +17529,9 @@ async def list_admin_autopilot_activations(
         batch = result.scalars().all()
         if not batch:
             break
-        visible_activations.extend(await filter_visible_operator_autopilot_activations(db, batch))
+        visible_activations.extend(
+            await filter_visible_operator_autopilot_activations(db, batch)
+        )
         offset += len(batch)
     return [
         await serialize_autopilot_activation_list_item(db, activation)
@@ -15337,7 +17539,10 @@ async def list_admin_autopilot_activations(
     ]
 
 
-@app.get("/api/admin/autopilot-activations/{activation_id}", response_model=AutopilotActivationRequestOut)
+@app.get(
+    "/api/admin/autopilot-activations/{activation_id}",
+    response_model=AutopilotActivationRequestOut,
+)
 async def get_admin_autopilot_activation(
     activation_id: int,
     request: Request,
@@ -15394,7 +17599,10 @@ async def record_autopilot_evidence_pack_viewed(
     )
 
 
-@app.get("/api/admin/autopilot-activations/{activation_id}/evidence-pack", response_model=AutopilotEvidencePackOut)
+@app.get(
+    "/api/admin/autopilot-activations/{activation_id}/evidence-pack",
+    response_model=AutopilotEvidencePackOut,
+)
 async def get_admin_autopilot_activation_evidence_pack(
     activation_id: int,
     request: Request,
@@ -15431,7 +17639,10 @@ async def get_admin_autopilot_activation_execution_readiness(
     return AutopilotExecutionReadinessOut.model_validate(payload)
 
 
-@app.post("/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-plan", response_model=AutopilotKickoffPlanOut)
+@app.post(
+    "/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-plan",
+    response_model=AutopilotKickoffPlanOut,
+)
 async def prepare_admin_autopilot_kickoff_plan(
     activation_id: int,
     request: Request,
@@ -15451,7 +17662,9 @@ async def prepare_admin_autopilot_kickoff_plan(
     activation.kickoff_plan_json = plan
     activation.status = "kickoff_plan_prepared"
     activation.reviewed_at = now
-    activation.reviewed_by_operator_id = await operator_user_id_for_email(db, operator_email)
+    activation.reviewed_by_operator_id = await operator_user_id_for_email(
+        db, operator_email
+    )
     activation.updated_at = now
     await record_audit_event(
         db,
@@ -15499,12 +17712,15 @@ async def build_autopilot_dealer_set_summary(
     *,
     vehicle_request: VehicleRequest,
 ) -> dict[str, Any]:
-    conversations = await load_request_conversation_pairs(db, vehicle_request.id, exclude_internal_dealers=True)
+    conversations = await load_request_conversation_pairs(
+        db, vehicle_request.id, exclude_internal_dealers=True
+    )
     dealer_result = await db.execute(select(Dealer).where(Dealer.active.is_(True)))
     matching_dealers = [
         dealer
         for dealer in dealer_result.scalars().all()
-        if not is_internal_dealer_record(dealer) and brand_matches_make(dealer.franchise_brand, vehicle_request.make)
+        if not is_internal_dealer_record(dealer)
+        and brand_matches_make(dealer.franchise_brand, vehicle_request.make)
     ]
     return {
         "source": "existing_request_context",
@@ -15589,10 +17805,16 @@ def _safe_preview(value: Any, *, limit: int = 2000) -> str:
 
 
 def _activation_plan(activation: AutopilotActivationRequest) -> dict[str, Any]:
-    return activation.kickoff_plan_json if isinstance(activation.kickoff_plan_json, dict) else {}
+    return (
+        activation.kickoff_plan_json
+        if isinstance(activation.kickoff_plan_json, dict)
+        else {}
+    )
 
 
-def _kickoff_draft_packet(activation: AutopilotActivationRequest) -> dict[str, Any] | None:
+def _kickoff_draft_packet(
+    activation: AutopilotActivationRequest,
+) -> dict[str, Any] | None:
     plan = _activation_plan(activation)
     packet = plan.get("kickoff_draft_packet")
     return packet if isinstance(packet, dict) else None
@@ -15631,7 +17853,9 @@ def apply_autopilot_policy_check_metadata(
     *,
     checked_at: str,
 ) -> dict[str, Any]:
-    stamped_policy_payload = with_autopilot_policy_check_metadata(policy_payload, packet=packet, checked_at=checked_at)
+    stamped_policy_payload = with_autopilot_policy_check_metadata(
+        policy_payload, packet=packet, checked_at=checked_at
+    )
     packet.update(autopilot_policy_check_metadata(packet, checked_at=checked_at))
     packet["policy_decision_json"] = stamped_policy_payload
     return stamped_policy_payload
@@ -15649,26 +17873,42 @@ def autopilot_kickoff_draft_snapshot(
     return {
         "draft_status": source.get("draft_status"),
         "prepared_at": source.get("prepared_at"),
-        "subject_preview": _safe_preview(source.get("subject"), limit=240) if packet else None,
+        "subject_preview": _safe_preview(source.get("subject"), limit=240)
+        if packet
+        else None,
         "recommended_first_channel": recommended_first_channel,
-        "dealer_set_summary": source.get("dealer_set_summary") if packet else dealer_set_summary,
-        "template_metadata_status": "available" if source.get("template_id") and source.get("draft_fingerprint") else "missing",
+        "dealer_set_summary": source.get("dealer_set_summary")
+        if packet
+        else dealer_set_summary,
+        "template_metadata_status": "available"
+        if source.get("template_id") and source.get("draft_fingerprint")
+        else "missing",
         "template_id": source.get("template_id"),
         "template_version": source.get("template_version"),
         "template_purpose": source.get("template_purpose"),
         "template_risk_level": source.get("template_risk_level"),
         "requires_policy_check": bool(source.get("requires_policy_check")),
         "allowed_channels": list(source.get("allowed_channels") or []),
-        "template_inputs_summary": source.get("template_inputs_summary") if isinstance(source.get("template_inputs_summary"), dict) else {},
+        "template_inputs_summary": source.get("template_inputs_summary")
+        if isinstance(source.get("template_inputs_summary"), dict)
+        else {},
         "draft_fingerprint": source.get("draft_fingerprint"),
-        "policy_checked_at": policy.get("policy_checked_at") or source.get("policy_checked_at"),
-        "policy_checked_template_id": policy.get("policy_checked_template_id") or source.get("policy_checked_template_id"),
-        "policy_checked_template_version": policy.get("policy_checked_template_version") or source.get("policy_checked_template_version"),
-        "policy_checked_draft_fingerprint": policy.get("policy_checked_draft_fingerprint") or source.get("policy_checked_draft_fingerprint"),
+        "policy_checked_at": policy.get("policy_checked_at")
+        or source.get("policy_checked_at"),
+        "policy_checked_template_id": policy.get("policy_checked_template_id")
+        or source.get("policy_checked_template_id"),
+        "policy_checked_template_version": policy.get("policy_checked_template_version")
+        or source.get("policy_checked_template_version"),
+        "policy_checked_draft_fingerprint": policy.get(
+            "policy_checked_draft_fingerprint"
+        )
+        or source.get("policy_checked_draft_fingerprint"),
     }
 
 
-def _autopilot_authorization_gate_matches(gate: ApprovalGate, activation: AutopilotActivationRequest) -> bool:
+def _autopilot_authorization_gate_matches(
+    gate: ApprovalGate, activation: AutopilotActivationRequest
+) -> bool:
     metadata = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
     return (
         metadata.get("kind") == AUTOPILOT_AUTHORIZATION_KIND
@@ -15692,10 +17932,16 @@ async def autopilot_authorization_gates(
         )
         .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
     )
-    return [gate for gate in result.scalars().all() if _autopilot_authorization_gate_matches(gate, activation)]
+    return [
+        gate
+        for gate in result.scalars().all()
+        if _autopilot_authorization_gate_matches(gate, activation)
+    ]
 
 
-def choose_autopilot_authorization_gate(gates: list[ApprovalGate]) -> ApprovalGate | None:
+def choose_autopilot_authorization_gate(
+    gates: list[ApprovalGate],
+) -> ApprovalGate | None:
     for status in (GateStatus.PENDING, GateStatus.APPROVED):
         for gate in gates:
             if gate.status == status:
@@ -15708,7 +17954,9 @@ async def autopilot_authorization_gate(
     *,
     activation: AutopilotActivationRequest,
 ) -> ApprovalGate | None:
-    return choose_autopilot_authorization_gate(await autopilot_authorization_gates(db, activation=activation))
+    return choose_autopilot_authorization_gate(
+        await autopilot_authorization_gates(db, activation=activation)
+    )
 
 
 def build_autopilot_authorization_scope(
@@ -15725,13 +17973,21 @@ def build_autopilot_authorization_scope(
         "vehicle_request_id": vehicle_request.id,
         "activation_request_id": activation.id,
         "kickoff_draft_status": kickoff_draft_packet.get("draft_status"),
-        "draft_subject_preview": _safe_preview(kickoff_draft_packet.get("subject"), limit=240),
+        "draft_subject_preview": _safe_preview(
+            kickoff_draft_packet.get("subject"), limit=240
+        ),
         "template_id": kickoff_draft_packet.get("template_id"),
         "template_version": kickoff_draft_packet.get("template_version"),
         "draft_fingerprint": kickoff_draft_packet.get("draft_fingerprint"),
-        "policy_checked_template_id": kickoff_draft_packet.get("policy_checked_template_id"),
-        "policy_checked_template_version": kickoff_draft_packet.get("policy_checked_template_version"),
-        "policy_checked_draft_fingerprint": kickoff_draft_packet.get("policy_checked_draft_fingerprint"),
+        "policy_checked_template_id": kickoff_draft_packet.get(
+            "policy_checked_template_id"
+        ),
+        "policy_checked_template_version": kickoff_draft_packet.get(
+            "policy_checked_template_version"
+        ),
+        "policy_checked_draft_fingerprint": kickoff_draft_packet.get(
+            "policy_checked_draft_fingerprint"
+        ),
         "target_otd": vehicle_request.target_otd,
         "walkaway_otd": vehicle_request.walk_away_otd,
         "finance_mode": enum_value(vehicle_request.finance_mode),
@@ -15752,9 +18008,13 @@ def build_autopilot_authorization_scope(
             "allowed": bool(policy_decision.get("allowed")),
             "severity": policy_decision.get("severity"),
             "reason": policy_decision.get("reason"),
-            "requires_buyer_approval": bool(policy_decision.get("requires_buyer_approval")),
+            "requires_buyer_approval": bool(
+                policy_decision.get("requires_buyer_approval")
+            ),
         },
-        "disclosure_text": _safe_preview(kickoff_draft_packet.get("disclosure_text"), limit=1000),
+        "disclosure_text": _safe_preview(
+            kickoff_draft_packet.get("disclosure_text"), limit=1000
+        ),
         "outreach_triggered": False,
         "forbidden_side_effects_confirmed": True,
     }
@@ -15768,18 +18028,28 @@ def update_activation_authorization_snapshot(
     scope: dict[str, Any] | None = None,
 ) -> None:
     plan = _activation_plan(activation)
-    current = plan.get("autopilot_authorization") if isinstance(plan.get("autopilot_authorization"), dict) else {}
+    current = (
+        plan.get("autopilot_authorization")
+        if isinstance(plan.get("autopilot_authorization"), dict)
+        else {}
+    )
     snapshot = {
         **current,
         "status": status,
         "approval_gate_id": gate.id if gate is not None else None,
         "approval_gate_status": enum_value(gate.status) if gate is not None else None,
-        "gate_type": enum_value(gate.gate_type) if gate is not None else AUTOPILOT_AUTHORIZATION_GATE_TYPE.value,
+        "gate_type": enum_value(gate.gate_type)
+        if gate is not None
+        else AUTOPILOT_AUTHORIZATION_GATE_TYPE.value,
         "requested_at": (
-            gate.created_at.isoformat() if gate is not None and gate.created_at is not None else current.get("requested_at")
+            gate.created_at.isoformat()
+            if gate is not None and gate.created_at is not None
+            else current.get("requested_at")
         ),
         "decided_at": (
-            gate.decided_at.isoformat() if gate is not None and gate.decided_at is not None else current.get("decided_at")
+            gate.decided_at.isoformat()
+            if gate is not None and gate.decided_at is not None
+            else current.get("decided_at")
         ),
         "scope_summary": scope or current.get("scope_summary") or {},
         "outreach_triggered": False,
@@ -15789,11 +18059,17 @@ def update_activation_authorization_snapshot(
     activation.updated_at = utc_now()
 
 
-def autopilot_authorization_status_for_gate(activation: AutopilotActivationRequest | None, gate: ApprovalGate | None) -> str:
+def autopilot_authorization_status_for_gate(
+    activation: AutopilotActivationRequest | None, gate: ApprovalGate | None
+) -> str:
     if activation is None or _kickoff_draft_packet(activation) is None:
         return "no_draft_yet"
     plan = _activation_plan(activation)
-    snapshot = plan.get("autopilot_authorization") if isinstance(plan.get("autopilot_authorization"), dict) else {}
+    snapshot = (
+        plan.get("autopilot_authorization")
+        if isinstance(plan.get("autopilot_authorization"), dict)
+        else {}
+    )
     if gate is None:
         snapshot_status = str(snapshot.get("status") or "").strip()
         if snapshot_status:
@@ -15818,13 +18094,18 @@ async def serialize_autopilot_authorization(
     gate: ApprovalGate | None = None,
 ) -> AutopilotAuthorizationOut:
     if activation is None:
-        activation = await get_autopilot_activation_for_request(db, vehicle_request_id=vehicle_request.id)
+        activation = await get_autopilot_activation_for_request(
+            db, vehicle_request_id=vehicle_request.id
+        )
     if activation is not None and gate is None:
         gate = await autopilot_authorization_gate(db, activation=activation)
     packet = _kickoff_draft_packet(activation) if activation is not None else None
     authorization_snapshot = (
         _activation_plan(activation).get("autopilot_authorization")
-        if activation is not None and isinstance(_activation_plan(activation).get("autopilot_authorization"), dict)
+        if activation is not None
+        and isinstance(
+            _activation_plan(activation).get("autopilot_authorization"), dict
+        )
         else {}
     )
     scope = (
@@ -15835,15 +18116,27 @@ async def serialize_autopilot_authorization(
         else {}
     )
     status = autopilot_authorization_status_for_gate(activation, gate)
-    snapshot_gate_id = authorization_snapshot.get("approval_gate_id") if isinstance(authorization_snapshot, dict) else None
+    snapshot_gate_id = (
+        authorization_snapshot.get("approval_gate_id")
+        if isinstance(authorization_snapshot, dict)
+        else None
+    )
     snapshot_gate_status = (
-        authorization_snapshot.get("approval_gate_status") if isinstance(authorization_snapshot, dict) else None
+        authorization_snapshot.get("approval_gate_status")
+        if isinstance(authorization_snapshot, dict)
+        else None
     )
     draft_summary = {
         "draft_status": packet.get("draft_status") if packet else None,
         "subject": packet.get("subject") if packet else None,
-        "body_preview": _safe_preview(packet.get("body_text"), limit=2400) if packet else None,
-        "webform_message_preview": _safe_preview(packet.get("webform_message_preview"), limit=1200) if packet else None,
+        "body_preview": _safe_preview(packet.get("body_text"), limit=2400)
+        if packet
+        else None,
+        "webform_message_preview": _safe_preview(
+            packet.get("webform_message_preview"), limit=1200
+        )
+        if packet
+        else None,
         "disclosure_text": packet.get("disclosure_text") if packet else None,
     }
     scope_summary = {
@@ -15871,9 +18164,7 @@ async def serialize_autopilot_authorization(
             "No dealer outreach or sensitive action has been performed."
         )
     elif status == AUTOPILOT_POLICY_BLOCKED_AUTHORIZATION_STATUS:
-        buyer_safe_explanation = (
-            "Automated policy review blocked the current Autopilot draft. No dealer outreach or sensitive action has been performed."
-        )
+        buyer_safe_explanation = "Automated policy review blocked the current Autopilot draft. No dealer outreach or sensitive action has been performed."
     else:
         buyer_safe_explanation = (
             "This lets OTDZEN later begin policy-checked dealer outreach for this request. "
@@ -15884,7 +18175,9 @@ async def serialize_autopilot_authorization(
         vehicle_request_id=vehicle_request.id,
         authorization_status=status,
         approval_gate_id=gate.id if gate is not None else snapshot_gate_id,
-        approval_gate_status=enum_value(gate.status) if gate is not None else snapshot_gate_status,
+        approval_gate_status=enum_value(gate.status)
+        if gate is not None
+        else snapshot_gate_status,
         activation_request_id=activation.id if activation is not None else None,
         draft_summary=draft_summary,
         scope_summary=scope_summary,
@@ -15910,12 +18203,19 @@ AUTOPILOT_SIDE_EFFECT_MODELS: dict[str, Any] = {
 async def autopilot_side_effect_counts(db: AsyncSession) -> dict[str, int]:
     counts: dict[str, int] = {}
     for name, model in AUTOPILOT_SIDE_EFFECT_MODELS.items():
-        counts[name] = int((await db.execute(select(func.count(model.id)))).scalar_one() or 0)
+        counts[name] = int(
+            (await db.execute(select(func.count(model.id)))).scalar_one() or 0
+        )
     return counts
 
 
-def autopilot_side_effect_delta(before: dict[str, int], after: dict[str, int]) -> dict[str, Any]:
-    delta = {name: int(after.get(name, 0)) - int(before.get(name, 0)) for name in sorted(set(before) | set(after))}
+def autopilot_side_effect_delta(
+    before: dict[str, int], after: dict[str, int]
+) -> dict[str, Any]:
+    delta = {
+        name: int(after.get(name, 0)) - int(before.get(name, 0))
+        for name in sorted(set(before) | set(after))
+    }
     return {
         "before": before,
         "after": after,
@@ -15924,7 +18224,9 @@ def autopilot_side_effect_delta(before: dict[str, int], after: dict[str, int]) -
     }
 
 
-def autopilot_launch_state_code(vehicle_request: VehicleRequest | None, buyer: Buyer | None = None) -> str | None:
+def autopilot_launch_state_code(
+    vehicle_request: VehicleRequest | None, buyer: Buyer | None = None
+) -> str | None:
     if vehicle_request is None:
         return None
     return (
@@ -15946,7 +18248,8 @@ async def evaluate_launch_eligibility_for_request(
         db,
         state_code=autopilot_launch_state_code(vehicle_request, buyer),
         channel=channel or AUTOPILOT_DRAFT_REVIEW_CHANNEL,
-        disclosure_version=disclosure_version or AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
+        disclosure_version=disclosure_version
+        or AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
     )
 
 
@@ -16003,18 +18306,31 @@ async def record_launch_eligibility_events(
     )
 
 
-@app.get("/api/admin/autopilot-launch-eligibility", response_model=list[AutopilotLaunchEligibilityRuleOut])
+@app.get(
+    "/api/admin/autopilot-launch-eligibility",
+    response_model=list[AutopilotLaunchEligibilityRuleOut],
+)
 async def list_admin_autopilot_launch_eligibility(
     request: Request,
     include_inactive: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
 ) -> list[AutopilotLaunchEligibilityRuleOut]:
     require_operator(request)
-    rules = await list_autopilot_launch_eligibility_rules(db, include_inactive=include_inactive)
-    return [AutopilotLaunchEligibilityRuleOut.model_validate(serialize_launch_eligibility_rule(rule)) for rule in rules]
+    rules = await list_autopilot_launch_eligibility_rules(
+        db, include_inactive=include_inactive
+    )
+    return [
+        AutopilotLaunchEligibilityRuleOut.model_validate(
+            serialize_launch_eligibility_rule(rule)
+        )
+        for rule in rules
+    ]
 
 
-@app.post("/api/admin/autopilot-launch-eligibility/evaluate", response_model=AutopilotLaunchEligibilityDecisionOut)
+@app.post(
+    "/api/admin/autopilot-launch-eligibility/evaluate",
+    response_model=AutopilotLaunchEligibilityDecisionOut,
+)
 async def evaluate_admin_autopilot_launch_eligibility(
     payload: AutopilotLaunchEligibilityEvaluateRequest,
     request: Request,
@@ -16027,16 +18343,24 @@ async def evaluate_admin_autopilot_launch_eligibility(
     if payload.outreach_run_id is not None:
         run = await db.get(AutopilotOutreachRun, payload.outreach_run_id)
         if run is None:
-            raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+            raise HTTPException(
+                status_code=404, detail="Autopilot outreach run not found"
+            )
         vehicle_request = await db.get(VehicleRequest, run.vehicle_request_id)
         buyer = await db.get(Buyer, run.buyer_id)
     elif payload.vehicle_request_id is not None:
         vehicle_request = await db.get(VehicleRequest, payload.vehicle_request_id)
         if vehicle_request is None:
             raise HTTPException(status_code=404, detail="Request not found")
-        buyer = await db.get(Buyer, vehicle_request.buyer_id) if vehicle_request.buyer_id is not None else None
+        buyer = (
+            await db.get(Buyer, vehicle_request.buyer_id)
+            if vehicle_request.buyer_id is not None
+            else None
+        )
 
-    state_code = payload.state_code or autopilot_launch_state_code(vehicle_request, buyer)
+    state_code = payload.state_code or autopilot_launch_state_code(
+        vehicle_request, buyer
+    )
     if payload.channel is not None:
         channel = payload.channel
     elif run is not None and run.recommended_first_channel:
@@ -16047,7 +18371,8 @@ async def evaluate_admin_autopilot_launch_eligibility(
         db,
         state_code=state_code,
         channel=channel,
-        disclosure_version=payload.disclosure_version or AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
+        disclosure_version=payload.disclosure_version
+        or AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
     )
     await record_launch_eligibility_events(
         db,
@@ -16063,7 +18388,9 @@ async def evaluate_admin_autopilot_launch_eligibility(
     return AutopilotLaunchEligibilityDecisionOut.model_validate(decision.to_payload())
 
 
-def serialize_autopilot_preflight_report(report: AutopilotPreflightReport) -> AutopilotPreflightReportOut:
+def serialize_autopilot_preflight_report(
+    report: AutopilotPreflightReport,
+) -> AutopilotPreflightReportOut:
     return AutopilotPreflightReportOut(
         id=report.id,
         buyer_id=report.buyer_id,
@@ -16094,7 +18421,10 @@ async def latest_autopilot_preflight_report(
     result = await db.execute(
         select(AutopilotPreflightReport)
         .where(AutopilotPreflightReport.activation_request_id == activation_id)
-        .order_by(AutopilotPreflightReport.created_at.desc(), AutopilotPreflightReport.id.desc())
+        .order_by(
+            AutopilotPreflightReport.created_at.desc(),
+            AutopilotPreflightReport.id.desc(),
+        )
         .limit(1)
     )
     return result.scalar_one_or_none()
@@ -16115,13 +18445,17 @@ def preflight_report_plan_snapshot(report: AutopilotPreflightReport) -> dict[str
         "status": report.status,
         "approval_gate_id": report.approval_gate_id,
         "recommended_first_channel": report.recommended_first_channel,
-        "checks": readiness_snapshot.get("checks") if isinstance(readiness_snapshot.get("checks"), dict) else {},
+        "checks": readiness_snapshot.get("checks")
+        if isinstance(readiness_snapshot.get("checks"), dict)
+        else {},
         "authorization_status": authorization_snapshot.get("authorization_status"),
         "approval_gate_status": authorization_snapshot.get("approval_gate_status"),
         "channel_health_status": {
             "channel_count": channel_health_snapshot.get("channel_count"),
             "total_stuck_count": channel_health_snapshot.get("total_stuck_count"),
-            "total_policy_blocked_count": channel_health_snapshot.get("total_policy_blocked_count"),
+            "total_policy_blocked_count": channel_health_snapshot.get(
+                "total_policy_blocked_count"
+            ),
         },
         "policy_decision": {
             "allowed": bool(policy_decision.get("allowed")),
@@ -16139,13 +18473,19 @@ def preflight_report_plan_snapshot(report: AutopilotPreflightReport) -> dict[str
         },
         "blocked_reasons": list(report.blocked_reasons_json or []),
         "warnings": list(report.warnings_json or []),
-        "forbidden_side_effects_confirmed": bool(report.forbidden_side_effects_confirmed),
+        "forbidden_side_effects_confirmed": bool(
+            report.forbidden_side_effects_confirmed
+        ),
         "side_effect_counts": report.side_effect_counts_json or {},
-        "created_at": report.created_at.isoformat() if report.created_at is not None else None,
+        "created_at": report.created_at.isoformat()
+        if report.created_at is not None
+        else None,
     }
 
 
-def serialize_autopilot_outreach_run(run: AutopilotOutreachRun) -> AutopilotOutreachRunOut:
+def serialize_autopilot_outreach_run(
+    run: AutopilotOutreachRun,
+) -> AutopilotOutreachRunOut:
     return AutopilotOutreachRunOut(
         id=run.id,
         buyer_id=run.buyer_id,
@@ -16173,7 +18513,9 @@ def serialize_autopilot_outreach_run(run: AutopilotOutreachRun) -> AutopilotOutr
     )
 
 
-def serialize_autopilot_dealer_target(target: AutopilotDealerTarget) -> AutopilotDealerTargetOut:
+def serialize_autopilot_dealer_target(
+    target: AutopilotDealerTarget,
+) -> AutopilotDealerTargetOut:
     return AutopilotDealerTargetOut(
         id=target.id,
         target_set_id=target.target_set_id,
@@ -16194,7 +18536,9 @@ def serialize_autopilot_dealer_target(target: AutopilotDealerTarget) -> Autopilo
     )
 
 
-def _autopilot_target_set_review_gate_matches(gate: ApprovalGate, target_set: AutopilotDealerTargetSet) -> bool:
+def _autopilot_target_set_review_gate_matches(
+    gate: ApprovalGate, target_set: AutopilotDealerTargetSet
+) -> bool:
     metadata = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
     return (
         metadata.get("kind") == AUTOPILOT_TARGET_SET_REVIEW_KIND
@@ -16218,10 +18562,16 @@ async def autopilot_target_set_review_gates(
         )
         .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
     )
-    return [gate for gate in result.scalars().all() if _autopilot_target_set_review_gate_matches(gate, target_set)]
+    return [
+        gate
+        for gate in result.scalars().all()
+        if _autopilot_target_set_review_gate_matches(gate, target_set)
+    ]
 
 
-def choose_autopilot_target_set_review_gate(gates: list[ApprovalGate]) -> ApprovalGate | None:
+def choose_autopilot_target_set_review_gate(
+    gates: list[ApprovalGate],
+) -> ApprovalGate | None:
     for status in (GateStatus.PENDING, GateStatus.APPROVED):
         for gate in gates:
             if gate.status == status:
@@ -16234,7 +18584,9 @@ async def autopilot_target_set_review_gate(
     *,
     target_set: AutopilotDealerTargetSet,
 ) -> ApprovalGate | None:
-    return choose_autopilot_target_set_review_gate(await autopilot_target_set_review_gates(db, target_set=target_set))
+    return choose_autopilot_target_set_review_gate(
+        await autopilot_target_set_review_gates(db, target_set=target_set)
+    )
 
 
 def autopilot_target_set_review_status_for_gate(gate: ApprovalGate | None) -> str:
@@ -16259,7 +18611,10 @@ async def latest_autopilot_dealer_target_set_for_request(
     result = await db.execute(
         select(AutopilotDealerTargetSet)
         .where(AutopilotDealerTargetSet.vehicle_request_id == vehicle_request_id)
-        .order_by(AutopilotDealerTargetSet.created_at.desc(), AutopilotDealerTargetSet.id.desc())
+        .order_by(
+            AutopilotDealerTargetSet.created_at.desc(),
+            AutopilotDealerTargetSet.id.desc(),
+        )
         .limit(1)
     )
     return result.scalar_one_or_none()
@@ -16273,7 +18628,9 @@ def build_autopilot_target_set_review_scope(
     target_status_counts: dict[str, int] = {}
     recommended_channels: list[str] = []
     for target in targets:
-        target_status_counts[target.status] = target_status_counts.get(target.status, 0) + 1
+        target_status_counts[target.status] = (
+            target_status_counts.get(target.status, 0) + 1
+        )
         if target.channel not in recommended_channels:
             recommended_channels.append(target.channel)
     return {
@@ -16285,8 +18642,12 @@ def build_autopilot_target_set_review_scope(
         "target_count": int(target_set.target_count or 0),
         "included_target_count": int(target_set.included_target_count or 0),
         "blocked_target_count": int(target_set.blocked_target_count or 0),
-        "review_required_target_count": int(target_set.review_required_target_count or 0),
-        "missing_context_target_count": int(target_set.missing_context_target_count or 0),
+        "review_required_target_count": int(
+            target_set.review_required_target_count or 0
+        ),
+        "missing_context_target_count": int(
+            target_set.missing_context_target_count or 0
+        ),
         "target_status_counts": target_status_counts,
         "recommended_channels": recommended_channels,
         "forbidden_side_effects": AUTOPILOT_TARGET_SET_REVIEW_FORBIDDEN_SIDE_EFFECTS,
@@ -16294,7 +18655,9 @@ def build_autopilot_target_set_review_scope(
         "strategy_version": target_set.strategy_version,
         "outreach_triggered": False,
         "outbound_records_created": False,
-        "forbidden_side_effects_confirmed": bool(target_set.forbidden_side_effects_confirmed),
+        "forbidden_side_effects_confirmed": bool(
+            target_set.forbidden_side_effects_confirmed
+        ),
     }
 
 
@@ -16324,7 +18687,9 @@ async def serialize_autopilot_target_set_review(
     gate: ApprovalGate | None = None,
 ) -> AutopilotDealerTargetSetReviewOut:
     if target_set is None:
-        target_set = await latest_autopilot_dealer_target_set_for_request(db, vehicle_request_id=vehicle_request.id)
+        target_set = await latest_autopilot_dealer_target_set_for_request(
+            db, vehicle_request_id=vehicle_request.id
+        )
     if target_set is None:
         return AutopilotDealerTargetSetReviewOut(
             review_status="not_available",
@@ -16336,7 +18701,11 @@ async def serialize_autopilot_target_set_review(
     if gate is None:
         gate = await autopilot_target_set_review_gate(db, target_set=target_set)
     status = autopilot_target_set_review_status_for_gate(gate)
-    scope = gate.metadata_json if gate is not None and isinstance(gate.metadata_json, dict) else {}
+    scope = (
+        gate.metadata_json
+        if gate is not None and isinstance(gate.metadata_json, dict)
+        else {}
+    )
     recommended_channels = scope.get("recommended_channels")
     if not isinstance(recommended_channels, list):
         recommended_channels = []
@@ -16391,7 +18760,9 @@ async def serialize_autopilot_dealer_target_set(
         review_required_target_count=int(target_set.review_required_target_count or 0),
         missing_context_target_count=int(target_set.missing_context_target_count or 0),
         side_effect_counts_json=target_set.side_effect_counts_json or {},
-        forbidden_side_effects_confirmed=bool(target_set.forbidden_side_effects_confirmed),
+        forbidden_side_effects_confirmed=bool(
+            target_set.forbidden_side_effects_confirmed
+        ),
         created_by_operator_id=target_set.created_by_operator_id,
         buyer_review_status=review_status,
         approval_gate_id=gate.id if gate is not None else None,
@@ -16428,11 +18799,19 @@ async def record_autopilot_dealer_target_set_events(
         "target_count": int(target_set.target_count or 0),
         "included_target_count": int(target_set.included_target_count or 0),
         "blocked_target_count": int(target_set.blocked_target_count or 0),
-        "review_required_target_count": int(target_set.review_required_target_count or 0),
-        "missing_context_target_count": int(target_set.missing_context_target_count or 0),
+        "review_required_target_count": int(
+            target_set.review_required_target_count or 0
+        ),
+        "missing_context_target_count": int(
+            target_set.missing_context_target_count or 0
+        ),
         "side_effect_delta": side_effect_counts.get("delta", {}),
-        "forbidden_side_effects_confirmed": bool(target_set.forbidden_side_effects_confirmed),
-        "outbound_records_created": not bool(target_set.forbidden_side_effects_confirmed),
+        "forbidden_side_effects_confirmed": bool(
+            target_set.forbidden_side_effects_confirmed
+        ),
+        "outbound_records_created": not bool(
+            target_set.forbidden_side_effects_confirmed
+        ),
         "outreach_triggered": False,
         "raw_contact_values_included": False,
     }
@@ -16465,11 +18844,16 @@ async def create_or_reuse_autopilot_target_set_review_gate(
     target_set: AutopilotDealerTargetSet,
 ) -> tuple[ApprovalGate, bool]:
     existing_gate = await autopilot_target_set_review_gate(db, target_set=target_set)
-    if existing_gate is not None and existing_gate.status in {GateStatus.PENDING, GateStatus.APPROVED}:
+    if existing_gate is not None and existing_gate.status in {
+        GateStatus.PENDING,
+        GateStatus.APPROVED,
+    }:
         return existing_gate, False
 
     targets = await load_autopilot_dealer_targets(db, target_set_id=target_set.id)
-    scope = build_autopilot_target_set_review_scope(target_set=target_set, targets=targets)
+    scope = build_autopilot_target_set_review_scope(
+        target_set=target_set, targets=targets
+    )
     gate = ApprovalGate(
         buyer_id=target_set.buyer_id,
         vehicle_request_id=target_set.vehicle_request_id,
@@ -16509,8 +18893,12 @@ async def record_autopilot_target_set_review_event(
         "target_count": int(target_set.target_count or 0),
         "included_target_count": int(target_set.included_target_count or 0),
         "blocked_target_count": int(target_set.blocked_target_count or 0),
-        "review_required_target_count": int(target_set.review_required_target_count or 0),
-        "missing_context_target_count": int(target_set.missing_context_target_count or 0),
+        "review_required_target_count": int(
+            target_set.review_required_target_count or 0
+        ),
+        "missing_context_target_count": int(
+            target_set.missing_context_target_count or 0
+        ),
         "recommended_channels": list(scope.get("recommended_channels") or []),
         "forbidden_side_effect_count": len(scope.get("forbidden_side_effects") or []),
         "outreach_triggered": False,
@@ -16534,7 +18922,9 @@ async def record_autopilot_target_set_review_event(
         vehicle_request_id=target_set.vehicle_request_id,
         entity_type="approval_gate",
         entity_id=gate.id,
-        source="operator_autopilot_queue" if actor_type == "operator" else "buyer_request_detail",
+        source="operator_autopilot_queue"
+        if actor_type == "operator"
+        else "buyer_request_detail",
         route=request.url.path,
         properties=payload,
     )
@@ -16568,10 +18958,16 @@ async def autopilot_target_envelope_review_gates(
         )
         .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
     )
-    return [gate for gate in result.scalars().all() if _autopilot_target_envelope_review_gate_matches(gate, envelope_set)]
+    return [
+        gate
+        for gate in result.scalars().all()
+        if _autopilot_target_envelope_review_gate_matches(gate, envelope_set)
+    ]
 
 
-def choose_autopilot_target_envelope_review_gate(gates: list[ApprovalGate]) -> ApprovalGate | None:
+def choose_autopilot_target_envelope_review_gate(
+    gates: list[ApprovalGate],
+) -> ApprovalGate | None:
     for status in (GateStatus.PENDING, GateStatus.APPROVED):
         for gate in gates:
             if gate.status == status:
@@ -16611,7 +19007,10 @@ async def latest_autopilot_target_envelope_set_for_request(
     result = await db.execute(
         select(AutopilotTargetEnvelopeSet)
         .where(AutopilotTargetEnvelopeSet.vehicle_request_id == vehicle_request_id)
-        .order_by(AutopilotTargetEnvelopeSet.created_at.desc(), AutopilotTargetEnvelopeSet.id.desc())
+        .order_by(
+            AutopilotTargetEnvelopeSet.created_at.desc(),
+            AutopilotTargetEnvelopeSet.id.desc(),
+        )
         .limit(1)
     )
     return result.scalar_one_or_none()
@@ -16628,12 +19027,20 @@ def build_autopilot_target_envelope_review_scope(
     fingerprints: list[str] = []
     preview_summaries: list[dict[str, Any]] = []
     for envelope in envelopes:
-        envelope_status_counts[envelope.status] = envelope_status_counts.get(envelope.status, 0) + 1
+        envelope_status_counts[envelope.status] = (
+            envelope_status_counts.get(envelope.status, 0) + 1
+        )
         if envelope.channel not in channels:
             channels.append(envelope.channel)
-        if envelope.template_version and envelope.template_version not in template_versions:
+        if (
+            envelope.template_version
+            and envelope.template_version not in template_versions
+        ):
             template_versions.append(envelope.template_version)
-        if envelope.draft_fingerprint and envelope.draft_fingerprint not in fingerprints:
+        if (
+            envelope.draft_fingerprint
+            and envelope.draft_fingerprint not in fingerprints
+        ):
             fingerprints.append(envelope.draft_fingerprint)
         preview_summaries.append(
             {
@@ -16643,7 +19050,9 @@ def build_autopilot_target_envelope_review_scope(
                 "channel": envelope.channel,
                 "status": envelope.status,
                 "launch_eligibility_status": envelope.launch_eligibility_status,
-                "policy_allowed": bool((envelope.policy_decision_json or {}).get("allowed")),
+                "policy_allowed": bool(
+                    (envelope.policy_decision_json or {}).get("allowed")
+                ),
                 "template_version": envelope.template_version,
                 "draft_fingerprint": envelope.draft_fingerprint,
                 "subject_preview": _safe_preview(envelope.subject_preview, limit=180),
@@ -16670,7 +19079,9 @@ def build_autopilot_target_envelope_review_scope(
         "side_effect_counts_json": envelope_set.side_effect_counts_json or {},
         "outreach_triggered": False,
         "outbound_records_created": False,
-        "forbidden_side_effects_confirmed": bool(envelope_set.forbidden_side_effects_confirmed),
+        "forbidden_side_effects_confirmed": bool(
+            envelope_set.forbidden_side_effects_confirmed
+        ),
     }
 
 
@@ -16700,7 +19111,9 @@ async def serialize_autopilot_target_envelope_review(
     gate: ApprovalGate | None = None,
 ) -> AutopilotTargetEnvelopeReviewOut:
     if envelope_set is None:
-        envelope_set = await latest_autopilot_target_envelope_set_for_request(db, vehicle_request_id=vehicle_request.id)
+        envelope_set = await latest_autopilot_target_envelope_set_for_request(
+            db, vehicle_request_id=vehicle_request.id
+        )
     if envelope_set is None:
         return AutopilotTargetEnvelopeReviewOut(
             review_status="not_available",
@@ -16708,11 +19121,19 @@ async def serialize_autopilot_target_envelope_review(
             buyer_safe_explanation="No per-target message previews are ready for buyer review yet. No dealer has been contacted.",
             forbidden_side_effects=AUTOPILOT_TARGET_ENVELOPE_REVIEW_FORBIDDEN_SIDE_EFFECTS,
         )
-    envelopes = await load_autopilot_target_envelopes(db, envelope_set_id=envelope_set.id)
+    envelopes = await load_autopilot_target_envelopes(
+        db, envelope_set_id=envelope_set.id
+    )
     if gate is None:
-        gate = await autopilot_target_envelope_review_gate(db, envelope_set=envelope_set)
+        gate = await autopilot_target_envelope_review_gate(
+            db, envelope_set=envelope_set
+        )
     status = autopilot_target_envelope_review_status_for_gate(gate)
-    scope = gate.metadata_json if gate is not None and isinstance(gate.metadata_json, dict) else {}
+    scope = (
+        gate.metadata_json
+        if gate is not None and isinstance(gate.metadata_json, dict)
+        else {}
+    )
     forbidden_side_effects = scope.get("forbidden_side_effects")
     if not isinstance(forbidden_side_effects, list):
         forbidden_side_effects = AUTOPILOT_TARGET_ENVELOPE_REVIEW_FORBIDDEN_SIDE_EFFECTS
@@ -16731,7 +19152,9 @@ async def serialize_autopilot_target_envelope_review(
         missing_context_count=int(envelope_set.missing_context_count or 0),
         forbidden_side_effects=[str(item) for item in forbidden_side_effects],
         buyer_safe_explanation=autopilot_target_envelope_review_explanation(status),
-        envelopes=[serialize_autopilot_target_envelope(envelope) for envelope in envelopes],
+        envelopes=[
+            serialize_autopilot_target_envelope(envelope) for envelope in envelopes
+        ],
         created_at=gate.created_at if gate is not None else envelope_set.created_at,
         decided_at=gate.decided_at if gate is not None else None,
     )
@@ -16742,12 +19165,21 @@ async def create_or_reuse_autopilot_target_envelope_review_gate(
     *,
     envelope_set: AutopilotTargetEnvelopeSet,
 ) -> tuple[ApprovalGate, bool]:
-    existing_gate = await autopilot_target_envelope_review_gate(db, envelope_set=envelope_set)
-    if existing_gate is not None and existing_gate.status in {GateStatus.PENDING, GateStatus.APPROVED}:
+    existing_gate = await autopilot_target_envelope_review_gate(
+        db, envelope_set=envelope_set
+    )
+    if existing_gate is not None and existing_gate.status in {
+        GateStatus.PENDING,
+        GateStatus.APPROVED,
+    }:
         return existing_gate, False
 
-    envelopes = await load_autopilot_target_envelopes(db, envelope_set_id=envelope_set.id)
-    scope = build_autopilot_target_envelope_review_scope(envelope_set=envelope_set, envelopes=envelopes)
+    envelopes = await load_autopilot_target_envelopes(
+        db, envelope_set_id=envelope_set.id
+    )
+    scope = build_autopilot_target_envelope_review_scope(
+        envelope_set=envelope_set, envelopes=envelopes
+    )
     gate = ApprovalGate(
         buyer_id=envelope_set.buyer_id,
         vehicle_request_id=envelope_set.vehicle_request_id,
@@ -16820,12 +19252,16 @@ async def record_autopilot_target_envelope_review_event(
             vehicle_request_id=envelope_set.vehicle_request_id,
             entity_type="approval_gate",
             entity_id=gate.id,
-            source="operator_autopilot_queue" if actor_type == "operator" else "buyer_request_detail",
+            source="operator_autopilot_queue"
+            if actor_type == "operator"
+            else "buyer_request_detail",
             route=request.url.path,
             properties=payload,
         )
     except Exception:
-        logger.warning("autopilot_target_envelope_review_product_event_failed", exc_info=True)
+        logger.warning(
+            "autopilot_target_envelope_review_product_event_failed", exc_info=True
+        )
 
 
 async def validate_autopilot_target_envelope_set_for_review(
@@ -16836,10 +19272,19 @@ async def validate_autopilot_target_envelope_set_for_review(
 ) -> list[AutopilotTargetEnvelope]:
     target_set = await db.get(AutopilotDealerTargetSet, envelope_set.target_set_id)
     run = await db.get(AutopilotOutreachRun, envelope_set.outreach_run_id)
-    activation = await db.get(AutopilotActivationRequest, envelope_set.activation_request_id)
+    activation = await db.get(
+        AutopilotActivationRequest, envelope_set.activation_request_id
+    )
     vehicle_request = await db.get(VehicleRequest, envelope_set.vehicle_request_id)
-    if target_set is None or run is None or activation is None or vehicle_request is None:
-        raise HTTPException(status_code=404, detail="Autopilot target envelope context not found")
+    if (
+        target_set is None
+        or run is None
+        or activation is None
+        or vehicle_request is None
+    ):
+        raise HTTPException(
+            status_code=404, detail="Autopilot target envelope context not found"
+        )
     if (
         target_set.id != envelope_set.target_set_id
         or target_set.vehicle_request_id != envelope_set.vehicle_request_id
@@ -16852,21 +19297,40 @@ async def validate_autopilot_target_envelope_set_for_review(
         or activation.buyer_id != envelope_set.buyer_id
         or vehicle_request.buyer_id != envelope_set.buyer_id
     ):
-        raise HTTPException(status_code=400, detail="Autopilot target envelope set is not attached to its staged context")
+        raise HTTPException(
+            status_code=400,
+            detail="Autopilot target envelope set is not attached to its staged context",
+        )
     if require_staged_run:
         if run.status != "staged":
-            raise HTTPException(status_code=400, detail="Only active staged outreach runs can request message-preview review")
+            raise HTTPException(
+                status_code=400,
+                detail="Only active staged outreach runs can request message-preview review",
+            )
         if run.expires_at is not None and run.expires_at <= utc_now():
-            raise HTTPException(status_code=400, detail="Expired staged outreach runs cannot request message-preview review")
+            raise HTTPException(
+                status_code=400,
+                detail="Expired staged outreach runs cannot request message-preview review",
+            )
     if not bool(envelope_set.forbidden_side_effects_confirmed):
-        raise HTTPException(status_code=400, detail="Message previews must prove zero outbound side effects before buyer review")
-    envelopes = await load_autopilot_target_envelopes(db, envelope_set_id=envelope_set.id)
+        raise HTTPException(
+            status_code=400,
+            detail="Message previews must prove zero outbound side effects before buyer review",
+        )
+    envelopes = await load_autopilot_target_envelopes(
+        db, envelope_set_id=envelope_set.id
+    )
     if not any(envelope.status == "prepared" for envelope in envelopes):
-        raise HTTPException(status_code=400, detail="At least one prepared target envelope is required for buyer review")
+        raise HTTPException(
+            status_code=400,
+            detail="At least one prepared target envelope is required for buyer review",
+        )
     return envelopes
 
 
-def serialize_autopilot_target_envelope(envelope: AutopilotTargetEnvelope) -> AutopilotTargetEnvelopeOut:
+def serialize_autopilot_target_envelope(
+    envelope: AutopilotTargetEnvelope,
+) -> AutopilotTargetEnvelopeOut:
     return AutopilotTargetEnvelopeOut(
         id=envelope.id,
         envelope_set_id=envelope.envelope_set_id,
@@ -16894,7 +19358,9 @@ async def serialize_autopilot_target_envelope_set(
     db: AsyncSession,
     envelope_set: AutopilotTargetEnvelopeSet,
 ) -> AutopilotTargetEnvelopeSetOut:
-    envelopes = await load_autopilot_target_envelopes(db, envelope_set_id=envelope_set.id)
+    envelopes = await load_autopilot_target_envelopes(
+        db, envelope_set_id=envelope_set.id
+    )
     gate = await autopilot_target_envelope_review_gate(db, envelope_set=envelope_set)
     review_status = autopilot_target_envelope_review_status_for_gate(gate)
     return AutopilotTargetEnvelopeSetOut(
@@ -16912,7 +19378,9 @@ async def serialize_autopilot_target_envelope_set(
         blocked_count=int(envelope_set.blocked_count or 0),
         missing_context_count=int(envelope_set.missing_context_count or 0),
         side_effect_counts_json=envelope_set.side_effect_counts_json or {},
-        forbidden_side_effects_confirmed=bool(envelope_set.forbidden_side_effects_confirmed),
+        forbidden_side_effects_confirmed=bool(
+            envelope_set.forbidden_side_effects_confirmed
+        ),
         created_by_operator_id=envelope_set.created_by_operator_id,
         buyer_review_status=review_status,
         approval_gate_id=gate.id if gate is not None else None,
@@ -16922,7 +19390,9 @@ async def serialize_autopilot_target_envelope_set(
         buyer_review_decided_at=gate.decided_at if gate is not None else None,
         created_at=envelope_set.created_at,
         updated_at=envelope_set.updated_at,
-        envelopes=[serialize_autopilot_target_envelope(envelope) for envelope in envelopes],
+        envelopes=[
+            serialize_autopilot_target_envelope(envelope) for envelope in envelopes
+        ],
     )
 
 
@@ -16952,8 +19422,12 @@ async def record_autopilot_target_envelope_set_events(
         "blocked_count": int(envelope_set.blocked_count or 0),
         "missing_context_count": int(envelope_set.missing_context_count or 0),
         "side_effect_delta": side_effect_counts.get("delta", {}),
-        "forbidden_side_effects_confirmed": bool(envelope_set.forbidden_side_effects_confirmed),
-        "outbound_records_created": not bool(envelope_set.forbidden_side_effects_confirmed),
+        "forbidden_side_effects_confirmed": bool(
+            envelope_set.forbidden_side_effects_confirmed
+        ),
+        "outbound_records_created": not bool(
+            envelope_set.forbidden_side_effects_confirmed
+        ),
         "outreach_triggered": False,
         "conversations_created": False,
         "messages_created": False,
@@ -16986,7 +19460,9 @@ async def record_autopilot_target_envelope_set_events(
     )
 
 
-def serialize_autopilot_noop_execution_item(item: AutopilotNoopExecutionItem) -> AutopilotNoopExecutionItemOut:
+def serialize_autopilot_noop_execution_item(
+    item: AutopilotNoopExecutionItem,
+) -> AutopilotNoopExecutionItemOut:
     return AutopilotNoopExecutionItemOut(
         id=item.id,
         report_id=item.report_id,
@@ -17001,7 +19477,9 @@ def serialize_autopilot_noop_execution_item(item: AutopilotNoopExecutionItem) ->
         template_version=item.template_version,
         draft_fingerprint=item.draft_fingerprint,
         simulated_provider_result_json=item.simulated_provider_result_json or {},
-        blocking_reasons_json=[str(reason) for reason in (item.blocking_reasons_json or [])],
+        blocking_reasons_json=[
+            str(reason) for reason in (item.blocking_reasons_json or [])
+        ],
         warnings_json=[str(warning) for warning in (item.warnings_json or [])],
         created_at=item.created_at,
     )
@@ -17026,7 +19504,9 @@ async def serialize_autopilot_noop_execution_report(
         target_count=int(report.target_count or 0),
         simulated_success_count=int(report.simulated_success_count or 0),
         simulated_blocked_count=int(report.simulated_blocked_count or 0),
-        simulated_missing_context_count=int(report.simulated_missing_context_count or 0),
+        simulated_missing_context_count=int(
+            report.simulated_missing_context_count or 0
+        ),
         side_effect_counts_json=report.side_effect_counts_json or {},
         forbidden_side_effects_confirmed=bool(report.forbidden_side_effects_confirmed),
         created_by_operator_id=report.created_by_operator_id,
@@ -17081,7 +19561,9 @@ async def get_autopilot_outreach_run_by_key(
     idempotency_key: str,
 ) -> AutopilotOutreachRun | None:
     result = await db.execute(
-        select(AutopilotOutreachRun).where(AutopilotOutreachRun.idempotency_key == idempotency_key).limit(1)
+        select(AutopilotOutreachRun)
+        .where(AutopilotOutreachRun.idempotency_key == idempotency_key)
+        .limit(1)
     )
     return result.scalar_one_or_none()
 
@@ -17094,7 +19576,9 @@ async def latest_autopilot_outreach_run(
     result = await db.execute(
         select(AutopilotOutreachRun)
         .where(AutopilotOutreachRun.activation_request_id == activation_id)
-        .order_by(AutopilotOutreachRun.created_at.desc(), AutopilotOutreachRun.id.desc())
+        .order_by(
+            AutopilotOutreachRun.created_at.desc(), AutopilotOutreachRun.id.desc()
+        )
         .limit(1)
     )
     return result.scalar_one_or_none()
@@ -17109,14 +19593,26 @@ async def filter_visible_operator_autopilot_outreach_runs(
         buyer_ids=[run.buyer_id for run in runs if run.buyer_id],
         request_ids=[run.vehicle_request_id for run in runs if run.vehicle_request_id],
     )
-    activation_ids = list(dict.fromkeys(run.activation_request_id for run in runs if run.activation_request_id))
+    activation_ids = list(
+        dict.fromkeys(
+            run.activation_request_id for run in runs if run.activation_request_id
+        )
+    )
     activations_by_id: dict[int, AutopilotActivationRequest] = {}
     if activation_ids:
-        result = await db.execute(select(AutopilotActivationRequest).where(AutopilotActivationRequest.id.in_(activation_ids)))
-        activations_by_id = {activation.id: activation for activation in result.scalars().all()}
+        result = await db.execute(
+            select(AutopilotActivationRequest).where(
+                AutopilotActivationRequest.id.in_(activation_ids)
+            )
+        )
+        activations_by_id = {
+            activation.id: activation for activation in result.scalars().all()
+        }
     visible_activation_ids = {
         activation.id
-        for activation in await filter_visible_operator_autopilot_activations(db, list(activations_by_id.values()))
+        for activation in await filter_visible_operator_autopilot_activations(
+            db, list(activations_by_id.values())
+        )
     }
     return [
         run
@@ -17126,7 +19622,8 @@ async def filter_visible_operator_autopilot_outreach_runs(
         and run.activation_request_id in visible_activation_ids
         and (
             activations_by_id[run.activation_request_id].buyer_id == run.buyer_id
-            and activations_by_id[run.activation_request_id].vehicle_request_id == run.vehicle_request_id
+            and activations_by_id[run.activation_request_id].vehicle_request_id
+            == run.vehicle_request_id
         )
     ]
 
@@ -17141,9 +19638,17 @@ async def ensure_visible_operator_autopilot_outreach_run(
     visible_runs = await filter_visible_operator_autopilot_outreach_runs(db, [run])
     if not visible_runs:
         raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
-    activation = await ensure_visible_operator_autopilot_activation(db, run.activation_request_id)
-    if activation.buyer_id != run.buyer_id or activation.vehicle_request_id != run.vehicle_request_id:
-        raise HTTPException(status_code=400, detail="Autopilot outreach run is not attached to its activation context")
+    activation = await ensure_visible_operator_autopilot_activation(
+        db, run.activation_request_id
+    )
+    if (
+        activation.buyer_id != run.buyer_id
+        or activation.vehicle_request_id != run.vehicle_request_id
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Autopilot outreach run is not attached to its activation context",
+        )
     return run, activation
 
 
@@ -17153,26 +19658,46 @@ async def ensure_visible_operator_autopilot_dealer_target_set(
 ) -> tuple[AutopilotDealerTargetSet, AutopilotOutreachRun, AutopilotActivationRequest]:
     target_set = await db.get(AutopilotDealerTargetSet, target_set_id)
     if target_set is None:
-        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
-    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, target_set.outreach_run_id)
+        raise HTTPException(
+            status_code=404, detail="Autopilot dealer target set not found"
+        )
+    run, activation = await ensure_visible_operator_autopilot_outreach_run(
+        db, target_set.outreach_run_id
+    )
     if (
         run.activation_request_id != target_set.activation_request_id
         or run.vehicle_request_id != target_set.vehicle_request_id
         or run.buyer_id != target_set.buyer_id
         or activation.id != target_set.activation_request_id
     ):
-        raise HTTPException(status_code=400, detail="Dealer target set is not attached to its staged run context")
+        raise HTTPException(
+            status_code=400,
+            detail="Dealer target set is not attached to its staged run context",
+        )
     return target_set, run, activation
 
 
 async def ensure_visible_operator_autopilot_target_envelope_set(
     db: AsyncSession,
     envelope_set_id: int,
-) -> tuple[AutopilotTargetEnvelopeSet, AutopilotDealerTargetSet, AutopilotOutreachRun, AutopilotActivationRequest]:
+) -> tuple[
+    AutopilotTargetEnvelopeSet,
+    AutopilotDealerTargetSet,
+    AutopilotOutreachRun,
+    AutopilotActivationRequest,
+]:
     envelope_set = await db.get(AutopilotTargetEnvelopeSet, envelope_set_id)
     if envelope_set is None:
-        raise HTTPException(status_code=404, detail="Autopilot target envelope set not found")
-    target_set, run, activation = await ensure_visible_operator_autopilot_dealer_target_set(db, envelope_set.target_set_id)
+        raise HTTPException(
+            status_code=404, detail="Autopilot target envelope set not found"
+        )
+    (
+        target_set,
+        run,
+        activation,
+    ) = await ensure_visible_operator_autopilot_dealer_target_set(
+        db, envelope_set.target_set_id
+    )
     if (
         target_set.id != envelope_set.target_set_id
         or target_set.activation_request_id != envelope_set.activation_request_id
@@ -17180,24 +19705,36 @@ async def ensure_visible_operator_autopilot_target_envelope_set(
         or target_set.vehicle_request_id != envelope_set.vehicle_request_id
         or target_set.buyer_id != envelope_set.buyer_id
     ):
-        raise HTTPException(status_code=400, detail="Autopilot target envelope set is not attached to its staged context")
+        raise HTTPException(
+            status_code=400,
+            detail="Autopilot target envelope set is not attached to its staged context",
+        )
     return envelope_set, target_set, run, activation
 
 
 async def ensure_visible_operator_autopilot_noop_execution_report(
     db: AsyncSession,
     report_id: int,
-) -> tuple[AutopilotNoopExecutionReport, AutopilotOutreachRun, AutopilotActivationRequest]:
+) -> tuple[
+    AutopilotNoopExecutionReport, AutopilotOutreachRun, AutopilotActivationRequest
+]:
     report = await db.get(AutopilotNoopExecutionReport, report_id)
     if report is None:
-        raise HTTPException(status_code=404, detail="Autopilot no-op execution report not found")
-    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, report.outreach_run_id)
+        raise HTTPException(
+            status_code=404, detail="Autopilot no-op execution report not found"
+        )
+    run, activation = await ensure_visible_operator_autopilot_outreach_run(
+        db, report.outreach_run_id
+    )
     if (
         run.activation_request_id != report.activation_request_id
         or run.vehicle_request_id != report.vehicle_request_id
         or run.buyer_id != report.buyer_id
     ):
-        raise HTTPException(status_code=400, detail="Autopilot no-op execution report is not attached to its staged run context")
+        raise HTTPException(
+            status_code=400,
+            detail="Autopilot no-op execution report is not attached to its staged run context",
+        )
     return report, run, activation
 
 
@@ -17232,13 +19769,21 @@ async def resolve_visible_operator_pre_live_context(
     outreach_run_id: int | None,
 ) -> tuple[int | None, int | None]:
     if outreach_run_id is not None:
-        run, activation = await ensure_visible_operator_autopilot_outreach_run(db, outreach_run_id)
+        run, activation = await ensure_visible_operator_autopilot_outreach_run(
+            db, outreach_run_id
+        )
         if activation_id is not None and activation.id != activation_id:
-            raise HTTPException(status_code=404, detail="Pre-live Autopilot context not found")
+            raise HTTPException(
+                status_code=404, detail="Pre-live Autopilot context not found"
+            )
         return activation.id, run.id
     if activation_id is not None:
-        activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
-        run = await latest_visible_operator_autopilot_outreach_run(db, activation_id=activation.id)
+        activation = await ensure_visible_operator_autopilot_activation(
+            db, activation_id
+        )
+        run = await latest_visible_operator_autopilot_outreach_run(
+            db, activation_id=activation.id
+        )
         return activation.id, run.id if run is not None else None
     run = await latest_visible_operator_autopilot_outreach_run(db)
     if run is None:
@@ -17252,9 +19797,13 @@ async def ensure_visible_operator_pre_live_snapshot(
 ) -> AutopilotPreLiveReleaseCandidateSnapshot:
     snapshot = await db.get(AutopilotPreLiveReleaseCandidateSnapshot, snapshot_id)
     if snapshot is None:
-        raise HTTPException(status_code=404, detail="Pre-live release candidate snapshot not found")
+        raise HTTPException(
+            status_code=404, detail="Pre-live release candidate snapshot not found"
+        )
     if snapshot.outreach_run_id is not None:
-        run, activation = await ensure_visible_operator_autopilot_outreach_run(db, snapshot.outreach_run_id)
+        run, activation = await ensure_visible_operator_autopilot_outreach_run(
+            db, snapshot.outreach_run_id
+        )
         if (
             snapshot.activation_request_id is not None
             and snapshot.activation_request_id != activation.id
@@ -17262,17 +19811,32 @@ async def ensure_visible_operator_pre_live_snapshot(
             snapshot.vehicle_request_id is not None
             and snapshot.vehicle_request_id != run.vehicle_request_id
         ):
-            raise HTTPException(status_code=400, detail="Pre-live release candidate snapshot context is inconsistent")
+            raise HTTPException(
+                status_code=400,
+                detail="Pre-live release candidate snapshot context is inconsistent",
+            )
         return snapshot
     if snapshot.activation_request_id is not None:
-        activation = await ensure_visible_operator_autopilot_activation(db, snapshot.activation_request_id)
-        if snapshot.vehicle_request_id is not None and snapshot.vehicle_request_id != activation.vehicle_request_id:
-            raise HTTPException(status_code=400, detail="Pre-live release candidate snapshot context is inconsistent")
+        activation = await ensure_visible_operator_autopilot_activation(
+            db, snapshot.activation_request_id
+        )
+        if (
+            snapshot.vehicle_request_id is not None
+            and snapshot.vehicle_request_id != activation.vehicle_request_id
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Pre-live release candidate snapshot context is inconsistent",
+            )
         return snapshot
     if snapshot.vehicle_request_id is not None:
-        lookup = await build_internal_record_lookup(db, request_ids=[snapshot.vehicle_request_id])
+        lookup = await build_internal_record_lookup(
+            db, request_ids=[snapshot.vehicle_request_id]
+        )
         if snapshot.vehicle_request_id in lookup.request_ids:
-            raise HTTPException(status_code=404, detail="Pre-live release candidate snapshot not found")
+            raise HTTPException(
+                status_code=404, detail="Pre-live release candidate snapshot not found"
+            )
     return snapshot
 
 
@@ -17297,7 +19861,11 @@ async def filter_visible_operator_pre_live_snapshot_payloads(
 
 
 def outreach_run_plan_snapshot(run: AutopilotOutreachRun) -> dict[str, Any]:
-    dealer_plan = run.dealer_channel_plan_json if isinstance(run.dealer_channel_plan_json, dict) else {}
+    dealer_plan = (
+        run.dealer_channel_plan_json
+        if isinstance(run.dealer_channel_plan_json, dict)
+        else {}
+    )
     return {
         "id": run.id,
         "status": run.status,
@@ -17307,8 +19875,12 @@ def outreach_run_plan_snapshot(run: AutopilotOutreachRun) -> dict[str, Any]:
         "forbidden_side_effects_confirmed": bool(run.forbidden_side_effects_confirmed),
         "side_effect_counts": run.side_effect_counts_json or {},
         "staged_at": run.staged_at.isoformat() if run.staged_at is not None else None,
-        "expires_at": run.expires_at.isoformat() if run.expires_at is not None else None,
-        "cancelled_at": run.cancelled_at.isoformat() if run.cancelled_at is not None else None,
+        "expires_at": run.expires_at.isoformat()
+        if run.expires_at is not None
+        else None,
+        "cancelled_at": run.cancelled_at.isoformat()
+        if run.cancelled_at is not None
+        else None,
         "cancel_reason": run.cancel_reason,
         "last_lifecycle_action": (
             dealer_plan.get("last_lifecycle_action")
@@ -17316,7 +19888,9 @@ def outreach_run_plan_snapshot(run: AutopilotOutreachRun) -> dict[str, Any]:
             else {}
         ),
         "last_revalidation": (
-            dealer_plan.get("last_revalidation") if isinstance(dealer_plan.get("last_revalidation"), dict) else {}
+            dealer_plan.get("last_revalidation")
+            if isinstance(dealer_plan.get("last_revalidation"), dict)
+            else {}
         ),
     }
 
@@ -17355,7 +19929,11 @@ def update_outreach_run_lifecycle_snapshot(
     side_effect_counts: dict[str, Any],
     checks: dict[str, bool] | None = None,
 ) -> None:
-    dealer_plan = run.dealer_channel_plan_json if isinstance(run.dealer_channel_plan_json, dict) else {}
+    dealer_plan = (
+        run.dealer_channel_plan_json
+        if isinstance(run.dealer_channel_plan_json, dict)
+        else {}
+    )
     recorded_at = utc_now().isoformat()
     lifecycle_action = {
         "action": action,
@@ -17395,7 +19973,9 @@ async def persist_autopilot_outreach_run_event(
     blocked_reasons: list[str],
     side_effect_counts: dict[str, Any],
 ) -> None:
-    entity_type = "autopilot_outreach_run" if run is not None else "autopilot_activation_request"
+    entity_type = (
+        "autopilot_outreach_run" if run is not None else "autopilot_activation_request"
+    )
     entity_id = str(run.id if run is not None else activation.id)
     await record_audit_event(
         db,
@@ -17413,7 +19993,9 @@ async def persist_autopilot_outreach_run_event(
             "status": status,
             "blocked_reasons": blocked_reasons,
             "side_effect_delta": side_effect_counts.get("delta", {}),
-            "forbidden_side_effects_confirmed": bool(side_effect_counts.get("all_zero")),
+            "forbidden_side_effects_confirmed": bool(
+                side_effect_counts.get("all_zero")
+            ),
             "outreach_triggered": False,
             "outbound_records_created": not bool(side_effect_counts.get("all_zero")),
         },
@@ -17431,14 +20013,21 @@ async def persist_autopilot_outreach_run_event(
         properties={
             "status": status,
             "blocked_reason_count": len(blocked_reasons),
-            "forbidden_side_effects_confirmed": bool(side_effect_counts.get("all_zero")),
+            "forbidden_side_effects_confirmed": bool(
+                side_effect_counts.get("all_zero")
+            ),
             "outbound_records_created": not bool(side_effect_counts.get("all_zero")),
-            "recommended_first_channel_present": bool(run and run.recommended_first_channel),
+            "recommended_first_channel_present": bool(
+                run and run.recommended_first_channel
+            ),
         },
     )
 
 
-@app.post("/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-draft", response_model=AutopilotActivationRequestOut)
+@app.post(
+    "/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-draft",
+    response_model=AutopilotActivationRequestOut,
+)
 async def prepare_admin_autopilot_kickoff_draft(
     activation_id: int,
     request: Request,
@@ -17451,18 +20040,26 @@ async def prepare_admin_autopilot_kickoff_draft(
         raise HTTPException(status_code=404, detail="Request not found")
 
     plan = activation.kickoff_plan_json or {}
-    existing_packet = plan.get("kickoff_draft_packet") if isinstance(plan.get("kickoff_draft_packet"), dict) else None
+    existing_packet = (
+        plan.get("kickoff_draft_packet")
+        if isinstance(plan.get("kickoff_draft_packet"), dict)
+        else None
+    )
     if existing_packet:
         return await serialize_autopilot_activation(db, activation)
 
-    dealer_set_summary = await build_autopilot_dealer_set_summary(db, vehicle_request=vehicle_request)
+    dealer_set_summary = await build_autopilot_dealer_set_summary(
+        db, vehicle_request=vehicle_request
+    )
     packet = build_autopilot_kickoff_draft(
         vehicle_request=vehicle_request,
         dealer_set_summary=dealer_set_summary,
         prepared_at=utc_now().isoformat(),
         activation_request_id=activation.id,
     )
-    quote_context = await quote_context_summary(db, vehicle_request_id=vehicle_request.id)
+    quote_context = await quote_context_summary(
+        db, vehicle_request_id=vehicle_request.id
+    )
     event_suffix = packet["draft_status"]
 
     if packet["draft_status"] != "missing_context":
@@ -17472,7 +20069,9 @@ async def prepare_admin_autopilot_kickoff_draft(
                 body=packet["body_text"],
                 channel="email",
                 quote_data_available=bool(quote_context["quote_data_available"]),
-                verified_quote_available=bool(quote_context["verified_quote_available"]),
+                verified_quote_available=bool(
+                    quote_context["verified_quote_available"]
+                ),
             )
             decision_payload = policy_decision_payload(policy_decision)
         except Exception as exc:
@@ -17487,12 +20086,14 @@ async def prepare_admin_autopilot_kickoff_draft(
                 "audit_payload": {"error_type": exc.__class__.__name__},
             }
         checked_at = utc_now().isoformat()
-        decision_payload = apply_autopilot_policy_check_metadata(packet, decision_payload, checked_at=checked_at)
+        decision_payload = apply_autopilot_policy_check_metadata(
+            packet, decision_payload, checked_at=checked_at
+        )
         if not bool(decision_payload.get("allowed")):
             packet["draft_status"] = "blocked"
-            packet["blocking_reasons"] = list(decision_payload.get("reasons") or []) or [
-                str(decision_payload.get("reason") or "Policy blocked the draft.")
-            ]
+            packet["blocking_reasons"] = list(
+                decision_payload.get("reasons") or []
+            ) or [str(decision_payload.get("reason") or "Policy blocked the draft.")]
         event_suffix = packet["draft_status"]
 
     plan = {
@@ -17504,7 +20105,10 @@ async def prepare_admin_autopilot_kickoff_draft(
     activation.kickoff_plan_json = plan
     activation.updated_at = utc_now()
     activation.reviewed_at = activation.reviewed_at or activation.updated_at
-    activation.reviewed_by_operator_id = activation.reviewed_by_operator_id or await operator_user_id_for_email(db, operator_email)
+    activation.reviewed_by_operator_id = (
+        activation.reviewed_by_operator_id
+        or await operator_user_id_for_email(db, operator_email)
+    )
 
     event_type = f"autopilot.kickoff_draft_{event_suffix}"
     event_name = f"autopilot_kickoff_draft_{event_suffix}"
@@ -17524,8 +20128,12 @@ async def prepare_admin_autopilot_kickoff_draft(
             "template_version": packet.get("template_version"),
             "draft_fingerprint": packet.get("draft_fingerprint"),
             "policy_checked_template_id": packet.get("policy_checked_template_id"),
-            "policy_checked_template_version": packet.get("policy_checked_template_version"),
-            "policy_checked_draft_fingerprint": packet.get("policy_checked_draft_fingerprint"),
+            "policy_checked_template_version": packet.get(
+                "policy_checked_template_version"
+            ),
+            "policy_checked_draft_fingerprint": packet.get(
+                "policy_checked_draft_fingerprint"
+            ),
             "dealer_set_summary": dealer_set_summary,
             "policy_decision": packet.get("policy_decision_json") or {},
             "blocking_reasons": packet.get("blocking_reasons") or [],
@@ -17548,7 +20156,9 @@ async def prepare_admin_autopilot_kickoff_draft(
             "template_id": packet.get("template_id"),
             "template_version": packet.get("template_version"),
             "draft_fingerprint": packet.get("draft_fingerprint"),
-            "policy_allowed": bool((packet.get("policy_decision_json") or {}).get("allowed")),
+            "policy_allowed": bool(
+                (packet.get("policy_decision_json") or {}).get("allowed")
+            ),
             "blocking_reason_count": len(packet.get("blocking_reasons") or []),
             "available_dealer_count": dealer_set_summary.get("available_dealer_count"),
             "forbidden_side_effects_confirmed": True,
@@ -17578,14 +20188,27 @@ async def request_admin_autopilot_buyer_authorization(
         raise HTTPException(status_code=404, detail="Request not found")
     packet = _kickoff_draft_packet(activation)
     if packet is None:
-        raise HTTPException(status_code=400, detail="Prepared kickoff draft is required before buyer authorization")
+        raise HTTPException(
+            status_code=400,
+            detail="Prepared kickoff draft is required before buyer authorization",
+        )
     if packet.get("draft_status") != "prepared":
-        raise HTTPException(status_code=400, detail="Only prepared kickoff drafts can request buyer authorization")
+        raise HTTPException(
+            status_code=400,
+            detail="Only prepared kickoff drafts can request buyer authorization",
+        )
 
     gates = await autopilot_authorization_gates(db, activation=activation)
     existing_gate = choose_autopilot_authorization_gate(gates)
-    if existing_gate is not None and existing_gate.status in {GateStatus.PENDING, GateStatus.APPROVED}:
-        scope = existing_gate.metadata_json if isinstance(existing_gate.metadata_json, dict) else {}
+    if existing_gate is not None and existing_gate.status in {
+        GateStatus.PENDING,
+        GateStatus.APPROVED,
+    }:
+        scope = (
+            existing_gate.metadata_json
+            if isinstance(existing_gate.metadata_json, dict)
+            else {}
+        )
         update_activation_authorization_snapshot(
             activation,
             gate=existing_gate,
@@ -17620,7 +20243,10 @@ async def request_admin_autopilot_buyer_authorization(
         scope=scope,
     )
     activation.reviewed_at = activation.reviewed_at or utc_now()
-    activation.reviewed_by_operator_id = activation.reviewed_by_operator_id or await operator_user_id_for_email(db, operator_email)
+    activation.reviewed_by_operator_id = (
+        activation.reviewed_by_operator_id
+        or await operator_user_id_for_email(db, operator_email)
+    )
     await record_audit_event(
         db,
         actor_type="operator",
@@ -17654,7 +20280,9 @@ async def request_admin_autopilot_buyer_authorization(
             "gate_status": enum_value(gate.status),
             "gate_type": enum_value(gate.gate_type),
             "allowed_channel_count": len(scope.get("allowed_channels_preview") or []),
-            "forbidden_side_effect_count": len(scope.get("forbidden_side_effects") or []),
+            "forbidden_side_effect_count": len(
+                scope.get("forbidden_side_effects") or []
+            ),
             "outreach_triggered": False,
             "outbound_records_created": False,
         },
@@ -17688,13 +20316,25 @@ async def run_admin_autopilot_final_preflight(
     packet = _kickoff_draft_packet(activation)
     gate = await autopilot_authorization_gate(db, activation=activation)
     authorization_status = autopilot_authorization_status_for_gate(activation, gate)
-    authorization_snapshot = plan.get("autopilot_authorization") if isinstance(plan.get("autopilot_authorization"), dict) else {}
-    dealer_set_summary = await build_autopilot_dealer_set_summary(db, vehicle_request=vehicle_request)
-    readiness = await build_autopilot_readiness_response(db, buyer=buyer, vehicle_request=vehicle_request)
+    authorization_snapshot = (
+        plan.get("autopilot_authorization")
+        if isinstance(plan.get("autopilot_authorization"), dict)
+        else {}
+    )
+    dealer_set_summary = await build_autopilot_dealer_set_summary(
+        db, vehicle_request=vehicle_request
+    )
+    readiness = await build_autopilot_readiness_response(
+        db, buyer=buyer, vehicle_request=vehicle_request
+    )
     readiness_snapshot = readiness.model_dump(mode="json")
-    health = await build_automation_health(db, vehicle_request=vehicle_request, config=automation_runtime_config())
+    health = await build_automation_health(
+        db, vehicle_request=vehicle_request, config=automation_runtime_config()
+    )
     channel_health_snapshot = health.model_dump(mode="json")
-    quote_context = await quote_context_summary(db, vehicle_request_id=vehicle_request.id)
+    quote_context = await quote_context_summary(
+        db, vehicle_request_id=vehicle_request.id
+    )
     launch_eligibility = await evaluate_launch_eligibility_for_request(
         db,
         vehicle_request=vehicle_request,
@@ -17715,7 +20355,9 @@ async def run_admin_autopilot_final_preflight(
                 body=str(packet.get("body_text") or ""),
                 channel="email",
                 quote_data_available=bool(quote_context["quote_data_available"]),
-                verified_quote_available=bool(quote_context["verified_quote_available"]),
+                verified_quote_available=bool(
+                    quote_context["verified_quote_available"]
+                ),
             )
             policy_payload = policy_decision_payload(policy_decision)
         except Exception as exc:
@@ -17757,18 +20399,29 @@ async def run_admin_autopilot_final_preflight(
         "request_exists": True,
         "kickoff_plan_exists": bool(plan),
         "kickoff_draft_exists": packet is not None,
-        "kickoff_draft_status_prepared": bool(packet and packet.get("draft_status") == "prepared"),
-        "buyer_authorization_approved": autopilot_outreach_authorization_satisfied(authorization_status),
+        "kickoff_draft_status_prepared": bool(
+            packet and packet.get("draft_status") == "prepared"
+        ),
+        "buyer_authorization_approved": autopilot_outreach_authorization_satisfied(
+            authorization_status
+        ),
         "autopilot_readiness_ready": bool(readiness.ready),
         "policy_allows_draft": autopilot_policy_allows_with_authorization(
             policy_payload,
             authorization_status=authorization_status,
         ),
-        "dealer_or_sourcing_context_available": bool(dealer_set_summary.get("dealer_context_present")),
+        "dealer_or_sourcing_context_available": bool(
+            dealer_set_summary.get("dealer_context_present")
+        ),
         "recommended_first_channel_present": bool(recommended_first_channel),
-        "channel_health_available": bool(channel_health_snapshot.get("channel_count", 0)),
+        "channel_health_available": bool(
+            channel_health_snapshot.get("channel_count", 0)
+        ),
         "launch_eligibility_allowed": bool(launch_eligibility.allowed),
-        "no_pending_blocking_approval_gates_except_authorization": len(pending_blocking_gates) == 0,
+        "no_pending_blocking_approval_gates_except_authorization": len(
+            pending_blocking_gates
+        )
+        == 0,
     }
     blocked_reasons: list[str] = []
     warnings: list[str] = []
@@ -17781,12 +20434,18 @@ async def run_admin_autopilot_final_preflight(
     if not checks["buyer_authorization_approved"]:
         blocked_reasons.append("Autopilot outreach authorization is not satisfied.")
     if not checks["autopilot_readiness_ready"]:
-        blocked_reasons.extend(readiness.blocking_reasons or ["Autopilot readiness no longer passes."])
+        blocked_reasons.extend(
+            readiness.blocking_reasons or ["Autopilot readiness no longer passes."]
+        )
         warnings.extend(readiness.warnings or [])
     if not checks["policy_allows_draft"]:
-        blocked_reasons.append(str(policy_payload.get("reason") or "Policy blocked the kickoff draft."))
+        blocked_reasons.append(
+            str(policy_payload.get("reason") or "Policy blocked the kickoff draft.")
+        )
     if not checks["dealer_or_sourcing_context_available"]:
-        blocked_reasons.append("No non-internal dealer or sourcing context is available.")
+        blocked_reasons.append(
+            "No non-internal dealer or sourcing context is available."
+        )
     if not checks["recommended_first_channel_present"]:
         blocked_reasons.append("Recommended first channel is missing.")
     if not checks["channel_health_available"]:
@@ -17794,7 +20453,9 @@ async def run_admin_autopilot_final_preflight(
     if not checks["launch_eligibility_allowed"]:
         blocked_reasons.append(launch_eligibility.operator_message)
     if pending_blocking_gates:
-        blocked_reasons.append("Pending approval gates remain before outreach can be considered.")
+        blocked_reasons.append(
+            "Pending approval gates remain before outreach can be considered."
+        )
 
     after_counts = await autopilot_side_effect_counts(db)
     side_effect_counts = autopilot_side_effect_delta(before_counts, after_counts)
@@ -17802,7 +20463,11 @@ async def run_admin_autopilot_final_preflight(
     if not forbidden_side_effects_confirmed:
         blocked_reasons.append("Dry run changed outbound/channel side-effect counts.")
 
-    if not checks["kickoff_draft_exists"] or not checks["recommended_first_channel_present"] or not checks["dealer_or_sourcing_context_available"]:
+    if (
+        not checks["kickoff_draft_exists"]
+        or not checks["recommended_first_channel_present"]
+        or not checks["dealer_or_sourcing_context_available"]
+    ):
         status = "missing_context"
     elif not checks["buyer_authorization_approved"]:
         status = "authorization_required"
@@ -17825,12 +20490,18 @@ async def run_admin_autopilot_final_preflight(
         activation_request_id=activation.id,
         approval_gate_id=gate.id if gate is not None else None,
         status=status,
-        readiness_snapshot_json={**readiness_snapshot, "checks": checks, "launch_eligibility": launch_eligibility_payload},
+        readiness_snapshot_json={
+            **readiness_snapshot,
+            "checks": checks,
+            "launch_eligibility": launch_eligibility_payload,
+        },
         kickoff_draft_snapshot_json=kickoff_draft_snapshot,
         authorization_snapshot_json={
             **authorization_snapshot,
             "authorization_status": authorization_status,
-            "approval_gate_status": enum_value(gate.status) if gate is not None else None,
+            "approval_gate_status": enum_value(gate.status)
+            if gate is not None
+            else None,
         },
         channel_health_snapshot_json=channel_health_snapshot,
         policy_decision_json=policy_payload,
@@ -17850,7 +20521,13 @@ async def run_admin_autopilot_final_preflight(
     }
     activation.updated_at = utc_now()
 
-    event_suffix = "passed" if status == "passed" else "missing_context" if status == "missing_context" else "blocked"
+    event_suffix = (
+        "passed"
+        if status == "passed"
+        else "missing_context"
+        if status == "missing_context"
+        else "blocked"
+    )
     await record_audit_event(
         db,
         actor_type="operator",
@@ -17928,10 +20605,16 @@ async def list_admin_autopilot_preflight_reports(
     result = await db.execute(
         select(AutopilotPreflightReport)
         .where(AutopilotPreflightReport.activation_request_id == activation.id)
-        .order_by(AutopilotPreflightReport.created_at.desc(), AutopilotPreflightReport.id.desc())
+        .order_by(
+            AutopilotPreflightReport.created_at.desc(),
+            AutopilotPreflightReport.id.desc(),
+        )
         .limit(limit)
     )
-    return [serialize_autopilot_preflight_report(report) for report in result.scalars().all()]
+    return [
+        serialize_autopilot_preflight_report(report)
+        for report in result.scalars().all()
+    ]
 
 
 @app.post(
@@ -17955,9 +20638,17 @@ async def stage_admin_autopilot_outreach_run(
     packet = _kickoff_draft_packet(activation)
     gate = await autopilot_authorization_gate(db, activation=activation)
     authorization_status = autopilot_authorization_status_for_gate(activation, gate)
-    authorization_snapshot = plan.get("autopilot_authorization") if isinstance(plan.get("autopilot_authorization"), dict) else {}
-    dealer_set_summary = await build_autopilot_dealer_set_summary(db, vehicle_request=vehicle_request)
-    preflight_report = await latest_autopilot_preflight_report(db, activation_id=activation.id)
+    authorization_snapshot = (
+        plan.get("autopilot_authorization")
+        if isinstance(plan.get("autopilot_authorization"), dict)
+        else {}
+    )
+    dealer_set_summary = await build_autopilot_dealer_set_summary(
+        db, vehicle_request=vehicle_request
+    )
+    preflight_report = await latest_autopilot_preflight_report(
+        db, activation_id=activation.id
+    )
 
     after_counts = await autopilot_side_effect_counts(db)
     side_effect_counts = autopilot_side_effect_delta(before_counts, after_counts)
@@ -17967,13 +20658,19 @@ async def stage_admin_autopilot_outreach_run(
     if activation.status == "cancelled":
         blocked_reasons.append("Autopilot activation is cancelled.")
     if packet is None:
-        blocked_reasons.append("Prepared kickoff draft is required before staging outreach.")
+        blocked_reasons.append(
+            "Prepared kickoff draft is required before staging outreach."
+        )
     elif packet.get("draft_status") != "prepared":
-        blocked_reasons.append("Only prepared kickoff drafts can be staged for outreach review.")
+        blocked_reasons.append(
+            "Only prepared kickoff drafts can be staged for outreach review."
+        )
     if not autopilot_outreach_authorization_satisfied(authorization_status):
         blocked_reasons.append("Autopilot outreach authorization is not satisfied.")
     if preflight_report is None:
-        blocked_reasons.append("Passed final preflight is required before staging outreach.")
+        blocked_reasons.append(
+            "Passed final preflight is required before staging outreach."
+        )
         await persist_autopilot_outreach_run_event(
             db,
             request,
@@ -17986,17 +20683,26 @@ async def stage_admin_autopilot_outreach_run(
             side_effect_counts=side_effect_counts,
         )
         await db.commit()
-        raise HTTPException(status_code=400, detail="Passed final preflight is required before staging outreach")
+        raise HTTPException(
+            status_code=400,
+            detail="Passed final preflight is required before staging outreach",
+        )
     if preflight_report.status != "passed":
         blocked_reasons.append("Latest final preflight did not pass.")
     if not bool(preflight_report.forbidden_side_effects_confirmed):
-        blocked_reasons.append("Latest final preflight did not confirm zero forbidden side effects.")
+        blocked_reasons.append(
+            "Latest final preflight did not confirm zero forbidden side effects."
+        )
     if not own_side_effects_confirmed:
         blocked_reasons.append("Staging changed outbound/channel side-effect counts.")
 
     recommended_first_channel = (
         str(preflight_report.recommended_first_channel or "").strip()
-        or (str(packet.get("recommended_first_channel") or "").strip() if packet is not None else "")
+        or (
+            str(packet.get("recommended_first_channel") or "").strip()
+            if packet is not None
+            else ""
+        )
         or (str(plan.get("recommended_first_channel") or "").strip())
     ) or None
     if not recommended_first_channel:
@@ -18008,7 +20714,9 @@ async def stage_admin_autopilot_outreach_run(
         preflight_report_id=preflight_report.id,
         status=status,
     )
-    existing = await get_autopilot_outreach_run_by_key(db, idempotency_key=idempotency_key)
+    existing = await get_autopilot_outreach_run_by_key(
+        db, idempotency_key=idempotency_key
+    )
     if existing is not None:
         activation.kickoff_plan_json = {
             **plan,
@@ -18025,7 +20733,9 @@ async def stage_admin_autopilot_outreach_run(
 
     preflight_snapshot = preflight_report_plan_snapshot(preflight_report)
     preflight_policy_payload = (
-        preflight_report.policy_decision_json if isinstance(preflight_report.policy_decision_json, dict) else {}
+        preflight_report.policy_decision_json
+        if isinstance(preflight_report.policy_decision_json, dict)
+        else {}
     )
     kickoff_draft_snapshot = autopilot_kickoff_draft_snapshot(
         packet=packet,
@@ -18041,7 +20751,9 @@ async def stage_admin_autopilot_outreach_run(
         "outreach_triggered": False,
     }
     preflight_readiness_snapshot = (
-        preflight_report.readiness_snapshot_json if isinstance(preflight_report.readiness_snapshot_json, dict) else {}
+        preflight_report.readiness_snapshot_json
+        if isinstance(preflight_report.readiness_snapshot_json, dict)
+        else {}
     )
     launch_eligibility_snapshot = (
         preflight_readiness_snapshot.get("launch_eligibility")
@@ -18070,7 +20782,9 @@ async def stage_admin_autopilot_outreach_run(
         vehicle_request_id=activation.vehicle_request_id,
         activation_request_id=activation.id,
         preflight_report_id=preflight_report.id,
-        approval_gate_id=gate.id if gate is not None else preflight_report.approval_gate_id,
+        approval_gate_id=gate.id
+        if gate is not None
+        else preflight_report.approval_gate_id,
         status=status,
         idempotency_key=idempotency_key,
         recommended_first_channel=recommended_first_channel,
@@ -18094,7 +20808,9 @@ async def stage_admin_autopilot_outreach_run(
     }
     activation.updated_at = utc_now()
     activation.reviewed_at = activation.reviewed_at or activation.updated_at
-    activation.reviewed_by_operator_id = activation.reviewed_by_operator_id or operator_user_id
+    activation.reviewed_by_operator_id = (
+        activation.reviewed_by_operator_id or operator_user_id
+    )
     await persist_autopilot_outreach_run_event(
         db,
         request,
@@ -18115,7 +20831,9 @@ async def stage_admin_autopilot_outreach_run(
     )
 
 
-@app.get("/api/admin/autopilot-outreach-runs", response_model=list[AutopilotOutreachRunOut])
+@app.get(
+    "/api/admin/autopilot-outreach-runs", response_model=list[AutopilotOutreachRunOut]
+)
 async def list_admin_autopilot_outreach_runs(
     request: Request,
     status: str | None = Query(default=None),
@@ -18129,7 +20847,9 @@ async def list_admin_autopilot_outreach_runs(
         query = query.where(AutopilotOutreachRun.status == status)
     if activation_id is not None:
         query = query.where(AutopilotOutreachRun.activation_request_id == activation_id)
-    query = query.order_by(AutopilotOutreachRun.created_at.desc(), AutopilotOutreachRun.id.desc())
+    query = query.order_by(
+        AutopilotOutreachRun.created_at.desc(), AutopilotOutreachRun.id.desc()
+    )
     visible_runs: list[AutopilotOutreachRun] = []
     offset = 0
     batch_size = max(limit * 3, 50)
@@ -18138,12 +20858,17 @@ async def list_admin_autopilot_outreach_runs(
         batch = result.scalars().all()
         if not batch:
             break
-        visible_runs.extend(await filter_visible_operator_autopilot_outreach_runs(db, batch))
+        visible_runs.extend(
+            await filter_visible_operator_autopilot_outreach_runs(db, batch)
+        )
         offset += len(batch)
     return [serialize_autopilot_outreach_run(run) for run in visible_runs[:limit]]
 
 
-@app.get("/api/admin/autopilot-outreach-runs/{run_id}", response_model=AutopilotOutreachRunOut)
+@app.get(
+    "/api/admin/autopilot-outreach-runs/{run_id}",
+    response_model=AutopilotOutreachRunOut,
+)
 async def get_admin_autopilot_outreach_run(
     run_id: int,
     request: Request,
@@ -18154,7 +20879,10 @@ async def get_admin_autopilot_outreach_run(
     return serialize_autopilot_outreach_run(run)
 
 
-@app.get("/api/admin/autopilot-outreach-runs/{run_id}/evidence-pack", response_model=AutopilotEvidencePackOut)
+@app.get(
+    "/api/admin/autopilot-outreach-runs/{run_id}/evidence-pack",
+    response_model=AutopilotEvidencePackOut,
+)
 async def get_admin_autopilot_outreach_run_evidence_pack(
     run_id: int,
     request: Request,
@@ -18162,7 +20890,9 @@ async def get_admin_autopilot_outreach_run_evidence_pack(
 ) -> AutopilotEvidencePackOut:
     operator_email, _, _ = require_operator(request)
     run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
-    pack = await build_autopilot_evidence_pack(db, activation=activation, staged_run=run)
+    pack = await build_autopilot_evidence_pack(
+        db, activation=activation, staged_run=run
+    )
     await record_autopilot_evidence_pack_viewed(
         db,
         request,
@@ -18187,7 +20917,9 @@ async def get_admin_autopilot_outreach_run_execution_readiness(
 ) -> AutopilotExecutionReadinessOut:
     require_operator(request)
     run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
-    payload = await build_autopilot_execution_readiness(db, activation=activation, staged_run=run)
+    payload = await build_autopilot_execution_readiness(
+        db, activation=activation, staged_run=run
+    )
     return AutopilotExecutionReadinessOut.model_validate(payload)
 
 
@@ -18202,7 +20934,9 @@ async def get_admin_autopilot_outreach_run_final_outreach_readiness(
 ) -> AutopilotFinalOutreachReadinessOut:
     require_operator(request)
     await ensure_visible_operator_autopilot_outreach_run(db, run_id)
-    payload = await evaluate_autopilot_final_outreach_readiness(db, outreach_run_id=run_id)
+    payload = await evaluate_autopilot_final_outreach_readiness(
+        db, outreach_run_id=run_id
+    )
     if payload is None:
         raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
     return AutopilotFinalOutreachReadinessOut.model_validate(payload)
@@ -18240,9 +20974,13 @@ async def run_admin_autopilot_live_execution_gate(
             "payment_status": payload["payment_gate"].get("status"),
             "payment_gate_id": payload["payment_gate"].get("activation_payment_id"),
             "identity_status": payload["identity_gate"].get("identity_status"),
-            "identity_gate_id": payload["identity_gate"].get("buyer_identity_verification_id"),
+            "identity_gate_id": payload["identity_gate"].get(
+                "buyer_identity_verification_id"
+            ),
             "sms_consent_status": payload["identity_gate"].get("sms_consent_status"),
-            "identity_gate_allowed": payload["identity_gate"].get("autopilot_activation_allowed"),
+            "identity_gate_allowed": payload["identity_gate"].get(
+                "autopilot_activation_allowed"
+            ),
             "external_provider_called": False,
             "outbound_record_created": False,
             "outreach_triggered": False,
@@ -18267,7 +21005,9 @@ async def run_admin_autopilot_live_execution_gate(
             "payment_status": payload["payment_gate"].get("status"),
             "identity_status": payload["identity_gate"].get("identity_status"),
             "sms_consent_status": payload["identity_gate"].get("sms_consent_status"),
-            "identity_gate_allowed": payload["identity_gate"].get("autopilot_activation_allowed"),
+            "identity_gate_allowed": payload["identity_gate"].get(
+                "autopilot_activation_allowed"
+            ),
             "external_provider_called": False,
             "outbound_record_created": False,
             "outreach_triggered": False,
@@ -18313,13 +21053,18 @@ async def list_admin_autopilot_pre_live_release_candidate_snapshots(
 ) -> AutopilotPreLiveReleaseCandidateSnapshotListOut:
     require_operator(request)
     if outreach_run_id is not None:
-        activation_id, outreach_run_id = await resolve_visible_operator_pre_live_context(
+        (
+            activation_id,
+            outreach_run_id,
+        ) = await resolve_visible_operator_pre_live_context(
             db,
             activation_id=activation_id,
             outreach_run_id=outreach_run_id,
         )
     elif activation_id is not None:
-        activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
+        activation = await ensure_visible_operator_autopilot_activation(
+            db, activation_id
+        )
         activation_id = activation.id
     snapshots = await list_pre_live_release_candidate_snapshots(
         db,
@@ -18403,7 +21148,10 @@ async def get_admin_autopilot_pre_live_release_candidate_snapshot_drift(
     if snapshot_id is not None:
         await ensure_visible_operator_pre_live_snapshot(db, snapshot_id)
     else:
-        activation_id, outreach_run_id = await resolve_visible_operator_pre_live_context(
+        (
+            activation_id,
+            outreach_run_id,
+        ) = await resolve_visible_operator_pre_live_context(
             db,
             activation_id=activation_id,
             outreach_run_id=outreach_run_id,
@@ -18446,10 +21194,19 @@ async def get_admin_autopilot_execution_providers(
         {
             "contract_version": EXECUTION_PROVIDER_CONTRACT_VERSION,
             "providers": providers,
-            "registered_provider_names": [str(provider.get("name")) for provider in providers],
-            "live_outbound_enabled": any(bool(provider.get("live_outbound_enabled")) for provider in providers),
-            "external_provider_enabled": any(bool(provider.get("external_provider_enabled")) for provider in providers),
-            "creates_outbound_records": any(bool(provider.get("creates_outbound_records")) for provider in providers),
+            "registered_provider_names": [
+                str(provider.get("name")) for provider in providers
+            ],
+            "live_outbound_enabled": any(
+                bool(provider.get("live_outbound_enabled")) for provider in providers
+            ),
+            "external_provider_enabled": any(
+                bool(provider.get("external_provider_enabled"))
+                for provider in providers
+            ),
+            "creates_outbound_records": any(
+                bool(provider.get("creates_outbound_records")) for provider in providers
+            ),
             "validation_only": True,
         }
     )
@@ -18480,10 +21237,15 @@ async def load_execution_provider_approval_evidence_payloads(
     *,
     provider_name: str | None = None,
 ) -> list[dict[str, Any]]:
-    normalized_provider = normalize_manifest_provider_name(provider_name) if provider_name else None
+    normalized_provider = (
+        normalize_manifest_provider_name(provider_name) if provider_name else None
+    )
     query = select(AutopilotExecutionProviderApprovalEvidence)
     if normalized_provider:
-        query = query.where(AutopilotExecutionProviderApprovalEvidence.provider_name == normalized_provider)
+        query = query.where(
+            AutopilotExecutionProviderApprovalEvidence.provider_name
+            == normalized_provider
+        )
     query = query.order_by(
         AutopilotExecutionProviderApprovalEvidence.provider_name.asc(),
         AutopilotExecutionProviderApprovalEvidence.checklist_key.asc(),
@@ -18491,7 +21253,9 @@ async def load_execution_provider_approval_evidence_payloads(
         AutopilotExecutionProviderApprovalEvidence.id.desc(),
     )
     records = (await db.execute(query)).scalars().all()
-    return [serialize_execution_provider_approval_evidence(record) for record in records]
+    return [
+        serialize_execution_provider_approval_evidence(record) for record in records
+    ]
 
 
 def execution_provider_approval_checklist_keys(provider_name: str) -> set[str]:
@@ -18527,9 +21291,15 @@ async def get_admin_autopilot_execution_provider_approval_packets(
             ],
             "read_only": True,
             "non_executing": True,
-            "live_outbound_enabled": any(bool(packet.get("live_outbound_enabled")) for packet in packets),
-            "external_provider_enabled": any(bool(packet.get("external_provider_enabled")) for packet in packets),
-            "creates_outbound_records": any(bool(packet.get("creates_outbound_records")) for packet in packets),
+            "live_outbound_enabled": any(
+                bool(packet.get("live_outbound_enabled")) for packet in packets
+            ),
+            "external_provider_enabled": any(
+                bool(packet.get("external_provider_enabled")) for packet in packets
+            ),
+            "creates_outbound_records": any(
+                bool(packet.get("creates_outbound_records")) for packet in packets
+            ),
         }
     )
 
@@ -18553,11 +21323,26 @@ async def get_admin_autopilot_execution_provider_approval_checklist_validations(
             "validations": validations,
             "read_only": True,
             "non_executing": True,
-            "live_outbound_enabled": any(bool(validation.get("live_outbound_enabled")) for validation in validations),
-            "external_provider_enabled": any(bool(validation.get("external_provider_enabled")) for validation in validations),
-            "creates_outbound_records": any(bool(validation.get("creates_outbound_records")) for validation in validations),
-            "external_provider_called": any(bool(validation.get("external_provider_called")) for validation in validations),
-            "outbound_record_created": any(bool(validation.get("outbound_record_created")) for validation in validations),
+            "live_outbound_enabled": any(
+                bool(validation.get("live_outbound_enabled"))
+                for validation in validations
+            ),
+            "external_provider_enabled": any(
+                bool(validation.get("external_provider_enabled"))
+                for validation in validations
+            ),
+            "creates_outbound_records": any(
+                bool(validation.get("creates_outbound_records"))
+                for validation in validations
+            ),
+            "external_provider_called": any(
+                bool(validation.get("external_provider_called"))
+                for validation in validations
+            ),
+            "outbound_record_created": any(
+                bool(validation.get("outbound_record_created"))
+                for validation in validations
+            ),
         }
     )
 
@@ -18572,10 +21357,19 @@ async def list_admin_autopilot_execution_provider_approval_evidence(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotExecutionProviderApprovalEvidenceListOut:
     require_operator(request)
-    normalized_provider = normalize_manifest_provider_name(provider_name) if provider_name else None
-    if normalized_provider and get_execution_provider_approval_packet(normalized_provider) is None:
-        raise HTTPException(status_code=404, detail="Execution provider approval packet not found")
-    evidence = await load_execution_provider_approval_evidence_payloads(db, provider_name=normalized_provider)
+    normalized_provider = (
+        normalize_manifest_provider_name(provider_name) if provider_name else None
+    )
+    if (
+        normalized_provider
+        and get_execution_provider_approval_packet(normalized_provider) is None
+    ):
+        raise HTTPException(
+            status_code=404, detail="Execution provider approval packet not found"
+        )
+    evidence = await load_execution_provider_approval_evidence_payloads(
+        db, provider_name=normalized_provider
+    )
     return AutopilotExecutionProviderApprovalEvidenceListOut.model_validate(
         {
             "provider_name": normalized_provider,
@@ -18604,18 +21398,28 @@ async def create_admin_autopilot_execution_provider_approval_evidence(
     normalized_provider = normalize_manifest_provider_name(payload.provider_name)
     packet = get_execution_provider_approval_packet(normalized_provider)
     if packet is None:
-        raise HTTPException(status_code=404, detail="Execution provider approval packet not found")
+        raise HTTPException(
+            status_code=404, detail="Execution provider approval packet not found"
+        )
 
     checklist_key = payload.checklist_key.strip()
-    if checklist_key not in execution_provider_approval_checklist_keys(normalized_provider):
-        raise HTTPException(status_code=400, detail="Checklist key is not required for this provider")
+    if checklist_key not in execution_provider_approval_checklist_keys(
+        normalized_provider
+    ):
+        raise HTTPException(
+            status_code=400, detail="Checklist key is not required for this provider"
+        )
 
     status = payload.status.strip().lower()
     if status not in EXECUTION_PROVIDER_APPROVAL_EVIDENCE_ALLOWED_STATUSES:
         raise HTTPException(status_code=400, detail="Unsupported evidence status")
 
     reviewer = operator_name or operator_email
-    if operator_name and operator_email and operator_name.strip().lower() != operator_email:
+    if (
+        operator_name
+        and operator_email
+        and operator_name.strip().lower() != operator_email
+    ):
         reviewer = f"{operator_name} <{operator_email}>"
     operator_user_id = await operator_user_id_for_email(db, operator_email)
     evidence = AutopilotExecutionProviderApprovalEvidence(
@@ -18666,8 +21470,12 @@ async def get_admin_autopilot_execution_provider_approval_packet(
     require_operator(request)
     packet = get_execution_provider_approval_packet(provider_name)
     if packet is None:
-        raise HTTPException(status_code=404, detail="Execution provider approval packet not found")
-    return AutopilotExecutionProviderApprovalPacketOut.model_validate(packet.to_payload())
+        raise HTTPException(
+            status_code=404, detail="Execution provider approval packet not found"
+        )
+    return AutopilotExecutionProviderApprovalPacketOut.model_validate(
+        packet.to_payload()
+    )
 
 
 @app.get(
@@ -18680,11 +21488,20 @@ async def get_admin_autopilot_execution_provider_approval_packet_validation(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotExecutionProviderApprovalValidationOut:
     require_operator(request)
-    evidence_records = await load_execution_provider_approval_evidence_payloads(db, provider_name=provider_name)
-    validation = validate_execution_provider_approval_packet(provider_name, evidence_records)
+    evidence_records = await load_execution_provider_approval_evidence_payloads(
+        db, provider_name=provider_name
+    )
+    validation = validate_execution_provider_approval_packet(
+        provider_name, evidence_records
+    )
     if validation is None:
-        raise HTTPException(status_code=404, detail="Execution provider approval checklist validation not found")
-    return AutopilotExecutionProviderApprovalValidationOut.model_validate(validation.to_payload())
+        raise HTTPException(
+            status_code=404,
+            detail="Execution provider approval checklist validation not found",
+        )
+    return AutopilotExecutionProviderApprovalValidationOut.model_validate(
+        validation.to_payload()
+    )
 
 
 @app.post(
@@ -18759,9 +21576,13 @@ async def get_admin_autopilot_noop_execution_for_run(
 ) -> AutopilotNoopExecutionReportOut:
     require_operator(request)
     run, _activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
-    report = await latest_autopilot_noop_execution_report_for_run(db, outreach_run_id=run.id)
+    report = await latest_autopilot_noop_execution_report_for_run(
+        db, outreach_run_id=run.id
+    )
     if report is None:
-        raise HTTPException(status_code=404, detail="Autopilot no-op execution report not found")
+        raise HTTPException(
+            status_code=404, detail="Autopilot no-op execution report not found"
+        )
     return await serialize_autopilot_noop_execution_report(db, report)
 
 
@@ -18775,7 +21596,11 @@ async def get_admin_autopilot_noop_execution_report(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotNoopExecutionReportOut:
     require_operator(request)
-    report, _run, _activation = await ensure_visible_operator_autopilot_noop_execution_report(db, report_id)
+    (
+        report,
+        _run,
+        _activation,
+    ) = await ensure_visible_operator_autopilot_noop_execution_report(db, report_id)
     return await serialize_autopilot_noop_execution_report(db, report)
 
 
@@ -18829,9 +21654,13 @@ async def get_admin_autopilot_outreach_run_dealer_target_set(
 ) -> AutopilotDealerTargetSetOut:
     require_operator(request)
     run, _activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
-    target_set = await latest_autopilot_dealer_target_set_for_run(db, outreach_run_id=run.id)
+    target_set = await latest_autopilot_dealer_target_set_for_run(
+        db, outreach_run_id=run.id
+    )
     if target_set is None:
-        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
+        raise HTTPException(
+            status_code=404, detail="Autopilot dealer target set not found"
+        )
     return await serialize_autopilot_dealer_target_set(db, target_set)
 
 
@@ -18845,7 +21674,11 @@ async def get_admin_autopilot_dealer_target_set(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotDealerTargetSetOut:
     require_operator(request)
-    target_set, _run, _activation = await ensure_visible_operator_autopilot_dealer_target_set(db, target_set_id)
+    (
+        target_set,
+        _run,
+        _activation,
+    ) = await ensure_visible_operator_autopilot_dealer_target_set(db, target_set_id)
     return await serialize_autopilot_dealer_target_set(db, target_set)
 
 
@@ -18859,14 +21692,28 @@ async def request_admin_autopilot_dealer_target_set_buyer_review(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotDealerTargetSetOut:
     operator_email, _, _ = require_operator(request)
-    target_set, run, activation = await ensure_visible_operator_autopilot_dealer_target_set(db, target_set_id)
+    (
+        target_set,
+        run,
+        activation,
+    ) = await ensure_visible_operator_autopilot_dealer_target_set(db, target_set_id)
     vehicle_request = await db.get(VehicleRequest, target_set.vehicle_request_id)
     if vehicle_request is None:
-        raise HTTPException(status_code=404, detail="Dealer target set context not found")
-    if activation.vehicle_request_id != target_set.vehicle_request_id or activation.buyer_id != target_set.buyer_id:
-        raise HTTPException(status_code=400, detail="Dealer target set is not attached to its activation context")
+        raise HTTPException(
+            status_code=404, detail="Dealer target set context not found"
+        )
+    if (
+        activation.vehicle_request_id != target_set.vehicle_request_id
+        or activation.buyer_id != target_set.buyer_id
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Dealer target set is not attached to its activation context",
+        )
 
-    gate, created = await create_or_reuse_autopilot_target_set_review_gate(db, target_set=target_set)
+    gate, created = await create_or_reuse_autopilot_target_set_review_gate(
+        db, target_set=target_set
+    )
     if created:
         await record_autopilot_target_set_review_event(
             db,
@@ -18893,7 +21740,11 @@ async def prepare_admin_autopilot_target_envelopes(
 ) -> AutopilotTargetEnvelopeSetOut:
     operator_email, _, _ = require_operator(request)
     operator_user_id = await operator_user_id_for_email(db, operator_email)
-    target_set, _run, _activation = await ensure_visible_operator_autopilot_dealer_target_set(db, target_set_id)
+    (
+        target_set,
+        _run,
+        _activation,
+    ) = await ensure_visible_operator_autopilot_dealer_target_set(db, target_set_id)
     try:
         envelope_set, created = await build_autopilot_target_envelope_set(
             db,
@@ -18924,10 +21775,18 @@ async def get_admin_autopilot_target_envelopes_for_target_set(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotTargetEnvelopeSetOut:
     require_operator(request)
-    target_set, _run, _activation = await ensure_visible_operator_autopilot_dealer_target_set(db, target_set_id)
-    envelope_set = await latest_autopilot_target_envelope_set_for_target_set(db, target_set_id=target_set.id)
+    (
+        target_set,
+        _run,
+        _activation,
+    ) = await ensure_visible_operator_autopilot_dealer_target_set(db, target_set_id)
+    envelope_set = await latest_autopilot_target_envelope_set_for_target_set(
+        db, target_set_id=target_set.id
+    )
     if envelope_set is None:
-        raise HTTPException(status_code=404, detail="Autopilot target envelope set not found")
+        raise HTTPException(
+            status_code=404, detail="Autopilot target envelope set not found"
+        )
     return await serialize_autopilot_target_envelope_set(db, envelope_set)
 
 
@@ -18941,9 +21800,18 @@ async def request_admin_autopilot_target_envelope_buyer_review(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotTargetEnvelopeSetOut:
     operator_email, _, _ = require_operator(request)
-    envelope_set, _target_set, _run, _activation = await ensure_visible_operator_autopilot_target_envelope_set(db, envelope_set_id)
-    await validate_autopilot_target_envelope_set_for_review(db, envelope_set=envelope_set)
-    gate, created = await create_or_reuse_autopilot_target_envelope_review_gate(db, envelope_set=envelope_set)
+    (
+        envelope_set,
+        _target_set,
+        _run,
+        _activation,
+    ) = await ensure_visible_operator_autopilot_target_envelope_set(db, envelope_set_id)
+    await validate_autopilot_target_envelope_set_for_review(
+        db, envelope_set=envelope_set
+    )
+    gate, created = await create_or_reuse_autopilot_target_envelope_review_gate(
+        db, envelope_set=envelope_set
+    )
     if created:
         await record_autopilot_target_envelope_review_event(
             db,
@@ -18969,7 +21837,12 @@ async def get_admin_autopilot_target_envelope_set(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotTargetEnvelopeSetOut:
     require_operator(request)
-    envelope_set, _target_set, _run, _activation = await ensure_visible_operator_autopilot_target_envelope_set(db, envelope_set_id)
+    (
+        envelope_set,
+        _target_set,
+        _run,
+        _activation,
+    ) = await ensure_visible_operator_autopilot_target_envelope_set(db, envelope_set_id)
     return await serialize_autopilot_target_envelope_set(db, envelope_set)
 
 
@@ -18983,7 +21856,9 @@ async def get_vehicle_request_autopilot_target_envelope_review(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotTargetEnvelopeReviewOut:
     _buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
-    return await serialize_autopilot_target_envelope_review(db, vehicle_request=vehicle_request)
+    return await serialize_autopilot_target_envelope_review(
+        db, vehicle_request=vehicle_request
+    )
 
 
 async def decide_autopilot_target_envelope_review(
@@ -18993,16 +21868,26 @@ async def decide_autopilot_target_envelope_review(
     db: AsyncSession,
 ) -> AutopilotTargetEnvelopeReviewOut:
     buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
-    envelope_set = await latest_autopilot_target_envelope_set_for_request(db, vehicle_request_id=vehicle_request.id)
+    envelope_set = await latest_autopilot_target_envelope_set_for_request(
+        db, vehicle_request_id=vehicle_request.id
+    )
     if envelope_set is None:
-        raise HTTPException(status_code=404, detail="Autopilot target envelope set not found")
+        raise HTTPException(
+            status_code=404, detail="Autopilot target envelope set not found"
+        )
     gate = await autopilot_target_envelope_review_gate(db, envelope_set=envelope_set)
     if gate is None or gate.status != GateStatus.PENDING:
-        raise HTTPException(status_code=404, detail="Pending target envelope review not found")
+        raise HTTPException(
+            status_code=404, detail="Pending target envelope review not found"
+        )
     if gate.buyer_id != buyer.id:
-        raise HTTPException(status_code=404, detail="Pending target envelope review not found")
+        raise HTTPException(
+            status_code=404, detail="Pending target envelope review not found"
+        )
     if action == "approve":
-        await validate_autopilot_target_envelope_set_for_review(db, envelope_set=envelope_set)
+        await validate_autopilot_target_envelope_set_for_review(
+            db, envelope_set=envelope_set
+        )
 
     gate.status = GateStatus.APPROVED if action == "approve" else GateStatus.REJECTED
     gate.resolved_at = utc_now()
@@ -19037,7 +21922,9 @@ async def approve_vehicle_request_autopilot_target_envelope_review(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotTargetEnvelopeReviewOut:
-    return await decide_autopilot_target_envelope_review(request_id, "approve", request, db)
+    return await decide_autopilot_target_envelope_review(
+        request_id, "approve", request, db
+    )
 
 
 @app.post(
@@ -19049,7 +21936,9 @@ async def reject_vehicle_request_autopilot_target_envelope_review(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotTargetEnvelopeReviewOut:
-    return await decide_autopilot_target_envelope_review(request_id, "reject", request, db)
+    return await decide_autopilot_target_envelope_review(
+        request_id, "reject", request, db
+    )
 
 
 @app.get(
@@ -19062,7 +21951,9 @@ async def get_vehicle_request_autopilot_target_set_review(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotDealerTargetSetReviewOut:
     _buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
-    return await serialize_autopilot_target_set_review(db, vehicle_request=vehicle_request)
+    return await serialize_autopilot_target_set_review(
+        db, vehicle_request=vehicle_request
+    )
 
 
 async def decide_autopilot_target_set_review(
@@ -19072,14 +21963,22 @@ async def decide_autopilot_target_set_review(
     db: AsyncSession,
 ) -> AutopilotDealerTargetSetReviewOut:
     buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
-    target_set = await latest_autopilot_dealer_target_set_for_request(db, vehicle_request_id=vehicle_request.id)
+    target_set = await latest_autopilot_dealer_target_set_for_request(
+        db, vehicle_request_id=vehicle_request.id
+    )
     if target_set is None:
-        raise HTTPException(status_code=404, detail="Autopilot dealer target set not found")
+        raise HTTPException(
+            status_code=404, detail="Autopilot dealer target set not found"
+        )
     gate = await autopilot_target_set_review_gate(db, target_set=target_set)
     if gate is None or gate.status != GateStatus.PENDING:
-        raise HTTPException(status_code=404, detail="Pending dealer target set review not found")
+        raise HTTPException(
+            status_code=404, detail="Pending dealer target set review not found"
+        )
     if gate.buyer_id != buyer.id:
-        raise HTTPException(status_code=404, detail="Pending dealer target set review not found")
+        raise HTTPException(
+            status_code=404, detail="Pending dealer target set review not found"
+        )
 
     gate.status = GateStatus.APPROVED if action == "approve" else GateStatus.REJECTED
     gate.resolved_at = utc_now()
@@ -19143,7 +22042,10 @@ async def cancel_admin_autopilot_outreach_run(
     before_counts = await autopilot_side_effect_counts(db)
     run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     if run.status not in AUTOPILOT_OUTREACH_RUN_MUTABLE_STATUSES:
-        raise HTTPException(status_code=400, detail="Only staged or blocked outreach runs can be cancelled")
+        raise HTTPException(
+            status_code=400,
+            detail="Only staged or blocked outreach runs can be cancelled",
+        )
 
     run.status = "cancelled"
     run.cancelled_at = utc_now()
@@ -19151,7 +22053,11 @@ async def cancel_admin_autopilot_outreach_run(
     await db.flush()
     after_counts = await autopilot_side_effect_counts(db)
     side_effect_counts = autopilot_side_effect_delta(before_counts, after_counts)
-    blocked_reasons = [] if side_effect_counts.get("all_zero") else ["Lifecycle action changed outbound/channel side-effect counts."]
+    blocked_reasons = (
+        []
+        if side_effect_counts.get("all_zero")
+        else ["Lifecycle action changed outbound/channel side-effect counts."]
+    )
     run.forbidden_side_effects_confirmed = bool(side_effect_counts.get("all_zero"))
     run.side_effect_counts_json = side_effect_counts
     result = {
@@ -19203,14 +22109,21 @@ async def expire_admin_autopilot_outreach_run(
     before_counts = await autopilot_side_effect_counts(db)
     run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     if run.status not in AUTOPILOT_OUTREACH_RUN_MUTABLE_STATUSES:
-        raise HTTPException(status_code=400, detail="Only staged or blocked outreach runs can be expired")
+        raise HTTPException(
+            status_code=400,
+            detail="Only staged or blocked outreach runs can be expired",
+        )
 
     run.status = "expired"
     run.expires_at = run.expires_at or utc_now()
     await db.flush()
     after_counts = await autopilot_side_effect_counts(db)
     side_effect_counts = autopilot_side_effect_delta(before_counts, after_counts)
-    blocked_reasons = [] if side_effect_counts.get("all_zero") else ["Lifecycle action changed outbound/channel side-effect counts."]
+    blocked_reasons = (
+        []
+        if side_effect_counts.get("all_zero")
+        else ["Lifecycle action changed outbound/channel side-effect counts."]
+    )
     run.forbidden_side_effects_confirmed = bool(side_effect_counts.get("all_zero"))
     run.side_effect_counts_json = side_effect_counts
     result = {
@@ -19262,7 +22175,9 @@ async def revalidate_admin_autopilot_outreach_run(
     before_counts = await autopilot_side_effect_counts(db)
     run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
     if run.status != "staged":
-        raise HTTPException(status_code=400, detail="Only staged outreach runs can be revalidated")
+        raise HTTPException(
+            status_code=400, detail="Only staged outreach runs can be revalidated"
+        )
     vehicle_request = await db.get(VehicleRequest, run.vehicle_request_id)
     if vehicle_request is None:
         raise HTTPException(status_code=404, detail="Request not found")
@@ -19274,13 +22189,25 @@ async def revalidate_admin_autopilot_outreach_run(
     packet = _kickoff_draft_packet(activation)
     gate = await autopilot_authorization_gate(db, activation=activation)
     authorization_status = autopilot_authorization_status_for_gate(activation, gate)
-    authorization_snapshot = plan.get("autopilot_authorization") if isinstance(plan.get("autopilot_authorization"), dict) else {}
-    dealer_set_summary = await build_autopilot_dealer_set_summary(db, vehicle_request=vehicle_request)
-    readiness = await build_autopilot_readiness_response(db, buyer=buyer, vehicle_request=vehicle_request)
+    authorization_snapshot = (
+        plan.get("autopilot_authorization")
+        if isinstance(plan.get("autopilot_authorization"), dict)
+        else {}
+    )
+    dealer_set_summary = await build_autopilot_dealer_set_summary(
+        db, vehicle_request=vehicle_request
+    )
+    readiness = await build_autopilot_readiness_response(
+        db, buyer=buyer, vehicle_request=vehicle_request
+    )
     readiness_snapshot = readiness.model_dump(mode="json")
-    health = await build_automation_health(db, vehicle_request=vehicle_request, config=automation_runtime_config())
+    health = await build_automation_health(
+        db, vehicle_request=vehicle_request, config=automation_runtime_config()
+    )
     channel_health_snapshot = health.model_dump(mode="json")
-    quote_context = await quote_context_summary(db, vehicle_request_id=vehicle_request.id)
+    quote_context = await quote_context_summary(
+        db, vehicle_request_id=vehicle_request.id
+    )
     launch_eligibility = await evaluate_launch_eligibility_for_request(
         db,
         vehicle_request=vehicle_request,
@@ -19301,7 +22228,9 @@ async def revalidate_admin_autopilot_outreach_run(
                 body=str(packet.get("body_text") or ""),
                 channel="email",
                 quote_data_available=bool(quote_context["quote_data_available"]),
-                verified_quote_available=bool(quote_context["verified_quote_available"]),
+                verified_quote_available=bool(
+                    quote_context["verified_quote_available"]
+                ),
             )
             policy_payload = policy_decision_payload(policy_decision)
         except Exception as exc:
@@ -19342,25 +22271,44 @@ async def revalidate_admin_autopilot_outreach_run(
     ]
     recommended_first_channel = (
         str(run.recommended_first_channel or "").strip()
-        or (str(packet.get("recommended_first_channel") or "").strip() if packet is not None else "")
+        or (
+            str(packet.get("recommended_first_channel") or "").strip()
+            if packet is not None
+            else ""
+        )
         or str(plan.get("recommended_first_channel") or "").strip()
     ) or None
-    stored_snapshot = run.kickoff_draft_snapshot_json if isinstance(run.kickoff_draft_snapshot_json, dict) else {}
+    stored_snapshot = (
+        run.kickoff_draft_snapshot_json
+        if isinstance(run.kickoff_draft_snapshot_json, dict)
+        else {}
+    )
     checks = {
         "run_status_staged": run.status == "staged",
         "stored_kickoff_snapshot_present": bool(stored_snapshot),
-        "kickoff_draft_still_prepared": bool(packet and packet.get("draft_status") == "prepared"),
-        "buyer_authorization_approved": autopilot_outreach_authorization_satisfied(authorization_status),
+        "kickoff_draft_still_prepared": bool(
+            packet and packet.get("draft_status") == "prepared"
+        ),
+        "buyer_authorization_approved": autopilot_outreach_authorization_satisfied(
+            authorization_status
+        ),
         "autopilot_readiness_ready": bool(readiness.ready),
         "policy_allows_stored_draft": autopilot_policy_allows_with_authorization(
             policy_payload,
             authorization_status=authorization_status,
         ),
-        "dealer_or_sourcing_context_available": bool(dealer_set_summary.get("dealer_context_present")),
+        "dealer_or_sourcing_context_available": bool(
+            dealer_set_summary.get("dealer_context_present")
+        ),
         "recommended_first_channel_present": bool(recommended_first_channel),
-        "channel_health_available": bool(channel_health_snapshot.get("channel_count", 0)),
+        "channel_health_available": bool(
+            channel_health_snapshot.get("channel_count", 0)
+        ),
         "launch_eligibility_allowed": bool(launch_eligibility.allowed),
-        "no_pending_blocking_approval_gates_except_authorization": len(pending_blocking_gates) == 0,
+        "no_pending_blocking_approval_gates_except_authorization": len(
+            pending_blocking_gates
+        )
+        == 0,
         "no_newer_blocking_approval_gates": len(newer_pending_blocking_gates) == 0,
     }
     blocked_reasons: list[str] = []
@@ -19372,12 +22320,21 @@ async def revalidate_admin_autopilot_outreach_run(
     if not checks["buyer_authorization_approved"]:
         blocked_reasons.append("Autopilot outreach authorization is not satisfied.")
     if not checks["autopilot_readiness_ready"]:
-        blocked_reasons.extend(readiness.blocking_reasons or ["Autopilot readiness no longer passes."])
+        blocked_reasons.extend(
+            readiness.blocking_reasons or ["Autopilot readiness no longer passes."]
+        )
         warnings.extend(readiness.warnings or [])
     if not checks["policy_allows_stored_draft"]:
-        blocked_reasons.append(str(policy_payload.get("reason") or "Policy blocked the stored kickoff draft."))
+        blocked_reasons.append(
+            str(
+                policy_payload.get("reason")
+                or "Policy blocked the stored kickoff draft."
+            )
+        )
     if not checks["dealer_or_sourcing_context_available"]:
-        blocked_reasons.append("No non-internal dealer or sourcing context is available.")
+        blocked_reasons.append(
+            "No non-internal dealer or sourcing context is available."
+        )
     if not checks["recommended_first_channel_present"]:
         blocked_reasons.append("Recommended first channel is missing.")
     if not checks["channel_health_available"]:
@@ -19385,16 +22342,22 @@ async def revalidate_admin_autopilot_outreach_run(
     if not checks["launch_eligibility_allowed"]:
         blocked_reasons.append(launch_eligibility.operator_message)
     if pending_blocking_gates:
-        blocked_reasons.append("Pending approval gates remain before outreach can be considered.")
+        blocked_reasons.append(
+            "Pending approval gates remain before outreach can be considered."
+        )
     if newer_pending_blocking_gates:
-        blocked_reasons.append("A newer pending approval gate exists after the Autopilot authorization.")
+        blocked_reasons.append(
+            "A newer pending approval gate exists after the Autopilot authorization."
+        )
 
     after_counts = await autopilot_side_effect_counts(db)
     side_effect_counts = autopilot_side_effect_delta(before_counts, after_counts)
     forbidden_side_effects_confirmed = bool(side_effect_counts.get("all_zero"))
     checks["forbidden_side_effects_zero"] = forbidden_side_effects_confirmed
     if not forbidden_side_effects_confirmed:
-        blocked_reasons.append("Revalidation changed outbound/channel side-effect counts.")
+        blocked_reasons.append(
+            "Revalidation changed outbound/channel side-effect counts."
+        )
 
     result_status = "blocked" if blocked_reasons else "passed"
     if result_status == "blocked":
@@ -19419,13 +22382,17 @@ async def revalidate_admin_autopilot_outreach_run(
             "allowed": bool(policy_payload.get("allowed")),
             "severity": policy_payload.get("severity"),
             "reason": policy_payload.get("reason"),
-            "requires_buyer_approval": bool(policy_payload.get("requires_buyer_approval")),
+            "requires_buyer_approval": bool(
+                policy_payload.get("requires_buyer_approval")
+            ),
             "gate_type": policy_payload.get("gate_type"),
         },
         "channel_health": {
             "channel_count": channel_health_snapshot.get("channel_count"),
             "total_stuck_count": channel_health_snapshot.get("total_stuck_count"),
-            "total_policy_blocked_count": channel_health_snapshot.get("total_policy_blocked_count"),
+            "total_policy_blocked_count": channel_health_snapshot.get(
+                "total_policy_blocked_count"
+            ),
         },
         "launch_eligibility": launch_eligibility_payload,
         "side_effect_counts": side_effect_counts,
@@ -19441,7 +22408,9 @@ async def revalidate_admin_autopilot_outreach_run(
         checks=checks,
     )
     refresh_activation_outreach_run_snapshot(activation, run)
-    event_suffix = "revalidated" if result_status == "passed" else "revalidation_blocked"
+    event_suffix = (
+        "revalidated" if result_status == "passed" else "revalidation_blocked"
+    )
     await record_launch_eligibility_events(
         db,
         request,
@@ -19509,11 +22478,19 @@ async def load_recovery_context(
     conversation_id: int | None,
     dealer_id: int | None,
 ) -> tuple[VehicleRequest | None, Conversation | None, Dealer | None]:
-    conversation = await db.get(Conversation, conversation_id) if conversation_id is not None else None
+    conversation = (
+        await db.get(Conversation, conversation_id)
+        if conversation_id is not None
+        else None
+    )
     if conversation is not None:
         vehicle_request_id = vehicle_request_id or conversation.vehicle_request_id
         dealer_id = dealer_id or conversation.dealer_id
-    vehicle_request = await db.get(VehicleRequest, vehicle_request_id) if vehicle_request_id is not None else None
+    vehicle_request = (
+        await db.get(VehicleRequest, vehicle_request_id)
+        if vehicle_request_id is not None
+        else None
+    )
     dealer = await db.get(Dealer, dealer_id) if dealer_id is not None else None
     return vehicle_request, conversation, dealer
 
@@ -19529,7 +22506,9 @@ async def latest_recoverable_outbound_message(
             Message.conversation_id == conversation_id,
             Message.direction == MessageDirection.OUTBOUND,
             Message.sent_at.is_(None),
-            Message.delivery_status.in_(["draft", "queued", "send_failed", "failed", "retrying"]),
+            Message.delivery_status.in_(
+                ["draft", "queued", "send_failed", "failed", "retrying"]
+            ),
         )
         .order_by(Message.created_at.desc(), Message.id.desc())
         .limit(1)
@@ -19562,7 +22541,10 @@ async def block_recovery_action(
     return serialize_recovery_action(action)
 
 
-@app.post("/api/admin/automation-health/recovery-plan", response_model=AutomationRecoveryActionOut)
+@app.post(
+    "/api/admin/automation-health/recovery-plan",
+    response_model=AutomationRecoveryActionOut,
+)
 async def plan_automation_recovery(
     req: AutomationRecoveryPlanRequest,
     request: Request,
@@ -19619,7 +22601,10 @@ async def plan_automation_recovery(
     return serialize_recovery_action(action)
 
 
-@app.get("/api/admin/automation-health/recovery-actions", response_model=list[AutomationRecoveryActionOut])
+@app.get(
+    "/api/admin/automation-health/recovery-actions",
+    response_model=list[AutomationRecoveryActionOut],
+)
 async def list_automation_recovery_actions(
     request: Request,
     vehicle_request_id: int | None = Query(default=None),
@@ -19628,16 +22613,28 @@ async def list_automation_recovery_actions(
     db: AsyncSession = Depends(get_db),
 ) -> list[AutomationRecoveryActionOut]:
     require_operator(request)
-    query = select(AutomationRecoveryAction).order_by(AutomationRecoveryAction.created_at.desc(), AutomationRecoveryAction.id.desc()).limit(limit)
+    query = (
+        select(AutomationRecoveryAction)
+        .order_by(
+            AutomationRecoveryAction.created_at.desc(),
+            AutomationRecoveryAction.id.desc(),
+        )
+        .limit(limit)
+    )
     if vehicle_request_id is not None:
-        query = query.where(AutomationRecoveryAction.vehicle_request_id == vehicle_request_id)
+        query = query.where(
+            AutomationRecoveryAction.vehicle_request_id == vehicle_request_id
+        )
     if status:
         query = query.where(AutomationRecoveryAction.status == status.strip().lower())
     result = await db.execute(query)
     return [serialize_recovery_action(action) for action in result.scalars().all()]
 
 
-@app.post("/api/admin/automation-health/recovery-actions", response_model=AutomationRecoveryActionOut)
+@app.post(
+    "/api/admin/automation-health/recovery-actions",
+    response_model=AutomationRecoveryActionOut,
+)
 async def execute_automation_recovery_action(
     req: AutomationRecoveryExecuteRequest,
     request: Request,
@@ -19706,9 +22703,16 @@ async def execute_automation_recovery_action(
 
     if plan.action_type == "refresh_route_strategy":
         if conversation is None or dealer is None:
-            return await block_recovery_action(db, request, action, reason="refresh_route_strategy requires a conversation and dealer")
+            return await block_recovery_action(
+                db,
+                request,
+                action,
+                reason="refresh_route_strategy requires a conversation and dealer",
+            )
         try:
-            strategy, contact_point = await select_route_strategy(db, conversation=conversation, dealer=dealer)
+            strategy, contact_point = await select_route_strategy(
+                db, conversation=conversation, dealer=dealer
+            )
         except ValueError as exc:
             return await block_recovery_action(db, request, action, reason=str(exc))
         action.vehicle_request_id = conversation.vehicle_request_id
@@ -19734,19 +22738,46 @@ async def execute_automation_recovery_action(
     if plan.action_type == "prepare_email_retry_draft":
         if conversation is None and req.message_id is not None:
             message_for_context = await db.get(Message, req.message_id)
-            conversation = await db.get(Conversation, message_for_context.conversation_id) if message_for_context else None
+            conversation = (
+                await db.get(Conversation, message_for_context.conversation_id)
+                if message_for_context
+                else None
+            )
         if conversation is None:
-            return await block_recovery_action(db, request, action, reason="prepare_email_retry_draft requires a conversation or message")
+            return await block_recovery_action(
+                db,
+                request,
+                action,
+                reason="prepare_email_retry_draft requires a conversation or message",
+            )
         dealer = dealer or await db.get(Dealer, conversation.dealer_id)
-        message = await db.get(Message, req.message_id or action.message_id) if (req.message_id or action.message_id) is not None else None
+        message = (
+            await db.get(Message, req.message_id or action.message_id)
+            if (req.message_id or action.message_id) is not None
+            else None
+        )
         if message is None:
-            message = await latest_recoverable_outbound_message(db, conversation_id=conversation.id)
+            message = await latest_recoverable_outbound_message(
+                db, conversation_id=conversation.id
+            )
         if message is None:
-            return await block_recovery_action(db, request, action, reason="No recoverable draft or failed outbound message was found")
+            return await block_recovery_action(
+                db,
+                request,
+                action,
+                reason="No recoverable draft or failed outbound message was found",
+            )
         if message.direction != MessageDirection.OUTBOUND:
-            return await block_recovery_action(db, request, action, reason="Only outbound messages can be recovered")
+            return await block_recovery_action(
+                db, request, action, reason="Only outbound messages can be recovered"
+            )
         if not (message.body_text or "").strip():
-            return await block_recovery_action(db, request, action, reason="Recovery blocked because the outbound message body is empty")
+            return await block_recovery_action(
+                db,
+                request,
+                action,
+                reason="Recovery blocked because the outbound message body is empty",
+            )
         pending_gate_result = await db.execute(
             select(ApprovalGate)
             .where(
@@ -19787,23 +22818,40 @@ async def execute_automation_recovery_action(
             "message_id": message.id,
             "delivery_status": message.delivery_status,
         }
-        action.status = "blocked" if policy_result.get("status") == "blocked" else "executed"
+        action.status = (
+            "blocked" if policy_result.get("status") == "blocked" else "executed"
+        )
         action.executed_at = utc_now()
         action.updated_at = utc_now()
         await record_recovery_action_audit(
             db,
             request,
             action,
-            event_type="automation_recovery.executed" if action.status == "executed" else "automation_recovery.blocked",
-            payload={"result": action.result_json, "policy_decision": action.policy_decision_json},
+            event_type="automation_recovery.executed"
+            if action.status == "executed"
+            else "automation_recovery.blocked",
+            payload={
+                "result": action.result_json,
+                "policy_decision": action.policy_decision_json,
+            },
         )
         await db.commit()
         await db.refresh(action)
         return serialize_recovery_action(action)
 
-    if plan.action_type in {"policy_blocked_no_action", "wait_for_dealer", "operator_review"}:
-        action.vehicle_request_id = vehicle_request.id if vehicle_request is not None else action.vehicle_request_id
-        action.conversation_id = conversation.id if conversation is not None else action.conversation_id
+    if plan.action_type in {
+        "policy_blocked_no_action",
+        "wait_for_dealer",
+        "operator_review",
+    }:
+        action.vehicle_request_id = (
+            vehicle_request.id
+            if vehicle_request is not None
+            else action.vehicle_request_id
+        )
+        action.conversation_id = (
+            conversation.id if conversation is not None else action.conversation_id
+        )
         action.dealer_id = dealer.id if dealer is not None else action.dealer_id
         action.status = "executed"
         action.executed_at = utc_now()
@@ -19819,7 +22867,9 @@ async def execute_automation_recovery_action(
         await db.refresh(action)
         return serialize_recovery_action(action)
 
-    return await block_recovery_action(db, request, action, reason=f"No safe execution path for {plan.action_type}")
+    return await block_recovery_action(
+        db, request, action, reason=f"No safe execution path for {plan.action_type}"
+    )
 
 
 @app.get("/api/admin/messaging/health")
@@ -19880,8 +22930,12 @@ async def get_messaging_health(
         "llm_parser_requested": llm_parser_requested(),
         "llm_parser_enabled": llm_parser_enabled(),
         "llm_parser_model": llm_parser_model() if llm_parser_enabled() else None,
-        "reply_mode": "sendgrid_parse" if email_adapter.parse_enabled else "mailbox_reply_to",
-        "imap_poll_seconds": email_adapter.imap_poll_seconds if email_adapter.imap_enabled else None,
+        "reply_mode": "sendgrid_parse"
+        if email_adapter.parse_enabled
+        else "mailbox_reply_to",
+        "imap_poll_seconds": email_adapter.imap_poll_seconds
+        if email_adapter.imap_enabled
+        else None,
         "last_inbound_received_at": last_inbound_result.scalar_one_or_none(),
         "last_delivery_event_at": last_delivery_result.scalar_one_or_none(),
         "last_imap_sync_at": last_imap_poll_result.scalar_one_or_none(),
@@ -19901,19 +22955,27 @@ async def reprocess_inbound_message(
     if message is None:
         raise HTTPException(status_code=404, detail="Message not found")
     if message.direction != MessageDirection.INBOUND:
-        raise HTTPException(status_code=400, detail="Only inbound messages can be reprocessed")
+        raise HTTPException(
+            status_code=400, detail="Only inbound messages can be reprocessed"
+        )
 
     conversation = await db.get(Conversation, message.conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
     attachment_result = await db.execute(
-        select(MessageAttachment).where(MessageAttachment.message_id == message.id).order_by(MessageAttachment.id.asc())
+        select(MessageAttachment)
+        .where(MessageAttachment.message_id == message.id)
+        .order_by(MessageAttachment.id.asc())
     )
     attachments = attachment_result.scalars().all()
     artifacts_by_id = await load_artifacts_by_id(
         db,
-        [attachment.artifact_id for attachment in attachments if attachment.artifact_id],
+        [
+            attachment.artifact_id
+            for attachment in attachments
+            if attachment.artifact_id
+        ],
     )
     attachment_artifacts: list[Artifact] = []
     for attachment in attachments:
@@ -19922,7 +22984,9 @@ async def reprocess_inbound_message(
             if artifact is not None:
                 attachment_artifacts.append(artifact)
 
-    parse_source_text = build_parse_source_text(message, attachment_artifacts=attachment_artifacts)
+    parse_source_text = build_parse_source_text(
+        message, attachment_artifacts=attachment_artifacts
+    )
     created_quote, parsed = await parse_inbound_message(
         db,
         request=request,
@@ -19931,7 +22995,9 @@ async def reprocess_inbound_message(
         attachment_artifacts=attachment_artifacts,
         parse_source_text=parse_source_text,
     )
-    buyer = await db.get(Buyer, conversation.buyer_id) if conversation.buyer_id else None
+    buyer = (
+        await db.get(Buyer, conversation.buyer_id) if conversation.buyer_id else None
+    )
     await persist_detected_dealer_tags(
         db,
         conversation=conversation,
@@ -19963,7 +23029,9 @@ async def reprocess_inbound_message(
 
 
 @app.get("/api/approvals")
-async def get_approvals(request: Request, db: AsyncSession = Depends(get_db)) -> list[dict[str, Any]]:
+async def get_approvals(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> list[dict[str, Any]]:
     buyer = await current_buyer(request, db)
     operator_session = has_operator_session(request)
     if buyer is None and not operator_session:
@@ -19993,9 +23061,14 @@ async def get_vehicle_request_approvals(
         select(ApprovalGate)
         .where(
             ApprovalGate.buyer_id == vehicle_request.buyer_id,
-            or_(ApprovalGate.vehicle_request_id == request_id, ApprovalGate.conversation_id.in_(
-                select(Conversation.id).where(Conversation.vehicle_request_id == request_id)
-            )),
+            or_(
+                ApprovalGate.vehicle_request_id == request_id,
+                ApprovalGate.conversation_id.in_(
+                    select(Conversation.id).where(
+                        Conversation.vehicle_request_id == request_id
+                    )
+                ),
+            ),
         )
         .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
     )
@@ -20025,10 +23098,15 @@ async def resolve_gate(
             raise HTTPException(status_code=404, detail="Gate not found")
 
     gate_metadata = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
-    if gate_metadata.get("kind") == AUTOPILOT_POLICY_REQUIRED_APPROVAL_KIND and buyer is None:
+    if (
+        gate_metadata.get("kind") == AUTOPILOT_POLICY_REQUIRED_APPROVAL_KIND
+        and buyer is None
+    ):
         raise HTTPException(status_code=401, detail="Buyer authentication required")
 
-    gate.status = GateStatus.APPROVED if req.action == "approve" else GateStatus.REJECTED
+    gate.status = (
+        GateStatus.APPROVED if req.action == "approve" else GateStatus.REJECTED
+    )
     gate.resolved_at = utc_now()
     gate.decided_at = gate.resolved_at
     gate.decision_reason = req.reason or req.action
@@ -20040,7 +23118,9 @@ async def resolve_gate(
         entity_id=str(gate.id),
         payload={
             "action": req.action,
-            "new_status": gate.status.value if hasattr(gate.status, "value") else str(gate.status),
+            "new_status": gate.status.value
+            if hasattr(gate.status, "value")
+            else str(gate.status),
             "conversation_id": gate.conversation_id,
             "message_id": gate.message_id,
         },
@@ -20048,7 +23128,9 @@ async def resolve_gate(
     await record_request_audit_event(
         db,
         request,
-        event_type="approval_gate_approved" if gate.status == GateStatus.APPROVED else "approval_gate_rejected",
+        event_type="approval_gate_approved"
+        if gate.status == GateStatus.APPROVED
+        else "approval_gate_rejected",
         entity_type="approval_gate",
         entity_id=str(gate.id),
         payload={
@@ -20056,7 +23138,9 @@ async def resolve_gate(
             "vehicle_request_id": gate.vehicle_request_id,
             "conversation_id": gate.conversation_id,
             "message_id": gate.message_id,
-            "gate_type": gate.gate_type.value if hasattr(gate.gate_type, "value") else str(gate.gate_type),
+            "gate_type": gate.gate_type.value
+            if hasattr(gate.gate_type, "value")
+            else str(gate.gate_type),
         },
     )
     await record_product_event(
@@ -20079,11 +23163,19 @@ async def resolve_gate(
     )
     if gate_metadata.get("kind") == AUTOPILOT_AUTHORIZATION_KIND:
         activation_id = int(gate_metadata.get("activation_request_id") or 0)
-        activation = await db.get(AutopilotActivationRequest, activation_id) if activation_id else None
+        activation = (
+            await db.get(AutopilotActivationRequest, activation_id)
+            if activation_id
+            else None
+        )
         if activation is not None:
             status = autopilot_authorization_status_for_gate(activation, gate)
-            update_activation_authorization_snapshot(activation, gate=gate, status=status, scope=gate_metadata)
-            event_suffix = "approved" if gate.status == GateStatus.APPROVED else "rejected"
+            update_activation_authorization_snapshot(
+                activation, gate=gate, status=status, scope=gate_metadata
+            )
+            event_suffix = (
+                "approved" if gate.status == GateStatus.APPROVED else "rejected"
+            )
             await record_audit_event(
                 db,
                 actor_type="buyer" if buyer is not None else "operator",
@@ -20122,15 +23214,27 @@ async def resolve_gate(
             )
     if gate_metadata.get("kind") == AUTOPILOT_POLICY_REQUIRED_APPROVAL_KIND:
         activation_id = int(gate_metadata.get("activation_request_id") or 0)
-        activation = await db.get(AutopilotActivationRequest, activation_id) if activation_id else None
+        activation = (
+            await db.get(AutopilotActivationRequest, activation_id)
+            if activation_id
+            else None
+        )
         vehicle_request = (
             await db.get(VehicleRequest, activation.vehicle_request_id)
             if activation is not None
             else None
         )
         packet = _kickoff_draft_packet(activation) if activation is not None else None
-        if activation is not None and vehicle_request is not None and packet is not None:
-            policy_payload = packet.get("policy_decision_json") if isinstance(packet.get("policy_decision_json"), dict) else {}
+        if (
+            activation is not None
+            and vehicle_request is not None
+            and packet is not None
+        ):
+            policy_payload = (
+                packet.get("policy_decision_json")
+                if isinstance(packet.get("policy_decision_json"), dict)
+                else {}
+            )
             if gate.status == GateStatus.APPROVED:
                 status = "approved_no_outreach_started"
             elif gate.status == GateStatus.REJECTED:
@@ -20146,22 +23250,32 @@ async def resolve_gate(
                 checked_at=utc_now().isoformat(),
                 approval_gate=gate,
             ).get("scope_summary", {})
-            update_activation_authorization_snapshot(activation, gate=gate, status=status, scope=scope)
+            update_activation_authorization_snapshot(
+                activation, gate=gate, status=status, scope=scope
+            )
             plan = _activation_plan(activation)
-            review_snapshot = plan.get("automated_policy_review") if isinstance(plan.get("automated_policy_review"), dict) else {}
+            review_snapshot = (
+                plan.get("automated_policy_review")
+                if isinstance(plan.get("automated_policy_review"), dict)
+                else {}
+            )
             activation.kickoff_plan_json = {
                 **plan,
                 "automated_policy_review": {
                     **review_snapshot,
                     "status": status,
                     "approval_gate_status": enum_value(gate.status),
-                    "decided_at": gate.decided_at.isoformat() if gate.decided_at is not None else None,
+                    "decided_at": gate.decided_at.isoformat()
+                    if gate.decided_at is not None
+                    else None,
                     "outreach_triggered": False,
                     "outbound_records_created": False,
                 },
                 "outreach_triggered": False,
             }
-            event_suffix = "approved" if gate.status == GateStatus.APPROVED else "rejected"
+            event_suffix = (
+                "approved" if gate.status == GateStatus.APPROVED else "rejected"
+            )
             await record_audit_event(
                 db,
                 actor_type="buyer" if buyer is not None else "operator",
@@ -20200,9 +23314,15 @@ async def resolve_gate(
             )
     if gate_metadata.get("kind") == AUTOPILOT_TARGET_SET_REVIEW_KIND:
         target_set_id = int(gate_metadata.get("target_set_id") or 0)
-        target_set = await db.get(AutopilotDealerTargetSet, target_set_id) if target_set_id else None
+        target_set = (
+            await db.get(AutopilotDealerTargetSet, target_set_id)
+            if target_set_id
+            else None
+        )
         if target_set is not None:
-            event_suffix = "approved" if gate.status == GateStatus.APPROVED else "rejected"
+            event_suffix = (
+                "approved" if gate.status == GateStatus.APPROVED else "rejected"
+            )
             await record_autopilot_target_set_review_event(
                 db,
                 request,
@@ -20223,7 +23343,12 @@ async def approve_gate(
     req: ApprovalDecisionRequest | None = Body(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    return await resolve_gate(gate_id, ResolveGateRequest(action="approve", reason=req.reason if req else None), request, db)
+    return await resolve_gate(
+        gate_id,
+        ResolveGateRequest(action="approve", reason=req.reason if req else None),
+        request,
+        db,
+    )
 
 
 @app.post("/api/approvals/{gate_id}/reject")
@@ -20233,7 +23358,12 @@ async def reject_gate(
     req: ApprovalDecisionRequest | None = Body(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    return await resolve_gate(gate_id, ResolveGateRequest(action="reject", reason=req.reason if req else None), request, db)
+    return await resolve_gate(
+        gate_id,
+        ResolveGateRequest(action="reject", reason=req.reason if req else None),
+        request,
+        db,
+    )
 
 
 @app.post("/api/messages/{message_id}/send")
@@ -20252,15 +23382,21 @@ async def send_draft_message(
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    vehicle_request = await ensure_request_access(db, request, conversation.vehicle_request_id)
+    vehicle_request = await ensure_request_access(
+        db, request, conversation.vehicle_request_id
+    )
     dealer = await db.get(Dealer, conversation.dealer_id)
     if dealer is None or not resolve_conversation_email_target(conversation, dealer):
-        raise HTTPException(status_code=400, detail="Dealer contact email is not configured")
+        raise HTTPException(
+            status_code=400, detail="Dealer contact email is not configured"
+        )
     if message.direction != MessageDirection.OUTBOUND:
         raise HTTPException(status_code=400, detail="Only outbound drafts can be sent")
 
     try:
-        response = await send_message_via_policy(db, request, message=message, conversation=conversation, dealer=dealer)
+        response = await send_message_via_policy(
+            db, request, message=message, conversation=conversation, dealer=dealer
+        )
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except HTTPException:
@@ -20285,7 +23421,9 @@ async def execute_gated_action(
         raise HTTPException(status_code=404, detail="Conversation not found")
 
     await ensure_request_access(db, request, conversation.vehicle_request_id)
-    policy_request = PolicyEvalRequest(actor="buyer", action_type=action, target_id=str(conversation_id), payload={})
+    policy_request = PolicyEvalRequest(
+        actor="buyer", action_type=action, target_id=str(conversation_id), payload={}
+    )
     policy_result = await policy_service.evaluate_action(policy_request)
     if not policy_result.allowed:
         gate = await create_or_update_approval_gate(
@@ -20303,12 +23441,26 @@ async def execute_gated_action(
             event_type="approval_gate.created",
             entity_type="approval_gate",
             entity_id=str(gate.id),
-            payload={"conversation_id": conversation_id, "gate_type": gate.gate_type.value},
+            payload={
+                "conversation_id": conversation_id,
+                "gate_type": gate.gate_type.value,
+            },
         )
         await db.commit()
-        raise HTTPException(status_code=403, detail={"message": policy_result.reason, "gate_required": policy_result.gate_required})
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "message": policy_result.reason,
+                "gate_required": policy_result.gate_required,
+            },
+        )
 
-    return {"status": "success", "action": action, "conversation": conversation_id, "message": "Policy passed."}
+    return {
+        "status": "success",
+        "action": action,
+        "conversation": conversation_id,
+        "message": "Policy passed.",
+    }
 
 
 @app.post("/api/conversations/bootstrap")
@@ -20320,20 +23472,33 @@ async def start_conversation(
 ) -> dict[str, Any]:
     if req is not None:
         buyer = await require_buyer(request, db)
-        vehicle_request = await ensure_request_access(db, request, req.vehicle_request_id)
-        dealer = await db.get(Dealer, req.dealer_id) if req.dealer_id is not None else None
+        vehicle_request = await ensure_request_access(
+            db, request, req.vehicle_request_id
+        )
+        dealer = (
+            await db.get(Dealer, req.dealer_id) if req.dealer_id is not None else None
+        )
         if dealer is None:
             normalized_email = (req.email or "").strip().lower() or None
             normalized_domain = (req.domain or "").strip().lower() or None
             dealer_query = select(Dealer).where(Dealer.active.is_(True))
             if normalized_email:
-                dealer_query = dealer_query.where(Dealer.contact_email == normalized_email)
+                dealer_query = dealer_query.where(
+                    Dealer.contact_email == normalized_email
+                )
             elif normalized_domain:
-                dealer_query = dealer_query.where(Dealer.primary_domain == normalized_domain)
+                dealer_query = dealer_query.where(
+                    Dealer.primary_domain == normalized_domain
+                )
             else:
                 dealer_query = dealer_query.where(
                     Dealer.rooftop_name == (req.dealer_name or "Buyer supplied dealer"),
-                    Dealer.state == (normalize_us_state_code(req.state) or vehicle_request.purchase_state or buyer.home_state),
+                    Dealer.state
+                    == (
+                        normalize_us_state_code(req.state)
+                        or vehicle_request.purchase_state
+                        or buyer.home_state
+                    ),
                 )
             dealer = (await db.execute(dealer_query.limit(1))).scalar_one_or_none()
 
@@ -20341,7 +23506,10 @@ async def start_conversation(
             dealer = Dealer(
                 rooftop_name=req.dealer_name or "Buyer supplied dealer",
                 group_name=req.group_name or "",
-                state=normalize_us_state_code(req.state) or vehicle_request.purchase_state or buyer.home_state or "NA",
+                state=normalize_us_state_code(req.state)
+                or vehicle_request.purchase_state
+                or buyer.home_state
+                or "NA",
                 city=req.city or vehicle_request.search_city or "",
                 franchise_brand=req.franchise or vehicle_request.make or "",
                 primary_domain=(req.domain or "").strip().lower(),
@@ -20416,7 +23584,9 @@ async def start_conversation(
     bootstrapped_count = await source_dealers_for_request(vehicle_request, db)
     sent_count = 0
     try:
-        sent_count = await auto_send_bootstrapped_messages(db, request, request_id=vehicle_request.id)
+        sent_count = await auto_send_bootstrapped_messages(
+            db, request, request_id=vehicle_request.id
+        )
     except RuntimeError:
         sent_count = 0
     await record_request_audit_event(
@@ -20429,7 +23599,9 @@ async def start_conversation(
     )
     await db.commit()
     return {
-        "status": vehicle_request.status.value if hasattr(vehicle_request.status, "value") else str(vehicle_request.status),
+        "status": vehicle_request.status.value
+        if hasattr(vehicle_request.status, "value")
+        else str(vehicle_request.status),
         "bootstrapped_count": bootstrapped_count,
         "sent_count": sent_count,
     }
@@ -20443,7 +23615,9 @@ async def update_vehicle_request_search_area(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     vehicle_request = await ensure_request_access(db, request, request_id)
-    purchase_state = normalize_us_state_code(req.purchase_state) or normalize_us_state_code(vehicle_request.purchase_state)
+    purchase_state = normalize_us_state_code(
+        req.purchase_state
+    ) or normalize_us_state_code(vehicle_request.purchase_state)
     search_city = (
         normalize_market_city(req.search_city)
         if req.search_city is not None
@@ -20452,18 +23626,25 @@ async def update_vehicle_request_search_area(
     if purchase_state is None:
         raise HTTPException(status_code=400, detail="Purchase state is required")
     if req.radius_miles < 25 or req.radius_miles > 1000:
-        raise HTTPException(status_code=400, detail="Radius must be between 25 and 1000 miles")
+        raise HTTPException(
+            status_code=400, detail="Radius must be between 25 and 1000 miles"
+        )
 
     vehicle_request.purchase_state = purchase_state
     vehicle_request.search_city = search_city
     vehicle_request.radius_miles = int(req.radius_miles)
-    if vehicle_request.status in {RequestStatus.NO_DEALER_COVERAGE, RequestStatus.SOURCING}:
+    if vehicle_request.status in {
+        RequestStatus.NO_DEALER_COVERAGE,
+        RequestStatus.SOURCING,
+    }:
         vehicle_request.status = RequestStatus.SOURCING
 
     bootstrapped_count = await source_dealers_for_request(vehicle_request, db)
     sent_count = 0
     try:
-        sent_count = await auto_send_bootstrapped_messages(db, request, request_id=vehicle_request.id)
+        sent_count = await auto_send_bootstrapped_messages(
+            db, request, request_id=vehicle_request.id
+        )
     except RuntimeError:
         sent_count = 0
 
