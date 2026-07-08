@@ -45,7 +45,7 @@ def get_func():
         from services.orchestrator.autopilot_noop_execution import get_autopilot_noop_execution_report_by_key
         return get_autopilot_noop_execution_report_by_key
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_get_autopilot_noop_execution_report_by_key_found():
     from packages.db.models import AutopilotNoopExecutionReport
     func = get_func()
@@ -66,7 +66,7 @@ async def test_get_autopilot_noop_execution_report_by_key_found():
     assert result == mock_report
     mock_db.execute.assert_called_once()
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_get_autopilot_noop_execution_report_by_key_not_found():
     func = get_func()
 
