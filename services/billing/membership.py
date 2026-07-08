@@ -2,12 +2,21 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from decimal import Decimal
+import enum
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.enums import RequestStatus
 from packages.db.models import Buyer, VehicleRequest
+
+
+class BuyerMembershipTier(str, enum.Enum):
+    STANDARD = "standard"
+    GOLD = "gold"
+    PLATINUM = "platinum"
+    DIAMOND = "diamond"
 
 
 FREE_TIER = "free"
@@ -48,8 +57,24 @@ MEMBERSHIP_PLANS: dict[str, MembershipPlan] = {
 
 
 ACTIVE_REQUEST_STATUSES = tuple(
-    status for status in RequestStatus if status not in {RequestStatus.COMPLETED, RequestStatus.ABANDONED}
+    status
+    for status in RequestStatus
+    if status not in {RequestStatus.COMPLETED, RequestStatus.ABANDONED}
 )
+
+
+def buyer_membership_tier(
+    total_spend: int | float | Decimal,
+    lifetime_deals: int,
+) -> BuyerMembershipTier:
+    spend = float(total_spend)
+    if spend >= 10000.0 or lifetime_deals >= 10:
+        return BuyerMembershipTier.DIAMOND
+    if spend >= 5000.0 or lifetime_deals >= 5:
+        return BuyerMembershipTier.PLATINUM
+    if spend >= 1000.0 or lifetime_deals >= 2:
+        return BuyerMembershipTier.GOLD
+    return BuyerMembershipTier.STANDARD
 
 
 def normalize_membership_tier(value: str | None, *, default: str = FREE_TIER) -> str:
@@ -65,7 +90,9 @@ def default_buyer_membership_tier() -> str:
 
 
 def get_membership_plan(tier: str | None) -> MembershipPlan:
-    normalized = normalize_membership_tier(tier, default=default_buyer_membership_tier())
+    normalized = normalize_membership_tier(
+        tier, default=default_buyer_membership_tier()
+    )
     return MEMBERSHIP_PLANS[normalized]
 
 
