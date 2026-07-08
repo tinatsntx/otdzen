@@ -8,6 +8,7 @@ import os
 import re
 import urllib.parse
 import urllib.request
+from functools import lru_cache
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -47,11 +48,37 @@ DIRECTORY_HOST_PATTERNS = (
     "yellowpages.com",
     "yelp.com",
 )
-UNWANTED_EMAIL_PREFIXES = ("privacy@", "support@", "customerservice@", "help@", "noreply@", "no-reply@")
+UNWANTED_EMAIL_PREFIXES = (
+    "privacy@",
+    "support@",
+    "customerservice@",
+    "help@",
+    "noreply@",
+    "no-reply@",
+)
 UNWANTED_EMAIL_HOST_PATTERNS = ("sentry.io", "mailinator.com")
-UNWANTED_EMAIL_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".css", ".js")
+UNWANTED_EMAIL_SUFFIXES = (
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".svg",
+    ".webp",
+    ".css",
+    ".js",
+)
 GUESSED_EMAIL_ALIASES = ("sales", "contact", "info")
-PREFERRED_EMAIL_TOKENS = ("internet", "sales", "quote", "contact", "info", "eprice", "bdc", "newcar", "newcars")
+PREFERRED_EMAIL_TOKENS = (
+    "internet",
+    "sales",
+    "quote",
+    "contact",
+    "info",
+    "eprice",
+    "bdc",
+    "newcar",
+    "newcars",
+)
 REJECTED_EMAIL_TOKENS = (
     "service",
     "parts",
@@ -116,7 +143,10 @@ def _public_web_slow_result_limit() -> int:
 
 
 def _public_web_contact_path_limit() -> int:
-    return min(_int_env("OTDZEN_PUBLIC_WEB_CONTACT_PATH_LIMIT", 1, 0), len(COMMON_CONTACT_PATHS))
+    return min(
+        _int_env("OTDZEN_PUBLIC_WEB_CONTACT_PATH_LIMIT", 1, 0),
+        len(COMMON_CONTACT_PATHS),
+    )
 
 
 def _normalize_text(value: str | None) -> str:
@@ -174,7 +204,9 @@ def _text_matches_make(value: str | None, make: str | None) -> bool:
     make_tokens = _brand_tokens(make)
     if not value_tokens or not make_tokens:
         return False
-    return _contains_token_sequence(value_tokens, make_tokens) or _contains_token_sequence(make_tokens, value_tokens)
+    return _contains_token_sequence(
+        value_tokens, make_tokens
+    ) or _contains_token_sequence(make_tokens, value_tokens)
 
 
 def _clean_html_text(value: str | None) -> str:
@@ -230,7 +262,23 @@ def _extract_emails(page_html: str) -> list[str]:
     return unique_emails
 
 
-def _extract_location_from_text(text: str, *, state_code: str, state_name: str) -> tuple[str | None, str | None]:
+@lru_cache(maxsize=128)
+def _get_location_preposition_pattern(token: str) -> re.Pattern:
+    return re.compile(
+        rf"\bin\s+([A-Z][A-Za-z .'\-]+?),\s*{re.escape(token)}\b", flags=re.IGNORECASE
+    )
+
+
+@lru_cache(maxsize=128)
+def _get_location_pattern(token: str) -> re.Pattern:
+    return re.compile(
+        rf"([A-Z][A-Za-z .'\-]+?),\s*{re.escape(token)}\b", flags=re.IGNORECASE
+    )
+
+
+def _extract_location_from_text(
+    text: str, *, state_code: str, state_name: str
+) -> tuple[str | None, str | None]:
     normalized = _clean_html_text(text)
     if not normalized:
         return None, None
@@ -238,13 +286,13 @@ def _extract_location_from_text(text: str, *, state_code: str, state_name: str) 
     for token in (state_code, state_name):
         if not token:
             continue
-        preposition_pattern = re.compile(rf"\bin\s+([A-Z][A-Za-z .'\-]+?),\s*{re.escape(token)}\b", flags=re.IGNORECASE)
+        preposition_pattern = _get_location_preposition_pattern(token)
         match = preposition_pattern.search(normalized)
         if match:
             city = _normalize_text(match.group(1))
             if city:
                 return city, state_code
-        pattern = re.compile(rf"([A-Z][A-Za-z .'\-]+?),\s*{re.escape(token)}\b", flags=re.IGNORECASE)
+        pattern = _get_location_pattern(token)
         candidates = [
             _normalize_text(match.group(1))
             for match in pattern.finditer(normalized)
@@ -258,7 +306,9 @@ def _extract_location_from_text(text: str, *, state_code: str, state_name: str) 
         if filtered:
             return filtered[-1], state_code
         if candidates:
-            return _sanitize_location_candidate(candidates[-1]) or candidates[-1], state_code
+            return _sanitize_location_candidate(candidates[-1]) or candidates[
+                -1
+            ], state_code
     return None, None
 
 
@@ -345,8 +395,12 @@ def _prefer_email(emails: list[str], domain: str) -> str | None:
         mailbox = email_value.split("@", 1)[0]
         host = email_value.split("@", 1)[1] if "@" in email_value else ""
         preferred_mailbox = any(token in mailbox for token in PREFERRED_EMAIL_TOKENS)
-        same_domain = host == domain or host.endswith(f".{domain}") or domain.endswith(f".{host}")
-        unwanted = any(email_value.startswith(prefix) for prefix in UNWANTED_EMAIL_PREFIXES)
+        same_domain = (
+            host == domain or host.endswith(f".{domain}") or domain.endswith(f".{host}")
+        )
+        unwanted = any(
+            email_value.startswith(prefix) for prefix in UNWANTED_EMAIL_PREFIXES
+        )
         return (
             0 if preferred_mailbox else 1,
             0 if same_domain else 1,
@@ -366,9 +420,22 @@ def _sanitize_location_candidate(value: str | None) -> str | None:
         cleaned = _normalize_text(cleaned.split("-")[-1])
     if any(
         noisy_term in cleaned.lower()
-        for noisy_term in ("dealer", "dealership", "service", "used", "certified", "visit", "serving", "near")
+        for noisy_term in (
+            "dealer",
+            "dealership",
+            "service",
+            "used",
+            "certified",
+            "visit",
+            "serving",
+            "near",
+        )
     ):
-        stripped = re.split(r"\b(?:dealer|dealership|service|used|certified|visit|serving|near)\b", cleaned, flags=re.IGNORECASE)[-1]
+        stripped = re.split(
+            r"\b(?:dealer|dealership|service|used|certified|visit|serving|near)\b",
+            cleaned,
+            flags=re.IGNORECASE,
+        )[-1]
         cleaned = _normalize_text(stripped)
     cleaned = cleaned.strip(" -|,")
     return cleaned or None
@@ -440,7 +507,9 @@ class DealerDiscoveryService:
         if not candidates:
             return []
 
-        return await self._upsert_candidates(request=request, db=db, candidates=candidates[:discovered_limit])
+        return await self._upsert_candidates(
+            request=request, db=db, candidates=candidates[:discovered_limit]
+        )
 
     async def _discover_with_openai(
         self,
@@ -530,7 +599,13 @@ class DealerDiscoveryService:
             contact_name = _normalize_text(candidate.contact_name) or None
             group_name = _normalize_text(candidate.group_name) or rooftop_name
 
-            if not normalized_domain or not normalized_email or len(normalized_state) != 2 or not rooftop_name or not city:
+            if (
+                not normalized_domain
+                or not normalized_email
+                or len(normalized_state) != 2
+                or not rooftop_name
+                or not city
+            ):
                 continue
 
             dedupe_key = (normalized_domain, normalized_email)
@@ -566,7 +641,9 @@ class DealerDiscoveryService:
                 dealer.group_name = group_name or dealer.group_name
                 dealer.state = normalized_state or dealer.state
                 dealer.city = city or dealer.city
-                dealer.franchise_brand = _normalize_text(request.make) or dealer.franchise_brand
+                dealer.franchise_brand = (
+                    _normalize_text(request.make) or dealer.franchise_brand
+                )
                 dealer.primary_domain = normalized_domain or dealer.primary_domain
                 dealer.contact_name = contact_name or dealer.contact_name
                 dealer.contact_email = normalized_email or dealer.contact_email
@@ -588,7 +665,9 @@ class DealerDiscoveryService:
     ) -> list[DiscoveredDealerCandidate]:
         discovered: list[DiscoveredDealerCandidate] = []
         attempted_domains: set[str] = set()
-        deadline = asyncio.get_running_loop().time() + _public_web_discovery_budget_seconds()
+        deadline = (
+            asyncio.get_running_loop().time() + _public_web_discovery_budget_seconds()
+        )
         search_result_limit = _search_result_limit()
         slow_result_limit = _public_web_slow_result_limit()
         preferred_city = _normalize_text(getattr(request, "search_city", None))
@@ -621,13 +700,19 @@ class DealerDiscoveryService:
                 break
             try:
                 results = await asyncio.wait_for(
-                    asyncio.to_thread(self._duckduckgo_search_sync, query, search_result_limit),
+                    asyncio.to_thread(
+                        self._duckduckgo_search_sync, query, search_result_limit
+                    ),
                     timeout=min(float(_search_timeout_seconds() + 2), remaining_budget),
                 )
             except asyncio.TimeoutError:
-                logger.warning("Public web dealer discovery search timed out for query %s", query)
+                logger.warning(
+                    "Public web dealer discovery search timed out for query %s", query
+                )
             except Exception:
-                logger.exception("Public web dealer discovery search failed for query %s", query)
+                logger.exception(
+                    "Public web dealer discovery search failed for query %s", query
+                )
                 continue
 
             remaining = max_dealers - len(discovered)
@@ -662,7 +747,9 @@ class DealerDiscoveryService:
             if slow_result_limit <= 0:
                 continue
 
-            for normalized_domain, result in unresolved_results[: min(slow_result_limit, remaining)]:
+            for normalized_domain, result in unresolved_results[
+                : min(slow_result_limit, remaining)
+            ]:
                 remaining_budget = deadline - asyncio.get_running_loop().time()
                 if remaining_budget <= 0:
                     logger.info(
@@ -680,7 +767,10 @@ class DealerDiscoveryService:
                             state_name,
                         ),
                         timeout=min(
-                            float(max(_search_timeout_seconds(), 1) * (2 + _public_web_contact_path_limit())),
+                            float(
+                                max(_search_timeout_seconds(), 1)
+                                * (2 + _public_web_contact_path_limit())
+                            ),
                             remaining_budget,
                         ),
                     )
@@ -707,9 +797,13 @@ class DealerDiscoveryService:
         return discovered
 
     def _duckduckgo_search_sync(self, query: str, limit: int) -> list[SearchResult]:
-        url = "https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": query})
+        url = "https://html.duckduckgo.com/html/?" + urllib.parse.urlencode(
+            {"q": query}
+        )
         request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(request, timeout=_search_timeout_seconds()) as response:
+        with urllib.request.urlopen(
+            request, timeout=_search_timeout_seconds()
+        ) as response:
             html_body = response.read().decode("utf-8", errors="replace")
         results: list[SearchResult] = []
         seen_urls: set[str] = set()
@@ -731,7 +825,9 @@ class DealerDiscoveryService:
                 body,
                 flags=re.IGNORECASE | re.DOTALL,
             )
-            snippet = _clean_html_text(snippet_match.group("snippet") if snippet_match else "")
+            snippet = _clean_html_text(
+                snippet_match.group("snippet") if snippet_match else ""
+            )
             results.append(SearchResult(url=resolved_url, title=title, snippet=snippet))
             if len(results) >= limit:
                 break
@@ -744,11 +840,15 @@ class DealerDiscoveryService:
         purchase_state: str,
         state_name: str,
     ) -> DiscoveredDealerCandidate | None:
-        quick_candidate = self._candidate_from_search_result_quick(result, make, purchase_state, state_name)
+        quick_candidate = self._candidate_from_search_result_quick(
+            result, make, purchase_state, state_name
+        )
         if quick_candidate is not None:
             return quick_candidate
 
-        parsed_result_url = urlparse(result.url if "://" in result.url else f"https://{result.url}")
+        parsed_result_url = urlparse(
+            result.url if "://" in result.url else f"https://{result.url}"
+        )
         domain = _normalize_domain(parsed_result_url.netloc or parsed_result_url.path)
         if not domain:
             return None
@@ -785,8 +885,14 @@ class DealerDiscoveryService:
                 continue
             fetched_primary_page = True
 
-            title_match = re.search(r"<title[^>]*>(?P<title>.*?)</title>", page_html, flags=re.IGNORECASE | re.DOTALL)
-            page_title = _clean_html_text(title_match.group("title") if title_match else "")
+            title_match = re.search(
+                r"<title[^>]*>(?P<title>.*?)</title>",
+                page_html,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+            page_title = _clean_html_text(
+                title_match.group("title") if title_match else ""
+            )
             for block in _extract_json_ld_blocks(page_html):
                 candidate = self._candidate_from_json_ld(
                     block,
@@ -802,7 +908,17 @@ class DealerDiscoveryService:
                 site_name = self._name_from_text(page_title or result.title, make)
             if city is None or state is None:
                 city, state = _extract_location_from_text(
-                    " ".join(filter(None, [page_title, result.title, result.snippet, page_html[:3000]])),
+                    " ".join(
+                        filter(
+                            None,
+                            [
+                                page_title,
+                                result.title,
+                                result.snippet,
+                                page_html[:3000],
+                            ],
+                        )
+                    ),
                     state_code=purchase_state,
                     state_name=state_name,
                 )
@@ -814,7 +930,11 @@ class DealerDiscoveryService:
 
         preferred_email = _prefer_email(emails, domain)
         has_department_email = bool(
-            preferred_email and any(token in preferred_email.split("@", 1)[0] for token in PREFERRED_EMAIL_TOKENS)
+            preferred_email
+            and any(
+                token in preferred_email.split("@", 1)[0]
+                for token in PREFERRED_EMAIL_TOKENS
+            )
         )
 
         if fetched_primary_page and not has_department_email:
@@ -852,7 +972,8 @@ class DealerDiscoveryService:
                 emails.extend(_extract_emails(page_html))
                 preferred_email = _prefer_email(emails, domain)
                 if preferred_email and any(
-                    token in preferred_email.split("@", 1)[0] for token in PREFERRED_EMAIL_TOKENS
+                    token in preferred_email.split("@", 1)[0]
+                    for token in PREFERRED_EMAIL_TOKENS
                 ):
                     has_department_email = True
                     break
@@ -860,11 +981,22 @@ class DealerDiscoveryService:
         preferred_email = _prefer_email(emails, domain)
         if not preferred_email and _guessed_dealer_emails_enabled():
             preferred_email = self._guess_contact_email(domain)
-        elif preferred_email and not any(
-            token in preferred_email.split("@", 1)[0] for token in PREFERRED_EMAIL_TOKENS
-        ) and _guessed_dealer_emails_enabled():
+        elif (
+            preferred_email
+            and not any(
+                token in preferred_email.split("@", 1)[0]
+                for token in PREFERRED_EMAIL_TOKENS
+            )
+            and _guessed_dealer_emails_enabled()
+        ):
             preferred_email = self._guess_contact_email(domain) or preferred_email
-        if not preferred_email or not site_name or not city or state != purchase_state or not _text_matches_make(site_name, make):
+        if (
+            not preferred_email
+            or not site_name
+            or not city
+            or state != purchase_state
+            or not _text_matches_make(site_name, make)
+        ):
             return None
 
         return DiscoveredDealerCandidate(
@@ -882,7 +1014,9 @@ class DealerDiscoveryService:
         purchase_state: str,
         state_name: str,
     ) -> DiscoveredDealerCandidate | None:
-        parsed_result_url = urlparse(result.url if "://" in result.url else f"https://{result.url}")
+        parsed_result_url = urlparse(
+            result.url if "://" in result.url else f"https://{result.url}"
+        )
         domain = _normalize_domain(parsed_result_url.netloc or parsed_result_url.path)
         if not domain:
             return None
@@ -902,8 +1036,18 @@ class DealerDiscoveryService:
             if city:
                 state = purchase_state
 
-        guessed_email = self._guess_contact_email(domain) if _guessed_dealer_emails_enabled() else None
-        if not guessed_email or not site_name or not city or state != purchase_state or not _text_matches_make(site_name, make):
+        guessed_email = (
+            self._guess_contact_email(domain)
+            if _guessed_dealer_emails_enabled()
+            else None
+        )
+        if (
+            not guessed_email
+            or not site_name
+            or not city
+            or state != purchase_state
+            or not _text_matches_make(site_name, make)
+        ):
             return None
 
         return DiscoveredDealerCandidate(
@@ -923,11 +1067,25 @@ class DealerDiscoveryService:
         purchase_state: str,
     ) -> DiscoveredDealerCandidate | None:
         raw_type = block.get("@type")
-        type_values = [raw_type] if isinstance(raw_type, str) else raw_type if isinstance(raw_type, list) else []
-        normalized_types = {_normalize_text(str(value)).lower() for value in type_values if value}
+        type_values = (
+            [raw_type]
+            if isinstance(raw_type, str)
+            else raw_type
+            if isinstance(raw_type, list)
+            else []
+        )
+        normalized_types = {
+            _normalize_text(str(value)).lower() for value in type_values if value
+        }
         supported = any(
             type_name in normalized_types
-            for type_name in {"autodealer", "automotivebusiness", "localbusiness", "store", "organization"}
+            for type_name in {
+                "autodealer",
+                "automotivebusiness",
+                "localbusiness",
+                "store",
+                "organization",
+            }
         )
         if not supported:
             return None
@@ -1002,7 +1160,9 @@ class DealerDiscoveryService:
                 "Accept-Language": "en-US,en;q=0.9",
             },
         )
-        with urllib.request.urlopen(request, timeout=_search_timeout_seconds()) as response:
+        with urllib.request.urlopen(
+            request, timeout=_search_timeout_seconds()
+        ) as response:
             charset = response.headers.get_content_charset() or "utf-8"
             return response.read().decode(charset, errors="replace")
 
