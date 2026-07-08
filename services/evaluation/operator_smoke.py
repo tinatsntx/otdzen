@@ -4,9 +4,9 @@ import argparse
 import json
 import os
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -177,7 +177,7 @@ def config_from_env() -> OperatorSmokeConfig:
 
 
 def _path_with_query(path: str, params: Mapping[str, int | None]) -> str:
-    query = urllib.parse.urlencode({key: value for key, value in params.items() if value is not None})
+    query = urlencode({key: value for key, value in params.items() if value is not None})
     return f"{path}?{query}" if query else path
 
 
@@ -298,16 +298,16 @@ def _url_for(base_url: str, path: str) -> str:
 
 
 def _http_get(url: str, headers: Mapping[str, str], timeout_seconds: float) -> OperatorSmokeHttpResponse:
-    request = urllib.request.Request(url=url, method="GET", headers=dict(headers))
+    request = Request(url=url, method="GET", headers=dict(headers))
     try:
-        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+        with urlopen(request, timeout=timeout_seconds) as response:
             raw = response.read().decode("utf-8", errors="replace")
             return OperatorSmokeHttpResponse(
                 status_code=int(response.status),
                 payload=_parse_json(raw),
                 text=raw,
             )
-    except urllib.error.HTTPError as exc:
+    except HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace")
         return OperatorSmokeHttpResponse(
             status_code=int(exc.code),
