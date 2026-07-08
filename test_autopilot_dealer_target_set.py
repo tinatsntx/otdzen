@@ -23,6 +23,9 @@ from test_autopilot_activation_queue import (
 )
 from test_autopilot_authorization import _channel_record_counts
 from test_autopilot_final_preflight import _prepare_approved_activation
+from services.orchestrator.autopilot_targeting import (
+    get_autopilot_dealer_target_set_by_key,
+)
 from test_autopilot_outreach_staging import _run_preflight
 
 
@@ -47,7 +50,9 @@ def _stage_ready_run(client) -> tuple[int, int]:
     return activation_id, payload["run"]["id"]
 
 
-def test_dealer_target_set_builds_idempotently_without_outbound_side_effects(monkeypatch):
+def test_dealer_target_set_builds_idempotently_without_outbound_side_effects(
+    monkeypatch,
+):
     async def scenario(session_factory):
         client = _client()
         _activation_id, run_id = _stage_ready_run(client)
@@ -77,7 +82,10 @@ def test_dealer_target_set_builds_idempotently_without_outbound_side_effects(mon
         assert target["status"] == "included"
         assert target["channel"] == "email_draft_review"
         assert target["launch_eligibility_status"] == "eligible"
-        assert target["contact_evidence_summary_json"]["raw_contact_value_included"] is False
+        assert (
+            target["contact_evidence_summary_json"]["raw_contact_value_included"]
+            is False
+        )
         assert "sales@austintoyota.example" not in str(target)
 
         by_run = client.get(
@@ -95,24 +103,45 @@ def test_dealer_target_set_builds_idempotently_without_outbound_side_effects(mon
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
-            target_sets = (await session.execute(select(AutopilotDealerTargetSet))).scalars().all()
-            targets = (await session.execute(select(AutopilotDealerTarget))).scalars().all()
+            target_sets = (
+                (await session.execute(select(AutopilotDealerTargetSet)))
+                .scalars()
+                .all()
+            )
+            targets = (
+                (await session.execute(select(AutopilotDealerTarget))).scalars().all()
+            )
             product_events = (
-                await session.execute(
-                    select(ProductEvent).where(ProductEvent.event_name == "autopilot_dealer_target_set_built")
+                (
+                    await session.execute(
+                        select(ProductEvent).where(
+                            ProductEvent.event_name
+                            == "autopilot_dealer_target_set_built"
+                        )
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             audit_events = (
-                await session.execute(
-                    select(AuditEvent).where(AuditEvent.event_type == "autopilot.dealer_target_set_built")
+                (
+                    await session.execute(
+                        select(AuditEvent).where(
+                            AuditEvent.event_type == "autopilot.dealer_target_set_built"
+                        )
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert after_counts == before_counts
             assert len(target_sets) == 1
             assert len(targets) == 1
             assert len(product_events) == 1
             assert len(audit_events) == 1
-            assert product_events[0].properties_json["outbound_records_created"] is False
+            assert (
+                product_events[0].properties_json["outbound_records_created"] is False
+            )
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
@@ -137,7 +166,10 @@ def test_dealer_target_set_marks_missing_contact_context_without_discovery(monke
         assert payload["status"] == "missing_context"
         assert payload["missing_context_target_count"] == 1
         assert payload["targets"][0]["status"] == "missing_context"
-        assert "no discovery was started" in " ".join(payload["targets"][0]["blocking_reasons_json"]).lower()
+        assert (
+            "no discovery was started"
+            in " ".join(payload["targets"][0]["blocking_reasons_json"]).lower()
+        )
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
@@ -257,7 +289,9 @@ def test_dealer_target_set_filters_quote_dealers_outside_request_radius(monkeypa
         assert response.status_code == 200, response.text
         payload = response.json()
         assert payload["target_count"] == 1
-        assert [target["dealer_name"] for target in payload["targets"]] == ["Austin Toyota"]
+        assert [target["dealer_name"] for target in payload["targets"]] == [
+            "Austin Toyota"
+        ]
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
@@ -295,15 +329,29 @@ def test_dealer_target_set_blocks_target_when_launch_eligibility_changes(monkeyp
 
         async with session_factory() as session:
             product_events = (
-                await session.execute(
-                    select(ProductEvent).where(ProductEvent.event_name == "autopilot_dealer_target_set_blocked")
+                (
+                    await session.execute(
+                        select(ProductEvent).where(
+                            ProductEvent.event_name
+                            == "autopilot_dealer_target_set_blocked"
+                        )
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             audit_events = (
-                await session.execute(
-                    select(AuditEvent).where(AuditEvent.event_type == "autopilot.dealer_target_set_blocked")
+                (
+                    await session.execute(
+                        select(AuditEvent).where(
+                            AuditEvent.event_type
+                            == "autopilot.dealer_target_set_blocked"
+                        )
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert len(product_events) == 1
             assert len(audit_events) == 1
 
@@ -319,7 +367,9 @@ def test_dealer_target_set_requires_operator_and_ready_staged_run(monkeypatch):
             f"/api/admin/autopilot-outreach-runs/{run_id}/dealer-target-set/build",
             headers=_buyer_headers(1),
         )
-        unauthenticated = client.post(f"/api/admin/autopilot-outreach-runs/{run_id}/dealer-target-set/build")
+        unauthenticated = client.post(
+            f"/api/admin/autopilot-outreach-runs/{run_id}/dealer-target-set/build"
+        )
         missing = client.post(
             "/api/admin/autopilot-outreach-runs/999/dealer-target-set/build",
             headers=_admin_headers(),
@@ -338,5 +388,43 @@ def test_dealer_target_set_requires_operator_and_ready_staged_run(monkeypatch):
         assert missing.status_code == 404
         assert expired.status_code == 200
         assert expired_build.status_code == 400
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_get_autopilot_dealer_target_set_by_key(monkeypatch):
+    async def scenario(session_factory):
+        async with session_factory() as session:
+            target_set = AutopilotDealerTargetSet(
+                buyer_id=1,
+                vehicle_request_id=1,
+                activation_request_id=1,
+                outreach_run_id=1,
+                status="ready",
+                idempotency_key="test_idempotency_key_123",
+                source="test",
+                strategy_version="1.0",
+                target_count=1,
+                included_target_count=1,
+                blocked_target_count=0,
+                review_required_target_count=0,
+                missing_context_target_count=0,
+                side_effect_counts_json={},
+                forbidden_side_effects_confirmed=True,
+                created_by_operator_id=None,
+            )
+            session.add(target_set)
+            await session.commit()
+
+            result = await get_autopilot_dealer_target_set_by_key(
+                session, idempotency_key="test_idempotency_key_123"
+            )
+            assert result is not None
+            assert result.idempotency_key == "test_idempotency_key_123"
+
+            missing_result = await get_autopilot_dealer_target_set_by_key(
+                session, idempotency_key="missing_key"
+            )
+            assert missing_result is None
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
