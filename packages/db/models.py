@@ -1678,13 +1678,9 @@ class LaunchInterest(Base):
     )
     internal_note = Column(String, nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
-    invite_approval_status = Column(
-        String,
-        nullable=False,
-        default="not_reviewed",
-        server_default="not_reviewed",
-        index=True,
-    )
+    # fmt: off
+    invite_approval_status = Column(String, nullable=False, default="not_reviewed", server_default="not_reviewed", index=True)
+    # fmt: on
     invite_approval_note = Column(String, nullable=True)
     invite_approval_reviewed_at = Column(DateTime, nullable=True)
     invite_approval_reviewed_by = Column(String, nullable=True)
@@ -1718,13 +1714,9 @@ class LaunchInterestEvidenceSnapshot(Base):
     status = Column(String, nullable=False, index=True)
     launch_ready = Column(Boolean, default=False, index=True)
     launch_readiness_score = Column(Integer, default=0)
-    invite_approval_status = Column(
-        String,
-        nullable=False,
-        default="not_reviewed",
-        server_default="not_reviewed",
-        index=True,
-    )
+    # fmt: off
+    invite_approval_status = Column(String, nullable=False, default="not_reviewed", server_default="not_reviewed", index=True)
+    # fmt: on
     source_updated_at = Column(DateTime, nullable=True, index=True)
     snapshot_payload_json = Column(JSON, default=dict)
     readiness_snapshot_json = Column(JSON, default=dict)
