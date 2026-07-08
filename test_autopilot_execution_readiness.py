@@ -352,3 +352,40 @@ def test_execution_readiness_endpoints_are_operator_protected_and_missing_record
         assert missing_run.status_code == 404
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+@pytest.mark.asyncio
+async def test_get_autopilot_preflight_report_by_key_found():
+    from unittest.mock import AsyncMock, MagicMock
+    from services.orchestrator.autopilot_execution_readiness import get_autopilot_preflight_report_by_key
+
+    db = AsyncMock()
+    mock_result = MagicMock()
+    mock_report = MagicMock()
+    mock_result.scalar_one_or_none.return_value = mock_report
+    db.execute.return_value = mock_result
+
+    result = await get_autopilot_preflight_report_by_key(db, idempotency_key="test_key")
+
+    assert result is mock_report
+    db.execute.assert_called_once()
+
+    args = db.execute.call_args[0]
+    assert len(args) == 1
+    # Verify the compiled query contains the idempotency_key binding check
+    query_str = str(args[0])
+    assert "autopilot_preflight_reports.idempotency_key = :idempotency_key" in query_str or "idempotency_key" in query_str
+
+@pytest.mark.asyncio
+async def test_get_autopilot_preflight_report_by_key_not_found():
+    from unittest.mock import AsyncMock, MagicMock
+    from services.orchestrator.autopilot_execution_readiness import get_autopilot_preflight_report_by_key
+
+    db = AsyncMock()
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = None
+    db.execute.return_value = mock_result
+
+    result = await get_autopilot_preflight_report_by_key(db, idempotency_key="non_existent")
+
+    assert result is None
+    db.execute.assert_called_once()

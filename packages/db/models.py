@@ -376,6 +376,7 @@ class AutopilotPreflightReport(Base):
     __tablename__ = "autopilot_preflight_reports"
 
     id = Column(Integer, primary_key=True, index=True)
+    idempotency_key = Column(String, nullable=False, unique=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
     vehicle_request_id = Column(Integer, ForeignKey("vehicle_requests.id"), nullable=False, index=True)
     activation_request_id = Column(Integer, ForeignKey("autopilot_activation_requests.id"), nullable=False, index=True)

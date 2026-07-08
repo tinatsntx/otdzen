@@ -104,6 +104,19 @@ def _json_dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+async def get_autopilot_preflight_report_by_key(
+    db: AsyncSession,
+    *,
+    idempotency_key: str,
+) -> AutopilotPreflightReport | None:
+    result = await db.execute(
+        select(AutopilotPreflightReport)
+        .where(AutopilotPreflightReport.idempotency_key == idempotency_key)
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
 def _side_effects_zero(value: Any) -> bool:
     payload = _json_dict(value)
     if payload.get("all_zero") is True:
