@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.enums import GateStatus, GateType
@@ -109,18 +109,31 @@ def _side_effects_zero(value: Any) -> bool:
     if payload.get("all_zero") is True:
         return True
     delta = payload.get("delta")
-    return isinstance(delta, dict) and all(int(count or 0) == 0 for count in delta.values())
+    return isinstance(delta, dict) and all(
+        int(count or 0) == 0 for count in delta.values()
+    )
 
 
 async def _final_side_effect_counts(db: AsyncSession) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for name, model in FINAL_OUTREACH_SIDE_EFFECT_MODELS.items():
-        counts[name] = int((await db.execute(select(func.count(model.id)))).scalar_one() or 0)
-    return counts
+    if not FINAL_OUTREACH_SIDE_EFFECT_MODELS:
+        return {}
+
+    queries = [
+        select(literal(name).label("name"), func.count(model.id).label("c"))
+        for name, model in FINAL_OUTREACH_SIDE_EFFECT_MODELS.items()
+    ]
+    stmt = union_all(*queries)
+    result = await db.execute(stmt)
+    return {row.name: int(row.c) for row in result.all()}
 
 
-def _final_side_effect_delta(before: dict[str, int], after: dict[str, int]) -> dict[str, Any]:
-    delta = {name: int(after.get(name, 0)) - int(before.get(name, 0)) for name in sorted(set(before) | set(after))}
+def _final_side_effect_delta(
+    before: dict[str, int], after: dict[str, int]
+) -> dict[str, Any]:
+    delta = {
+        name: int(after.get(name, 0)) - int(before.get(name, 0))
+        for name in sorted(set(before) | set(after))
+    }
     return {
         "before": before,
         "after": after,
@@ -131,9 +144,8 @@ def _final_side_effect_delta(before: dict[str, int], after: dict[str, int]) -> d
 
 def _policy_checked_fingerprint(packet: dict[str, Any]) -> str | None:
     policy = _json_dict(packet.get("policy_decision_json"))
-    return (
-        policy.get("policy_checked_draft_fingerprint")
-        or packet.get("policy_checked_draft_fingerprint")
+    return policy.get("policy_checked_draft_fingerprint") or packet.get(
+        "policy_checked_draft_fingerprint"
     )
 
 
@@ -190,7 +202,10 @@ async def _latest_target_set_for_run(
     result = await db.execute(
         select(AutopilotDealerTargetSet)
         .where(AutopilotDealerTargetSet.outreach_run_id == outreach_run_id)
-        .order_by(AutopilotDealerTargetSet.created_at.desc(), AutopilotDealerTargetSet.id.desc())
+        .order_by(
+            AutopilotDealerTargetSet.created_at.desc(),
+            AutopilotDealerTargetSet.id.desc(),
+        )
         .limit(1)
     )
     return result.scalar_one_or_none()
@@ -204,7 +219,10 @@ async def _latest_envelope_set_for_target_set(
     result = await db.execute(
         select(AutopilotTargetEnvelopeSet)
         .where(AutopilotTargetEnvelopeSet.target_set_id == target_set_id)
-        .order_by(AutopilotTargetEnvelopeSet.created_at.desc(), AutopilotTargetEnvelopeSet.id.desc())
+        .order_by(
+            AutopilotTargetEnvelopeSet.created_at.desc(),
+            AutopilotTargetEnvelopeSet.id.desc(),
+        )
         .limit(1)
     )
     return result.scalar_one_or_none()
@@ -243,7 +261,9 @@ async def _metadata_review_gate(
     )
     for gate in result.scalars().all():
         metadata = _json_dict(gate.metadata_json)
-        if metadata.get("kind") == kind and int(metadata.get(id_key) or 0) == int(entity_id):
+        if metadata.get("kind") == kind and int(metadata.get(id_key) or 0) == int(
+            entity_id
+        ):
             return gate
     return None
 
@@ -263,7 +283,9 @@ def _review_status(gate: ApprovalGate | None) -> str:
     return status or "pending"
 
 
-def _autopilot_authorization_snapshot(activation: AutopilotActivationRequest) -> dict[str, Any]:
+def _autopilot_authorization_snapshot(
+    activation: AutopilotActivationRequest,
+) -> dict[str, Any]:
     plan = _json_dict(activation.kickoff_plan_json)
     return _json_dict(plan.get("autopilot_authorization"))
 
@@ -282,12 +304,17 @@ def _autopilot_outreach_authorization_status(
         if gate_status == GateStatus.REJECTED.value:
             return "rejected_or_on_hold"
         return gate_status or "authorization_not_requested"
-    snapshot_status = str(_autopilot_authorization_snapshot(activation).get("status") or "").strip()
+    snapshot_status = str(
+        _autopilot_authorization_snapshot(activation).get("status") or ""
+    ).strip()
     return snapshot_status or "authorization_not_requested"
 
 
 def _autopilot_outreach_authorization_satisfied(status: str | None) -> bool:
-    return status in {AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS, "approved_no_outreach_started"}
+    return status in {
+        AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS,
+        "approved_no_outreach_started",
+    }
 
 
 def _final_status(
@@ -301,7 +328,9 @@ def _final_status(
     if run is not None:
         if run.status == "cancelled":
             return "cancelled"
-        if run.status == "expired" or (run.expires_at is not None and run.expires_at <= utc_now()):
+        if run.status == "expired" or (
+            run.expires_at is not None and run.expires_at <= utc_now()
+        ):
             return "expired"
     if any(item.status == "blocked" for item in items):
         return "blocked"
@@ -310,7 +339,9 @@ def _final_status(
     return READY_STATUS
 
 
-def _recommended_next_action(status: str, blocking_reasons: list[str], warnings: list[str]) -> str:
+def _recommended_next_action(
+    status: str, blocking_reasons: list[str], warnings: list[str]
+) -> str:
     if status == READY_STATUS:
         return "Review this staged run as ready for a future execution milestone. No outbound action has been performed."
     if status == "expired":
@@ -325,7 +356,11 @@ def _recommended_next_action(status: str, blocking_reasons: list[str], warnings:
         )
     if warnings:
         return warnings[0]
-    return blocking_reasons[0] if blocking_reasons else "Complete the missing pre-execution checklist items before review."
+    return (
+        blocking_reasons[0]
+        if blocking_reasons
+        else "Complete the missing pre-execution checklist items before review."
+    )
 
 
 async def build_autopilot_execution_readiness(
@@ -339,10 +374,16 @@ async def build_autopilot_execution_readiness(
     plan = _json_dict(activation.kickoff_plan_json)
     packet = _json_dict(plan.get("kickoff_draft_packet"))
     preflight = await latest_autopilot_preflight_report(db, activation_id=activation.id)
-    run = staged_run or await latest_autopilot_outreach_run(db, activation_id=activation.id)
+    run = staged_run or await latest_autopilot_outreach_run(
+        db, activation_id=activation.id
+    )
     gate = await _autopilot_authorization_gate(db, activation=activation)
-    authorization_status = _autopilot_outreach_authorization_status(activation=activation, gate=gate)
-    authorization_satisfied = _autopilot_outreach_authorization_satisfied(authorization_status)
+    authorization_status = _autopilot_outreach_authorization_status(
+        activation=activation, gate=gate
+    )
+    authorization_satisfied = _autopilot_outreach_authorization_satisfied(
+        authorization_status
+    )
     readiness_snapshot = _json_dict(activation.readiness_snapshot_json)
     launch_eligibility = _launch_eligibility_payload(preflight, run)
 
@@ -362,9 +403,15 @@ async def build_autopilot_execution_readiness(
             "vehicle_request_exists",
             "Vehicle request",
             "pass" if vehicle_request is not None else "missing",
-            "Vehicle request is available." if vehicle_request is not None else "Vehicle request could not be found.",
-            source_entity_type="vehicle_request" if vehicle_request is not None else None,
-            source_entity_id=vehicle_request.id if vehicle_request is not None else None,
+            "Vehicle request is available."
+            if vehicle_request is not None
+            else "Vehicle request could not be found.",
+            source_entity_type="vehicle_request"
+            if vehicle_request is not None
+            else None,
+            source_entity_id=vehicle_request.id
+            if vehicle_request is not None
+            else None,
         )
     )
     items.append(
@@ -384,7 +431,9 @@ async def build_autopilot_execution_readiness(
             "kickoff_plan_prepared",
             "Kickoff plan",
             "pass" if bool(plan) else "missing",
-            "Kickoff plan JSON is present." if plan else "Kickoff plan has not been prepared.",
+            "Kickoff plan JSON is present."
+            if plan
+            else "Kickoff plan has not been prepared.",
             source_entity_type="autopilot_activation_request",
             source_entity_id=activation.id,
         )
@@ -394,7 +443,9 @@ async def build_autopilot_execution_readiness(
             "kickoff_draft_prepared",
             "Kickoff draft",
             "pass" if packet.get("draft_status") == "prepared" else "missing",
-            "Kickoff draft is prepared." if packet.get("draft_status") == "prepared" else "Kickoff draft is missing or not prepared.",
+            "Kickoff draft is prepared."
+            if packet.get("draft_status") == "prepared"
+            else "Kickoff draft is missing or not prepared.",
             source_entity_type="autopilot_activation_request",
             source_entity_id=activation.id,
         )
@@ -405,7 +456,9 @@ async def build_autopilot_execution_readiness(
     template_known = False
     if template_id and template_version:
         try:
-            template_known = get_template(str(template_id)).template_version == template_version
+            template_known = (
+                get_template(str(template_id)).template_version == template_version
+            )
         except KeyError:
             template_known = False
     items.append(
@@ -427,7 +480,9 @@ async def build_autopilot_execution_readiness(
             "kickoff_draft_fingerprint_present",
             "Draft fingerprint",
             "pass" if draft_fingerprint else "missing",
-            "Draft fingerprint is present." if draft_fingerprint else "Draft fingerprint is missing.",
+            "Draft fingerprint is present."
+            if draft_fingerprint
+            else "Draft fingerprint is missing.",
             source_entity_type="autopilot_activation_request",
             source_entity_id=activation.id,
         )
@@ -437,7 +492,11 @@ async def build_autopilot_execution_readiness(
         _item(
             "policy_checked_same_draft_fingerprint",
             "Policy checked fingerprint",
-            "pass" if draft_fingerprint and checked_fingerprint == draft_fingerprint else "blocked" if checked_fingerprint else "missing",
+            "pass"
+            if draft_fingerprint and checked_fingerprint == draft_fingerprint
+            else "blocked"
+            if checked_fingerprint
+            else "missing",
             "Policy checked the same draft fingerprint."
             if draft_fingerprint and checked_fingerprint == draft_fingerprint
             else "Policy check metadata does not match the prepared draft fingerprint.",
@@ -450,7 +509,11 @@ async def build_autopilot_execution_readiness(
         _item(
             "buyer_authorization_approved",
             "Outreach authorization",
-            "pass" if authorization_satisfied else "blocked" if gate is not None or authorization_status != "authorization_not_requested" else "missing",
+            "pass"
+            if authorization_satisfied
+            else "blocked"
+            if gate is not None or authorization_status != "authorization_not_requested"
+            else "missing",
             "Automated policy review cleared policy-safe outreach."
             if authorization_status == AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS
             else "Buyer authorization gate is approved."
@@ -464,9 +527,17 @@ async def build_autopilot_execution_readiness(
         _item(
             "final_preflight_passed",
             "Final preflight",
-            "pass" if preflight is not None and preflight.status == "passed" else "blocked" if preflight is not None else "missing",
-            "Latest final preflight passed." if preflight is not None and preflight.status == "passed" else "Latest final preflight is missing or not passed.",
-            source_entity_type="autopilot_preflight_report" if preflight is not None else None,
+            "pass"
+            if preflight is not None and preflight.status == "passed"
+            else "blocked"
+            if preflight is not None
+            else "missing",
+            "Latest final preflight passed."
+            if preflight is not None and preflight.status == "passed"
+            else "Latest final preflight is missing or not passed.",
+            source_entity_type="autopilot_preflight_report"
+            if preflight is not None
+            else None,
             source_entity_id=preflight.id if preflight is not None else None,
         )
     )
@@ -474,11 +545,21 @@ async def build_autopilot_execution_readiness(
         _item(
             "final_preflight_side_effects_zero",
             "Final preflight side effects",
-            "pass" if preflight is not None and preflight.forbidden_side_effects_confirmed and _side_effects_zero(preflight.side_effect_counts_json) else "blocked" if preflight is not None else "missing",
+            "pass"
+            if preflight is not None
+            and preflight.forbidden_side_effects_confirmed
+            and _side_effects_zero(preflight.side_effect_counts_json)
+            else "blocked"
+            if preflight is not None
+            else "missing",
             "Final preflight side-effect delta is zero."
-            if preflight is not None and preflight.forbidden_side_effects_confirmed and _side_effects_zero(preflight.side_effect_counts_json)
+            if preflight is not None
+            and preflight.forbidden_side_effects_confirmed
+            and _side_effects_zero(preflight.side_effect_counts_json)
             else "Final preflight side-effect proof is missing or not zero.",
-            source_entity_type="autopilot_preflight_report" if preflight is not None else None,
+            source_entity_type="autopilot_preflight_report"
+            if preflight is not None
+            else None,
             source_entity_id=preflight.id if preflight is not None else None,
         )
     )
@@ -487,7 +568,9 @@ async def build_autopilot_execution_readiness(
             "staged_run_exists",
             "Staged run",
             "pass" if run is not None else "missing",
-            "Staged run exists." if run is not None else "No staged Autopilot run exists yet.",
+            "Staged run exists."
+            if run is not None
+            else "No staged Autopilot run exists yet.",
             source_entity_type="autopilot_outreach_run" if run is not None else None,
             source_entity_id=run.id if run is not None else None,
         )
@@ -496,19 +579,31 @@ async def build_autopilot_execution_readiness(
         _item(
             "staged_run_status_staged",
             "Staged run status",
-            "pass" if run is not None and run.status == "staged" else "blocked" if run is not None else "missing",
-            "Staged run status is staged." if run is not None and run.status == "staged" else "Staged run is missing or no longer staged.",
+            "pass"
+            if run is not None and run.status == "staged"
+            else "blocked"
+            if run is not None
+            else "missing",
+            "Staged run status is staged."
+            if run is not None and run.status == "staged"
+            else "Staged run is missing or no longer staged.",
             source_entity_type="autopilot_outreach_run" if run is not None else None,
             source_entity_id=run.id if run is not None else None,
         )
     )
-    run_not_expired = run is not None and run.status != "expired" and (run.expires_at is None or run.expires_at > generated_at)
+    run_not_expired = (
+        run is not None
+        and run.status != "expired"
+        and (run.expires_at is None or run.expires_at > generated_at)
+    )
     items.append(
         _item(
             "staged_run_not_expired",
             "Staged run freshness",
             "pass" if run_not_expired else "blocked" if run is not None else "missing",
-            "Staged run has not expired." if run_not_expired else "Staged run is missing or expired.",
+            "Staged run has not expired."
+            if run_not_expired
+            else "Staged run is missing or expired.",
             source_entity_type="autopilot_outreach_run" if run is not None else None,
             source_entity_id=run.id if run is not None else None,
         )
@@ -517,9 +612,17 @@ async def build_autopilot_execution_readiness(
         _item(
             "staged_run_side_effects_zero",
             "Staged run side effects",
-            "pass" if run is not None and run.forbidden_side_effects_confirmed and _side_effects_zero(run.side_effect_counts_json) else "blocked" if run is not None else "missing",
+            "pass"
+            if run is not None
+            and run.forbidden_side_effects_confirmed
+            and _side_effects_zero(run.side_effect_counts_json)
+            else "blocked"
+            if run is not None
+            else "missing",
             "Staged run side-effect delta is zero."
-            if run is not None and run.forbidden_side_effects_confirmed and _side_effects_zero(run.side_effect_counts_json)
+            if run is not None
+            and run.forbidden_side_effects_confirmed
+            and _side_effects_zero(run.side_effect_counts_json)
             else "Staged run side-effect proof is missing or not zero.",
             source_entity_type="autopilot_outreach_run" if run is not None else None,
             source_entity_id=run.id if run is not None else None,
@@ -529,11 +632,19 @@ async def build_autopilot_execution_readiness(
         _item(
             "launch_eligibility_eligible",
             "Launch eligibility",
-            "pass" if launch_eligibility.get("allowed") is True and launch_eligibility.get("status") == "eligible" else "blocked" if launch_eligibility else "missing",
+            "pass"
+            if launch_eligibility.get("allowed") is True
+            and launch_eligibility.get("status") == "eligible"
+            else "blocked"
+            if launch_eligibility
+            else "missing",
             "Launch eligibility is eligible for staged review."
-            if launch_eligibility.get("allowed") is True and launch_eligibility.get("status") == "eligible"
+            if launch_eligibility.get("allowed") is True
+            and launch_eligibility.get("status") == "eligible"
             else "Launch eligibility is missing or not eligible.",
-            source_entity_type="autopilot_launch_eligibility_rule" if launch_eligibility.get("matched_rule_id") else None,
+            source_entity_type="autopilot_launch_eligibility_rule"
+            if launch_eligibility.get("matched_rule_id")
+            else None,
             source_entity_id=launch_eligibility.get("matched_rule_id"),
         )
     )
@@ -549,7 +660,9 @@ async def build_autopilot_execution_readiness(
             "evidence_pack_available",
             "Evidence pack",
             "pass" if evidence_available else "missing",
-            "Evidence pack can be generated." if evidence_available else "Evidence pack cannot be generated yet.",
+            "Evidence pack can be generated."
+            if evidence_available
+            else "Evidence pack cannot be generated yet.",
             source_entity_type="autopilot_activation_request",
             source_entity_id=activation.id,
         )
@@ -560,14 +673,11 @@ async def build_autopilot_execution_readiness(
     side_effects_confirmed = all(
         item.status == "pass"
         for item in items
-        if item.key in {"final_preflight_side_effects_zero", "staged_run_side_effects_zero"}
+        if item.key
+        in {"final_preflight_side_effects_zero", "staged_run_side_effects_zero"}
     )
     blocking_reasons = [item.summary for item in items if item.blocking]
-    warnings = [
-        item.summary
-        for item in items
-        if item.status == "warning"
-    ]
+    warnings = [item.summary for item in items if item.status == "warning"]
     return {
         "activation_request_id": activation.id,
         "vehicle_request_id": activation.vehicle_request_id,
@@ -577,7 +687,9 @@ async def build_autopilot_execution_readiness(
         "blocking_reasons": blocking_reasons,
         "warnings": warnings,
         "checklist": [item.to_payload() for item in items],
-        "recommended_next_action": _recommended_next_action(status, blocking_reasons, warnings),
+        "recommended_next_action": _recommended_next_action(
+            status, blocking_reasons, warnings
+        ),
         "generated_at": generated_at.isoformat(),
         "outreach_triggered": False,
         "forbidden_side_effects_confirmed": side_effects_confirmed,
@@ -602,7 +714,15 @@ def _item_from_payload(
 
 
 def _base_item(base_items: dict[str, dict[str, Any]], key: str) -> dict[str, Any]:
-    return base_items.get(key, {"key": key, "status": "missing", "blocking": True, "summary": f"{key} is missing."})
+    return base_items.get(
+        key,
+        {
+            "key": key,
+            "status": "missing",
+            "blocking": True,
+            "summary": f"{key} is missing.",
+        },
+    )
 
 
 def _final_readiness_status(
@@ -612,7 +732,9 @@ def _final_readiness_status(
 ) -> str:
     if run.status == "cancelled":
         return "cancelled"
-    if run.status == "expired" or (run.expires_at is not None and run.expires_at <= utc_now()):
+    if run.status == "expired" or (
+        run.expires_at is not None and run.expires_at <= utc_now()
+    ):
         return "expired"
     if any(item.status == "blocked" for item in items):
         return "blocked"
@@ -621,7 +743,9 @@ def _final_readiness_status(
     return READY_STATUS
 
 
-def _final_recommended_next_action(status: str, blocking_reasons: list[str], warnings: list[str]) -> str:
+def _final_recommended_next_action(
+    status: str, blocking_reasons: list[str], warnings: list[str]
+) -> str:
     if status == READY_STATUS:
         return "Ready for future execution review. This gate did not contact dealers or create outbound records."
     if status == "expired":
@@ -629,8 +753,16 @@ def _final_recommended_next_action(status: str, blocking_reasons: list[str], war
     if status == "cancelled":
         return "This staged run is cancelled. Keep it on hold or restart the pre-outreach chain."
     if status == "blocked":
-        return blocking_reasons[0] if blocking_reasons else "Resolve the blocking authorization, policy, launch, review, or side-effect issue."
-    return blocking_reasons[0] if blocking_reasons else "Complete the missing final readiness checklist items."
+        return (
+            blocking_reasons[0]
+            if blocking_reasons
+            else "Resolve the blocking authorization, policy, launch, review, or side-effect issue."
+        )
+    return (
+        blocking_reasons[0]
+        if blocking_reasons
+        else "Complete the missing final readiness checklist items."
+    )
 
 
 def _policy_checks_recorded(envelopes: list[AutopilotTargetEnvelope]) -> bool:
@@ -659,7 +791,9 @@ async def evaluate_autopilot_final_outreach_readiness(
     if activation is None:
         return None
 
-    base = await build_autopilot_execution_readiness(db, activation=activation, staged_run=run)
+    base = await build_autopilot_execution_readiness(
+        db, activation=activation, staged_run=run
+    )
     base_items = {
         str(item.get("key")): item
         for item in base.get("checklist", [])
@@ -734,13 +868,27 @@ async def evaluate_autopilot_final_outreach_readiness(
             "outreach_run_status_staged",
             "Outreach run status",
             "pass" if run.status == "staged" else "blocked",
-            "Outreach run is staged." if run.status == "staged" else "Outreach run is not staged.",
+            "Outreach run is staged."
+            if run.status == "staged"
+            else "Outreach run is not staged.",
             source_entity_type="autopilot_outreach_run",
             source_entity_id=run.id,
         ),
-        _item_from_payload(_base_item(base_items, "activation_request_exists"), key="activation_request_exists", fallback_label="Activation request"),
-        _item_from_payload(_base_item(base_items, "vehicle_request_exists"), key="vehicle_request_exists", fallback_label="Vehicle request"),
-        _item_from_payload(_base_item(base_items, "kickoff_draft_prepared"), key="kickoff_draft_prepared", fallback_label="Kickoff draft"),
+        _item_from_payload(
+            _base_item(base_items, "activation_request_exists"),
+            key="activation_request_exists",
+            fallback_label="Activation request",
+        ),
+        _item_from_payload(
+            _base_item(base_items, "vehicle_request_exists"),
+            key="vehicle_request_exists",
+            fallback_label="Vehicle request",
+        ),
+        _item_from_payload(
+            _base_item(base_items, "kickoff_draft_prepared"),
+            key="kickoff_draft_prepared",
+            fallback_label="Kickoff draft",
+        ),
         _item_from_payload(
             _base_item(base_items, "kickoff_draft_template_metadata_present"),
             key="kickoff_draft_template_metadata_present",
@@ -761,35 +909,61 @@ async def evaluate_autopilot_final_outreach_readiness(
             key="buyer_outreach_authorization_approved",
             fallback_label="Buyer outreach authorization",
         ),
-        _item_from_payload(_base_item(base_items, "final_preflight_passed"), key="final_preflight_passed", fallback_label="Final preflight"),
+        _item_from_payload(
+            _base_item(base_items, "final_preflight_passed"),
+            key="final_preflight_passed",
+            fallback_label="Final preflight",
+        ),
         _item_from_payload(
             _base_item(base_items, "final_preflight_side_effects_zero"),
             key="final_preflight_side_effects_zero",
             fallback_label="Final preflight side effects",
         ),
-        _item_from_payload(_base_item(base_items, "launch_eligibility_eligible"), key="launch_eligibility_eligible", fallback_label="Launch eligibility"),
+        _item_from_payload(
+            _base_item(base_items, "launch_eligibility_eligible"),
+            key="launch_eligibility_eligible",
+            fallback_label="Launch eligibility",
+        ),
         _item(
             "dealer_target_set_exists",
             "Dealer target set",
             "pass" if target_set is not None else "missing",
-            "Dealer target set exists." if target_set is not None else "Dealer target set is missing.",
-            source_entity_type="autopilot_dealer_target_set" if target_set is not None else None,
+            "Dealer target set exists."
+            if target_set is not None
+            else "Dealer target set is missing.",
+            source_entity_type="autopilot_dealer_target_set"
+            if target_set is not None
+            else None,
             source_entity_id=target_set.id if target_set is not None else None,
         ),
         _item(
             "dealer_target_set_ready_or_reviewable",
             "Dealer target set readiness",
-            "pass" if target_set is not None and target_set.status == "ready" and target_side_effects_zero else "blocked" if target_set is not None else "missing",
+            "pass"
+            if target_set is not None
+            and target_set.status == "ready"
+            and target_side_effects_zero
+            else "blocked"
+            if target_set is not None
+            else "missing",
             "Dealer target set is ready and has zero side-effect proof."
-            if target_set is not None and target_set.status == "ready" and target_side_effects_zero
+            if target_set is not None
+            and target_set.status == "ready"
+            and target_side_effects_zero
             else "Dealer target set is missing, blocked, stale, or lacks zero side-effect proof.",
-            source_entity_type="autopilot_dealer_target_set" if target_set is not None else None,
+            source_entity_type="autopilot_dealer_target_set"
+            if target_set is not None
+            else None,
             source_entity_id=target_set.id if target_set is not None else None,
         ),
         _item(
             "buyer_target_set_review_approved",
             "Buyer dealer-target review",
-            "pass" if target_gate is not None and target_gate.status == GateStatus.APPROVED else "blocked" if target_set is not None else "missing",
+            "pass"
+            if target_gate is not None and target_gate.status == GateStatus.APPROVED
+            else "blocked"
+            if target_set is not None
+            else "missing",
             "Buyer approved the dealer target set."
             if target_gate is not None and target_gate.status == GateStatus.APPROVED
             else "Buyer dealer-target review is missing, pending, or rejected.",
@@ -800,41 +974,65 @@ async def evaluate_autopilot_final_outreach_readiness(
             "target_envelope_set_exists",
             "Target envelope set",
             "pass" if envelope_set is not None else "missing",
-            "Target envelope set exists." if envelope_set is not None else "Target envelope set is missing.",
-            source_entity_type="autopilot_target_envelope_set" if envelope_set is not None else None,
+            "Target envelope set exists."
+            if envelope_set is not None
+            else "Target envelope set is missing.",
+            source_entity_type="autopilot_target_envelope_set"
+            if envelope_set is not None
+            else None,
             source_entity_id=envelope_set.id if envelope_set is not None else None,
         ),
         _item(
             "target_envelope_set_prepared",
             "Target envelope set prepared",
-            "pass" if envelope_prepared and envelope_side_effects_zero else "blocked" if envelope_set is not None else "missing",
+            "pass"
+            if envelope_prepared and envelope_side_effects_zero
+            else "blocked"
+            if envelope_set is not None
+            else "missing",
             "Target envelope set is prepared with zero side-effect proof."
             if envelope_prepared and envelope_side_effects_zero
             else "Target envelope set is missing, blocked, incomplete, or lacks zero side-effect proof.",
-            source_entity_type="autopilot_target_envelope_set" if envelope_set is not None else None,
+            source_entity_type="autopilot_target_envelope_set"
+            if envelope_set is not None
+            else None,
             source_entity_id=envelope_set.id if envelope_set is not None else None,
         ),
         _item(
             "target_envelope_policy_checks_passed_or_recorded",
             "Target envelope policy checks",
-            "pass" if _policy_checks_recorded(envelopes) and envelope_prepared else "blocked" if envelope_set is not None else "missing",
+            "pass"
+            if _policy_checks_recorded(envelopes) and envelope_prepared
+            else "blocked"
+            if envelope_set is not None
+            else "missing",
             "Each target envelope has policy-check metadata recorded."
             if _policy_checks_recorded(envelopes) and envelope_prepared
             else "Target envelope policy-check metadata is missing or blocked.",
-            source_entity_type="autopilot_target_envelope_set" if envelope_set is not None else None,
+            source_entity_type="autopilot_target_envelope_set"
+            if envelope_set is not None
+            else None,
             source_entity_id=envelope_set.id if envelope_set is not None else None,
         ),
         _item(
             "buyer_target_envelope_review_approved",
             "Buyer message-preview review",
-            "pass" if envelope_gate is not None and envelope_gate.status == GateStatus.APPROVED else "blocked" if envelope_set is not None else "missing",
+            "pass"
+            if envelope_gate is not None and envelope_gate.status == GateStatus.APPROVED
+            else "blocked"
+            if envelope_set is not None
+            else "missing",
             "Buyer approved the target envelope previews."
             if envelope_gate is not None and envelope_gate.status == GateStatus.APPROVED
             else "Buyer target-envelope review is missing, pending, or rejected.",
             source_entity_type="approval_gate" if envelope_gate is not None else None,
             source_entity_id=envelope_gate.id if envelope_gate is not None else None,
         ),
-        _item_from_payload(_base_item(base_items, "evidence_pack_available"), key="evidence_pack_available", fallback_label="Evidence pack"),
+        _item_from_payload(
+            _base_item(base_items, "evidence_pack_available"),
+            key="evidence_pack_available",
+            fallback_label="Evidence pack",
+        ),
     ]
 
     after_counts = await _final_side_effect_counts(db)
@@ -860,17 +1058,31 @@ async def evaluate_autopilot_final_outreach_readiness(
     summary = {
         "activation_status": activation.status,
         "outreach_run_status": run.status,
-        "buyer_outreach_authorization_status": _base_item(base_items, "buyer_authorization_approved").get("status"),
-        "final_preflight_status": _base_item(base_items, "final_preflight_passed").get("status"),
-        "launch_eligibility_status": _base_item(base_items, "launch_eligibility_eligible").get("status"),
-        "dealer_target_set_status": target_set.status if target_set is not None else "missing",
+        "buyer_outreach_authorization_status": _base_item(
+            base_items, "buyer_authorization_approved"
+        ).get("status"),
+        "final_preflight_status": _base_item(base_items, "final_preflight_passed").get(
+            "status"
+        ),
+        "launch_eligibility_status": _base_item(
+            base_items, "launch_eligibility_eligible"
+        ).get("status"),
+        "dealer_target_set_status": target_set.status
+        if target_set is not None
+        else "missing",
         "buyer_target_set_review_status": target_review_status,
-        "target_envelope_set_status": envelope_set.status if envelope_set is not None else "missing",
+        "target_envelope_set_status": envelope_set.status
+        if envelope_set is not None
+        else "missing",
         "buyer_target_envelope_review_status": envelope_review_status,
         "target_set_id": target_set.id if target_set is not None else None,
         "target_envelope_set_id": envelope_set.id if envelope_set is not None else None,
-        "target_set_review_gate_id": target_gate.id if target_gate is not None else None,
-        "target_envelope_review_gate_id": envelope_gate.id if envelope_gate is not None else None,
+        "target_set_review_gate_id": target_gate.id
+        if target_gate is not None
+        else None,
+        "target_envelope_review_gate_id": envelope_gate.id
+        if envelope_gate is not None
+        else None,
     }
 
     return {
@@ -882,7 +1094,9 @@ async def evaluate_autopilot_final_outreach_readiness(
         "blocking_reasons": blocking_reasons,
         "warnings": warnings,
         "checklist": [item.to_payload() for item in items],
-        "recommended_next_action": _final_recommended_next_action(status, blocking_reasons, warnings),
+        "recommended_next_action": _final_recommended_next_action(
+            status, blocking_reasons, warnings
+        ),
         "generated_at": generated_at.isoformat(),
         "outreach_triggered": False,
         "forbidden_side_effects_confirmed": side_effects_confirmed,
