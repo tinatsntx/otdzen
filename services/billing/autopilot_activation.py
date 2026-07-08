@@ -9,7 +9,6 @@ import os
 import logging
 import time
 import stripe
-import stripe.error
 from typing import Any
 from urllib import parse, request
 
