@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 from collections import defaultdict
-from datetime import timedelta
+from datetime import timedelta, datetime
 from typing import Iterable, Literal
 
 from openai import AsyncOpenAI
@@ -64,10 +64,15 @@ def _trim_matches(request_trim: str | None, candidate_trim: str | None) -> bool:
         return True
     if normalized_request == normalized_candidate:
         return True
-    return normalized_request in normalized_candidate or normalized_candidate in normalized_request
+    return (
+        normalized_request in normalized_candidate
+        or normalized_candidate in normalized_request
+    )
 
 
-def _drivetrain_matches(request_drivetrain: str | None, candidate_drivetrain: str | None) -> bool:
+def _drivetrain_matches(
+    request_drivetrain: str | None, candidate_drivetrain: str | None
+) -> bool:
     normalized_request = _normalize_vehicle_token(request_drivetrain)
     normalized_candidate = _normalize_vehicle_token(candidate_drivetrain)
     if not normalized_request or not normalized_candidate:
@@ -82,12 +87,20 @@ def _inventory_is_fresh(unit: InventoryUnit) -> bool:
     return unit.last_seen_at >= utc_now() - timedelta(hours=freshness_hours)
 
 
-def inventory_unit_matches_request(unit: InventoryUnit, request: VehicleRequest) -> bool:
-    if _normalize_vehicle_token(unit.year_range) and _normalize_vehicle_token(unit.year_range) != _normalize_vehicle_token(request.year_range):
+def inventory_unit_matches_request(
+    unit: InventoryUnit, request: VehicleRequest
+) -> bool:
+    if _normalize_vehicle_token(unit.year_range) and _normalize_vehicle_token(
+        unit.year_range
+    ) != _normalize_vehicle_token(request.year_range):
         return False
-    if _normalize_vehicle_token(unit.make) and _normalize_vehicle_token(unit.make) != _normalize_vehicle_token(request.make):
+    if _normalize_vehicle_token(unit.make) and _normalize_vehicle_token(
+        unit.make
+    ) != _normalize_vehicle_token(request.make):
         return False
-    if _normalize_vehicle_token(unit.model) and _normalize_vehicle_token(unit.model) != _normalize_vehicle_token(request.model):
+    if _normalize_vehicle_token(unit.model) and _normalize_vehicle_token(
+        unit.model
+    ) != _normalize_vehicle_token(request.model):
         return False
     if not _trim_matches(request.trim, unit.trim):
         return False
@@ -100,7 +113,9 @@ def inventory_unit_matches_request(unit: InventoryUnit, request: VehicleRequest)
 
 
 def inventory_sort_key(unit: InventoryUnit) -> tuple[float, float, str]:
-    asking_price = unit.advertised_price if unit.advertised_price is not None else float("inf")
+    asking_price = (
+        unit.advertised_price if unit.advertised_price is not None else float("inf")
+    )
     msrp = unit.msrp if unit.msrp is not None else float("inf")
     return (
         asking_price,
@@ -120,7 +135,9 @@ class DealerInventoryListing(BaseModel):
     drivetrain: str | None = None
     msrp: float | None = None
     advertised_price: float | None = None
-    availability_status: Literal["in_stock", "incoming", "limited", "unknown"] = "in_stock"
+    availability_status: Literal["in_stock", "incoming", "limited", "unknown"] = (
+        "in_stock"
+    )
 
 
 class DealerInventorySearchResult(BaseModel):
@@ -141,7 +158,9 @@ class DealerInventoryResearchService:
         if not dealer_list:
             return {}
 
-        matches = await self.load_cached_matches(request, dealer_list, db, fresh_only=True)
+        matches = await self.load_cached_matches(
+            request, dealer_list, db, fresh_only=True
+        )
         if not _truthy_env("OTDZEN_ENABLE_AI_DEALER_INVENTORY", True):
             return matches
 
@@ -151,8 +170,11 @@ class DealerInventoryResearchService:
 
         max_dealers = _int_env("OTDZEN_MAX_INVENTORY_RESEARCH_DEALERS", 4, 1)
         dealers_to_research = [
-            dealer for dealer in dealer_list
-            if dealer.id not in matches and dealer.primary_domain.strip() and self._should_attempt_research(request, dealer)
+            dealer
+            for dealer in dealer_list
+            if dealer.id not in matches
+            and dealer.primary_domain.strip()
+            and self._should_attempt_research(request, dealer)
         ][:max_dealers]
 
         if not dealers_to_research:
@@ -160,14 +182,20 @@ class DealerInventoryResearchService:
 
         client = AsyncOpenAI(api_key=api_key)
         for dealer in dealers_to_research:
-            listings = await self._research_dealer_inventory(client=client, dealer=dealer, request=request)
+            listings = await self._research_dealer_inventory(
+                client=client, dealer=dealer, request=request
+            )
             self._mark_attempt(request, dealer)
             if not listings:
                 continue
-            await self._upsert_inventory_units(db, dealer=dealer, request=request, listings=listings)
+            await self._upsert_inventory_units(
+                db, dealer=dealer, request=request, listings=listings
+            )
 
         await db.flush()
-        return await self.load_cached_matches(request, dealer_list, db, fresh_only=False)
+        return await self.load_cached_matches(
+            request, dealer_list, db, fresh_only=False
+        )
 
     async def load_cached_matches(
         self,
@@ -285,34 +313,60 @@ class DealerInventoryResearchService:
         request: VehicleRequest,
         listings: list[DealerInventoryListing],
     ) -> None:
+        normalized_vins = []
+        urls = []
+        for listing in listings:
+            vin = _normalize_vin(listing.vin)
+            if vin is not None:
+                normalized_vins.append(vin)
+            if listing.listing_url:
+                urls.append(listing.listing_url)
+
+        existing_by_vin: dict[str, InventoryUnit] = {}
+        if normalized_vins:
+            result = await db.execute(
+                select(InventoryUnit).where(InventoryUnit.vin.in_(normalized_vins))
+            )
+            for unit in result.scalars().all():
+                if unit.vin:
+                    existing_by_vin[unit.vin] = unit
+
+        existing_by_url: dict[str, InventoryUnit] = {}
+        if urls:
+            result = await db.execute(
+                select(InventoryUnit).where(
+                    InventoryUnit.dealer_id == dealer.id,
+                    InventoryUnit.listing_url.in_(urls),
+                )
+            )
+            for unit in result.scalars().all():
+                if unit.listing_url:
+                    existing_by_url[unit.listing_url] = unit
+
         for listing in listings:
             normalized_vin = _normalize_vin(listing.vin)
-            existing = None
-
-            if normalized_vin is not None:
-                existing_result = await db.execute(
-                    select(InventoryUnit).where(InventoryUnit.vin == normalized_vin)
-                )
-                existing = existing_result.scalar_one_or_none()
+            existing = existing_by_vin.get(normalized_vin) if normalized_vin else None
 
             if existing is None:
-                existing_result = await db.execute(
-                    select(InventoryUnit).where(
-                        InventoryUnit.dealer_id == dealer.id,
-                        InventoryUnit.listing_url == listing.listing_url,
-                    )
-                )
-                existing = existing_result.scalar_one_or_none()
+                existing = existing_by_url.get(listing.listing_url)
 
             if existing is None:
                 existing = InventoryUnit(dealer_id=dealer.id, first_seen_at=utc_now())
                 db.add(existing)
+                if normalized_vin:
+                    existing_by_vin[normalized_vin] = existing
+                if listing.listing_url:
+                    existing_by_url[listing.listing_url] = existing
 
-            existing.year_range = _normalize_text(listing.year_range) or request.year_range
+            existing.year_range = (
+                _normalize_text(listing.year_range) or request.year_range
+            )
             existing.make = _normalize_text(listing.make) or request.make
             existing.model = _normalize_text(listing.model) or request.model
             existing.trim = _normalize_text(listing.trim) or request.trim
-            existing.drivetrain = _normalize_text(listing.drivetrain) or request.drivetrain
+            existing.drivetrain = (
+                _normalize_text(listing.drivetrain) or request.drivetrain
+            )
             existing.vin = normalized_vin
             existing.stock_number = _normalize_text(listing.stock_number) or None
             existing.msrp = _normalize_money(listing.msrp)
