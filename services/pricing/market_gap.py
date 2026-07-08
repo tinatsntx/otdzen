@@ -16,6 +16,15 @@ from services.inventory.sourcing import (
 )
 
 
+from decimal import Decimal
+
+
+def calculate_market_gap(target_price: Decimal, average_price: Decimal) -> Decimal:
+    if average_price <= 0:
+        return Decimal("0")
+    return (target_price - average_price) / average_price
+
+
 async def compute_market_comparable_set(
     db: AsyncSession,
     *,
@@ -23,7 +32,9 @@ async def compute_market_comparable_set(
     radius_miles: int,
     explicit_comparables: list[dict[str, Any]] | None = None,
 ) -> tuple[MarketComparableSet, str]:
-    comparables = explicit_comparables or await _load_snapshot_comparables(db, target_snapshot=target_snapshot)
+    comparables = explicit_comparables or await _load_snapshot_comparables(
+        db, target_snapshot=target_snapshot
+    )
     normalized = [_normalize_comparable(comparable) for comparable in comparables]
     normalized = [comparable for comparable in normalized if comparable is not None]
 
@@ -36,15 +47,29 @@ async def compute_market_comparable_set(
             continue
         eligible.append(comparable)
 
-    advertised_prices = [comparable["advertised_price"] for comparable in eligible if comparable.get("advertised_price") is not None]
-    msrps = [comparable["msrp"] for comparable in eligible if comparable.get("msrp") is not None]
+    advertised_prices = [
+        comparable["advertised_price"]
+        for comparable in eligible
+        if comparable.get("advertised_price") is not None
+    ]
+    msrps = [
+        comparable["msrp"]
+        for comparable in eligible
+        if comparable.get("msrp") is not None
+    ]
     discounts = [
         comparable["msrp"] - comparable["advertised_price"]
         for comparable in eligible
-        if comparable.get("msrp") is not None and comparable.get("advertised_price") is not None
+        if comparable.get("msrp") is not None
+        and comparable.get("advertised_price") is not None
     ]
     dealer_ids = {
-        str(comparable.get("dealer_id") or comparable.get("dealer_name") or comparable.get("source_url") or index)
+        str(
+            comparable.get("dealer_id")
+            or comparable.get("dealer_name")
+            or comparable.get("source_url")
+            or index
+        )
         for index, comparable in enumerate(eligible)
     }
 
@@ -53,15 +78,27 @@ async def compute_market_comparable_set(
     median_discount = median_or_none(discounts)
     target_discount = (
         float(target_snapshot.msrp) - float(target_snapshot.advertised_price)
-        if target_snapshot.msrp is not None and target_snapshot.advertised_price is not None
+        if target_snapshot.msrp is not None
+        and target_snapshot.advertised_price is not None
         else None
     )
     confidence = market_gap_confidence(
         comparable_count=len(eligible),
         dealer_count=len(dealer_ids),
-        max_freshness_hours=max([float(item.get("freshness_hours") or 0) for item in eligible], default=9999.0),
-        trim_complete=bool(target_snapshot.year and target_snapshot.make and target_snapshot.model and target_snapshot.trim),
-        prices_complete=bool(median_advertised_price is not None and target_snapshot.advertised_price is not None),
+        max_freshness_hours=max(
+            [float(item.get("freshness_hours") or 0) for item in eligible],
+            default=9999.0,
+        ),
+        trim_complete=bool(
+            target_snapshot.year
+            and target_snapshot.make
+            and target_snapshot.model
+            and target_snapshot.trim
+        ),
+        prices_complete=bool(
+            median_advertised_price is not None
+            and target_snapshot.advertised_price is not None
+        ),
     )
     comparable_set = MarketComparableSet(
         vehicle_request_id=target_snapshot.vehicle_request_id,
@@ -76,7 +113,8 @@ async def compute_market_comparable_set(
         median_discount_from_msrp=median_discount,
         target_price_gap=(
             float(target_snapshot.advertised_price) - median_advertised_price
-            if target_snapshot.advertised_price is not None and median_advertised_price is not None
+            if target_snapshot.advertised_price is not None
+            and median_advertised_price is not None
             else None
         ),
         target_discount_gap=(
@@ -84,7 +122,9 @@ async def compute_market_comparable_set(
             if target_discount is not None and median_discount is not None
             else None
         ),
-        normalized_gap_basis="discount_from_msrp" if target_snapshot.msrp and median_msrp else "advertised_price",
+        normalized_gap_basis="discount_from_msrp"
+        if target_snapshot.msrp and median_msrp
+        else "advertised_price",
         confidence_score=confidence,
         exclusion_reasons_json=sorted(set(exclusion_reasons)),
         raw_comparables_json=eligible,
@@ -102,7 +142,10 @@ def market_gap_confidence(
     trim_complete: bool,
     prices_complete: bool,
 ) -> float:
-    if comparable_count < market_gap_min_comparables() or dealer_count < market_gap_min_dealers():
+    if (
+        comparable_count < market_gap_min_comparables()
+        or dealer_count < market_gap_min_dealers()
+    ):
         return 0.0
     if max_freshness_hours > market_gap_max_freshness_hours():
         return 0.0
@@ -142,7 +185,10 @@ async def _load_snapshot_comparables(
             InventorySnapshot.vin.is_not(None),
             InventorySnapshot.advertised_price.is_not(None),
         )
-        .order_by(InventorySnapshot.inventory_confidence_score.desc(), InventorySnapshot.freshness_hours.asc())
+        .order_by(
+            InventorySnapshot.inventory_confidence_score.desc(),
+            InventorySnapshot.freshness_hours.asc(),
+        )
     )
     return [_snapshot_to_comparable(snapshot) for snapshot in result.scalars().all()]
 
@@ -185,7 +231,9 @@ def _normalize_comparable(comparable: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _comparable_exclusion_reasons(target_snapshot: InventorySnapshot, comparable: dict[str, Any]) -> list[str]:
+def _comparable_exclusion_reasons(
+    target_snapshot: InventorySnapshot, comparable: dict[str, Any]
+) -> list[str]:
     reasons: list[str] = []
     if comparable.get("condition") != "new":
         reasons.append("non_new_comparable")
