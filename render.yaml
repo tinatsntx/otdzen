@@ -2,7 +2,7 @@ services:
   - type: web
     name: otdzen-api
     runtime: python
-    plan: free
+    plan: starter
     region: oregon
     branch: main
     autoDeploy: true
@@ -15,10 +15,6 @@ services:
       - key: DATABASE_URL
         fromDatabase:
           name: otdzen-postgres
-          property: connectionString
-      - key: REDIS_URL
-        fromDatabase:
-          name: otdzen-redis
           property: connectionString
       - key: OTDZEN_ENABLE_LLM_PARSER
         value: "true"
@@ -375,10 +371,6 @@ services:
         fromDatabase:
           name: otdzen-postgres
           property: connectionString
-      - key: REDIS_URL
-        fromDatabase:
-          name: otdzen-redis
-          property: connectionString
       - key: OTDZEN_BOOTSTRAP_DB
         value: managed-postgres-verified
       - key: OTDZEN_ENABLE_LLM_PARSER
@@ -639,7 +631,7 @@ services:
   - type: web
     name: otdzen-web
     runtime: node
-    plan: free
+    plan: starter
     region: oregon
     branch: main
     autoDeploy: true
@@ -677,11 +669,11 @@ databases:
   - name: otdzen-postgres
     databaseName: otdzen
     user: otdzen
-    plan: free
+    plan: basic_1gb
     postgresMajorVersion: "15"
     ipAllowList: []
 
   - name: otdzen-redis
-    plan: free
+    plan: starter
     maxmemoryPolicy: allkeys-lru
     ipAllowList: []
