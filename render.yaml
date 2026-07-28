@@ -672,8 +672,3 @@ databases:
     plan: basic_1gb
     postgresMajorVersion: "15"
     ipAllowList: []
-
-  - name: otdzen-redis
-    plan: starter
-    maxmemoryPolicy: allkeys-lru
-    ipAllowList: []
