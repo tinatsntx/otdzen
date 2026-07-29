@@ -5706,6 +5706,10 @@ async def auto_send_inbound_reply(
     conversation: Conversation,
     reason: str,
 ) -> bool:
+    if message.autopilot_outreach_run_id is not None:
+        raise RuntimeError(
+            "Autopilot-managed messages must use the dispatch executor"
+        )
     if message.sent_at is not None or message.direction != MessageDirection.OUTBOUND:
         return False
 
@@ -7456,6 +7460,69 @@ async def parse_inbound_message(
     return created_quote, parsed
 
 
+def _normalized_message_reference(value: object) -> str:
+    return str(value or "").strip().strip("<>").lower()
+
+
+async def resolve_autopilot_inbound_parent(
+    db: AsyncSession,
+    *,
+    conversation: Conversation,
+    in_reply_to: str | None,
+    references_raw: str | None,
+) -> tuple[Message | None, bool]:
+    """Resolve one exact Autopilot owner; ambiguity always fails closed."""
+
+    result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.direction == MessageDirection.OUTBOUND,
+            Message.autopilot_outreach_run_id.is_not(None),
+            Message.autopilot_dealer_target_id.is_not(None),
+        )
+        .order_by(Message.sent_at.desc(), Message.id.desc())
+    )
+    candidates = list(result.scalars().all())
+    if not candidates:
+        return None, False
+
+    references = {
+        _normalized_message_reference(item)
+        for item in str(references_raw or "").split()
+        if _normalized_message_reference(item)
+    }
+    direct_reference = _normalized_message_reference(in_reply_to)
+    if direct_reference:
+        references.add(direct_reference)
+    if references:
+        exact = [
+            candidate
+            for candidate in candidates
+            if references
+            & {
+                _normalized_message_reference(candidate.internet_message_id),
+                _normalized_message_reference(candidate.external_message_id),
+                _normalized_message_reference(candidate.provider_message_id),
+            }
+        ]
+        if len(exact) == 1:
+            return exact[0], False
+        if len(exact) > 1:
+            return None, True
+
+    owner_pairs = {
+        (
+            candidate.autopilot_outreach_run_id,
+            candidate.autopilot_dealer_target_id,
+        )
+        for candidate in candidates
+    }
+    if len(owner_pairs) == 1:
+        return candidates[0], False
+    return None, True
+
+
 async def ingest_inbound_message(
     db: AsyncSession,
     *,
@@ -7487,6 +7554,20 @@ async def ingest_inbound_message(
         if duplicate_message is not None:
             return {"status": "duplicate", "message_id": duplicate_message.id}
 
+    autopilot_parent, autopilot_parent_ambiguous = (
+        await resolve_autopilot_inbound_parent(
+            db,
+            conversation=conversation,
+            in_reply_to=headers["in_reply_to"],
+            references_raw=headers["references"],
+        )
+    )
+    autopilot_managed = bool(
+        autopilot_parent is not None
+        or autopilot_parent_ambiguous
+        or conversation.channel_strategy == "autopilot_stub_dispatch"
+    )
+
     raw_artifact = await persist_blob_artifact(
         db,
         filename=raw_payload_filename,
@@ -7499,6 +7580,16 @@ async def ingest_inbound_message(
     now = utc_now()
     message = Message(
         conversation_id=conversation.id,
+        autopilot_outreach_run_id=(
+            autopilot_parent.autopilot_outreach_run_id
+            if autopilot_parent is not None
+            else None
+        ),
+        autopilot_dealer_target_id=(
+            autopilot_parent.autopilot_dealer_target_id
+            if autopilot_parent is not None
+            else None
+        ),
         provider=provider,
         direction=MessageDirection.INBOUND,
         channel=ConversationChannel.EMAIL,
@@ -7515,7 +7606,13 @@ async def ingest_inbound_message(
         or headers["references"]
         or internet_message_id,
         raw_payload_path=raw_artifact.id,
-        raw_payload=payload,
+        raw_payload={
+            **payload,
+            "autopilot_parent_message_id": (
+                autopilot_parent.id if autopilot_parent is not None else None
+            ),
+            "autopilot_parent_ambiguous": autopilot_parent_ambiguous,
+        },
         delivery_status="received",
         parse_status="queued",
         received_at=now,
@@ -7596,7 +7693,7 @@ async def ingest_inbound_message(
     )
     vehicle_request = await db.get(VehicleRequest, conversation.vehicle_request_id)
     drafted_follow_up = None
-    if vehicle_request is not None:
+    if vehicle_request is not None and not autopilot_managed:
         drafted_follow_up = await draft_inbound_follow_up(
             db,
             request=request,
@@ -7628,6 +7725,7 @@ async def ingest_inbound_message(
         and parsed is not None
         and not message_needs_clarification(parsed)
         and vehicle_request is not None
+        and not autopilot_managed
     ):
         quote_reply = await evaluate_quote_and_draft_counter(
             created_quote, vehicle_request, conversation, db
@@ -7643,9 +7741,15 @@ async def ingest_inbound_message(
             )
 
     return {
-        "status": "needs_clarification"
-        if message.parse_status == "needs_clarification"
-        else "processed",
+        "status": (
+            "autopilot_parent_ambiguous"
+            if autopilot_parent_ambiguous
+            else "autopilot_queued"
+            if autopilot_managed
+            else "needs_clarification"
+            if message.parse_status == "needs_clarification"
+            else "processed"
+        ),
         "message_id": message.id,
         "quote_id": created_quote.id if created_quote else None,
     }
@@ -7818,6 +7922,7 @@ async def auto_send_bootstrapped_messages(
         .join(Conversation, Conversation.id == Message.conversation_id)
         .where(
             Message.direction == MessageDirection.OUTBOUND,
+            Message.autopilot_outreach_run_id.is_(None),
             Message.sent_at.is_(None),
             or_(
                 Message.delivery_status == "draft",
@@ -21057,7 +21162,12 @@ def autopilot_outreach_run_key(
     return f"autopilot-outreach-run:{activation_id}:{preflight_report_id}:{status}"
 
 
-AUTOPILOT_OUTREACH_RUN_MUTABLE_STATUSES = {"staged", "blocked"}
+AUTOPILOT_OUTREACH_RUN_MUTABLE_STATUSES = {
+    "staged",
+    "blocked",
+    "sent",
+    "partially_sent",
+}
 
 
 def refresh_activation_outreach_run_snapshot(
@@ -23614,10 +23724,13 @@ async def cancel_admin_autopilot_outreach_run(
     if run.status not in AUTOPILOT_OUTREACH_RUN_MUTABLE_STATUSES:
         raise HTTPException(
             status_code=400,
-            detail="Only staged or blocked outreach runs can be cancelled",
+            detail="Only staged, blocked, or active outreach runs can be cancelled",
         )
 
     run.status = "cancelled"
+    run.negotiation_status = "cancelled"
+    run.negotiation_completed_at = utc_now()
+    run.next_action_at = None
     run.cancelled_at = utc_now()
     run.cancel_reason = payload.cancel_reason.strip()
     await db.flush()
@@ -23681,10 +23794,13 @@ async def expire_admin_autopilot_outreach_run(
     if run.status not in AUTOPILOT_OUTREACH_RUN_MUTABLE_STATUSES:
         raise HTTPException(
             status_code=400,
-            detail="Only staged or blocked outreach runs can be expired",
+            detail="Only staged, blocked, or active outreach runs can be expired",
         )
 
     run.status = "expired"
+    run.negotiation_status = "cancelled"
+    run.negotiation_completed_at = utc_now()
+    run.next_action_at = None
     run.expires_at = run.expires_at or utc_now()
     await db.flush()
     after_counts = await autopilot_side_effect_counts(db)
@@ -24962,6 +25078,11 @@ async def send_draft_message(
         raise HTTPException(status_code=404, detail="Message not found")
     if message.sent_at:
         raise HTTPException(status_code=400, detail="Message already sent")
+    if message.autopilot_outreach_run_id is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Autopilot-managed messages must use the dispatch executor",
+        )
 
     conversation = await db.get(Conversation, message.conversation_id)
     if conversation is None:

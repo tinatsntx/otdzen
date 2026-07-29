@@ -10,6 +10,10 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from packages.db.database import AsyncSessionLocal
+from apps.worker.jobs.autopilot_loop import (
+    autopilot_loop_seconds,
+    run_autopilot_worker_iteration,
+)
 from services.api.audit import record_request_audit_event
 from services.api.main import (
     auto_send_bootstrapped_messages,
@@ -59,6 +63,10 @@ def worker_contact_discovery_enabled() -> bool:
 
 def worker_voice_escalation_enabled() -> bool:
     return _env_flag("OTDZEN_WORKER_ENABLE_VOICE_ESCALATION", default=True)
+
+
+def worker_autopilot_loop_enabled() -> bool:
+    return _env_flag("OTDZEN_WORKER_ENABLE_AUTOPILOT_LOOP", default=False)
 
 
 def configure_logging() -> None:
@@ -295,6 +303,33 @@ async def run_worker(*, once: bool = False, max_messages: int = 20) -> None:
             logger.warning(
                 "worker.loop_skipped %s",
                 json.dumps({"loop": "voice_contact_escalation", "reason": "disabled"}),
+            )
+
+    if worker_autopilot_loop_enabled():
+        enabled_loops.append("autopilot_stub_loop")
+        if once:
+            autopilot_result = await run_autopilot_worker_iteration()
+            logger.info(
+                "worker.run_once_result %s",
+                json.dumps(
+                    {
+                        "loop": "autopilot_stub_loop",
+                        "result": autopilot_result,
+                    },
+                    sort_keys=True,
+                    default=str,
+                ),
+            )
+        else:
+            tasks.append(
+                asyncio.create_task(
+                    _run_loop(
+                        loop_name="autopilot_stub_loop",
+                        stop_event=stop_event,
+                        interval_seconds=autopilot_loop_seconds,
+                        iteration=run_autopilot_worker_iteration,
+                    )
+                )
             )
 
     if not enabled_loops:

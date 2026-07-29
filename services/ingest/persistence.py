@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.enums import QuoteStatus, RequestStatus
-from packages.db.models import Conversation, FeeLine, Quote, VehicleRequest
+from packages.db.models import Conversation, FeeLine, Message, Quote, VehicleRequest
 from packages.schemas.core import QuoteParseResult
 from services.ingest.parser import summarize_quote_components
 from services.pricing.clean_otd import compute_clean_otd
@@ -18,6 +18,11 @@ async def persist_quote_parse(
     source_message_id: int | None = None,
     source_artifact_id: str | None = None,
 ) -> Quote:
+    source_message = (
+        await db.get(Message, source_message_id)
+        if source_message_id is not None
+        else None
+    )
     existing_result = await db.execute(select(Quote).where(Quote.conversation_id == conversation.id))
     for existing_quote in existing_result.scalars().all():
         existing_quote.status = QuoteStatus.SUPERSEDED
@@ -26,6 +31,16 @@ async def persist_quote_parse(
     financials = compute_clean_otd(quoted_otd=parsed.out_the_door_total, fees=parsed.fees)
     quote = Quote(
         conversation_id=conversation.id,
+        autopilot_outreach_run_id=(
+            source_message.autopilot_outreach_run_id
+            if source_message is not None
+            else None
+        ),
+        autopilot_dealer_target_id=(
+            source_message.autopilot_dealer_target_id
+            if source_message is not None
+            else None
+        ),
         buyer_id=conversation.buyer_id,
         vehicle_request_id=conversation.vehicle_request_id,
         dealer_id=conversation.dealer_id,

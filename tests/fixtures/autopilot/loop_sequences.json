@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "defaults": {
+    "follow_up_after_hours": 48,
+    "max_total_touches_per_dealer": 3
+  },
+  "cases": {
+    "quote": {
+      "body": "Vehicle price $30,200\nDoc fee $200\nTax $2,200\nRegistration $200\nOut the door total $32,800\nStock CAMRY"
+    },
+    "counter_accept": {
+      "body": "We accept the $31,500 out-the-door counter for stock CAMRY. Please send a contract."
+    },
+    "refusal": {
+      "body": "We will pass on this request and will not provide a written quote.\n\nJane Sales"
+    },
+    "opt_out": {
+      "body": "Stop emailing this dealership and do not contact us again."
+    },
+    "silence": {
+      "advance_hours": [49, 98, 147]
+    }
+  }
+}

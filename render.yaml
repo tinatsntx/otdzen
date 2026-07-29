@@ -433,6 +433,10 @@ services:
         value: "15"
       - key: OTDZEN_WORKER_ENABLE_CONTACT_DISCOVERY
         value: "false"
+      - key: OTDZEN_WORKER_ENABLE_AUTOPILOT_LOOP
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_LOOP_SECONDS
+        value: "60"
       - key: OTDZEN_WORKER_ENABLE_VOICE_ESCALATION
         value: "true"
       - key: OTDZEN_ENABLE_VOICE_CONTACT_ESCALATION
