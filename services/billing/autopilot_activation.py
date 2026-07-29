@@ -481,8 +481,14 @@ def _stripe_session_summary(session: dict[str, Any], *, external_provider_called
         "payment_status": session.get("payment_status"),
         "amount_total": session.get("amount_total"),
         "currency": session.get("currency"),
-        "payment_intent": session.get("payment_intent"),
-        "customer": session.get("customer"),
+        "payment_intent": _stripe_reference_id(
+            session.get("payment_intent"),
+            prefix="pi_",
+        ),
+        "customer": _stripe_reference_id(
+            session.get("customer"),
+            prefix="cus_",
+        ),
         "raw_sensitive_payload_stored": False,
     }
 
@@ -511,6 +517,76 @@ def _stripe_form_value(value: Any) -> str:
     if value is None:
         return ""
     return str(value)
+
+
+def _stripe_reference_id(value: Any, *, prefix: str) -> str | None:
+    candidate = value.get("id") if isinstance(value, dict) else value
+    if not isinstance(candidate, str):
+        return None
+    normalized = candidate.strip()
+    if (
+        not normalized.startswith(prefix)
+        or len(normalized) > 255
+        or any(character.isspace() for character in normalized)
+    ):
+        return None
+    return normalized
+
+
+def _validate_stripe_checkout_session_response(
+    payload: Any,
+    *,
+    config: AutopilotStripeConfig,
+    payment: AutopilotActivationPayment,
+) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise RuntimeError("Stripe checkout returned an invalid payload")
+
+    session_id = _stripe_reference_id(payload.get("id"), prefix="cs_")
+    checkout_url = str(payload.get("url") or "").strip()
+    try:
+        parsed_checkout_url = parse.urlsplit(checkout_url)
+        checkout_port = parsed_checkout_url.port
+    except ValueError:
+        parsed_checkout_url = None
+        checkout_port = None
+    checkout_host = (
+        str(parsed_checkout_url.hostname or "").strip().lower()
+        if parsed_checkout_url is not None
+        else ""
+    )
+    stripe_checkout_host = bool(
+        checkout_host == "checkout.stripe.com"
+        or checkout_host.endswith(".stripe.com")
+    )
+    safe_checkout_url = bool(
+        parsed_checkout_url is not None
+        and parsed_checkout_url.scheme.lower() == "https"
+        and stripe_checkout_host
+        and parsed_checkout_url.username is None
+        and parsed_checkout_url.password is None
+        and checkout_port in {None, 443}
+    )
+    expected_livemode = config.mode == "live"
+    expected_amount = payment.amount_cents
+    expected_currency = str(payment.currency or "").strip().lower()
+
+    if (
+        session_id is None
+        or not safe_checkout_url
+        or str(payload.get("mode") or "").strip() != "payment"
+        or not isinstance(payload.get("livemode"), bool)
+        or payload.get("livemode") is not expected_livemode
+        or expected_amount is None
+        or _stripe_int(payload.get("amount_total")) != expected_amount
+        or not expected_currency
+        or str(payload.get("currency") or "").strip().lower()
+        != expected_currency
+    ):
+        raise RuntimeError(
+            "Stripe checkout response did not match the Autopilot activation payment"
+        )
+    return payload
 
 
 def _create_stripe_checkout_session(
@@ -559,9 +635,11 @@ def _create_stripe_checkout_session(
     with request.urlopen(stripe_request, timeout=15) as response:
         body = response.read().decode("utf-8")
     payload = json.loads(body)
-    if not isinstance(payload, dict):
-        raise RuntimeError("Stripe checkout returned an invalid payload")
-    return payload
+    return _validate_stripe_checkout_session_response(
+        payload,
+        config=config,
+        payment=payment,
+    )
 
 
 async def create_autopilot_activation_checkout(
@@ -654,9 +732,18 @@ async def create_autopilot_activation_checkout(
         buyer_email=buyer_email,
     )
     external_provider_called = True
-    payment.checkout_session_id = str(session_payload.get("id") or "") or payment.checkout_session_id
-    payment.payment_intent_id = str(session_payload.get("payment_intent") or "") or payment.payment_intent_id
-    payment.customer_id = str(session_payload.get("customer") or "") or payment.customer_id
+    payment.checkout_session_id = (
+        _stripe_reference_id(session_payload.get("id"), prefix="cs_")
+        or payment.checkout_session_id
+    )
+    payment.payment_intent_id = (
+        _stripe_reference_id(session_payload.get("payment_intent"), prefix="pi_")
+        or payment.payment_intent_id
+    )
+    payment.customer_id = (
+        _stripe_reference_id(session_payload.get("customer"), prefix="cus_")
+        or payment.customer_id
+    )
     payment.checkout_url = str(session_payload.get("url") or "") or payment.checkout_url
     previous_status, _new_status, _changed = update_autopilot_activation_payment_status(
         payment,

@@ -477,6 +477,15 @@ def _check_public_marketing_entrypoints(repo_root: Path) -> PublicLaunchConversi
     header = _read_text(repo_root / "apps" / "web" / "src" / "components" / "MarketingHeader.tsx", failures)
     footer = _read_text(repo_root / "apps" / "web" / "src" / "components" / "MarketingFooter.tsx", failures)
     mobile_menu = _read_text(repo_root / "apps" / "web" / "src" / "components" / "MarketingMobileMenu.tsx", failures)
+    checkout_button = _read_text(
+        repo_root
+        / "apps"
+        / "web"
+        / "src"
+        / "components"
+        / "PackageCheckoutButton.tsx",
+        failures,
+    )
 
     for required in (
         "Upload my quote",
@@ -484,10 +493,21 @@ def _check_public_marketing_entrypoints(repo_root: Path) -> PublicLaunchConversi
         "homePageCopy.hero.primaryCta.href",
         "launchPricing",
         "publicLaunchPricingPackages",
-        "href={tier.href}",
-        "{tier.cta_label}",
+        "<PackageCheckoutButton pricingPackage={tier} fullWidth />",
     ):
         _expect(required in home_public_surface, failures, f"homepage missing public launch conversion marker: {required}")
+
+    for required in (
+        '"deal_check_pass", "closing_shield_only"',
+        'fetch("/api/checkout-sessions"',
+        "pricingPackage.href",
+        "{pricingPackage.cta_label}",
+    ):
+        _expect(
+            required in checkout_button,
+            failures,
+            f"package checkout button missing canonical CTA marker: {required}",
+        )
 
     pricing = _read_json(repo_root / "packages" / "core" / "launch_pricing.json", failures)
     pricing_ctas: dict[str, dict[str, Any]] = {}

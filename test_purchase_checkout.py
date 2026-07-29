@@ -105,10 +105,20 @@ def test_package_checkout_mode_defaults_disabled_and_supports_all_modes(monkeypa
                 "OTDZEN_PACKAGE_CHECKOUT_STRIPE_SECRET_KEY",
                 f"sk_{mode}_checkout",
             )
+            monkeypatch.setenv(
+                "OTDZEN_PACKAGE_CHECKOUT_STRIPE_WEBHOOK_SECRET",
+                f"whsec_{mode}_checkout",
+            )
         config = checkout_config()
         assert config.mode == mode
         assert config.checkout_available is (mode != "disabled")
         assert config.expected_livemode is (mode == "live")
+
+    monkeypatch.delenv(
+        "OTDZEN_PACKAGE_CHECKOUT_STRIPE_WEBHOOK_SECRET",
+        raising=False,
+    )
+    assert checkout_config().checkout_available is False
 
     monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_MODE", "disabled")
     monkeypatch.setenv("OTDZEN_CHECKOUT_MODE", "live")
@@ -226,6 +236,10 @@ def test_mock_checkout_is_idempotent_scoped_and_excludes_other_catalog_items(
         monkeypatch.setenv(
             "OTDZEN_PACKAGE_CHECKOUT_STRIPE_SECRET_KEY",
             "sk_test_checkout",
+        )
+        monkeypatch.setenv(
+            "OTDZEN_PACKAGE_CHECKOUT_STRIPE_WEBHOOK_SECRET",
+            "whsec_test_checkout",
         )
         changed_mode = client.post(
             "/api/checkout-sessions",

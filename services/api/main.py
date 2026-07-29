@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 import re
 import secrets
-from typing import Any
+from typing import Any, NoReturn
 
 from fastapi import (
     BackgroundTasks,
@@ -335,6 +335,16 @@ from services.billing.checkout import (
     create_checkout_session,
     get_buyer_purchase,
     serialize_purchase,
+)
+from services.billing.entitlements import (
+    CAPABILITY_CLOSING_SHIELD,
+    CAPABILITY_DOCUMENT_SCAN,
+    CAPABILITY_VEHICLE_WORKSPACE,
+    EntitlementDeniedError,
+    EntitlementError,
+    EntitlementExhaustedError,
+    consume_entitlement,
+    resolve_entitlement,
 )
 from services.catalog.vehicle_catalog import vehicle_catalog_service
 from services.identity.stripe_identity import (
@@ -714,6 +724,82 @@ LAUNCH_INTEREST_INTERNAL_NOTE_MAX_LENGTH = 2000
 LAUNCH_INVITE_APPROVAL_NOTE_MAX_LENGTH = 1000
 LAUNCH_INTEREST_READINESS_SIGNAL_SCORE = 20
 LAUNCH_INTEREST_READINESS_READY_SCORE = 100
+
+
+def package_entitlement_enforcement_enabled() -> bool:
+    explicitly_enabled = os.getenv(
+        "OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED",
+        "",
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    return explicitly_enabled and checkout_config().mode != "disabled"
+
+
+def _raise_entitlement_http_error(exc: EntitlementError) -> NoReturn:
+    status_code = (
+        402
+        if isinstance(exc, (EntitlementDeniedError, EntitlementExhaustedError))
+        else 409
+    )
+    raise HTTPException(
+        status_code=status_code,
+        detail={
+            "code": exc.code,
+            "message": str(exc),
+        },
+    ) from exc
+
+
+async def require_package_entitlement(
+    db: AsyncSession,
+    *,
+    buyer_id: int,
+    capability: str,
+    vehicle_request_id: int | None = None,
+) -> None:
+    if not package_entitlement_enforcement_enabled():
+        return
+    resolution = await resolve_entitlement(
+        db,
+        buyer_id=buyer_id,
+        capability=capability,
+        vehicle_request_id=vehicle_request_id,
+    )
+    if resolution.purchase is None:
+        _raise_entitlement_http_error(
+            EntitlementDeniedError("A qualifying paid purchase is required")
+        )
+    if not resolution.enabled:
+        _raise_entitlement_http_error(
+            EntitlementExhaustedError(
+                f"{capability} entitlement has been exhausted"
+            )
+        )
+
+
+async def consume_package_entitlement(
+    db: AsyncSession,
+    *,
+    buyer_id: int,
+    capability: str,
+    idempotency_key: str,
+    vehicle_request_id: int | None,
+    resource_type: str,
+    resource_id: str,
+) -> None:
+    if not package_entitlement_enforcement_enabled():
+        return
+    try:
+        await consume_entitlement(
+            db,
+            buyer_id=buyer_id,
+            capability=capability,
+            idempotency_key=idempotency_key,
+            vehicle_request_id=vehicle_request_id,
+            resource_type=resource_type,
+            resource_id=resource_id,
+        )
+    except EntitlementError as exc:
+        _raise_entitlement_http_error(exc)
 
 
 def background_workers_enabled() -> bool:
@@ -9030,6 +9116,13 @@ async def create_vehicle_request(
                 db, imported_request
             )
 
+    if existing_public_audit is None:
+        await require_package_entitlement(
+            db,
+            buyer_id=buyer_record.id,
+            capability=CAPABILITY_VEHICLE_WORKSPACE,
+        )
+
     membership_plan = get_buyer_membership_plan(buyer_record)
     active_request_count = await count_active_requests_for_buyer(db, buyer_record.id)
     if active_request_count >= membership_plan.max_active_requests:
@@ -9129,6 +9222,16 @@ async def create_vehicle_request(
     )
     db.add(db_request)
     await db.flush()
+    if existing_public_audit is None:
+        await consume_package_entitlement(
+            db,
+            buyer_id=buyer_record.id,
+            capability=CAPABILITY_VEHICLE_WORKSPACE,
+            idempotency_key=f"vehicle_workspace:vehicle_request:{db_request.id}",
+            vehicle_request_id=db_request.id,
+            resource_type="vehicle_request",
+            resource_id=str(db_request.id),
+        )
 
     imported_public_audit = None
     imported_public_quote = None
@@ -10282,6 +10385,9 @@ async def request_autopilot(
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotReadinessOut:
     buyer, vehicle_request = await ensure_buyer_request_access(db, request, request_id)
+    # The dedicated Autopilot activation checkout remains the source of truth
+    # until it and generic purchases share one ledger. Enforcing the generic
+    # entitlement here would block creation of the activation payment itself.
     readiness = await build_autopilot_readiness_response(
         db, buyer=buyer, vehicle_request=vehicle_request
     )
@@ -12011,6 +12117,18 @@ async def create_request_closing_audit(
     db: AsyncSession = Depends(get_db),
 ) -> ClosingAuditOut:
     vehicle_request = await ensure_request_access(db, request, request_id)
+    await require_package_entitlement(
+        db,
+        buyer_id=vehicle_request.buyer_id,
+        capability=CAPABILITY_CLOSING_SHIELD,
+        vehicle_request_id=vehicle_request.id,
+    )
+    await require_package_entitlement(
+        db,
+        buyer_id=vehicle_request.buyer_id,
+        capability=CAPABILITY_DOCUMENT_SCAN,
+        vehicle_request_id=vehicle_request.id,
+    )
     file_bytes = await file.read()
     if not file_bytes:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
@@ -12059,6 +12177,24 @@ async def create_request_closing_audit(
         )
         db.add(closing_audit)
         await db.flush()
+        await consume_package_entitlement(
+            db,
+            buyer_id=vehicle_request.buyer_id,
+            capability=CAPABILITY_CLOSING_SHIELD,
+            idempotency_key=f"closing_shield:closing_audit:{closing_audit.id}",
+            vehicle_request_id=vehicle_request.id,
+            resource_type="closing_audit",
+            resource_id=str(closing_audit.id),
+        )
+        await consume_package_entitlement(
+            db,
+            buyer_id=vehicle_request.buyer_id,
+            capability=CAPABILITY_DOCUMENT_SCAN,
+            idempotency_key=f"document_scan:closing_audit:{closing_audit.id}",
+            vehicle_request_id=vehicle_request.id,
+            resource_type="closing_audit",
+            resource_id=str(closing_audit.id),
+        )
         await record_product_event(
             db,
             event_name="closing_audit_created",
@@ -12184,6 +12320,24 @@ async def create_request_closing_audit(
     )
     db.add(closing_audit)
     await db.flush()
+    await consume_package_entitlement(
+        db,
+        buyer_id=vehicle_request.buyer_id,
+        capability=CAPABILITY_CLOSING_SHIELD,
+        idempotency_key=f"closing_shield:closing_audit:{closing_audit.id}",
+        vehicle_request_id=vehicle_request.id,
+        resource_type="closing_audit",
+        resource_id=str(closing_audit.id),
+    )
+    await consume_package_entitlement(
+        db,
+        buyer_id=vehicle_request.buyer_id,
+        capability=CAPABILITY_DOCUMENT_SCAN,
+        idempotency_key=f"document_scan:closing_audit:{closing_audit.id}",
+        vehicle_request_id=vehicle_request.id,
+        resource_type="closing_audit",
+        resource_id=str(closing_audit.id),
+    )
     await record_product_event(
         db,
         event_name="closing_audit_created",
@@ -14400,6 +14554,13 @@ async def upload_artifact(
         )
 
     vehicle_request = await ensure_request_access(db, request, vehicle_request_id)
+    if parse_quote:
+        await require_package_entitlement(
+            db,
+            buyer_id=buyer.id,
+            capability=CAPABILITY_DOCUMENT_SCAN,
+            vehicle_request_id=vehicle_request.id,
+        )
 
     prepared = prepare_artifact(
         filename=file.filename or "upload.bin",
@@ -14431,6 +14592,16 @@ async def upload_artifact(
     )
     db.add(artifact)
     await db.flush()
+    if parse_quote:
+        await consume_package_entitlement(
+            db,
+            buyer_id=buyer.id,
+            capability=CAPABILITY_DOCUMENT_SCAN,
+            idempotency_key=f"document_scan:artifact:{artifact.id}",
+            vehicle_request_id=vehicle_request.id,
+            resource_type="artifact",
+            resource_id=str(artifact.id),
+        )
 
     created_quote: Quote | None = None
     parsed_quote: QuoteParseResult | None = None
@@ -14548,6 +14719,21 @@ async def parse_quote(
     buyer = await require_buyer(request, db)
     vehicle_request = await ensure_request_access(
         db, request, artifact.vehicle_request_id
+    )
+    await require_package_entitlement(
+        db,
+        buyer_id=buyer.id,
+        capability=CAPABILITY_DOCUMENT_SCAN,
+        vehicle_request_id=vehicle_request.id,
+    )
+    await consume_package_entitlement(
+        db,
+        buyer_id=buyer.id,
+        capability=CAPABILITY_DOCUMENT_SCAN,
+        idempotency_key=f"document_scan:artifact:{artifact.id}",
+        vehicle_request_id=vehicle_request.id,
+        resource_type="artifact",
+        resource_id=str(artifact.id),
     )
 
     conversation: Conversation | None = None

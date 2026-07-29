@@ -14,6 +14,7 @@ import {
 import { ArticleCard } from "@/components/ArticleCard";
 import BrandMark from "@/components/BrandMark";
 import { FoundingAccessForm } from "@/components/FoundingAccessForm";
+import { PackageCheckoutButton } from "@/components/PackageCheckoutButton";
 import { JsonLd } from "@/components/JsonLd";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
@@ -501,9 +502,7 @@ export default async function LandingPage() {
                   ))}
                 </ul>
                 <div className="mt-6">
-                  <ButtonLink href={tier.href} tone={tier.is_primary ? "primary" : "secondary"} fullWidth>
-                    {tier.cta_label}
-                  </ButtonLink>
+                  <PackageCheckoutButton pricingPackage={tier} fullWidth />
                 </div>
               </Surface>
             ))}
@@ -511,7 +510,7 @@ export default async function LandingPage() {
           <FoundingAccessForm packages={publicLaunchPricingPackages} />
           <p className="mt-6 max-w-3xl text-sm leading-7 text-[var(--brand-slate)]">
             Complex lease, trade-payoff, extra-paperwork, or larger-dealer-set work is reserved
-            for a later optional add-on. Pricing v0 does not add checkout or payment-provider code.
+            for a later optional add-on. If checkout is unavailable, you can still request founding access below.
           </p>
         </section>
 

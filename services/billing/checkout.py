@@ -75,7 +75,7 @@ class CheckoutConfig:
     def checkout_available(self) -> bool:
         if self.mode == "mock":
             return True
-        if not self.secret_key:
+        if not self.secret_key or not self.webhook_secret:
             return False
         if self.mode == "test":
             return self.secret_key.startswith(("sk_test_", "rk_test_"))
@@ -119,7 +119,8 @@ def checkout_config() -> CheckoutConfig:
         os.environ.get("OTDZEN_PACKAGE_CHECKOUT_PUBLIC_BASE_URL")
         or os.environ.get("OTDZEN_CHECKOUT_PUBLIC_BASE_URL")
         or os.environ.get("OTDZEN_FRONTEND_URL")
-        or "https://otdzen.com"
+        or os.environ.get("OTDZEN_APP_URL")
+        or "https://otdzen.app"
     ).strip().rstrip("/")
 
     return CheckoutConfig(

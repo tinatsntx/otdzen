@@ -102,6 +102,162 @@ def test_mock_checkout_creates_checkout_state_without_external_provider(monkeypa
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
+class _FakeStripeCheckoutResponse:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return False
+
+    def read(self):
+        return json.dumps(self._payload).encode("utf-8")
+
+
+def _valid_stripe_checkout_session_response():
+    return {
+        "object": "checkout.session",
+        "id": "cs_test_autopilot_valid",
+        "url": "https://checkout.stripe.com/c/pay/cs_test_autopilot_valid",
+        "mode": "payment",
+        "livemode": False,
+        "status": "open",
+        "payment_status": "unpaid",
+        "amount_total": 9900,
+        "currency": "usd",
+        "payment_intent": {
+            "id": "pi_autopilot_valid",
+            "customer_email": "must-not-be-persisted@example.test",
+        },
+        "customer": {
+            "id": "cus_autopilot_valid",
+            "email": "must-not-be-persisted@example.test",
+        },
+    }
+
+
+def _configure_test_provider_checkout(monkeypatch, payload):
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "test")
+    monkeypatch.setenv("OTDZEN_STRIPE_SECRET_KEY", "sk_test_autopilot_provider")
+    monkeypatch.setenv(
+        "OTDZEN_STRIPE_AUTOPILOT_PRICE_ID",
+        "price_autopilot_test",
+    )
+    monkeypatch.setattr(
+        "services.billing.autopilot_activation.request.urlopen",
+        lambda _request, timeout=15: _FakeStripeCheckoutResponse(payload),
+    )
+
+
+def test_provider_checkout_validates_session_and_summarizes_references(monkeypatch):
+    _configure_test_provider_checkout(
+        monkeypatch,
+        _valid_stripe_checkout_session_response(),
+    )
+
+    async def scenario(session_factory):
+        client = _client()
+        request_response = client.post(
+            "/api/vehicle-requests/1/request-autopilot",
+            headers=_buyer_headers(1),
+        )
+        assert request_response.status_code == 200, request_response.text
+
+        response = client.post(
+            "/api/vehicle-requests/1/autopilot-payment-gate/checkout",
+            headers=_buyer_headers(1),
+            json={},
+        )
+
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["checkout_available"] is True
+        assert payload["external_provider_called"] is True
+        assert (
+            payload["checkout_url"]
+            == "https://checkout.stripe.com/c/pay/cs_test_autopilot_valid"
+        )
+
+        async with session_factory() as session:
+            payment = (
+                await session.execute(select(AutopilotActivationPayment))
+            ).scalar_one()
+        assert payment.status == PAYMENT_STATUS_CHECKOUT_CREATED
+        assert payment.checkout_session_id == "cs_test_autopilot_valid"
+        assert payment.payment_intent_id == "pi_autopilot_valid"
+        assert payment.customer_id == "cus_autopilot_valid"
+        assert (
+            payment.provider_payload_summary_json["payment_intent"]
+            == "pi_autopilot_valid"
+        )
+        assert (
+            payment.provider_payload_summary_json["customer"]
+            == "cus_autopilot_valid"
+        )
+        assert (
+            "must-not-be-persisted"
+            not in json.dumps(payment.provider_payload_summary_json)
+        )
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+@pytest.mark.parametrize(
+    ("override", "value"),
+    [
+        ("id", "not-a-checkout-session"),
+        ("url", "http://checkout.stripe.com/c/pay/cs_test_insecure"),
+        ("url", "https://checkout.stripe.example/c/pay/cs_test_wrong_host"),
+        ("mode", "subscription"),
+        ("livemode", True),
+        ("amount_total", 100),
+        ("currency", "cad"),
+    ],
+)
+def test_provider_checkout_rejects_mismatched_session_without_persisting_url(
+    monkeypatch,
+    override,
+    value,
+):
+    provider_payload = _valid_stripe_checkout_session_response()
+    provider_payload[override] = value
+    _configure_test_provider_checkout(monkeypatch, provider_payload)
+
+    async def scenario(session_factory):
+        client = _client()
+        request_response = client.post(
+            "/api/vehicle-requests/1/request-autopilot",
+            headers=_buyer_headers(1),
+        )
+        assert request_response.status_code == 200, request_response.text
+
+        response = client.post(
+            "/api/vehicle-requests/1/autopilot-payment-gate/checkout",
+            headers=_buyer_headers(1),
+            json={},
+        )
+
+        assert response.status_code == 502, response.text
+        assert response.json()["detail"] == (
+            "Autopilot activation checkout could not be created"
+        )
+
+        async with session_factory() as session:
+            payment = (
+                await session.execute(select(AutopilotActivationPayment))
+            ).scalar_one()
+        assert payment.status == "not_started"
+        assert payment.checkout_session_id is None
+        assert payment.checkout_url is None
+        assert payment.payment_intent_id is None
+        assert payment.customer_id is None
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
 def test_checkout_rejects_client_controlled_return_urls(monkeypatch):
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "mock")

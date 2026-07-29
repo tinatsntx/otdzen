@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
+import { Suspense } from "react";
 import LocalTimestamp from "@/components/LocalTimestamp";
+import { PackageCheckoutButton } from "@/components/PackageCheckoutButton";
+import { PackageCheckoutResume } from "@/components/PackageCheckoutResume";
+import { PurchaseCheckoutStatus } from "@/components/PurchaseCheckoutStatus";
 import { launchPricing, publicLaunchPricingPackages, type LaunchPricingPackage } from "@/lib/launch-pricing";
 import { fetchApiJson } from "@/lib/server-api";
 import type { BuyerProfile } from "@/lib/types";
@@ -42,6 +46,10 @@ export default async function AccountPage() {
 
   return (
     <div className="space-y-6">
+      <Suspense fallback={null}>
+        <PurchaseCheckoutStatus />
+      </Suspense>
+      <PackageCheckoutResume packages={publicLaunchPricingPackages} />
       <Surface tone="default" padding="lg">
         <SectionHeader
           eyebrow="Buyer account"
@@ -156,9 +164,7 @@ function PackageCard({ pricingPackage }: { pricingPackage: LaunchPricingPackage 
         ))}
       </ul>
       <div className="mt-auto pt-6">
-        <ButtonLink href={resolvePackageHref(pricingPackage)} tone={pricingPackage.is_primary ? "primary" : "secondary"} size="sm" fullWidth>
-          {pricingPackage.cta_label}
-        </ButtonLink>
+        <PackageCheckoutButton pricingPackage={pricingPackage} size="sm" fullWidth />
       </div>
     </article>
   );
@@ -193,22 +199,4 @@ function formatStatus(value: string | null | undefined) {
     .filter(Boolean)
     .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
     .join(" ");
-}
-
-function resolvePackageHref(pricingPackage: LaunchPricingPackage) {
-  if (!pricingPackage.href.startsWith("/auth")) {
-    return pricingPackage.href;
-  }
-
-  try {
-    const parsed = new URL(pricingPackage.href, "https://otdzen.app");
-    const next = parsed.searchParams.get("next");
-    if (next?.startsWith("/app")) {
-      return next;
-    }
-  } catch {
-    return pricingPackage.href;
-  }
-
-  return pricingPackage.href;
 }
