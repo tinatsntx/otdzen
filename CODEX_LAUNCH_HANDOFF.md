@@ -144,6 +144,8 @@ Files: `render.yaml:127-130`, `apps/web/src/components/FoundingAccessForm.tsx`, 
 
 ### WAVE 2 — Turn Autopilot on (the core)
 
+**Build-order revision (2026-07-29, after Wave 0/1 handoff):** the manifest approval is the LAST step of Wave 2, not part of the first. Registering live providers before the executor discipline exists would expose the operator validation endpoint as an arbitrary-send path. Required order: (a) DB-backed executor with dispatch locking + idempotency, (b) immutable buyer-approval digest binding the approved plan to what gets sent, (c) rate caps + suppression + final-boundary kill switch checked at dispatch time, (d) payment linkage (no dispatch without `authorized/paid` purchase), (e) disclosure composition + redacted provider receipts, (f) adapters on stub transport with the full test suite green, and only then (g) flip the manifest entries to approved. Passes 2.1/2.2/2.5 below are the same scope — execute them in that dependency order and treat the manifest edit as the final commit of the wave. Public $99 charging stays disabled until the wave's end-to-end fulfillment test passes on stub transport AND production provider credentials are set (Wave 4.4).
+
 **Pass 2.1 — Live execution adapters + manifest approval.**
 ```text
 Goal: Autopilot email and webform execution reach real providers through the existing policy-checked Stack A senders.
