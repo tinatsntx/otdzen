@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import json
 import subprocess
@@ -8,78 +10,69 @@ import pytest
 from services.evaluation.autopilot_api_noop_simulation import (
     API_CHAIN_COVERAGE,
     DEFAULT_SCENARIOS,
+    EXPECTED_DISPATCH_DELTA,
     evaluate_autopilot_api_noop_simulations,
 )
 
 
 @pytest.fixture(scope="module")
-def api_noop_report():
+def api_flow_report():
     return asyncio.run(evaluate_autopilot_api_noop_simulations())
 
 
-def test_api_noop_simulation_covers_full_chain_and_regressions(api_noop_report):
-    assert api_noop_report.passed is True
-    assert api_noop_report.scenario_count == len(DEFAULT_SCENARIOS)
-    assert [scenario.name for scenario in api_noop_report.scenarios] == list(DEFAULT_SCENARIOS)
-    assert api_noop_report.api_chain_coverage == list(API_CHAIN_COVERAGE)
-    assert api_noop_report.zero_forbidden_side_effect_correctness == 1.0
-    assert api_noop_report.no_external_provider_call_correctness == 1.0
-    assert api_noop_report.no_outbound_record_correctness == 1.0
+def test_legacy_entrypoint_routes_to_collapsed_buyer_flow(api_flow_report):
+    assert api_flow_report.passed is True
+    assert api_flow_report.scenario_count == len(DEFAULT_SCENARIOS)
+    assert api_flow_report.api_chain_coverage == [
+        "pay",
+        "review_outreach_plan",
+        "approve_outreach_plan",
+        "stub_dispatch",
+    ]
+    assert api_flow_report.api_chain_coverage == list(API_CHAIN_COVERAGE)
+    assert api_flow_report.exact_dispatch_delta_correctness == 1.0
+    assert api_flow_report.digest_drift_block_correctness == 1.0
+    assert api_flow_report.no_external_provider_call_correctness == 1.0
 
 
-def test_api_noop_simulation_proves_zero_outbound_for_every_step(api_noop_report):
-    for scenario in api_noop_report.scenarios:
-        assert scenario.passed is True
-        assert scenario.forbidden_side_effects_confirmed is True
-        assert scenario.forbidden_count_delta
-        assert all(delta == 0 for delta in scenario.forbidden_count_delta.values())
-        assert scenario.external_provider_called is False
-        assert scenario.outbound_record_created is False
-        assert scenario.failures == []
-        assert scenario.steps
-        for step in scenario.steps:
-            assert step.passed is True
-            assert step.side_effects_all_zero is True
-            assert all(delta == 0 for delta in step.side_effect_delta.values())
-            assert step.external_provider_called is False
-            assert step.outbound_record_created is False
+def test_legacy_entrypoint_proves_paid_approval_dispatch_and_drift_block(
+    api_flow_report,
+):
+    scenarios = {scenario.name: scenario for scenario in api_flow_report.scenarios}
+
+    happy = scenarios["paid_plan_approval_dispatch"]
+    assert [step.name for step in happy.steps] == list(API_CHAIN_COVERAGE)
+    assert happy.plan_status == "approved"
+    assert happy.approval_digest_count == 1
+    assert happy.dispatch_status == "sent"
+    assert happy.exact_dispatch_delta == EXPECTED_DISPATCH_DELTA
+    assert happy.operator_ceremony_calls == 0
+    assert happy.external_provider_called is False
+    assert happy.failures == []
+
+    drift = scenarios["approved_plan_drift_blocks_dispatch"]
+    assert drift.approval_digest_count == 1
+    assert drift.dispatch_status == "blocked"
+    assert "approval_digest_mismatch" in str(drift.dispatch_block_reason)
+    assert drift.exact_dispatch_delta == {
+        key: 0 for key in EXPECTED_DISPATCH_DELTA
+    }
+    assert drift.operator_ceremony_calls == 0
+    assert drift.external_provider_called is False
+    assert drift.failures == []
 
 
-def test_api_noop_simulation_expected_blocking_scenarios(api_noop_report):
-    scenarios = {scenario.name: scenario for scenario in api_noop_report.scenarios}
-
-    happy = scenarios["happy_path"]
-    assert happy.final_readiness_status == "ready_for_future_execution_review"
-    assert happy.noop_execution_status == "completed"
-
-    missing_authorization = scenarios["missing_buyer_authorization"]
-    assert missing_authorization.final_readiness_status == "authorization_required"
-    assert any(step.name == "stage_without_passed_preflight" for step in missing_authorization.steps)
-
-    missing_envelope_review = scenarios["missing_target_envelope_review"]
-    assert missing_envelope_review.final_readiness_status == "blocked"
-    assert missing_envelope_review.noop_execution_status == "blocked"
-
-    blocked_launch = scenarios["blocked_launch_eligibility"]
-    assert blocked_launch.final_readiness_status == "blocked"
-    assert any(step.name == "stage_blocked_launch_eligibility" for step in blocked_launch.steps)
-
-    unknown_provider = scenarios["unknown_provider_validation"]
-    assert unknown_provider.final_readiness_status == "ready_for_future_execution_review"
-    assert unknown_provider.noop_execution_status == "completed"
-    assert unknown_provider.provider_validation_status == "blocked"
-
-
-def test_api_noop_simulation_cli_outputs_passing_report():
+def test_legacy_entrypoint_cli_outputs_current_flow_report():
     result = subprocess.run(
         [sys.executable, "-m", "services.evaluation.autopilot_api_noop_simulation"],
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
     )
+    assert result.returncode == 0, result.stderr or result.stdout
     payload = json.loads(result.stdout)
     assert payload["passed"] is True
-    assert payload["scenario_count"] == len(DEFAULT_SCENARIOS)
-    assert payload["zero_forbidden_side_effect_correctness"] == 1.0
+    assert payload["api_chain_coverage"] == list(API_CHAIN_COVERAGE)
+    assert payload["exact_dispatch_delta_correctness"] == 1.0
+    assert payload["digest_drift_block_correctness"] == 1.0
     assert payload["no_external_provider_call_correctness"] == 1.0
-    assert payload["no_outbound_record_correctness"] == 1.0

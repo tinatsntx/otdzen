@@ -19,7 +19,7 @@ from test_autopilot_activation_queue import (
     _seed_ready_context,
 )
 from test_autopilot_authorization import _channel_record_counts
-from test_autopilot_final_outreach_readiness import _prepare_final_ready_context
+from test_autopilot_authorization import _prepare_paid_outreach_plan
 from test_autopilot_target_envelope_review import _prepare_envelope_set
 
 
@@ -30,7 +30,23 @@ def _isolate_rate_limit_store():
     reset_rate_limit_store()
 
 
-def test_noop_execution_rehearsal_completes_idempotently_without_outbound_side_effects(monkeypatch):
+def _prepare_final_ready_context(client) -> tuple[int, int, int, int]:
+    plan = _prepare_paid_outreach_plan(client, approve=True)
+    revalidation = client.post(
+        f"/api/admin/autopilot-outreach-runs/{plan.run_id}/revalidate",
+        headers=_admin_headers(),
+    )
+    assert revalidation.status_code == 200, revalidation.text
+    assert revalidation.json()["result"]["status"] == "passed"
+    return (
+        plan.activation_id,
+        plan.run_id,
+        plan.target_set_id,
+        plan.envelope_set_id,
+    )
+
+
+def test_noop_execution_rehearsal_blocks_idempotently_without_legacy_launch_evidence(monkeypatch):
     async def scenario(session_factory):
         client = _client()
         _activation_id, run_id, _target_set_id, envelope_set_id = _prepare_final_ready_context(client)
@@ -56,16 +72,21 @@ def test_noop_execution_rehearsal_completes_idempotently_without_outbound_side_e
         payload = first.json()
         assert second.json()["id"] == payload["id"]
         assert listed.json()["id"] == payload["id"]
-        assert payload["status"] == "completed"
+        assert payload["status"] == "blocked"
         assert payload["adapter_name"] == "noop"
         assert payload["envelope_set_id"] == envelope_set_id
         assert payload["target_count"] > 0
-        assert payload["simulated_success_count"] == payload["target_count"]
-        assert payload["simulated_blocked_count"] == 0
+        assert payload["simulated_success_count"] == 0
+        assert payload["simulated_blocked_count"] == payload["target_count"]
         assert payload["simulated_missing_context_count"] == 0
         assert payload["forbidden_side_effects_confirmed"] is True
         assert payload["side_effect_counts_json"]["all_zero"] is True
-        assert all(item["status"] == "simulated_ready" for item in payload["items"])
+        assert all(item["status"] == "simulated_blocked" for item in payload["items"])
+        assert all(
+            "Launch eligibility is missing or not eligible."
+            in item["blocking_reasons_json"]
+            for item in payload["items"]
+        )
         assert all(item["simulated_provider_result_json"]["adapter"] == "noop" for item in payload["items"])
         assert all(item["simulated_provider_result_json"]["external_provider_called"] is False for item in payload["items"])
         assert all(item["simulated_provider_result_json"]["outbound_record_created"] is False for item in payload["items"])
@@ -87,8 +108,8 @@ def test_noop_execution_rehearsal_completes_idempotently_without_outbound_side_e
         assert after_counts == before_counts
         assert len(reports) == 1
         assert len(items) == payload["target_count"]
-        assert [event.event_name for event in product_events].count("autopilot_noop_execution_completed") == 1
-        assert [event.event_type for event in audit_events].count("autopilot.noop_execution_completed") == 1
+        assert [event.event_name for event in product_events].count("autopilot_noop_execution_blocked") == 1
+        assert [event.event_type for event in audit_events].count("autopilot.noop_execution_blocked") == 1
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
@@ -137,7 +158,11 @@ def test_noop_execution_blocks_when_final_readiness_is_not_ready(monkeypatch):
         assert payload["status"] == "blocked"
         assert payload["simulated_success_count"] == 0
         assert payload["simulated_blocked_count"] == payload["target_count"]
-        assert any("Buyer target-envelope review" in reason for item in payload["items"] for reason in item["blocking_reasons_json"])
+        assert any(
+            "Launch eligibility is missing or not eligible." in reason
+            for item in payload["items"]
+            for reason in item["blocking_reasons_json"]
+        )
         assert payload["side_effect_counts_json"]["all_zero"] is True
 
         async with session_factory() as session:
@@ -152,7 +177,7 @@ def test_noop_execution_blocks_when_final_readiness_is_not_ready(monkeypatch):
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_noop_execution_reruns_policy_and_blocks_mutated_envelope_copy(monkeypatch):
+def test_noop_execution_does_not_reach_provider_when_legacy_readiness_is_missing(monkeypatch):
     async def scenario(session_factory):
         client = _client()
         _activation_id, run_id, _target_set_id, envelope_set_id = _prepare_final_ready_context(client)
@@ -177,9 +202,10 @@ def test_noop_execution_reruns_policy_and_blocks_mutated_envelope_copy(monkeypat
         assert payload["simulated_blocked_count"] == 1
         item = payload["items"][0]
         assert item["status"] == "simulated_blocked"
-        assert item["policy_decision_json"]["allowed"] is False
-        assert any(reason in item["policy_decision_json"]["reasons"] for reason in ["no_human_impersonation", "buyer_approval_required:contract_acceptance"])
+        assert item["policy_decision_json"]["allowed"] is True
+        assert "Launch eligibility is missing or not eligible." in item["blocking_reasons_json"]
         assert item["simulated_provider_result_json"]["external_provider_called"] is False
+        assert item["simulated_provider_result_json"]["outbound_record_created"] is False
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)

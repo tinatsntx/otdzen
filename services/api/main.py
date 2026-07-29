@@ -148,6 +148,8 @@ from packages.schemas.core import (
     AutopilotNoopExecutionReportOut,
     AutopilotOutreachRunCancelRequest,
     AutopilotOutreachRunLifecycleOut,
+    AutopilotOutreachPlanDealerOut,
+    AutopilotOutreachPlanOut,
     AutopilotKickoffPlanOut,
     AutopilotOutreachRunOut,
     AutopilotQuoteYieldSummaryOut,
@@ -237,12 +239,14 @@ from services.orchestrator.autopilot_activation import (
     build_autopilot_kickoff_plan,
 )
 from services.orchestrator.autopilot_approval_digest import (
+    AUTOPILOT_DISPATCH_APPROVAL_KIND,
     AUTOPILOT_DISPATCH_APPROVAL_METADATA_KEY,
     AutopilotApprovalDigestError,
     approval_envelope_from_records,
     approval_scope_from_records,
     autopilot_approval_digest_record_values,
     build_autopilot_approval_digest,
+    validate_persisted_autopilot_approval_digest,
 )
 from services.orchestrator.autopilot_dispatch_executor import (
     AutopilotDispatchBlocked,
@@ -11179,7 +11183,74 @@ async def stripe_autopilot_activation_webhook(
                 "webhook_reason": result.get("reason"),
             },
         )
+    # Persist Stripe payment truth before plan preparation. A temporarily
+    # incomplete dealer plan must never roll back a valid paid transition.
     await db.commit()
+    if (
+        isinstance(payment, AutopilotActivationPayment)
+        and payment.status == "paid"
+        and payment.paid_at is not None
+        and payment.refunded_at is None
+        and payment.credit_issued_at is None
+    ):
+        try:
+            activation = await db.get(
+                AutopilotActivationRequest,
+                payment.activation_request_id,
+            )
+            vehicle_request = await db.get(
+                VehicleRequest,
+                payment.vehicle_request_id,
+            )
+            if activation is None or vehicle_request is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Paid Autopilot activation context is incomplete",
+                )
+            await ensure_paid_autopilot_outreach_plan(
+                db,
+                activation=activation,
+                vehicle_request=vehicle_request,
+                request=request,
+            )
+            await db.commit()
+        except Exception as exc:
+            await db.rollback()
+            await record_audit_event(
+                db,
+                actor_type="system",
+                actor_id="autopilot_plan_builder",
+                event_type="autopilot.outreach_plan_preparation_blocked",
+                entity_type="autopilot_activation_payment",
+                entity_id=str(payment.id),
+                payload={
+                    "buyer_id": payment.buyer_id,
+                    "vehicle_request_id": payment.vehicle_request_id,
+                    "activation_request_id": payment.activation_request_id,
+                    "payment_status": "paid",
+                    "reason_type": exc.__class__.__name__,
+                    "retry_available": True,
+                    "external_provider_called": False,
+                },
+            )
+            await record_product_event(
+                db,
+                event_name="autopilot_outreach_plan_preparation_blocked",
+                actor_type="system",
+                buyer_id=payment.buyer_id,
+                vehicle_request_id=payment.vehicle_request_id,
+                entity_type="autopilot_activation_payment",
+                entity_id=payment.id,
+                source="stripe_webhook",
+                route=request.url.path,
+                properties={
+                    "payment_status": "paid",
+                    "reason_type": exc.__class__.__name__,
+                    "retry_available": True,
+                    "external_provider_called": False,
+                },
+            )
+            await db.commit()
     return AutopilotStripeWebhookOut(
         processed=bool(result.get("processed")),
         reason=str(result.get("reason") or "unknown"),
@@ -11193,10 +11264,6 @@ async def stripe_autopilot_activation_webhook(
     )
 
 
-@app.get(
-    "/api/vehicle-requests/{request_id}/autopilot-authorization",
-    response_model=AutopilotAuthorizationOut,
-)
 async def get_vehicle_request_autopilot_authorization(
     request_id: int,
     request: Request,
@@ -11314,10 +11381,6 @@ async def resolve_vehicle_request_autopilot_authorization(
     )
 
 
-@app.post(
-    "/api/vehicle-requests/{request_id}/autopilot-authorization/approve",
-    response_model=AutopilotAuthorizationOut,
-)
 async def approve_vehicle_request_autopilot_authorization(
     request_id: int,
     request: Request,
@@ -11328,10 +11391,6 @@ async def approve_vehicle_request_autopilot_authorization(
     )
 
 
-@app.post(
-    "/api/vehicle-requests/{request_id}/autopilot-authorization/reject",
-    response_model=AutopilotAuthorizationOut,
-)
 async def reject_vehicle_request_autopilot_authorization(
     request_id: int,
     request: Request,
@@ -17951,10 +18010,6 @@ async def get_admin_autopilot_activation_execution_readiness(
     return AutopilotExecutionReadinessOut.model_validate(payload)
 
 
-@app.post(
-    "/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-plan",
-    response_model=AutopilotKickoffPlanOut,
-)
 async def prepare_admin_autopilot_kickoff_plan(
     activation_id: int,
     request: Request,
@@ -19644,6 +19699,7 @@ async def build_autopilot_dispatch_approval_scope(
     db: AsyncSession,
     *,
     envelope_set: AutopilotTargetEnvelopeSet,
+    require_staged_run: bool = True,
 ):
     target_set = await db.get(
         AutopilotDealerTargetSet,
@@ -19654,7 +19710,16 @@ async def build_autopilot_dispatch_approval_scope(
         AutopilotActivationRequest,
         envelope_set.activation_request_id,
     )
-    if target_set is None or run is None or activation is None:
+    vehicle_request = await db.get(
+        VehicleRequest,
+        envelope_set.vehicle_request_id,
+    )
+    if (
+        target_set is None
+        or run is None
+        or activation is None
+        or vehicle_request is None
+    ):
         raise HTTPException(
             status_code=400,
             detail="Autopilot dispatch approval context is incomplete",
@@ -19663,6 +19728,7 @@ async def build_autopilot_dispatch_approval_scope(
     envelopes = await validate_autopilot_target_envelope_set_for_review(
         db,
         envelope_set=envelope_set,
+        require_staged_run=require_staged_run,
     )
     targets = {
         target.id: target
@@ -19745,12 +19811,637 @@ async def build_autopilot_dispatch_approval_scope(
             target_set=target_set,
             envelope_set=envelope_set,
             envelopes=approval_envelopes,
+            target_otd=vehicle_request.target_otd,
+            walk_away_otd=vehicle_request.walk_away_otd,
         )
     except AutopilotApprovalDigestError as exc:
         raise HTTPException(
             status_code=400,
             detail=f"Autopilot dispatch approval is invalid: {exc}",
         ) from exc
+
+
+AUTOPILOT_OUTREACH_PLAN_VERSION = "autopilot-outreach-plan-v1"
+
+
+def _autopilot_outreach_plan_gate_matches(
+    gate: ApprovalGate,
+    *,
+    envelope_set: AutopilotTargetEnvelopeSet,
+) -> bool:
+    metadata = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
+    return (
+        metadata.get("kind") == AUTOPILOT_DISPATCH_APPROVAL_KIND
+        and int(metadata.get("activation_request_id") or 0)
+        == envelope_set.activation_request_id
+        and int(metadata.get("outreach_run_id") or 0)
+        == envelope_set.outreach_run_id
+        and int(metadata.get("target_set_id") or 0)
+        == envelope_set.target_set_id
+        and int(metadata.get("envelope_set_id") or 0) == envelope_set.id
+        and gate.buyer_id == envelope_set.buyer_id
+        and gate.vehicle_request_id == envelope_set.vehicle_request_id
+    )
+
+
+async def _autopilot_outreach_plan_gate(
+    db: AsyncSession,
+    *,
+    envelope_set: AutopilotTargetEnvelopeSet,
+) -> ApprovalGate | None:
+    result = await db.execute(
+        select(ApprovalGate)
+        .where(
+            ApprovalGate.buyer_id == envelope_set.buyer_id,
+            ApprovalGate.vehicle_request_id == envelope_set.vehicle_request_id,
+            ApprovalGate.gate_type == GateType.OUTBOUND_MESSAGE,
+        )
+        .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
+    )
+    return next(
+        (
+            gate
+            for gate in result.scalars().all()
+            if _autopilot_outreach_plan_gate_matches(
+                gate,
+                envelope_set=envelope_set,
+            )
+        ),
+        None,
+    )
+
+
+async def _create_system_autopilot_outreach_run(
+    db: AsyncSession,
+    *,
+    activation: AutopilotActivationRequest,
+    vehicle_request: VehicleRequest,
+) -> tuple[AutopilotOutreachRun, bool]:
+    existing = await latest_autopilot_outreach_run(
+        db,
+        activation_id=activation.id,
+    )
+    if existing is not None and existing.status in {
+        "staged",
+        "executing",
+        "partially_sent",
+        "sent",
+    }:
+        return existing, False
+
+    packet = _kickoff_draft_packet(activation)
+    if packet is None or packet.get("draft_status") != "prepared":
+        raise HTTPException(
+            status_code=409,
+            detail="The outreach plan is not ready yet",
+        )
+    policy_payload = (
+        packet.get("policy_decision_json")
+        if isinstance(packet.get("policy_decision_json"), dict)
+        else {}
+    )
+    if policy_payload.get("allowed") is not True:
+        raise HTTPException(
+            status_code=409,
+            detail="The outreach plan did not pass policy review",
+        )
+
+    preflight_key = (
+        f"{AUTOPILOT_OUTREACH_PLAN_VERSION}:preflight:{activation.id}:"
+        f"{packet.get('draft_fingerprint')}"
+    )
+    preflight_result = await db.execute(
+        select(AutopilotPreflightReport)
+        .where(
+            AutopilotPreflightReport.activation_request_id == activation.id,
+            AutopilotPreflightReport.status == "passed",
+        )
+        .order_by(
+            AutopilotPreflightReport.created_at.desc(),
+            AutopilotPreflightReport.id.desc(),
+        )
+        .limit(1)
+    )
+    preflight = preflight_result.scalar_one_or_none()
+    if preflight is None:
+        preflight = AutopilotPreflightReport(
+            buyer_id=activation.buyer_id,
+            vehicle_request_id=activation.vehicle_request_id,
+            activation_request_id=activation.id,
+            approval_gate_id=None,
+            status="passed",
+            readiness_snapshot_json={
+                "source": AUTOPILOT_OUTREACH_PLAN_VERSION,
+                "paid_plan_preparation": True,
+                "checks": {
+                    "kickoff_draft_exists": True,
+                    "policy_allows_draft": True,
+                    "buyer_plan_approval_pending": True,
+                },
+            },
+            kickoff_draft_snapshot_json=autopilot_kickoff_draft_snapshot(
+                packet=packet,
+                recommended_first_channel="email_draft_review",
+                dealer_set_summary=(
+                    packet.get("dealer_set_summary")
+                    if isinstance(packet.get("dealer_set_summary"), dict)
+                    else {}
+                ),
+                policy_payload=policy_payload,
+            ),
+            authorization_snapshot_json={
+                "status": "plan_review_required",
+                "source": AUTOPILOT_OUTREACH_PLAN_VERSION,
+            },
+            channel_health_snapshot_json={
+                "stub_transport_only": True,
+                "external_provider_called": False,
+            },
+            policy_decision_json=policy_payload,
+            recommended_first_channel="email_draft_review",
+            blocked_reasons_json=[],
+            warnings_json=[],
+            forbidden_side_effects_confirmed=True,
+            side_effect_counts_json={
+                "all_zero": True,
+                "delta": {},
+                "idempotency_key": preflight_key,
+            },
+            created_by_operator_id=None,
+        )
+        db.add(preflight)
+        await db.flush()
+
+    run_key = (
+        f"{AUTOPILOT_OUTREACH_PLAN_VERSION}:run:{activation.id}:"
+        f"{preflight.id}:{packet.get('draft_fingerprint')}"
+    )
+    run_result = await db.execute(
+        select(AutopilotOutreachRun).where(
+            AutopilotOutreachRun.idempotency_key == run_key
+        )
+    )
+    run = run_result.scalar_one_or_none()
+    if run is not None:
+        return run, False
+
+    run = AutopilotOutreachRun(
+        buyer_id=activation.buyer_id,
+        vehicle_request_id=activation.vehicle_request_id,
+        activation_request_id=activation.id,
+        preflight_report_id=preflight.id,
+        approval_gate_id=None,
+        status="staged",
+        idempotency_key=run_key,
+        recommended_first_channel="email_draft_review",
+        kickoff_draft_snapshot_json=preflight.kickoff_draft_snapshot_json,
+        preflight_snapshot_json={
+            "id": preflight.id,
+            "status": "passed",
+            "source": AUTOPILOT_OUTREACH_PLAN_VERSION,
+        },
+        authorization_snapshot_json={
+            "status": "plan_review_required",
+            "authorization_status": "plan_review_required",
+            "source": AUTOPILOT_OUTREACH_PLAN_VERSION,
+        },
+        dealer_channel_plan_json={
+            "stub_transport_only": True,
+            "execution_enabled": False,
+            "external_provider_called": False,
+        },
+        policy_decision_json=policy_payload,
+        forbidden_side_effects_confirmed=True,
+        side_effect_counts_json={"all_zero": True, "delta": {}},
+        staged_by_operator_id=None,
+        staged_at=utc_now(),
+        expires_at=utc_now() + timedelta(hours=24),
+    )
+    db.add(run)
+    await db.flush()
+    return run, True
+
+
+async def ensure_paid_autopilot_outreach_plan(
+    db: AsyncSession,
+    *,
+    activation: AutopilotActivationRequest,
+    vehicle_request: VehicleRequest,
+    request: Request,
+) -> tuple[
+    AutopilotOutreachRun,
+    AutopilotDealerTargetSet,
+    AutopilotTargetEnvelopeSet,
+    ApprovalGate,
+]:
+    payment = (
+        await db.execute(
+            select(AutopilotActivationPayment)
+            .where(
+                AutopilotActivationPayment.activation_request_id
+                == activation.id
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if (
+        payment is None
+        or payment.status != "paid"
+        or payment.paid_at is None
+        or payment.refunded_at is not None
+        or payment.credit_issued_at is not None
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Payment is required before the outreach plan can be prepared",
+        )
+
+    await run_autopilot_automated_policy_review(
+        db,
+        activation=activation,
+        vehicle_request=vehicle_request,
+        route=request.url.path,
+    )
+    buyer = await db.get(Buyer, activation.buyer_id)
+    if buyer is None:
+        raise HTTPException(status_code=404, detail="Buyer not found")
+
+    run, run_created = await _create_system_autopilot_outreach_run(
+        db,
+        activation=activation,
+        vehicle_request=vehicle_request,
+    )
+    target_set = await latest_autopilot_dealer_target_set_for_run(
+        db,
+        outreach_run_id=run.id,
+    )
+    target_created = False
+    if target_set is None:
+        try:
+            target_set, target_created = await build_autopilot_dealer_target_set(
+                db,
+                run=run,
+                activation=activation,
+                vehicle_request=vehicle_request,
+                buyer=buyer,
+                created_by_operator_id=None,
+                require_execution_readiness=False,
+            )
+        except AutopilotTargetingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if target_set.status != "ready":
+        raise HTTPException(
+            status_code=409,
+            detail="No eligible dealers are available for this outreach plan",
+        )
+
+    envelope_set = await latest_autopilot_target_envelope_set_for_target_set(
+        db,
+        target_set_id=target_set.id,
+    )
+    envelope_created = False
+    if envelope_set is None:
+        try:
+            envelope_set, envelope_created = (
+                await build_autopilot_target_envelope_set(
+                    db,
+                    target_set=target_set,
+                    created_by_operator_id=None,
+                    allow_unapproved_target_set=True,
+                    require_execution_readiness=False,
+                )
+            )
+        except AutopilotEnvelopeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if envelope_set.status != "prepared":
+        raise HTTPException(
+            status_code=409,
+            detail="The dealer messages are not ready for review",
+        )
+
+    gate = await _autopilot_outreach_plan_gate(
+        db,
+        envelope_set=envelope_set,
+    )
+    if gate is not None and gate.status in {
+        GateStatus.PENDING,
+        GateStatus.APPROVED,
+    }:
+        current_scope = await build_autopilot_dispatch_approval_scope(
+            db,
+            envelope_set=envelope_set,
+        )
+        if gate.status == GateStatus.APPROVED:
+            digest_record = (
+                await db.execute(
+                    select(AutopilotApprovalDigest).where(
+                        AutopilotApprovalDigest.approval_gate_id == gate.id
+                    )
+                )
+            ).scalar_one_or_none()
+            plan_matches_gate = validate_persisted_autopilot_approval_digest(
+                approval_gate=gate,
+                approval_digest_record=digest_record,
+                current_scope=current_scope,
+            ).valid
+        else:
+            expected_digest = build_autopilot_approval_digest(current_scope)
+            gate_metadata = (
+                gate.metadata_json
+                if isinstance(gate.metadata_json, dict)
+                else {}
+            )
+            plan_matches_gate = gate_metadata.get(
+                AUTOPILOT_DISPATCH_APPROVAL_METADATA_KEY
+            ) == expected_digest.gate_metadata[
+                AUTOPILOT_DISPATCH_APPROVAL_METADATA_KEY
+            ]
+        if not plan_matches_gate:
+            if gate.status == GateStatus.PENDING:
+                superseded_at = utc_now()
+                gate.status = GateStatus.REJECTED
+                gate.resolved_at = superseded_at
+                gate.decided_at = superseded_at
+                gate.decision_reason = "autopilot_outreach_plan_superseded_by_drift"
+            gate = None
+    gate_created = False
+    if gate is None:
+        approval_scope = await build_autopilot_dispatch_approval_scope(
+            db,
+            envelope_set=envelope_set,
+        )
+        approval_digest = build_autopilot_approval_digest(approval_scope)
+        gate = ApprovalGate(
+            buyer_id=activation.buyer_id,
+            vehicle_request_id=activation.vehicle_request_id,
+            conversation_id=None,
+            message_id=None,
+            gate_type=GateType.OUTBOUND_MESSAGE,
+            summary=(
+                "Review your dealer list, first emails, target price, and "
+                "walk-away price. Approve once to start policy-checked outreach."
+            ),
+            metadata_json={
+                "kind": AUTOPILOT_DISPATCH_APPROVAL_KIND,
+                "plan_version": AUTOPILOT_OUTREACH_PLAN_VERSION,
+                "activation_request_id": activation.id,
+                "vehicle_request_id": vehicle_request.id,
+                "outreach_run_id": run.id,
+                "target_set_id": target_set.id,
+                "envelope_set_id": envelope_set.id,
+                "outbound_records_created": False,
+                "external_provider_called": False,
+                **approval_digest.gate_metadata,
+            },
+            status=GateStatus.PENDING,
+        )
+        db.add(gate)
+        await db.flush()
+        gate_created = True
+
+    run.approval_gate_id = gate.id
+    run.authorization_snapshot_json = {
+        **dict(run.authorization_snapshot_json or {}),
+        "status": (
+            "approved"
+            if gate.status == GateStatus.APPROVED
+            else "rejected"
+            if gate.status == GateStatus.REJECTED
+            else "plan_review_required"
+        ),
+        "authorization_status": (
+            "approved"
+            if gate.status == GateStatus.APPROVED
+            else "rejected"
+            if gate.status == GateStatus.REJECTED
+            else "plan_review_required"
+        ),
+        "approval_gate_id": gate.id,
+        "approval_gate_status": enum_value(gate.status),
+        "source": AUTOPILOT_OUTREACH_PLAN_VERSION,
+    }
+    preflight = await db.get(AutopilotPreflightReport, run.preflight_report_id)
+    if preflight is not None:
+        preflight.approval_gate_id = gate.id
+    activation.kickoff_plan_json = {
+        **_activation_plan(activation),
+        "staged_outreach_run": outreach_run_plan_snapshot(run),
+        "outreach_plan": {
+            "status": enum_value(gate.status),
+            "outreach_run_id": run.id,
+            "target_set_id": target_set.id,
+            "envelope_set_id": envelope_set.id,
+            "approval_gate_id": gate.id,
+        },
+    }
+    activation.updated_at = utc_now()
+
+    if target_created:
+        await record_autopilot_dealer_target_set_events(
+            db,
+            request,
+            operator_email="system",
+            target_set=target_set,
+            created=True,
+        )
+    if envelope_created:
+        await record_autopilot_target_envelope_set_events(
+            db,
+            request,
+            operator_email="system",
+            envelope_set=envelope_set,
+            created=True,
+        )
+    if run_created or target_created or envelope_created or gate_created:
+        event_payload = {
+            "buyer_id": activation.buyer_id,
+            "vehicle_request_id": vehicle_request.id,
+            "activation_request_id": activation.id,
+            "outreach_run_id": run.id,
+            "target_set_id": target_set.id,
+            "envelope_set_id": envelope_set.id,
+            "approval_gate_id": gate.id,
+            "dealer_count": int(envelope_set.prepared_count or 0),
+            "payment_status": payment.status,
+            "operator_step_required": False,
+            "outbound_records_created": False,
+            "external_provider_called": False,
+        }
+        await record_audit_event(
+            db,
+            actor_type="system",
+            actor_id="autopilot_plan_builder",
+            event_type="autopilot.outreach_plan_prepared",
+            entity_type="approval_gate",
+            entity_id=str(gate.id),
+            payload=event_payload,
+        )
+        await record_product_event(
+            db,
+            event_name="autopilot_outreach_plan_prepared",
+            actor_type="system",
+            buyer_id=activation.buyer_id,
+            vehicle_request_id=vehicle_request.id,
+            entity_type="approval_gate",
+            entity_id=gate.id,
+            source="autopilot_plan_builder",
+            route=request.url.path,
+            properties=event_payload,
+        )
+    await db.flush()
+    return run, target_set, envelope_set, gate
+
+
+async def _autopilot_outreach_plan_recipient(
+    db: AsyncSession,
+    *,
+    target: AutopilotDealerTarget,
+) -> str:
+    if target.contact_point_id is not None:
+        contact_point = await db.get(DealerContactPoint, target.contact_point_id)
+        if (
+            contact_point is not None
+            and contact_point.dealer_id == target.dealer_id
+            and contact_point.channel == "email"
+            and contact_point.is_active
+        ):
+            return str(contact_point.contact_value or "").strip().lower()
+    dealer = await db.get(Dealer, target.dealer_id)
+    return (
+        str(dealer.contact_email or "").strip().lower()
+        if dealer is not None
+        else ""
+    )
+
+
+async def serialize_autopilot_outreach_plan(
+    db: AsyncSession,
+    *,
+    vehicle_request: VehicleRequest,
+    activation: AutopilotActivationRequest | None,
+    context: tuple[
+        AutopilotOutreachRun,
+        AutopilotDealerTargetSet,
+        AutopilotTargetEnvelopeSet,
+        ApprovalGate,
+    ]
+    | None,
+    dispatch_status: str | None = None,
+    dispatch_count: int = 0,
+    queued_for_dispatch: bool = False,
+) -> AutopilotOutreachPlanOut:
+    if activation is None or context is None:
+        return AutopilotOutreachPlanOut(
+            vehicle_request_id=vehicle_request.id,
+            activation_request_id=activation.id if activation else None,
+            plan_status="not_ready",
+            target_otd=vehicle_request.target_otd,
+            walk_away_otd=vehicle_request.walk_away_otd,
+            buyer_safe_explanation=(
+                "Complete payment so OTDZEN can prepare your dealer list and "
+                "first outreach emails."
+            ),
+        )
+    run, target_set, envelope_set, gate = context
+    targets = {
+        target.id: target
+        for target in await load_autopilot_dealer_targets(
+            db,
+            target_set_id=target_set.id,
+        )
+    }
+    dealers: list[AutopilotOutreachPlanDealerOut] = []
+    for envelope in await load_autopilot_target_envelopes(
+        db,
+        envelope_set_id=envelope_set.id,
+    ):
+        if envelope.status != "prepared":
+            continue
+        target = targets.get(envelope.target_id)
+        if target is None or target.dealer_id is None:
+            continue
+        dealers.append(
+            AutopilotOutreachPlanDealerOut(
+                dealer_id=target.dealer_id,
+                dealer_name=envelope.dealer_name,
+                recommended_order=target.recommended_order,
+                channel="email",
+                recipient=await _autopilot_outreach_plan_recipient(
+                    db,
+                    target=target,
+                ),
+                subject=str(envelope.subject_preview or ""),
+                body=ensure_disclosure(envelope.body_preview),
+            )
+        )
+
+    if gate.status == GateStatus.APPROVED:
+        plan_status = "approved"
+        try:
+            current_scope = await build_autopilot_dispatch_approval_scope(
+                db,
+                envelope_set=envelope_set,
+                require_staged_run=False,
+            )
+            digest_record = (
+                await db.execute(
+                    select(AutopilotApprovalDigest).where(
+                        AutopilotApprovalDigest.approval_gate_id == gate.id
+                    )
+                )
+            ).scalar_one_or_none()
+            validation = validate_persisted_autopilot_approval_digest(
+                approval_gate=gate,
+                approval_digest_record=digest_record,
+                current_scope=current_scope,
+            )
+            if not validation.valid:
+                plan_status = "drifted"
+        except (HTTPException, AutopilotApprovalDigestError):
+            plan_status = "drifted"
+    elif gate.status == GateStatus.REJECTED:
+        plan_status = "rejected"
+    else:
+        plan_status = "pending_approval"
+
+    explanations = {
+        "pending_approval": (
+            "Review the dealers, exact first emails, target price, and "
+            "walk-away price. One approval starts policy-checked outreach."
+        ),
+        "approved": (
+            "Your outreach plan is approved and ready for safe dispatch."
+        ),
+        "rejected": (
+            "Your outreach plan is on hold. No dealer outreach was sent."
+        ),
+        "drifted": (
+            "This plan changed after approval and must be reviewed again "
+            "before any dealer outreach can be sent."
+        ),
+    }
+    return AutopilotOutreachPlanOut(
+        vehicle_request_id=vehicle_request.id,
+        activation_request_id=activation.id,
+        outreach_run_id=run.id,
+        target_set_id=target_set.id,
+        envelope_set_id=envelope_set.id,
+        plan_status=plan_status,
+        approval_gate_id=gate.id,
+        approval_gate_status=enum_value(gate.status),
+        target_otd=vehicle_request.target_otd,
+        walk_away_otd=vehicle_request.walk_away_otd,
+        dealer_count=len(dealers),
+        dealers=dealers,
+        dispatch_status=dispatch_status,
+        dispatch_count=dispatch_count,
+        queued_for_dispatch=queued_for_dispatch,
+        network_delivery=False,
+        external_provider_called=False,
+        buyer_safe_explanation=explanations[plan_status],
+        created_at=gate.created_at,
+        decided_at=gate.decided_at,
+    )
 
 
 def serialize_autopilot_target_envelope(
@@ -20449,10 +21140,6 @@ async def persist_autopilot_outreach_run_event(
     )
 
 
-@app.post(
-    "/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-draft",
-    response_model=AutopilotActivationRequestOut,
-)
 async def prepare_admin_autopilot_kickoff_draft(
     activation_id: int,
     request: Request,
@@ -20595,10 +21282,6 @@ async def prepare_admin_autopilot_kickoff_draft(
     return await serialize_autopilot_activation(db, activation)
 
 
-@app.post(
-    "/api/admin/autopilot-activations/{activation_id}/request-buyer-authorization",
-    response_model=AutopilotActivationRequestOut,
-)
 async def request_admin_autopilot_buyer_authorization(
     activation_id: int,
     request: Request,
@@ -20717,10 +21400,6 @@ async def request_admin_autopilot_buyer_authorization(
     return await serialize_autopilot_activation(db, activation)
 
 
-@app.post(
-    "/api/admin/autopilot-activations/{activation_id}/run-final-preflight",
-    response_model=AutopilotPreflightRunOut,
-)
 async def run_admin_autopilot_final_preflight(
     activation_id: int,
     request: Request,
@@ -21042,10 +21721,6 @@ async def list_admin_autopilot_preflight_reports(
     ]
 
 
-@app.post(
-    "/api/admin/autopilot-activations/{activation_id}/stage-outreach-run",
-    response_model=AutopilotOutreachRunStageOut,
-)
 async def stage_admin_autopilot_outreach_run(
     activation_id: int,
     request: Request,
@@ -22075,10 +22750,6 @@ async def get_admin_autopilot_noop_execution_report(
     return await serialize_autopilot_noop_execution_report(db, report)
 
 
-@app.post(
-    "/api/admin/autopilot-outreach-runs/{run_id}/dealer-target-set/build",
-    response_model=AutopilotDealerTargetSetOut,
-)
 async def build_admin_autopilot_dealer_target_set(
     run_id: int,
     request: Request,
@@ -22153,10 +22824,6 @@ async def get_admin_autopilot_dealer_target_set(
     return await serialize_autopilot_dealer_target_set(db, target_set)
 
 
-@app.post(
-    "/api/admin/autopilot-dealer-target-sets/{target_set_id}/request-buyer-review",
-    response_model=AutopilotDealerTargetSetOut,
-)
 async def request_admin_autopilot_dealer_target_set_buyer_review(
     target_set_id: int,
     request: Request,
@@ -22200,10 +22867,6 @@ async def request_admin_autopilot_dealer_target_set_buyer_review(
     return await serialize_autopilot_dealer_target_set(db, target_set)
 
 
-@app.post(
-    "/api/admin/autopilot-dealer-target-sets/{target_set_id}/target-envelopes/prepare",
-    response_model=AutopilotTargetEnvelopeSetOut,
-)
 async def prepare_admin_autopilot_target_envelopes(
     target_set_id: int,
     request: Request,
@@ -22261,10 +22924,6 @@ async def get_admin_autopilot_target_envelopes_for_target_set(
     return await serialize_autopilot_target_envelope_set(db, envelope_set)
 
 
-@app.post(
-    "/api/admin/autopilot-target-envelope-sets/{envelope_set_id}/request-buyer-review",
-    response_model=AutopilotTargetEnvelopeSetOut,
-)
 async def request_admin_autopilot_target_envelope_buyer_review(
     envelope_set_id: int,
     request: Request,
@@ -22344,10 +23003,353 @@ async def get_admin_autopilot_target_envelope_set(
     return await serialize_autopilot_target_envelope_set(db, envelope_set)
 
 
+async def _record_autopilot_outreach_plan_buyer_event(
+    db: AsyncSession,
+    request: Request,
+    *,
+    buyer: Buyer,
+    vehicle_request: VehicleRequest,
+    gate: ApprovalGate | None,
+    event_suffix: str,
+    plan_status: str,
+) -> None:
+    payload = {
+        "buyer_id": buyer.id,
+        "vehicle_request_id": vehicle_request.id,
+        "approval_gate_id": gate.id if gate is not None else None,
+        "approval_gate_status": enum_value(gate.status)
+        if gate is not None
+        else None,
+        "plan_status": plan_status,
+        "raw_message_content_included": False,
+        "raw_contact_value_included": False,
+        "external_provider_called": False,
+    }
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type=f"autopilot.outreach_plan_{event_suffix}",
+        entity_type="approval_gate"
+        if gate is not None
+        else "vehicle_request",
+        entity_id=str(gate.id if gate is not None else vehicle_request.id),
+        payload=payload,
+    )
+    await record_product_event(
+        db,
+        event_name=f"autopilot_outreach_plan_{event_suffix}",
+        actor_type="buyer",
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+        entity_type="approval_gate"
+        if gate is not None
+        else "vehicle_request",
+        entity_id=gate.id if gate is not None else vehicle_request.id,
+        source="buyer_workspace",
+        route=request.url.path,
+        properties=payload,
+    )
+
+
 @app.get(
-    "/api/vehicle-requests/{request_id}/autopilot-target-envelope-review",
-    response_model=AutopilotTargetEnvelopeReviewOut,
+    "/api/vehicle-requests/{request_id}/autopilot-outreach-plan",
+    response_model=AutopilotOutreachPlanOut,
 )
+async def get_vehicle_request_autopilot_outreach_plan(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotOutreachPlanOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(
+        db,
+        request,
+        request_id,
+    )
+    activation = await get_autopilot_activation_for_request(
+        db,
+        vehicle_request_id=vehicle_request.id,
+    )
+    context = None
+    if activation is not None and activation.buyer_id == buyer.id:
+        payment = await get_autopilot_activation_payment(
+            db,
+            activation_request_id=activation.id,
+        )
+        if (
+            payment is not None
+            and payment.status == "paid"
+            and payment.paid_at is not None
+            and payment.refunded_at is None
+            and payment.credit_issued_at is None
+        ):
+            context = await ensure_paid_autopilot_outreach_plan(
+                db,
+                activation=activation,
+                vehicle_request=vehicle_request,
+                request=request,
+            )
+    response = await serialize_autopilot_outreach_plan(
+        db,
+        vehicle_request=vehicle_request,
+        activation=activation,
+        context=context,
+    )
+    await _record_autopilot_outreach_plan_buyer_event(
+        db,
+        request,
+        buyer=buyer,
+        vehicle_request=vehicle_request,
+        gate=context[3] if context is not None else None,
+        event_suffix="viewed",
+        plan_status=response.plan_status,
+    )
+    await db.commit()
+    return response
+
+
+async def decide_vehicle_request_autopilot_outreach_plan(
+    request_id: int,
+    action: str,
+    request: Request,
+    db: AsyncSession,
+) -> AutopilotOutreachPlanOut:
+    buyer, vehicle_request = await ensure_buyer_request_access(
+        db,
+        request,
+        request_id,
+    )
+    activation = await get_autopilot_activation_for_request(
+        db,
+        vehicle_request_id=vehicle_request.id,
+    )
+    if activation is None or activation.buyer_id != buyer.id:
+        raise HTTPException(status_code=404, detail="Outreach plan not found")
+    context = await ensure_paid_autopilot_outreach_plan(
+        db,
+        activation=activation,
+        vehicle_request=vehicle_request,
+        request=request,
+    )
+    run, _target_set, envelope_set, context_gate = context
+    gate_result = await db.execute(
+        select(ApprovalGate)
+        .where(ApprovalGate.id == context_gate.id)
+        .with_for_update()
+    )
+    gate = gate_result.scalar_one()
+
+    if gate.status == GateStatus.PENDING:
+        approval_scope = await build_autopilot_dispatch_approval_scope(
+            db,
+            envelope_set=envelope_set,
+        )
+        expected_digest = build_autopilot_approval_digest(approval_scope)
+        gate_metadata = (
+            dict(gate.metadata_json)
+            if isinstance(gate.metadata_json, dict)
+            else {}
+        )
+        if gate_metadata.get(AUTOPILOT_DISPATCH_APPROVAL_METADATA_KEY) != (
+            expected_digest.gate_metadata[
+                AUTOPILOT_DISPATCH_APPROVAL_METADATA_KEY
+            ]
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "approval_digest_invalid: approval_digest_mismatch; "
+                    "the outreach plan changed after review"
+                ),
+            )
+        now = utc_now()
+        gate.status = (
+            GateStatus.APPROVED
+            if action == "approve"
+            else GateStatus.REJECTED
+        )
+        gate.resolved_at = now
+        gate.decided_at = now
+        gate.decision_reason = f"autopilot_outreach_plan_{action}"
+        if action == "approve":
+            await db.flush()
+            try:
+                digest_values = autopilot_approval_digest_record_values(
+                    approval_gate=gate,
+                    scope=approval_scope,
+                )
+            except AutopilotApprovalDigestError as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"approval_digest_invalid: {exc}",
+                ) from exc
+            existing_digest = (
+                await db.execute(
+                    select(AutopilotApprovalDigest).where(
+                        AutopilotApprovalDigest.approval_gate_id == gate.id
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing_digest is None:
+                db.add(AutopilotApprovalDigest(**digest_values))
+        run.approval_gate_id = gate.id
+        run.authorization_snapshot_json = {
+            **dict(run.authorization_snapshot_json or {}),
+            "status": action + "d",
+            "authorization_status": action + "d",
+            "approval_gate_id": gate.id,
+            "approval_gate_status": enum_value(gate.status),
+            "source": AUTOPILOT_OUTREACH_PLAN_VERSION,
+        }
+        activation.kickoff_plan_json = {
+            **_activation_plan(activation),
+            "outreach_plan": {
+                "status": enum_value(gate.status),
+                "outreach_run_id": run.id,
+                "target_set_id": envelope_set.target_set_id,
+                "envelope_set_id": envelope_set.id,
+                "approval_gate_id": gate.id,
+            },
+        }
+        activation.updated_at = now
+        await _record_autopilot_outreach_plan_buyer_event(
+            db,
+            request,
+            buyer=buyer,
+            vehicle_request=vehicle_request,
+            gate=gate,
+            event_suffix="approved" if action == "approve" else "rejected",
+            plan_status="approved" if action == "approve" else "rejected",
+        )
+        await db.commit()
+    elif (
+        action == "approve"
+        and gate.status != GateStatus.APPROVED
+    ) or (
+        action == "reject"
+        and gate.status != GateStatus.REJECTED
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="The outreach plan has already been decided",
+        )
+
+    dispatch_status: str | None = None
+    dispatch_count = 0
+    queued_for_dispatch = action == "approve"
+    stub_dispatch_enabled = (
+        os.getenv("OTDZEN_AUTOPILOT_STUB_DISPATCH_ENABLED", "")
+        .strip()
+        .lower()
+        in {"1", "true", "yes", "on"}
+    )
+    if action == "approve" and stub_dispatch_enabled:
+        try:
+            dispatch_result = await execute_autopilot_stub_run(
+                db,
+                outreach_run_id=run.id,
+                transport=StubEmailTransport(),
+            )
+            dispatch_status = dispatch_result.status
+            dispatch_count = len(dispatch_result.dispatches)
+            queued_for_dispatch = dispatch_result.status != "sent"
+        except AutopilotDispatchBlocked as exc:
+            dispatch_status = f"blocked:{exc.reason_code}"
+            queued_for_dispatch = True
+        dispatch_event_payload = {
+            "buyer_id": buyer.id,
+            "vehicle_request_id": vehicle_request.id,
+            "activation_request_id": activation.id,
+            "outreach_run_id": run.id,
+            "approval_gate_id": gate.id,
+            "status": dispatch_status,
+            "dispatch_count": dispatch_count,
+            "queued_for_dispatch": queued_for_dispatch,
+            "transport": "stub",
+            "network_delivery": False,
+            "external_provider_called": False,
+            "raw_provider_receipt_included": False,
+        }
+        await record_audit_event(
+            db,
+            actor_type="system",
+            actor_id="autopilot_plan_approval",
+            event_type="autopilot.stub_dispatch_completed",
+            entity_type="autopilot_outreach_run",
+            entity_id=str(run.id),
+            payload=dispatch_event_payload,
+        )
+        await record_product_event(
+            db,
+            event_name=(
+                "autopilot_outreach_sent"
+                if dispatch_status == "sent"
+                else "autopilot_outreach_dispatch_blocked"
+            ),
+            actor_type="system",
+            buyer_id=buyer.id,
+            vehicle_request_id=vehicle_request.id,
+            entity_type="autopilot_outreach_run",
+            entity_id=run.id,
+            source="buyer_plan_approval",
+            route=request.url.path,
+            properties=dispatch_event_payload,
+        )
+        await db.commit()
+
+    refreshed_context = (
+        await db.get(AutopilotOutreachRun, run.id),
+        await db.get(AutopilotDealerTargetSet, envelope_set.target_set_id),
+        await db.get(AutopilotTargetEnvelopeSet, envelope_set.id),
+        await db.get(ApprovalGate, gate.id),
+    )
+    if any(item is None for item in refreshed_context):
+        raise HTTPException(status_code=409, detail="Outreach plan context changed")
+    return await serialize_autopilot_outreach_plan(
+        db,
+        vehicle_request=vehicle_request,
+        activation=activation,
+        context=refreshed_context,  # type: ignore[arg-type]
+        dispatch_status=dispatch_status,
+        dispatch_count=dispatch_count,
+        queued_for_dispatch=queued_for_dispatch,
+    )
+
+
+@app.post(
+    "/api/vehicle-requests/{request_id}/autopilot-outreach-plan/approve",
+    response_model=AutopilotOutreachPlanOut,
+)
+async def approve_vehicle_request_autopilot_outreach_plan(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotOutreachPlanOut:
+    return await decide_vehicle_request_autopilot_outreach_plan(
+        request_id,
+        "approve",
+        request,
+        db,
+    )
+
+
+@app.post(
+    "/api/vehicle-requests/{request_id}/autopilot-outreach-plan/reject",
+    response_model=AutopilotOutreachPlanOut,
+)
+async def reject_vehicle_request_autopilot_outreach_plan(
+    request_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotOutreachPlanOut:
+    return await decide_vehicle_request_autopilot_outreach_plan(
+        request_id,
+        "reject",
+        request,
+        db,
+    )
+
+
 async def get_vehicle_request_autopilot_target_envelope_review(
     request_id: int,
     request: Request,
@@ -22464,10 +23466,6 @@ async def decide_autopilot_target_envelope_review(
     )
 
 
-@app.post(
-    "/api/vehicle-requests/{request_id}/autopilot-target-envelope-review/approve",
-    response_model=AutopilotTargetEnvelopeReviewOut,
-)
 async def approve_vehicle_request_autopilot_target_envelope_review(
     request_id: int,
     request: Request,
@@ -22478,10 +23476,6 @@ async def approve_vehicle_request_autopilot_target_envelope_review(
     )
 
 
-@app.post(
-    "/api/vehicle-requests/{request_id}/autopilot-target-envelope-review/reject",
-    response_model=AutopilotTargetEnvelopeReviewOut,
-)
 async def reject_vehicle_request_autopilot_target_envelope_review(
     request_id: int,
     request: Request,
@@ -22492,10 +23486,6 @@ async def reject_vehicle_request_autopilot_target_envelope_review(
     )
 
 
-@app.get(
-    "/api/vehicle-requests/{request_id}/autopilot-target-set-review",
-    response_model=AutopilotDealerTargetSetReviewOut,
-)
 async def get_vehicle_request_autopilot_target_set_review(
     request_id: int,
     request: Request,
@@ -22555,10 +23545,6 @@ async def decide_autopilot_target_set_review(
     )
 
 
-@app.post(
-    "/api/vehicle-requests/{request_id}/autopilot-target-set-review/approve",
-    response_model=AutopilotDealerTargetSetReviewOut,
-)
 async def approve_vehicle_request_autopilot_target_set_review(
     request_id: int,
     request: Request,
@@ -22567,10 +23553,6 @@ async def approve_vehicle_request_autopilot_target_set_review(
     return await decide_autopilot_target_set_review(request_id, "approve", request, db)
 
 
-@app.post(
-    "/api/vehicle-requests/{request_id}/autopilot-target-set-review/reject",
-    response_model=AutopilotDealerTargetSetReviewOut,
-)
 async def reject_vehicle_request_autopilot_target_set_review(
     request_id: int,
     request: Request,

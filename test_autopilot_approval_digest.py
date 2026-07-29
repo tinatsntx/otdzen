@@ -104,6 +104,8 @@ def _scope(
     envelope_set_id: int = 61,
     envelope_set_fingerprint: str = "envelope-set-idempotency-v1",
     envelope_set_status: str = "prepared",
+    target_otd: float = 31_500.0,
+    walk_away_otd: float = 33_000.0,
     envelopes: tuple[AutopilotApprovalEnvelope, ...] | None = None,
 ) -> AutopilotApprovalScope:
     return AutopilotApprovalScope(
@@ -117,6 +119,8 @@ def _scope(
         envelope_set_id=envelope_set_id,
         envelope_set_fingerprint=envelope_set_fingerprint,
         envelope_set_status=envelope_set_status,
+        target_otd=target_otd,
+        walk_away_otd=walk_away_otd,
         envelopes=envelopes or (_envelope(),),
     )
 
@@ -236,6 +240,44 @@ def test_scope_reference_mutation_invalidates_approval(
     assert result.valid is False
     assert "approval_digest_mismatch" in result.reasons
     assert "approval_digest_metadata_mismatch" in result.reasons
+
+
+@pytest.mark.parametrize(
+    ("field_name", "replacement"),
+    [
+        ("target_otd", 31_750.0),
+        ("walk_away_otd", 33_250.0),
+    ],
+)
+def test_changed_buyer_price_envelope_invalidates_approval(
+    field_name: str,
+    replacement: float,
+) -> None:
+    approved_scope = _scope()
+    gate = _approved_gate(approved_scope)
+    changed_scope = replace(
+        approved_scope,
+        **{field_name: replacement},
+    )
+
+    result = validate_autopilot_approval_digest(
+        approval_gate=gate,
+        current_scope=changed_scope,
+    )
+
+    assert result.valid is False
+    assert "approval_digest_mismatch" in result.reasons
+    assert "approval_digest_metadata_mismatch" in result.reasons
+
+
+def test_walk_away_below_target_fails_closed() -> None:
+    with pytest.raises(
+        AutopilotApprovalDigestError,
+        match="walk_away_otd_below_target_otd",
+    ):
+        build_autopilot_approval_digest(
+            _scope(target_otd=34_000.0, walk_away_otd=33_000.0)
+        )
 
 
 @pytest.mark.parametrize(
@@ -680,6 +722,8 @@ def test_record_helpers_enforce_alignment_and_build_valid_scope() -> None:
         target_set=target_set,
         envelope_set=envelope_set,
         envelopes=(approval_envelope,),
+        target_otd=31_500.0,
+        walk_away_otd=33_000.0,
     )
 
     result = validate_autopilot_approval_digest(

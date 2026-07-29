@@ -845,6 +845,41 @@ class AutopilotAuthorizationOut(BaseModel):
     buyer_safe_explanation: str
 
 
+class AutopilotOutreachPlanDealerOut(BaseModel):
+    dealer_id: int
+    dealer_name: str
+    recommended_order: int
+    channel: str
+    recipient: str
+    subject: str
+    body: str
+
+
+class AutopilotOutreachPlanOut(BaseModel):
+    vehicle_request_id: int
+    activation_request_id: int | None = None
+    outreach_run_id: int | None = None
+    target_set_id: int | None = None
+    envelope_set_id: int | None = None
+    plan_status: str
+    approval_gate_id: int | None = None
+    approval_gate_status: str | None = None
+    target_otd: float | None = None
+    walk_away_otd: float | None = None
+    dealer_count: int = 0
+    dealers: list[AutopilotOutreachPlanDealerOut] = Field(
+        default_factory=list
+    )
+    dispatch_status: str | None = None
+    dispatch_count: int = 0
+    queued_for_dispatch: bool = False
+    network_delivery: bool = False
+    external_provider_called: bool = False
+    buyer_safe_explanation: str
+    created_at: datetime | None = None
+    decided_at: datetime | None = None
+
+
 class AutopilotPreflightReportOut(BaseModel):
     id: int
     buyer_id: int

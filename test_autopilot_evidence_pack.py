@@ -13,21 +13,21 @@ from test_autopilot_activation_queue import (
     _run_with_db,
     _seed_ready_context,
 )
-from test_autopilot_authorization import _channel_record_counts
-from test_autopilot_final_preflight import _prepare_approved_activation
-from test_autopilot_outreach_staging import _run_preflight
+from test_autopilot_authorization import (
+    _channel_record_counts,
+    _prepare_paid_outreach_plan,
+)
 
 
 def _stage_ready_run(client) -> tuple[int, int]:
-    activation_id, _gate_id = _prepare_approved_activation(client)
-    preflight = _run_preflight(client, activation_id)
-    assert preflight["status"] == "passed"
+    plan = _prepare_paid_outreach_plan(client, approve=True)
     response = client.post(
-        f"/api/admin/autopilot-activations/{activation_id}/stage-outreach-run",
+        f"/api/admin/autopilot-outreach-runs/{plan.run_id}/revalidate",
         headers=_admin_headers(),
     )
-    assert response.status_code == 200
-    return activation_id, response.json()["run"]["id"]
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["status"] == "passed"
+    return plan.activation_id, plan.run_id
 
 
 def test_operator_can_view_complete_evidence_pack_without_outbound_side_effects(monkeypatch):
@@ -62,7 +62,7 @@ def test_operator_can_view_complete_evidence_pack_without_outbound_side_effects(
         assert len(payload["kickoff_draft_summary"]["draft_excerpt"]) <= 243
         assert payload["final_preflight_summary"]["status"] == "available"
         assert payload["staged_run_summary"]["status"] == "available"
-        assert payload["launch_eligibility_summary"]["status"] == "available"
+        assert payload["launch_eligibility_summary"]["status"] == "missing"
         assert payload["no_outbound_side_effect_summary"]["no_live_outreach_performed"] is True
 
         async with session_factory() as session:

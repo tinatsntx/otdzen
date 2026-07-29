@@ -108,7 +108,7 @@ def autopilot_target_envelope_idempotency_key(
     target_set: AutopilotDealerTargetSet,
     run: AutopilotOutreachRun,
     activation: AutopilotActivationRequest,
-    review_gate: ApprovalGate,
+    review_gate: ApprovalGate | None,
     packet: dict[str, Any],
 ) -> str:
     snapshot = {
@@ -121,9 +121,17 @@ def autopilot_target_envelope_idempotency_key(
         "outreach_run_updated_at": run.updated_at or run.created_at or run.staged_at,
         "activation_request_id": activation.id,
         "activation_updated_at": activation.updated_at or activation.created_at,
-        "target_review_gate_id": review_gate.id,
-        "target_review_gate_status": review_gate.status.value if hasattr(review_gate.status, "value") else str(review_gate.status),
-        "target_review_gate_decided_at": review_gate.decided_at,
+        "target_review_gate_id": review_gate.id if review_gate is not None else None,
+        "target_review_gate_status": (
+            review_gate.status.value
+            if review_gate is not None and hasattr(review_gate.status, "value")
+            else str(review_gate.status)
+            if review_gate is not None
+            else None
+        ),
+        "target_review_gate_decided_at": (
+            review_gate.decided_at if review_gate is not None else None
+        ),
         "template_id": packet.get("template_id"),
         "template_version": packet.get("template_version"),
         "draft_fingerprint": packet.get("draft_fingerprint"),
@@ -273,6 +281,8 @@ async def build_autopilot_target_envelope_set(
     *,
     target_set: AutopilotDealerTargetSet,
     created_by_operator_id: int | None,
+    allow_unapproved_target_set: bool = False,
+    require_execution_readiness: bool = True,
 ) -> tuple[AutopilotTargetEnvelopeSet, bool]:
     run = await db.get(AutopilotOutreachRun, target_set.outreach_run_id)
     if run is None:
@@ -297,12 +307,22 @@ async def build_autopilot_target_envelope_set(
         raise AutopilotEnvelopeError("Expired staged runs cannot prepare target envelopes.")
 
     review_gate = await approved_autopilot_target_set_review_gate(db, target_set=target_set)
-    if review_gate is None:
+    if review_gate is None and not allow_unapproved_target_set:
         raise AutopilotEnvelopeError("Buyer target-set review must be approved before preparing target envelopes.")
 
-    readiness = await build_autopilot_execution_readiness(db, activation=activation, staged_run=run)
-    if readiness.get("status") != READY_STATUS or readiness.get("ready") is not True:
-        raise AutopilotEnvelopeError("Execution readiness must pass before preparing target envelopes.")
+    if require_execution_readiness:
+        readiness = await build_autopilot_execution_readiness(
+            db,
+            activation=activation,
+            staged_run=run,
+        )
+        if (
+            readiness.get("status") != READY_STATUS
+            or readiness.get("ready") is not True
+        ):
+            raise AutopilotEnvelopeError(
+                "Execution readiness must pass before preparing target envelopes."
+            )
 
     packet = _kickoff_draft_packet(activation)
     if packet.get("draft_status") != "prepared":
@@ -400,7 +420,9 @@ async def build_autopilot_target_envelope_set(
                     "target_id": target.id,
                     "recommended_order": target.recommended_order,
                     "target_status": target.status,
-                    "target_review_gate_id": review_gate.id,
+                    "target_review_gate_id": (
+                        review_gate.id if review_gate is not None else None
+                    ),
                     "activation_request_id": activation.id,
                     "outreach_run_id": run.id,
                     "vehicle_request_id": vehicle_request.id,
@@ -436,7 +458,7 @@ async def build_autopilot_target_envelope_set(
         activation_request_id=target_set.activation_request_id,
         outreach_run_id=target_set.outreach_run_id,
         target_set_id=target_set.id,
-        target_review_gate_id=review_gate.id,
+        target_review_gate_id=review_gate.id if review_gate is not None else None,
         status=status,
         idempotency_key=idempotency_key,
         envelope_count=len(payloads),

@@ -71,7 +71,7 @@ from services.orchestrator.execution_provider_manifest import (
     validate_registered_execution_providers,
 )
 from test_autopilot_activation_queue import _admin_headers, _buyer_headers, _client, _run_with_db, _seed_ready_context
-from test_autopilot_final_outreach_readiness import _prepare_final_ready_context
+from test_autopilot_authorization import _prepare_paid_outreach_plan
 
 
 @pytest.fixture(autouse=True)
@@ -112,6 +112,22 @@ async def _channel_record_counts(session) -> dict[str, int]:
         name: len((await session.execute(select(model))).scalars().all())
         for name, model in models.items()
     }
+
+
+def _prepare_final_ready_context(client) -> tuple[int, int, int, int]:
+    plan = _prepare_paid_outreach_plan(client, approve=True)
+    revalidation = client.post(
+        f"/api/admin/autopilot-outreach-runs/{plan.run_id}/revalidate",
+        headers=_admin_headers(),
+    )
+    assert revalidation.status_code == 200, revalidation.text
+    assert revalidation.json()["result"]["status"] == "passed"
+    return (
+        plan.activation_id,
+        plan.run_id,
+        plan.target_set_id,
+        plan.envelope_set_id,
+    )
 
 
 def test_execution_provider_registry_exposes_only_noop_capabilities():
@@ -802,7 +818,7 @@ def test_pre_live_runbook_endpoint_is_operator_only_and_read_only(monkeypatch):
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_pre_live_runbook_reports_go_review_after_noop_rehearsal_without_side_effects(monkeypatch):
+def test_pre_live_runbook_blocks_safely_after_combined_plan_noop_rehearsal(monkeypatch):
     async def scenario(session_factory):
         client = _client()
         activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
@@ -823,8 +839,8 @@ def test_pre_live_runbook_reports_go_review_after_noop_rehearsal_without_side_ef
         assert response.status_code == 200, response.text
         payload = AutopilotPreLiveRunbookOut.model_validate(response.json())
         section_keys = {section.key for section in payload.sections}
-        assert payload.status == "go_review_ready"
-        assert payload.ready_for_go_review is True
+        assert payload.status == "blocked"
+        assert payload.ready_for_go_review is False
         assert payload.activation_request_id == activation_id
         assert payload.staged_run_id == run_id
         assert payload.read_only is True
@@ -836,7 +852,7 @@ def test_pre_live_runbook_reports_go_review_after_noop_rehearsal_without_side_ef
         assert payload.outbound_record_created is False
         assert payload.outreach_triggered is False
         assert payload.forbidden_side_effects_confirmed is True
-        assert payload.blockers == []
+        assert payload.blockers
         assert {
             "execution_provider_registry",
             "live_provider_approvals",
@@ -861,6 +877,14 @@ def test_pre_live_runbook_reports_go_review_after_noop_rehearsal_without_side_ef
         evidence_section = next(section for section in payload.sections if section.key == "provider_approval_evidence")
         assert evidence_section.blocking is False
         assert evidence_section.status == "warning"
+        final_readiness_section = next(
+            section for section in payload.sections if section.key == "final_readiness"
+        )
+        no_outbound_section = next(
+            section for section in payload.sections if section.key == "no_outbound_proof"
+        )
+        assert final_readiness_section.status == "blocked"
+        assert no_outbound_section.status == "blocked"
         assert payload.warnings
 
         async with session_factory() as session:
@@ -1096,8 +1120,8 @@ def test_pre_live_release_candidate_snapshot_is_operator_only_and_immutable(monk
         assert created.status_code == 200, created.text
         payload = AutopilotPreLiveReleaseCandidateSnapshotOut.model_validate(created.json())
         assert payload.snapshot_version == "autopilot-pre-live-rc-snapshot-v1"
-        assert payload.status == "go_review_ready"
-        assert payload.ready_for_go_review is True
+        assert payload.status == "blocked"
+        assert payload.ready_for_go_review is False
         assert payload.immutable is True
         assert payload.read_only is True
         assert len(payload.fingerprint) == 64
@@ -1110,8 +1134,8 @@ def test_pre_live_release_candidate_snapshot_is_operator_only_and_immutable(monk
         assert payload.forbidden_side_effects_confirmed is True
         assert payload.provider_registry_json["registered_provider_names"] == [EXECUTION_PROVIDER_NOOP]
         assert payload.ci_eval_gate_summary_json["gate_count"] >= 1
-        assert payload.noop_rehearsal_snapshot_json["item"]["status"] == "pass"
-        assert payload.no_outbound_proof_json["section"]["status"] == "pass"
+        assert payload.noop_rehearsal_snapshot_json["item"]["status"] == "blocked"
+        assert payload.no_outbound_proof_json["section"]["status"] == "blocked"
 
         mutate = client.patch(
             f"/api/admin/autopilot-pre-live-release-candidate-snapshots/{payload.id}",
@@ -1188,7 +1212,7 @@ def test_pre_live_release_candidate_snapshot_captures_blocked_runbook_without_ou
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_pre_live_release_candidate_snapshot_drift_is_operator_only_and_unchanged(monkeypatch):
+def test_pre_live_release_candidate_snapshot_drift_is_operator_only_and_blocked_without_state_change(monkeypatch):
     async def scenario(session_factory):
         client = _client()
         _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
@@ -1236,8 +1260,8 @@ def test_pre_live_release_candidate_snapshot_drift_is_operator_only_and_unchange
         assert checked.status_code == 200, checked.text
         drift = AutopilotPreLiveReleaseCandidateSnapshotDriftOut.model_validate(checked.json())
         assert drift.drift_check_version == "autopilot-pre-live-rc-snapshot-drift-v1"
-        assert drift.status == "unchanged"
-        assert drift.drift_detected is False
+        assert drift.status == "blocked"
+        assert drift.drift_detected is True
         assert drift.snapshot_id == snapshot.id
         assert drift.snapshot_fingerprint == snapshot.fingerprint
         assert drift.state_fingerprint_match is True
@@ -1328,11 +1352,11 @@ def test_pre_live_release_candidate_snapshot_drift_reports_stale_blocked_and_cha
         )
         assert changed.status_code == 200, changed.text
         changed_payload = AutopilotPreLiveReleaseCandidateSnapshotDriftOut.model_validate(changed.json())
-        assert changed_payload.status == "changed"
+        assert changed_payload.status == "blocked"
         assert changed_payload.drift_detected is True
         assert changed_payload.state_fingerprint_match is False
         assert next(item for item in changed_payload.items if item.key == "noop_rehearsal").status == "changed"
-        assert next(item for item in changed_payload.items if item.key == "runbook_verdict").status == "changed"
+        assert next(item for item in changed_payload.items if item.key == "runbook_verdict").status == "unchanged"
         assert changed_payload.external_provider_called is False
         assert changed_payload.outbound_record_created is False
 

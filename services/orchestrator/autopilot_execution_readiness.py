@@ -28,6 +28,9 @@ from packages.db.models import (
     WebformAttempt,
 )
 from services.messaging.template_registry import get_template
+from services.orchestrator.autopilot_approval_digest import (
+    AUTOPILOT_DISPATCH_APPROVAL_KIND,
+)
 from services.orchestrator.autopilot_evidence import (
     build_autopilot_evidence_pack,
     latest_autopilot_outreach_run,
@@ -187,7 +190,11 @@ async def _autopilot_authorization_gate(
     for gate in result.scalars().all():
         metadata = _json_dict(gate.metadata_json)
         if (
-            metadata.get("kind") == AUTOPILOT_AUTHORIZATION_KIND
+            metadata.get("kind")
+            in {
+                AUTOPILOT_AUTHORIZATION_KIND,
+                AUTOPILOT_DISPATCH_APPROVAL_KIND,
+            }
             and int(metadata.get("activation_request_id") or 0) == activation.id
         ):
             return gate
@@ -808,7 +815,7 @@ async def evaluate_autopilot_final_outreach_readiness(
         if isinstance(item, dict)
     }
     target_set = await _latest_target_set_for_run(db, outreach_run_id=run.id)
-    target_gate = (
+    legacy_target_gate = (
         await _metadata_review_gate(
             db,
             buyer_id=run.buyer_id,
@@ -830,7 +837,19 @@ async def evaluate_autopilot_final_outreach_readiness(
         if envelope_set is not None
         else []
     )
-    envelope_gate = (
+    plan_gate = (
+        await _metadata_review_gate(
+            db,
+            buyer_id=run.buyer_id,
+            vehicle_request_id=run.vehicle_request_id,
+            kind=AUTOPILOT_DISPATCH_APPROVAL_KIND,
+            id_key="envelope_set_id",
+            entity_id=envelope_set.id,
+        )
+        if envelope_set is not None
+        else None
+    )
+    legacy_envelope_gate = (
         await _metadata_review_gate(
             db,
             buyer_id=run.buyer_id,
@@ -842,6 +861,8 @@ async def evaluate_autopilot_final_outreach_readiness(
         if envelope_set is not None
         else None
     )
+    target_gate = plan_gate or legacy_target_gate
+    envelope_gate = plan_gate or legacy_envelope_gate
 
     target_review_status = _review_status(target_gate)
     envelope_review_status = _review_status(envelope_gate)
@@ -1083,6 +1104,7 @@ async def evaluate_autopilot_final_outreach_readiness(
         if envelope_set is not None
         else "missing",
         "buyer_target_envelope_review_status": envelope_review_status,
+        "buyer_outreach_plan_approval_status": _review_status(plan_gate),
         "target_set_id": target_set.id if target_set is not None else None,
         "target_envelope_set_id": envelope_set.id if envelope_set is not None else None,
         "target_set_review_gate_id": target_gate.id
@@ -1090,6 +1112,9 @@ async def evaluate_autopilot_final_outreach_readiness(
         else None,
         "target_envelope_review_gate_id": envelope_gate.id
         if envelope_gate is not None
+        else None,
+        "outreach_plan_approval_gate_id": plan_gate.id
+        if plan_gate is not None
         else None,
     }
 

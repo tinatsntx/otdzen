@@ -1,13 +1,26 @@
+from __future__ import annotations
+
 import asyncio
+import hashlib
+import hmac
+import json
+import os
+import time
+from typing import NamedTuple
+from unittest.mock import patch
 
 from sqlalchemy import select
 
-import services.api.main as api_main
 from packages.core.enums import GateStatus, GateType
 from packages.db.models import (
     ApprovalGate,
-    AutopilotActivationRequest,
     AuditEvent,
+    AutopilotActivationRequest,
+    AutopilotApprovalDigest,
+    AutopilotDealerTarget,
+    AutopilotDealerTargetSet,
+    AutopilotTargetEnvelope,
+    AutopilotTargetEnvelopeSet,
     ContactDiscoveryAttempt,
     Conversation,
     EmailDeliveryEvent,
@@ -19,14 +32,20 @@ from packages.db.models import (
     WebchatTranscript,
     WebformAttempt,
 )
-from packages.schemas.core import PolicyEvalResponse
 from test_autopilot_activation_queue import (
-    _admin_headers,
     _buyer_headers,
     _client,
     _run_with_db,
     _seed_ready_context,
 )
+
+
+class PaidOutreachPlanFixture(NamedTuple):
+    activation_id: int
+    run_id: int
+    target_set_id: int
+    envelope_set_id: int
+    approval_gate_id: int
 
 
 async def _channel_record_counts(session) -> dict[str, int]:
@@ -47,279 +66,266 @@ async def _channel_record_counts(session) -> dict[str, int]:
     }
 
 
-def _prepare_draft_and_authorization(client, *, buyer_id: int = 1, request_id: int = 1) -> tuple[int, int]:
-    activation_response = client.post(f"/api/vehicle-requests/{request_id}/request-autopilot", headers=_buyer_headers(buyer_id))
-    assert activation_response.status_code == 200
-    activation_id = activation_response.json()["activation"]["id"]
-
-    draft_response = client.post(
-        f"/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-draft",
-        headers=_admin_headers(),
-    )
-    assert draft_response.status_code == 200
-    assert draft_response.json()["kickoff_plan_json"]["kickoff_draft_packet"]["draft_status"] == "prepared"
-
-    authorization_response = client.post(
-        f"/api/admin/autopilot-activations/{activation_id}/request-buyer-authorization",
-        headers=_admin_headers(),
-    )
-    assert authorization_response.status_code == 200
-    authorization = authorization_response.json()["kickoff_plan_json"]["autopilot_authorization"]
-    return activation_id, authorization["approval_gate_id"]
+def _signed_webhook_headers(body: bytes, secret: str) -> dict[str, str]:
+    timestamp = int(time.time())
+    signature = hmac.new(
+        secret.encode("utf-8"),
+        f"{timestamp}.".encode("utf-8") + body,
+        hashlib.sha256,
+    ).hexdigest()
+    return {
+        "content-type": "application/json",
+        "Stripe-Signature": f"t={timestamp},v1={signature}",
+    }
 
 
-def test_buyer_activation_auto_authorizes_policy_safe_outreach_without_gate_or_outbound_records(monkeypatch):
-    async def scenario(session_factory):
-        client = _client()
-
-        async with session_factory() as session:
-            before_counts = await _channel_record_counts(session)
-
-        response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
-        duplicate = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
-        authorization_view = client.get("/api/vehicle-requests/1/autopilot-authorization", headers=_buyer_headers(1))
-
-        assert response.status_code == 200
-        assert duplicate.status_code == 200
-        assert authorization_view.status_code == 200
-        activation_id = response.json()["activation"]["id"]
-        assert response.json()["activation"]["status"] == "kickoff_plan_prepared"
-        assert duplicate.json()["activation"]["id"] == activation_id
-        assert duplicate.json()["activation"]["status"] == "kickoff_plan_prepared"
-        assert authorization_view.json()["authorization_status"] == "policy_safe_outreach_ready"
-        assert authorization_view.json()["approval_gate_id"] is None
-
-        async with session_factory() as session:
-            after_counts = await _channel_record_counts(session)
-            activation = await session.get(AutopilotActivationRequest, activation_id)
-            gates = (await session.execute(select(ApprovalGate))).scalars().all()
-            product_events = (await session.execute(select(ProductEvent))).scalars().all()
-            audit_events = (await session.execute(select(AuditEvent))).scalars().all()
-
-            assert after_counts == before_counts
-            assert gates == []
-            assert activation.reviewed_by_operator_id is None
-            plan = activation.kickoff_plan_json
-            assert plan["kickoff_draft_packet"]["draft_status"] == "prepared"
-            assert plan["automated_policy_review"]["status"] == "policy_safe_outreach_ready"
-            assert plan["automated_policy_review"]["approval_gate_id"] is None
-            assert plan["automated_policy_review"]["manual_operator_review_required"] is False
-            assert plan["autopilot_authorization"]["status"] == "policy_safe_outreach_ready"
-            assert plan["autopilot_authorization"]["approval_gate_id"] is None
-            assert plan["autopilot_authorization"]["reviewed_by"] == "ai_policy_pipeline"
-            assert plan["autopilot_authorization"]["outreach_triggered"] is False
-            assert [event.event_name for event in product_events].count("autopilot_automated_policy_review_policy_safe") == 1
-            assert [event.event_type for event in audit_events].count("autopilot.automated_policy_review_policy_safe") == 1
-            product_payload = [
-                event.properties_json
-                for event in product_events
-                if event.event_name == "autopilot_automated_policy_review_policy_safe"
-            ][0]
-            assert "body_text" not in product_payload
-            assert product_payload["outbound_records_created"] is False
-            assert product_payload["manual_operator_review_required"] is False
-
-    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
-
-
-def test_policy_required_activation_creates_buyer_approval_gate_without_operator_review_or_outbound_records(monkeypatch):
-    async def policy_requires_buyer_approval(*_args, **_kwargs):
-        return PolicyEvalResponse(
-            allowed=True,
-            requires_buyer_approval=True,
-            gate_required=GateType.DEPOSIT.value,
-            reason="Buyer approval required by policy test.",
-            severity="review",
-            matched_terms=["policy sensitive"],
-            blocked_terms=[],
-            reasons=["buyer_approval_required"],
+def _prepare_paid_outreach_plan(
+    client,
+    *,
+    buyer_id: int = 1,
+    request_id: int = 1,
+    approve: bool,
+) -> PaidOutreachPlanFixture:
+    secret = f"whsec_legacy_plan_{buyer_id}_{request_id}"
+    env = {
+        "OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED": "true",
+        "OTDZEN_AUTOPILOT_STRIPE_MODE": "mock",
+        "OTDZEN_STRIPE_WEBHOOK_SECRET": secret,
+        "OTDZEN_AUTOPILOT_STUB_DISPATCH_ENABLED": "false",
+        "OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH": "false",
+        "OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED": "false",
+    }
+    with patch.dict(os.environ, env, clear=False):
+        activation_response = client.post(
+            f"/api/vehicle-requests/{request_id}/request-autopilot",
+            headers=_buyer_headers(buyer_id),
         )
+        assert activation_response.status_code == 200, activation_response.text
+        activation_id = int(activation_response.json()["activation"]["id"])
 
-    monkeypatch.setattr(api_main.policy_service, "evaluate_outbound_message", policy_requires_buyer_approval)
-
-    async def scenario(session_factory):
-        client = _client()
-
-        async with session_factory() as session:
-            before_counts = await _channel_record_counts(session)
-
-        response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
-        authorization_view = client.get("/api/vehicle-requests/1/autopilot-authorization", headers=_buyer_headers(1))
-
-        assert response.status_code == 200
-        assert authorization_view.status_code == 200
-        activation_id = response.json()["activation"]["id"]
-        assert response.json()["activation"]["status"] == "kickoff_plan_prepared"
-        assert authorization_view.json()["authorization_status"] == "pending_policy_buyer_approval"
-
-        async with session_factory() as session:
-            after_counts = await _channel_record_counts(session)
-            activation = await session.get(AutopilotActivationRequest, activation_id)
-            gates = (await session.execute(select(ApprovalGate))).scalars().all()
-            product_events = (await session.execute(select(ProductEvent))).scalars().all()
-            audit_events = (await session.execute(select(AuditEvent))).scalars().all()
-
-            assert after_counts == before_counts
-            assert activation.reviewed_by_operator_id is None
-            assert len(gates) == 1
-            gate = gates[0]
-            gate_id = gate.id
-            assert gate.gate_type == GateType.DEPOSIT
-            assert gate.status == GateStatus.PENDING
-            assert gate.metadata_json["kind"] == "autopilot_policy_required_buyer_approval"
-            assert gate.metadata_json["outreach_triggered"] is False
-            assert gate.metadata_json["outbound_records_created"] is False
-            assert "body_text" not in gate.metadata_json
-            plan = activation.kickoff_plan_json
-            assert plan["kickoff_draft_packet"]["draft_status"] == "prepared"
-            assert plan["automated_policy_review"]["status"] == "pending_policy_buyer_approval"
-            assert plan["automated_policy_review"]["approval_gate_id"] == gate.id
-            assert plan["autopilot_authorization"]["status"] == "pending_policy_buyer_approval"
-            assert plan["autopilot_authorization"]["approval_gate_id"] == gate.id
-            assert plan["autopilot_authorization"]["scope_summary"]["requires_buyer_approval"] is True
-            assert [event.event_name for event in product_events].count("autopilot_automated_policy_review_approval_required") == 1
-            assert [event.event_type for event in audit_events].count("autopilot.automated_policy_review_approval_required") == 1
-
-        operator_approval = client.post(
-            f"/api/approvals/{gate_id}/resolve",
-            headers=_admin_headers(),
-            json={"action": "approve", "reason": "admin should not clear buyer-only autopilot policy gate"},
+        checkout_response = client.post(
+            f"/api/vehicle-requests/{request_id}/autopilot-payment-gate/checkout",
+            headers=_buyer_headers(buyer_id),
+            json={},
         )
-        buyer_approval = client.post(
-            f"/api/approvals/{gate_id}/resolve",
-            headers=_buyer_headers(1),
-            json={"action": "approve", "reason": "buyer approval for policy-sensitive action"},
+        assert checkout_response.status_code == 200, checkout_response.text
+        payment_gate = checkout_response.json()["payment_gate"]
+        payment_id = int(payment_gate["activation_payment_id"])
+        event = {
+            "id": f"evt_legacy_plan_paid_{buyer_id}_{request_id}_{payment_id}",
+            "type": "payment_intent.succeeded",
+            "livemode": False,
+            "data": {
+                "object": {
+                    "object": "payment_intent",
+                    "id": f"pi_mock_autopilot_{payment_id}",
+                    "status": "succeeded",
+                    "amount": int(payment_gate["amount_cents"]),
+                    "amount_received": int(payment_gate["amount_cents"]),
+                    "currency": payment_gate["currency"],
+                    "metadata": {
+                        "activation_payment_id": str(payment_id),
+                        "activation_request_id": str(activation_id),
+                        "vehicle_request_id": str(request_id),
+                        "buyer_id": str(buyer_id),
+                        "beta_policy_version": payment_gate[
+                            "beta_policy_version"
+                        ],
+                    },
+                }
+            },
+        }
+        body = json.dumps(event, separators=(",", ":")).encode("utf-8")
+        webhook_response = client.post(
+            "/api/webhooks/stripe/autopilot-activation",
+            content=body,
+            headers=_signed_webhook_headers(body, secret),
         )
+        assert webhook_response.status_code == 200, webhook_response.text
+        assert webhook_response.json()["payment_gate"]["status"] == "paid"
 
-        assert operator_approval.status_code == 401
-        assert buyer_approval.status_code == 200
-        assert buyer_approval.json()["new_status"] == GateStatus.APPROVED.value
-
-        async with session_factory() as session:
-            final_counts = await _channel_record_counts(session)
-            gate = await session.get(ApprovalGate, gate_id)
-            activation = await session.get(AutopilotActivationRequest, activation_id)
-
-            assert final_counts == before_counts
-            assert gate.status == GateStatus.APPROVED
-            assert activation.kickoff_plan_json["autopilot_authorization"]["status"] == "approved_no_outreach_started"
-
-    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
-
-
-def test_request_buyer_authorization_requires_operator_and_prepared_draft(monkeypatch):
-    async def scenario(session_factory):
-        client = _client()
-        activation_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
-        activation_id = activation_response.json()["activation"]["id"]
-
-        no_operator = client.post(
-            f"/api/admin/autopilot-activations/{activation_id}/request-buyer-authorization",
-            headers=_buyer_headers(1),
+        plan_response = client.get(
+            f"/api/vehicle-requests/{request_id}/autopilot-outreach-plan",
+            headers=_buyer_headers(buyer_id),
         )
-        missing_activation = client.post(
-            "/api/admin/autopilot-activations/999/request-buyer-authorization",
-            headers=_admin_headers(),
-        )
-        async with session_factory() as session:
-            session.add(
-                AutopilotActivationRequest(
-                    id=99,
-                    buyer_id=2,
-                    vehicle_request_id=2,
-                    status="ready_for_operator_review",
-                    readiness_snapshot_json={"ready": True},
-                    requested_by_buyer_id=2,
-                    kickoff_plan_json={},
-                )
+        assert plan_response.status_code == 200, plan_response.text
+        plan = plan_response.json()
+        assert plan["plan_status"] == "pending_approval"
+        assert plan["dealer_count"] >= 1
+        assert plan["approval_gate_status"] == GateStatus.PENDING.value
+
+        if approve:
+            approve_response = client.post(
+                f"/api/vehicle-requests/{request_id}/autopilot-outreach-plan/approve",
+                headers=_buyer_headers(buyer_id),
             )
-            await session.commit()
+            assert approve_response.status_code == 200, approve_response.text
+            approved = approve_response.json()
+            assert approved["plan_status"] == "approved"
+            assert approved["approval_gate_status"] == GateStatus.APPROVED.value
+            assert approved["dispatch_count"] == 0
+            assert approved["external_provider_called"] is False
 
-        no_draft = client.post(
-            "/api/admin/autopilot-activations/99/request-buyer-authorization",
-            headers=_admin_headers(),
-        )
-
-        assert no_operator.status_code == 403
-        assert no_draft.status_code == 400
-        assert missing_activation.status_code == 404
-
-    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+    return PaidOutreachPlanFixture(
+        activation_id=activation_id,
+        run_id=int(plan["outreach_run_id"]),
+        target_set_id=int(plan["target_set_id"]),
+        envelope_set_id=int(plan["envelope_set_id"]),
+        approval_gate_id=int(plan["approval_gate_id"]),
+    )
 
 
-def test_buyer_views_and_approves_authorization_without_outbound_records(monkeypatch):
+def _prepare_draft_and_authorization(
+    client,
+    *,
+    buyer_id: int = 1,
+    request_id: int = 1,
+) -> tuple[int, int]:
+    """Legacy helper: return the one pending outreach-plan gate."""
+    plan = _prepare_paid_outreach_plan(
+        client,
+        buyer_id=buyer_id,
+        request_id=request_id,
+        approve=False,
+    )
+    return plan.activation_id, plan.approval_gate_id
+
+
+def test_paid_activation_auto_builds_one_buyer_outreach_plan(monkeypatch):
     async def scenario(session_factory):
         client = _client()
-        _activation_id, gate_id = _prepare_draft_and_authorization(client)
-
-        pending = client.get("/api/vehicle-requests/1/autopilot-authorization", headers=_buyer_headers(1))
-        assert pending.status_code == 200
-        assert pending.json()["authorization_status"] == "pending_buyer_authorization"
-        assert pending.json()["approval_gate_id"] == gate_id
-        assert "No dealer has been contacted yet" in pending.json()["buyer_safe_explanation"]
-        assert "body_preview" in pending.json()["draft_summary"]
-
         async with session_factory() as session:
             before_counts = await _channel_record_counts(session)
 
-        approved = client.post("/api/vehicle-requests/1/autopilot-authorization/approve", headers=_buyer_headers(1))
-        assert approved.status_code == 200
-        assert approved.json()["authorization_status"] == "approved_no_outreach_started"
-        assert approved.json()["scope_summary"]["outreach_triggered"] is False
+        plan = _prepare_paid_outreach_plan(client, approve=False)
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
-            gate = await session.get(ApprovalGate, gate_id)
-            product_events = (await session.execute(select(ProductEvent))).scalars().all()
-            audit_events = (await session.execute(select(AuditEvent))).scalars().all()
-            assert after_counts == before_counts
-            assert gate.status == GateStatus.APPROVED
-            assert "autopilot_authorization_approved" in [event.event_name for event in product_events]
-            assert "autopilot.authorization_approved" in [event.event_type for event in audit_events]
+            activation = await session.get(
+                AutopilotActivationRequest,
+                plan.activation_id,
+            )
+            gates = (await session.execute(select(ApprovalGate))).scalars().all()
+            target_sets = (
+                await session.execute(select(AutopilotDealerTargetSet))
+            ).scalars().all()
+            targets = (
+                await session.execute(select(AutopilotDealerTarget))
+            ).scalars().all()
+            envelope_sets = (
+                await session.execute(select(AutopilotTargetEnvelopeSet))
+            ).scalars().all()
+            envelopes = (
+                await session.execute(select(AutopilotTargetEnvelope))
+            ).scalars().all()
+            product_events = (
+                await session.execute(select(ProductEvent))
+            ).scalars().all()
+            audit_events = (
+                await session.execute(select(AuditEvent))
+            ).scalars().all()
+
+        assert after_counts == before_counts
+        assert activation.reviewed_by_operator_id is None
+        assert len(gates) == 1
+        assert gates[0].id == plan.approval_gate_id
+        assert gates[0].gate_type == GateType.OUTBOUND_MESSAGE
+        assert gates[0].status == GateStatus.PENDING
+        assert gates[0].metadata_json["kind"] == "autopilot_dispatch_approval"
+        assert len(target_sets) == len(envelope_sets) == 1
+        assert len(targets) == len(envelopes) == 1
+        assert target_sets[0].id == plan.target_set_id
+        assert envelope_sets[0].id == plan.envelope_set_id
+        assert "autopilot_outreach_plan_prepared" in {
+            event.event_name for event in product_events
+        }
+        assert "autopilot.outreach_plan_prepared" in {
+            event.event_type for event in audit_events
+        }
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_buyer_reject_and_cross_buyer_access_are_scoped(monkeypatch):
+def test_single_plan_approval_mints_digest_without_stub_send(monkeypatch):
     async def scenario(session_factory):
         client = _client()
-        _activation_id, gate_id = _prepare_draft_and_authorization(client)
+        async with session_factory() as session:
+            before_counts = await _channel_record_counts(session)
 
-        cross_view = client.get("/api/vehicle-requests/1/autopilot-authorization", headers=_buyer_headers(2))
-        cross_approve = client.post("/api/vehicle-requests/1/autopilot-authorization/approve", headers=_buyer_headers(2))
+        plan = _prepare_paid_outreach_plan(client, approve=True)
+
+        async with session_factory() as session:
+            after_counts = await _channel_record_counts(session)
+            gate = await session.get(ApprovalGate, plan.approval_gate_id)
+            digests = (
+                await session.execute(select(AutopilotApprovalDigest))
+            ).scalars().all()
+
+        assert after_counts == before_counts
+        assert gate.status == GateStatus.APPROVED
+        assert len(digests) == 1
+        assert digests[0].approval_gate_id == plan.approval_gate_id
+        assert len(digests[0].approval_digest) == 64
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_legacy_buyer_authorization_routes_are_retired(monkeypatch):
+    async def scenario(_session_factory):
+        client = _client()
+        plan = _prepare_paid_outreach_plan(client, approve=False)
+
+        legacy_view = client.get(
+            "/api/vehicle-requests/1/autopilot-authorization",
+            headers=_buyer_headers(1),
+        )
+        legacy_approve = client.post(
+            "/api/vehicle-requests/1/autopilot-authorization/approve",
+            headers=_buyer_headers(1),
+        )
+        combined = client.get(
+            "/api/vehicle-requests/1/autopilot-outreach-plan",
+            headers=_buyer_headers(1),
+        )
+
+        assert legacy_view.status_code == 404
+        assert legacy_approve.status_code == 404
+        assert combined.status_code == 200
+        assert combined.json()["approval_gate_id"] == plan.approval_gate_id
+        assert combined.json()["plan_status"] == "pending_approval"
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_combined_plan_reject_and_cross_buyer_access_are_scoped(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        plan = _prepare_paid_outreach_plan(client, approve=False)
+
+        cross_view = client.get(
+            "/api/vehicle-requests/1/autopilot-outreach-plan",
+            headers=_buyer_headers(2),
+        )
+        cross_approve = client.post(
+            "/api/vehicle-requests/1/autopilot-outreach-plan/approve",
+            headers=_buyer_headers(2),
+        )
+        rejected = client.post(
+            "/api/vehicle-requests/1/autopilot-outreach-plan/reject",
+            headers=_buyer_headers(1),
+        )
+
         assert cross_view.status_code == 404
         assert cross_approve.status_code == 404
-
-        async with session_factory() as session:
-            before_counts = await _channel_record_counts(session)
-
-        rejected = client.post("/api/vehicle-requests/1/autopilot-authorization/reject", headers=_buyer_headers(1))
         assert rejected.status_code == 200
-        assert rejected.json()["authorization_status"] == "rejected_or_on_hold"
+        assert rejected.json()["plan_status"] == "rejected"
 
         async with session_factory() as session:
-            after_counts = await _channel_record_counts(session)
-            gate = await session.get(ApprovalGate, gate_id)
-            assert after_counts == before_counts
-            assert gate.status == GateStatus.REJECTED
-
-    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
-
-
-def test_generic_approval_resolution_records_autopilot_decision(monkeypatch):
-    async def scenario(session_factory):
-        client = _client()
-        _activation_id, gate_id = _prepare_draft_and_authorization(client)
-
-        response = client.post(f"/api/approvals/{gate_id}/approve", headers=_buyer_headers(1))
-        assert response.status_code == 200
-
-        async with session_factory() as session:
-            gate = await session.get(ApprovalGate, gate_id)
-            product_events = (await session.execute(select(ProductEvent))).scalars().all()
-            audit_events = (await session.execute(select(AuditEvent))).scalars().all()
-            assert gate.status == GateStatus.APPROVED
-            assert "autopilot_authorization_approved" in [event.event_name for event in product_events]
-            assert "autopilot.authorization_approved" in [event.event_type for event in audit_events]
+            gate = await session.get(ApprovalGate, plan.approval_gate_id)
+            digests = (
+                await session.execute(select(AutopilotApprovalDigest))
+            ).scalars().all()
+        assert gate.status == GateStatus.REJECTED
+        assert digests == []
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))

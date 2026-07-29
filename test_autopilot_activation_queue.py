@@ -443,53 +443,27 @@ def test_operator_queue_hides_internal_activations_before_limit_and_direct_actio
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_prepare_kickoff_plan_is_plan_only_and_records_events(monkeypatch):
-    async def scenario(session_factory):
+def test_manual_prepare_kickoff_plan_route_is_retired(monkeypatch):
+    async def scenario(_session_factory):
         client = _client()
         activation_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
         activation_id = activation_response.json()["activation"]["id"]
-
-        async with session_factory() as session:
-            before_counts = {
-                "conversations": len((await session.execute(select(Conversation))).scalars().all()),
-                "messages": len((await session.execute(select(Message))).scalars().all()),
-                "webforms": len((await session.execute(select(WebformAttempt))).scalars().all()),
-                "voice_calls": len((await session.execute(select(VoiceCallAttempt))).scalars().all()),
-                "contact_discovery": len((await session.execute(select(ContactDiscoveryAttempt))).scalars().all()),
-                "sourcing_jobs": len((await session.execute(select(SourcingJob))).scalars().all()),
-            }
 
         blocked = client.post(
             f"/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-plan",
             headers={"x-otdzen-internal-key": "topsecret"},
         )
-        assert blocked.status_code == 403
-
-        prepared = client.post(
+        retired = client.post(
             f"/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-plan",
             headers=_admin_headers(),
         )
-        assert prepared.status_code == 200
-        prepared_payload = prepared.json()
-        assert prepared_payload["activation"]["status"] == "kickoff_plan_prepared"
-        assert prepared_payload["plan"]["plan_only"] is True
-        assert prepared_payload["plan"]["outreach_triggered"] is False
-        assert "send_email" in prepared_payload["plan"]["forbidden_actions"]
+        missing = client.post(
+            "/api/admin/autopilot-activations/999/prepare-kickoff-plan",
+            headers=_admin_headers(),
+        )
 
-        async with session_factory() as session:
-            after_counts = {
-                "conversations": len((await session.execute(select(Conversation))).scalars().all()),
-                "messages": len((await session.execute(select(Message))).scalars().all()),
-                "webforms": len((await session.execute(select(WebformAttempt))).scalars().all()),
-                "voice_calls": len((await session.execute(select(VoiceCallAttempt))).scalars().all()),
-                "contact_discovery": len((await session.execute(select(ContactDiscoveryAttempt))).scalars().all()),
-                "sourcing_jobs": len((await session.execute(select(SourcingJob))).scalars().all()),
-            }
-            product_events = (await session.execute(select(ProductEvent))).scalars().all()
-            audit_events = (await session.execute(select(AuditEvent))).scalars().all()
-
-            assert after_counts == before_counts
-            assert "autopilot_kickoff_plan_prepared" in [event.event_name for event in product_events]
-            assert "autopilot.kickoff_plan_prepared" in [event.event_type for event in audit_events]
+        assert blocked.status_code == 404
+        assert retired.status_code == 404
+        assert missing.status_code == 404
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))

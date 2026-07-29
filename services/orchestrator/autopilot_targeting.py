@@ -327,6 +327,7 @@ async def build_autopilot_dealer_target_set(
     vehicle_request: VehicleRequest,
     buyer: Buyer | None,
     created_by_operator_id: int | None,
+    require_execution_readiness: bool = True,
 ) -> tuple[AutopilotDealerTargetSet, bool]:
     if run.status != "staged":
         raise AutopilotTargetingError("Only staged outreach runs can build dealer target sets.")
@@ -335,9 +336,19 @@ async def build_autopilot_dealer_target_set(
     if run.activation_request_id != activation.id or run.vehicle_request_id != vehicle_request.id:
         raise AutopilotTargetingError("Outreach run is not aligned with the activation and vehicle request.")
 
-    readiness = await build_autopilot_execution_readiness(db, activation=activation, staged_run=run)
-    if readiness.get("status") != READY_STATUS or readiness.get("ready") is not True:
-        raise AutopilotTargetingError("Execution readiness must pass before building dealer target sets.")
+    if require_execution_readiness:
+        readiness = await build_autopilot_execution_readiness(
+            db,
+            activation=activation,
+            staged_run=run,
+        )
+        if (
+            readiness.get("status") != READY_STATUS
+            or readiness.get("ready") is not True
+        ):
+            raise AutopilotTargetingError(
+                "Execution readiness must pass before building dealer target sets."
+            )
 
     idempotency_key = autopilot_dealer_target_set_idempotency_key(run)
     existing = await get_autopilot_dealer_target_set_by_key(db, idempotency_key=idempotency_key)

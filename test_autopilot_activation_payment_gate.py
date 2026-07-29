@@ -41,8 +41,10 @@ from test_autopilot_activation_queue import (
     _run_with_db,
     _seed_ready_context,
 )
-from test_autopilot_authorization import _channel_record_counts
-from test_autopilot_final_outreach_readiness import _prepare_final_ready_context
+from test_autopilot_authorization import (
+    _channel_record_counts,
+    _prepare_paid_outreach_plan,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -548,12 +550,19 @@ def test_live_execution_gate_blocks_unpaid_run_without_side_effects(monkeypatch)
 
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
+            payment = (
+                await session.execute(select(AutopilotActivationPayment))
+            ).scalar_one()
+            payment.status = "not_started"
+            payment.paid_at = None
+            payment.refund_or_credit_window_ends_at = None
+            await session.commit()
             before_counts = await _channel_record_counts(session)
 
         response = client.post(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/live-execution/run",
             headers=_admin_headers(),
         )
 
@@ -581,7 +590,7 @@ def test_live_execution_gate_blocks_terminal_payment_states_without_side_effects
 
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
             payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
             payment.status = payment_status
@@ -590,7 +599,7 @@ def test_live_execution_gate_blocks_terminal_payment_states_without_side_effects
             before_counts = await _channel_record_counts(session)
 
         response = client.post(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/live-execution/run",
             headers=_admin_headers(),
         )
 
@@ -613,7 +622,7 @@ def test_authorized_but_uncaptured_payment_cannot_dispatch(monkeypatch):
 
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
             payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
             payment.status = PAYMENT_STATUS_AUTHORIZED
@@ -623,7 +632,7 @@ def test_authorized_but_uncaptured_payment_cannot_dispatch(monkeypatch):
             before_counts = await _channel_record_counts(session)
 
         response = client.post(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/live-execution/run",
             headers=_admin_headers(),
         )
 
@@ -647,7 +656,7 @@ def test_live_execution_retries_send_once_and_replay_without_new_side_effects(mo
 
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
             payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
             payment.status = PAYMENT_STATUS_PAID
@@ -677,11 +686,11 @@ def test_live_execution_retries_send_once_and_replay_without_new_side_effects(mo
             }
 
         first = client.post(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/live-execution/run",
             headers=_admin_headers(),
         )
         second = client.post(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/live-execution/run",
             headers=_admin_headers(),
         )
 
@@ -733,7 +742,7 @@ def test_autopilot_quote_yield_summary_records_refund_eligibility_and_quote_yiel
 
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
         now = utc_now()
         async with session_factory() as session:
             target = (await session.execute(select(AutopilotDealerTarget))).scalars().first()
@@ -778,7 +787,7 @@ def test_autopilot_quote_yield_summary_records_refund_eligibility_and_quote_yiel
             await session.flush()
             response_message = Message(
                 conversation_id=conversation.id,
-                autopilot_outreach_run_id=run_id,
+                autopilot_outreach_run_id=plan.run_id,
                 autopilot_dealer_target_id=target.id,
                 buyer_id=1,
                 provider="sendgrid",
@@ -798,7 +807,7 @@ def test_autopilot_quote_yield_summary_records_refund_eligibility_and_quote_yiel
             await session.flush()
             quote = Quote(
                 conversation_id=conversation.id,
-                autopilot_outreach_run_id=run_id,
+                autopilot_outreach_run_id=plan.run_id,
                 autopilot_dealer_target_id=target.id,
                 buyer_id=1,
                 vehicle_request_id=1,

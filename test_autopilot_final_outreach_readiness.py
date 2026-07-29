@@ -12,9 +12,10 @@ from test_autopilot_activation_queue import (
     _run_with_db,
     _seed_ready_context,
 )
-from test_autopilot_authorization import _channel_record_counts
-from test_autopilot_dealer_target_set_review import _build_target_set
-from test_autopilot_target_envelope_review import _prepare_envelope_set
+from test_autopilot_authorization import (
+    _channel_record_counts,
+    _prepare_paid_outreach_plan,
+)
 
 
 REQUIRED_FINAL_KEYS = {
@@ -53,30 +54,27 @@ def _checklist(payload: dict) -> dict[str, dict]:
     return {item["key"]: item for item in payload["checklist"]}
 
 
-def _prepare_final_ready_context(client) -> tuple[int, int, int, int]:
-    activation_id, run_id, target_set_id, envelope_set_id = _prepare_envelope_set(client)
-    review = client.post(
-        f"/api/admin/autopilot-target-envelope-sets/{envelope_set_id}/request-buyer-review",
-        headers=_admin_headers(),
-    )
-    assert review.status_code == 200, review.text
-    approve = client.post(
-        "/api/vehicle-requests/1/autopilot-target-envelope-review/approve",
-        headers=_buyer_headers(1),
-    )
-    assert approve.status_code == 200, approve.text
-    return activation_id, run_id, target_set_id, envelope_set_id
-
-
-def test_final_outreach_readiness_passes_after_all_buyer_reviews_without_side_effects(monkeypatch):
+def test_final_outreach_readiness_passes_after_combined_plan_approval_without_side_effects(
+    monkeypatch,
+):
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, target_set_id, envelope_set_id = _prepare_final_ready_context(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
+            run = await session.get(AutopilotOutreachRun, plan.run_id)
+            run.dealer_channel_plan_json = {
+                **dict(run.dealer_channel_plan_json or {}),
+                "launch_eligibility": {
+                    "allowed": True,
+                    "status": "eligible",
+                    "reason": "Eligible for combined-plan readiness test.",
+                },
+            }
+            await session.commit()
             before_counts = await _channel_record_counts(session)
 
         response = client.get(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/final-outreach-readiness",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/final-outreach-readiness",
             headers=_admin_headers(),
         )
 
@@ -90,10 +88,28 @@ def test_final_outreach_readiness_passes_after_all_buyer_reviews_without_side_ef
         assert payload["side_effect_counts"]["all_zero"] is True
         assert set(checklist) == REQUIRED_FINAL_KEYS
         assert all(item["status"] == "pass" for item in payload["checklist"])
-        assert payload["summary"]["target_set_id"] == target_set_id
-        assert payload["summary"]["target_envelope_set_id"] == envelope_set_id
-        assert payload["summary"]["buyer_target_set_review_status"] == "approved"
-        assert payload["summary"]["buyer_target_envelope_review_status"] == "approved"
+        assert payload["summary"]["target_set_id"] == plan.target_set_id
+        assert (
+            payload["summary"]["target_envelope_set_id"]
+            == plan.envelope_set_id
+        )
+        assert (
+            payload["summary"]["buyer_outreach_authorization_status"]
+            == "pass"
+        )
+        assert payload["summary"]["buyer_outreach_plan_approval_status"] == "approved"
+        assert (
+            payload["summary"]["outreach_plan_approval_gate_id"]
+            == plan.approval_gate_id
+        )
+        assert (
+            payload["summary"]["target_set_review_gate_id"]
+            == plan.approval_gate_id
+        )
+        assert (
+            payload["summary"]["target_envelope_review_gate_id"]
+            == plan.approval_gate_id
+        )
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
@@ -102,15 +118,17 @@ def test_final_outreach_readiness_passes_after_all_buyer_reviews_without_side_ef
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_final_outreach_readiness_blocks_missing_target_set_review(monkeypatch):
+def test_final_outreach_readiness_blocks_pending_combined_plan_without_side_effects(
+    monkeypatch,
+):
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id = _build_target_set(client)
+        plan = _prepare_paid_outreach_plan(client, approve=False)
         async with session_factory() as session:
             before_counts = await _channel_record_counts(session)
 
         response = client.get(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/final-outreach-readiness",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/final-outreach-readiness",
             headers=_admin_headers(),
         )
 
@@ -119,39 +137,72 @@ def test_final_outreach_readiness_blocks_missing_target_set_review(monkeypatch):
         checklist = _checklist(payload)
         assert payload["status"] == "blocked"
         assert payload["ready"] is False
-        assert checklist["buyer_target_set_review_approved"]["status"] == "blocked"
-        assert checklist["target_envelope_set_exists"]["status"] == "missing"
-
-        async with session_factory() as session:
-            after_counts = await _channel_record_counts(session)
-            assert after_counts == before_counts
-
-    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
-
-
-def test_final_outreach_readiness_blocks_missing_envelope_review(monkeypatch):
-    async def scenario(session_factory):
-        client = _client()
-        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_envelope_set(client)
-        async with session_factory() as session:
-            before_counts = await _channel_record_counts(session)
-
-        response = client.get(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/final-outreach-readiness",
-            headers=_admin_headers(),
+        assert (
+            checklist["buyer_outreach_authorization_approved"]["status"]
+            == "blocked"
         )
-
-        assert response.status_code == 200, response.text
-        payload = response.json()
-        checklist = _checklist(payload)
-        assert payload["status"] == "blocked"
-        assert payload["ready"] is False
+        assert checklist["dealer_target_set_exists"]["status"] == "pass"
+        assert checklist["dealer_target_set_ready_or_reviewable"]["status"] == "pass"
+        assert checklist["target_envelope_set_exists"]["status"] == "pass"
         assert checklist["target_envelope_set_prepared"]["status"] == "pass"
-        assert checklist["buyer_target_envelope_review_approved"]["status"] == "blocked"
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
             assert after_counts == before_counts
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_separate_target_and_envelope_review_routes_are_retired(monkeypatch):
+    async def scenario(_session_factory):
+        client = _client()
+        plan = _prepare_paid_outreach_plan(client, approve=False)
+
+        target_admin = client.post(
+            f"/api/admin/autopilot-dealer-target-sets/{plan.target_set_id}/request-buyer-review",
+            headers=_admin_headers(),
+        )
+        envelope_admin = client.post(
+            f"/api/admin/autopilot-target-envelope-sets/{plan.envelope_set_id}/request-buyer-review",
+            headers=_admin_headers(),
+        )
+        legacy_buyer_routes = [
+            client.get(
+                "/api/vehicle-requests/1/autopilot-target-set-review",
+                headers=_buyer_headers(1),
+            ),
+            client.post(
+                "/api/vehicle-requests/1/autopilot-target-set-review/approve",
+                headers=_buyer_headers(1),
+            ),
+            client.post(
+                "/api/vehicle-requests/1/autopilot-target-set-review/reject",
+                headers=_buyer_headers(1),
+            ),
+            client.get(
+                "/api/vehicle-requests/1/autopilot-target-envelope-review",
+                headers=_buyer_headers(1),
+            ),
+            client.post(
+                "/api/vehicle-requests/1/autopilot-target-envelope-review/approve",
+                headers=_buyer_headers(1),
+            ),
+            client.post(
+                "/api/vehicle-requests/1/autopilot-target-envelope-review/reject",
+                headers=_buyer_headers(1),
+            ),
+        ]
+        combined = client.get(
+            "/api/vehicle-requests/1/autopilot-outreach-plan",
+            headers=_buyer_headers(1),
+        )
+
+        assert target_admin.status_code == 404
+        assert envelope_admin.status_code == 404
+        assert all(response.status_code == 404 for response in legacy_buyer_routes)
+        assert combined.status_code == 200
+        assert combined.json()["approval_gate_id"] == plan.approval_gate_id
+        assert combined.json()["plan_status"] == "pending_approval"
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
@@ -159,9 +210,9 @@ def test_final_outreach_readiness_blocks_missing_envelope_review(monkeypatch):
 def test_final_outreach_readiness_blocks_launch_eligibility_regression(monkeypatch):
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
-            run = await session.get(AutopilotOutreachRun, run_id)
+            run = await session.get(AutopilotOutreachRun, plan.run_id)
             run.dealer_channel_plan_json = {
                 **dict(run.dealer_channel_plan_json or {}),
                 "launch_eligibility": {
@@ -174,7 +225,7 @@ def test_final_outreach_readiness_blocks_launch_eligibility_regression(monkeypat
             before_counts = await _channel_record_counts(session)
 
         response = client.get(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/final-outreach-readiness",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/final-outreach-readiness",
             headers=_admin_headers(),
         )
 
@@ -197,13 +248,12 @@ def test_final_outreach_readiness_blocks_stale_or_disallowed_envelope_policy(
 ):
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, envelope_set_id = (
-            _prepare_final_ready_context(client)
-        )
+        plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
             result = await session.execute(
                 select(AutopilotTargetEnvelope).where(
-                    AutopilotTargetEnvelope.envelope_set_id == envelope_set_id
+                    AutopilotTargetEnvelope.envelope_set_id
+                    == plan.envelope_set_id
                 )
             )
             envelope = result.scalars().first()
@@ -218,7 +268,7 @@ def test_final_outreach_readiness_blocks_stale_or_disallowed_envelope_policy(
             await session.commit()
 
         response = client.get(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/final-outreach-readiness",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/final-outreach-readiness",
             headers=_admin_headers(),
         )
 
@@ -239,10 +289,10 @@ def test_final_outreach_readiness_blocks_stale_or_disallowed_envelope_policy(
 def test_final_outreach_readiness_reports_expired_run(monkeypatch):
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
 
         expired = client.post(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/expire",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/expire",
             headers=_admin_headers(),
         )
         assert expired.status_code == 200, expired.text
@@ -250,7 +300,7 @@ def test_final_outreach_readiness_reports_expired_run(monkeypatch):
             before_counts = await _channel_record_counts(session)
 
         expired_response = client.get(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/final-outreach-readiness",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/final-outreach-readiness",
             headers=_admin_headers(),
         )
         assert expired_response.status_code == 200
@@ -266,10 +316,10 @@ def test_final_outreach_readiness_reports_expired_run(monkeypatch):
 def test_final_outreach_readiness_reports_cancelled_run(monkeypatch):
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
 
         cancelled = client.post(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/cancel",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/cancel",
             headers=_admin_headers(),
             json={"cancel_reason": "Regression test cancellation before final readiness."},
         )
@@ -278,7 +328,7 @@ def test_final_outreach_readiness_reports_cancelled_run(monkeypatch):
             before_counts = await _channel_record_counts(session)
 
         cancelled_response = client.get(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/final-outreach-readiness",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/final-outreach-readiness",
             headers=_admin_headers(),
         )
         assert cancelled_response.status_code == 200
@@ -294,13 +344,15 @@ def test_final_outreach_readiness_reports_cancelled_run(monkeypatch):
 def test_final_outreach_readiness_endpoint_is_operator_protected(monkeypatch):
     async def scenario(_session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
 
         buyer = client.get(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/final-outreach-readiness",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/final-outreach-readiness",
             headers=_buyer_headers(1),
         )
-        unauthenticated = client.get(f"/api/admin/autopilot-outreach-runs/{run_id}/final-outreach-readiness")
+        unauthenticated = client.get(
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/final-outreach-readiness"
+        )
         missing = client.get(
             "/api/admin/autopilot-outreach-runs/999/final-outreach-readiness",
             headers=_admin_headers(),

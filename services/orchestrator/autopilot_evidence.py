@@ -28,6 +28,9 @@ from packages.db.models import (
     WebchatTranscript,
     WebformAttempt,
 )
+from services.orchestrator.autopilot_approval_digest import (
+    AUTOPILOT_DISPATCH_APPROVAL_KIND,
+)
 
 
 AUTOPILOT_AUTHORIZATION_KIND = "autopilot_outreach_authorization"
@@ -201,7 +204,15 @@ async def autopilot_authorization_gate(
     )
     for gate in result.scalars().all():
         metadata = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
-        if metadata.get("kind") == AUTOPILOT_AUTHORIZATION_KIND and int(metadata.get("activation_request_id") or 0) == activation.id:
+        if (
+            metadata.get("kind")
+            in {
+                AUTOPILOT_AUTHORIZATION_KIND,
+                AUTOPILOT_DISPATCH_APPROVAL_KIND,
+            }
+            and int(metadata.get("activation_request_id") or 0)
+            == activation.id
+        ):
             return gate
     return None
 

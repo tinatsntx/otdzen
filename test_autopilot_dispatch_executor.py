@@ -82,6 +82,8 @@ async def _seed_approved_run(session) -> dict[str, int]:
         make="Toyota",
         model="Camry",
         year_range="2026",
+        target_otd=31_500.0,
+        walk_away_otd=33_000.0,
     )
     dealer = Dealer(
         rooftop_name="Safe Toyota",
@@ -248,6 +250,8 @@ async def _seed_approved_run(session) -> dict[str, int]:
         run=run,
         target_set=target_set,
         envelope_set=envelope_set,
+        target_otd=vehicle_request.target_otd,
+        walk_away_otd=vehicle_request.walk_away_otd,
         envelopes=(
             approval_envelope_from_records(
                 envelope=envelope,
@@ -264,7 +268,9 @@ async def _seed_approved_run(session) -> dict[str, int]:
         gate_type=GateType.OUTBOUND_MESSAGE,
         summary="Approve exact dealer message",
         metadata_json={
-            "kind": "autopilot_target_envelope_review",
+            "kind": "autopilot_dispatch_approval",
+            "activation_request_id": activation.id,
+            "outreach_run_id": run.id,
             "target_set_id": target_set.id,
             "envelope_set_id": envelope_set.id,
             **digest.gate_metadata,
@@ -275,6 +281,13 @@ async def _seed_approved_run(session) -> dict[str, int]:
     )
     session.add(envelope_gate)
     await session.flush()
+    run.approval_gate_id = envelope_gate.id
+    run.authorization_snapshot_json = {
+        "authorization_status": "approved",
+        "status": "approved",
+        "approval_gate_id": envelope_gate.id,
+        "approval_gate_status": "approved",
+    }
     session.add(
         AutopilotApprovalDigest(
             **autopilot_approval_digest_record_values(
@@ -304,7 +317,7 @@ async def _seed_approved_run(session) -> dict[str, int]:
         "vehicle_request_id": vehicle_request.id,
         "dealer_id": dealer.id,
         "activation_id": activation.id,
-        "authorization_gate_id": authorization_gate.id,
+        "authorization_gate_id": envelope_gate.id,
         "run_id": run.id,
         "target_id": target.id,
         "envelope_id": envelope.id,
@@ -497,7 +510,7 @@ def test_authorization_suppression_and_kill_switch_fail_closed() -> None:
                 assert (
                     caught.value.reason_code
                     == {
-                        "authorization": "autopilot_authorization_not_approved",
+                        "authorization": "outreach_plan_not_approved",
                         "suppression": "dealer_or_contact_suppressed",
                         "kill_switch": "autopilot_global_kill_switch_enabled",
                     }[mutation]

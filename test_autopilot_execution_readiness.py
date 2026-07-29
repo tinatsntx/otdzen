@@ -14,9 +14,10 @@ from test_autopilot_activation_queue import (
     _run_with_db,
     _seed_ready_context,
 )
-from test_autopilot_authorization import _channel_record_counts
-from test_autopilot_final_preflight import _prepare_approved_activation
-from test_autopilot_outreach_staging import _run_preflight
+from test_autopilot_authorization import (
+    _channel_record_counts,
+    _prepare_paid_outreach_plan,
+)
 
 
 REQUIRED_KEYS = {
@@ -48,24 +49,21 @@ def _isolate_rate_limit_store():
 
 
 def _stage_ready_run(client) -> tuple[int, int]:
-    activation_id, _gate_id = _prepare_approved_activation(client)
-    preflight = _run_preflight(client, activation_id)
-    assert preflight["status"] == "passed"
+    plan = _prepare_paid_outreach_plan(client, approve=True)
     response = client.post(
-        f"/api/admin/autopilot-activations/{activation_id}/stage-outreach-run",
+        f"/api/admin/autopilot-outreach-runs/{plan.run_id}/revalidate",
         headers=_admin_headers(),
     )
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["run"]["status"] == "staged"
-    return activation_id, payload["run"]["id"]
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["status"] == "passed"
+    return plan.activation_id, plan.run_id
 
 
 def _checklist(payload: dict) -> dict[str, dict]:
     return {item["key"]: item for item in payload["checklist"]}
 
 
-def test_execution_readiness_passes_for_staged_run_without_side_effects(monkeypatch):
+def test_execution_readiness_reports_combined_paid_plan_without_side_effects(monkeypatch):
     async def scenario(session_factory):
         client = _client()
         activation_id, run_id = _stage_ready_run(client)
@@ -86,14 +84,23 @@ def test_execution_readiness_passes_for_staged_run_without_side_effects(monkeypa
         assert run_response.status_code == 200
         payload = activation_response.json()
         run_payload = run_response.json()
-        assert payload["status"] == "ready_for_future_execution_review"
-        assert payload["ready"] is True
+        assert payload["status"] == "not_ready"
+        assert payload["ready"] is False
         assert payload["staged_run_id"] == run_id
         assert payload["outreach_triggered"] is False
         assert payload["forbidden_side_effects_confirmed"] is True
         assert set(_checklist(payload)) == REQUIRED_KEYS
-        assert all(item["status"] == "pass" for item in payload["checklist"])
-        assert all(item["blocking"] is False for item in payload["checklist"])
+        checklist = _checklist(payload)
+        assert checklist["launch_eligibility_eligible"]["status"] == "missing"
+        assert checklist["launch_eligibility_eligible"]["blocking"] is True
+        assert all(
+            item["status"] == "pass"
+            for item in payload["checklist"]
+            if item["key"] != "launch_eligibility_eligible"
+        )
+        assert payload["blocking_reasons"] == [
+            "Launch eligibility is missing or not eligible."
+        ]
         assert run_payload["status"] == payload["status"]
         assert run_payload["staged_run_id"] == run_id
 
@@ -228,7 +235,7 @@ def test_execution_readiness_blocks_pending_buyer_authorization(monkeypatch):
 def test_execution_readiness_blocks_launch_eligibility_hold(monkeypatch):
     async def scenario(session_factory):
         client = _client()
-        activation_id, _gate_id = _prepare_approved_activation(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
             session.add(
                 AutopilotLaunchEligibilityRule(
@@ -245,11 +252,15 @@ def test_execution_readiness_blocks_launch_eligibility_hold(monkeypatch):
             await session.commit()
             before_counts = await _channel_record_counts(session)
 
-        preflight = _run_preflight(client, activation_id)
-        assert preflight["status"] == "blocked"
+        revalidation = client.post(
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/revalidate",
+            headers=_admin_headers(),
+        )
+        assert revalidation.status_code == 200, revalidation.text
+        assert revalidation.json()["result"]["status"] == "blocked"
 
         response = client.get(
-            f"/api/admin/autopilot-activations/{activation_id}/execution-readiness",
+            f"/api/admin/autopilot-activations/{plan.activation_id}/execution-readiness",
             headers=_admin_headers(),
         )
 
@@ -257,7 +268,7 @@ def test_execution_readiness_blocks_launch_eligibility_hold(monkeypatch):
         payload = response.json()
         assert payload["status"] == "blocked"
         assert payload["ready"] is False
-        assert _checklist(payload)["launch_eligibility_eligible"]["status"] == "blocked"
+        assert _checklist(payload)["launch_eligibility_eligible"]["status"] == "missing"
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)

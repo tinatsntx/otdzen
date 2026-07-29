@@ -49,28 +49,36 @@ async def _channel_record_counts(session) -> dict[str, int]:
     }
 
 
-def test_prepare_kickoff_draft_persists_policy_checked_packet_without_outbound_records(monkeypatch):
+def test_buyer_activation_auto_prepares_policy_checked_packet_without_outbound_records(monkeypatch):
     async def scenario(session_factory):
         client = _client()
-        activation_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
-        activation_id = activation_response.json()["activation"]["id"]
-
         async with session_factory() as session:
             before_counts = await _channel_record_counts(session)
 
         response = client.post(
-            f"/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-draft",
-            headers=_admin_headers(),
+            "/api/vehicle-requests/1/request-autopilot",
+            headers=_buyer_headers(1),
         )
-        duplicate = client.post(
-            f"/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-draft",
-            headers=_admin_headers(),
-        )
-
         assert response.status_code == 200
+        activation_id = response.json()["activation"]["id"]
+        async with session_factory() as session:
+            activation = await session.get(AutopilotActivationRequest, activation_id)
+            packet = activation.kickoff_plan_json["kickoff_draft_packet"]
+
+        duplicate = client.post(
+            "/api/vehicle-requests/1/request-autopilot",
+            headers=_buyer_headers(1),
+        )
         assert duplicate.status_code == 200
-        payload = response.json()
-        packet = payload["kickoff_plan_json"]["kickoff_draft_packet"]
+        async with session_factory() as session:
+            duplicate_activation = await session.get(
+                AutopilotActivationRequest,
+                activation_id,
+            )
+            duplicate_packet = duplicate_activation.kickoff_plan_json[
+                "kickoff_draft_packet"
+            ]
+
         assert packet["draft_status"] == "prepared"
         assert packet["template_id"] == AUTOPILOT_KICKOFF_TEMPLATE_ID
         assert packet["template_version"] == AUTOPILOT_KICKOFF_TEMPLATE_VERSION
@@ -90,8 +98,8 @@ def test_prepare_kickoff_draft_persists_policy_checked_packet_without_outbound_r
         assert "VIN or stock number" in packet["body_text"]
         assert "Dealer-installed products" in packet["body_text"]
         assert "Final total out-the-door amount" in packet["body_text"]
-        assert duplicate.json()["kickoff_plan_json"]["kickoff_draft_packet"]["prepared_at"] == packet["prepared_at"]
-        assert duplicate.json()["kickoff_plan_json"]["kickoff_draft_packet"]["draft_fingerprint"] == packet["draft_fingerprint"]
+        assert duplicate_packet["prepared_at"] == packet["prepared_at"]
+        assert duplicate_packet["draft_fingerprint"] == packet["draft_fingerprint"]
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
@@ -116,7 +124,7 @@ def test_prepare_kickoff_draft_persists_policy_checked_packet_without_outbound_r
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_prepare_kickoff_draft_is_operator_protected(monkeypatch):
+def test_manual_prepare_kickoff_draft_route_is_retired(monkeypatch):
     async def scenario(_session_factory):
         client = _client()
         activation_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
@@ -128,13 +136,13 @@ def test_prepare_kickoff_draft_is_operator_protected(monkeypatch):
         )
         missing = client.post("/api/admin/autopilot-activations/999/prepare-kickoff-draft", headers=_admin_headers())
 
-        assert blocked.status_code == 403
+        assert blocked.status_code == 404
         assert missing.status_code == 404
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_prepare_kickoff_draft_records_policy_block_without_outbound_records(monkeypatch):
+def test_buyer_activation_records_policy_block_without_outbound_records(monkeypatch):
     async def blocked_policy(*_args, **_kwargs):
         return PolicyEvalResponse(
             allowed=False,
@@ -151,18 +159,19 @@ def test_prepare_kickoff_draft_records_policy_block_without_outbound_records(mon
 
     async def scenario(session_factory):
         client = _client()
-        activation_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
-        activation_id = activation_response.json()["activation"]["id"]
-
         async with session_factory() as session:
             before_counts = await _channel_record_counts(session)
 
-        response = client.post(
-            f"/api/admin/autopilot-activations/{activation_id}/prepare-kickoff-draft",
-            headers=_admin_headers(),
+        activation_response = client.post(
+            "/api/vehicle-requests/1/request-autopilot",
+            headers=_buyer_headers(1),
         )
-        assert response.status_code == 200
-        packet = response.json()["kickoff_plan_json"]["kickoff_draft_packet"]
+        assert activation_response.status_code == 200
+        activation_id = activation_response.json()["activation"]["id"]
+        async with session_factory() as session:
+            activation = await session.get(AutopilotActivationRequest, activation_id)
+            packet = activation.kickoff_plan_json["kickoff_draft_packet"]
+
         assert packet["draft_status"] == "blocked"
         assert packet["template_id"] == AUTOPILOT_KICKOFF_TEMPLATE_ID
         assert packet["policy_checked_draft_fingerprint"] == packet["draft_fingerprint"]
@@ -181,7 +190,7 @@ def test_prepare_kickoff_draft_records_policy_block_without_outbound_records(mon
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_prepare_kickoff_draft_handles_missing_context(monkeypatch):
+def test_missing_context_blocks_automatic_draft_and_manual_route_stays_retired(monkeypatch):
     async def seed_missing_context(session) -> None:
         session.add_all(
             [
@@ -221,22 +230,30 @@ def test_prepare_kickoff_draft_handles_missing_context(monkeypatch):
         async with session_factory() as session:
             before_counts = await _channel_record_counts(session)
 
-        response = client.post("/api/admin/autopilot-activations/1/prepare-kickoff-draft", headers=_admin_headers())
+        response = client.post(
+            "/api/vehicle-requests/1/request-autopilot",
+            headers=_buyer_headers(1),
+        )
+        retired = client.post(
+            "/api/admin/autopilot-activations/1/prepare-kickoff-draft",
+            headers=_admin_headers(),
+        )
         assert response.status_code == 200
-        packet = response.json()["kickoff_plan_json"]["kickoff_draft_packet"]
-        assert packet["draft_status"] == "missing_context"
-        assert packet["template_id"] == AUTOPILOT_KICKOFF_TEMPLATE_ID
-        assert packet["template_version"] == AUTOPILOT_KICKOFF_TEMPLATE_VERSION
-        assert packet["draft_fingerprint"].startswith("sha256:")
-        assert any("vehicle year" in reason for reason in packet["blocking_reasons"])
-        assert any("dealer context" in reason for reason in packet["blocking_reasons"])
+        assert response.json()["ready"] is False
+        assert retired.status_code == 404
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
             product_events = (await session.execute(select(ProductEvent))).scalars().all()
             audit_events = (await session.execute(select(AuditEvent))).scalars().all()
+            activation = await session.get(AutopilotActivationRequest, 1)
             assert after_counts == before_counts
-            assert "autopilot_kickoff_draft_missing_context" in [event.event_name for event in product_events]
-            assert "autopilot.kickoff_draft_missing_context" in [event.event_type for event in audit_events]
+            assert activation.kickoff_plan_json == {}
+            assert "autopilot_kickoff_draft_missing_context" not in [
+                event.event_name for event in product_events
+            ]
+            assert "autopilot.kickoff_draft_missing_context" not in [
+                event.event_type for event in audit_events
+            ]
 
     asyncio.run(_run_with_db(monkeypatch, seed_missing_context, scenario))

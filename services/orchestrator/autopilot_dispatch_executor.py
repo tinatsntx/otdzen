@@ -50,6 +50,7 @@ from services.messaging.templates import (
     ensure_disclosure,
 )
 from services.orchestrator.autopilot_approval_digest import (
+    AUTOPILOT_DISPATCH_APPROVAL_KIND,
     AutopilotApprovalDigestError,
     approval_envelope_from_records,
     approval_scope_from_records,
@@ -70,11 +71,6 @@ AUTOPILOT_GLOBAL_DAILY_CAP = 500
 AUTOPILOT_DISPATCH_DISCLOSURE_VERSION = (
     AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION
 )
-AUTOPILOT_AUTHORIZATION_KIND = "autopilot_outreach_authorization"
-AUTOPILOT_TARGET_SET_REVIEW_KIND = "autopilot_dealer_target_set_review"
-AUTOPILOT_TARGET_ENVELOPE_REVIEW_KIND = "autopilot_target_envelope_review"
-
-
 class AutopilotDispatchBlocked(RuntimeError):
     def __init__(self, reason_code: str):
         super().__init__(reason_code)
@@ -291,6 +287,12 @@ async def _approval_scope_from_locked_records(
     dict[int, AutopilotDealerTarget],
     dict[int, str],
 ]:
+    vehicle_request = await _locked_by_id(
+        db,
+        VehicleRequest,
+        run.vehicle_request_id,
+        missing_reason="vehicle_request_missing",
+    )
     envelopes_result = await db.execute(
         select(AutopilotTargetEnvelope)
         .where(
@@ -398,6 +400,8 @@ async def _approval_scope_from_locked_records(
             target_set=target_set,
             envelope_set=envelope_set,
             envelopes=approval_envelopes,
+            target_otd=vehicle_request.target_otd,
+            walk_away_otd=vehicle_request.walk_away_otd,
         )
     except AutopilotApprovalDigestError as exc:
         _blocked(f"approval_scope_invalid:{exc}")
@@ -679,39 +683,6 @@ async def execute_autopilot_stub_dispatch(
             or preflight.forbidden_side_effects_confirmed is not True
         ):
             _blocked("autopilot_preflight_not_passed")
-        authorization_gate = await _locked_by_id(
-            db,
-            ApprovalGate,
-            run.approval_gate_id,
-            missing_reason="autopilot_authorization_missing",
-        )
-        if not _approved_gate(
-            authorization_gate,
-            kind=AUTOPILOT_AUTHORIZATION_KIND,
-            buyer_id=run.buyer_id,
-            vehicle_request_id=run.vehicle_request_id,
-            reference_key="activation_request_id",
-            reference_id=activation.id,
-        ):
-            _blocked("autopilot_authorization_not_approved")
-        authorization_snapshot = (
-            run.authorization_snapshot_json
-            if isinstance(run.authorization_snapshot_json, dict)
-            else {}
-        )
-        if (
-            int(authorization_snapshot.get("approval_gate_id") or 0)
-            != authorization_gate.id
-            or _status(
-                authorization_snapshot.get("authorization_status")
-                or authorization_snapshot.get("status")
-            )
-            not in {
-                "approved_no_outreach_started",
-                "policy_safe_outreach_ready",
-            }
-        ):
-            _blocked("autopilot_authorization_snapshot_mismatch")
         payment_result = await db.execute(
             select(AutopilotActivationPayment)
             .where(
@@ -757,16 +728,6 @@ async def execute_autopilot_stub_dispatch(
         ):
             _blocked("approved_dispatch_plan_not_ready")
 
-        await _locked_scope_gate(
-            db,
-            kind=AUTOPILOT_TARGET_SET_REVIEW_KIND,
-            buyer_id=run.buyer_id,
-            vehicle_request_id=run.vehicle_request_id,
-            reference_key="target_set_id",
-            reference_id=target_set.id,
-            missing_reason="dealer_target_set_not_approved",
-        )
-
         (
             approval_scope,
             envelopes,
@@ -786,13 +747,30 @@ async def execute_autopilot_stub_dispatch(
 
         gate = await _locked_scope_gate(
             db,
-            kind=AUTOPILOT_TARGET_ENVELOPE_REVIEW_KIND,
+            kind=AUTOPILOT_DISPATCH_APPROVAL_KIND,
             buyer_id=run.buyer_id,
             vehicle_request_id=run.vehicle_request_id,
             reference_key="envelope_set_id",
             reference_id=envelope_set.id,
-            missing_reason="dispatch_approval_gate_missing",
+            missing_reason="outreach_plan_not_approved",
         )
+        if run.approval_gate_id != gate.id:
+            _blocked("outreach_plan_gate_mismatch")
+        authorization_snapshot = (
+            run.authorization_snapshot_json
+            if isinstance(run.authorization_snapshot_json, dict)
+            else {}
+        )
+        if (
+            int(authorization_snapshot.get("approval_gate_id") or 0)
+            != gate.id
+            or _status(
+                authorization_snapshot.get("authorization_status")
+                or authorization_snapshot.get("status")
+            )
+            != "approved"
+        ):
+            _blocked("outreach_plan_approval_snapshot_mismatch")
         digest_result = await db.execute(
             select(AutopilotApprovalDigest)
             .where(AutopilotApprovalDigest.approval_gate_id == gate.id)

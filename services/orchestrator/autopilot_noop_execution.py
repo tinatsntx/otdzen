@@ -25,6 +25,9 @@ from services.orchestrator.autopilot_envelopes import (
     latest_autopilot_target_envelope_set_for_target_set,
     load_autopilot_target_envelopes,
 )
+from services.orchestrator.autopilot_approval_digest import (
+    AUTOPILOT_DISPATCH_APPROVAL_KIND,
+)
 from services.orchestrator.autopilot_execution_readiness import (
     AUTOPILOT_TARGET_ENVELOPE_REVIEW_KIND,
     READY_STATUS,
@@ -213,7 +216,11 @@ async def approved_autopilot_target_envelope_review_gate(
     for gate in result.scalars().all():
         metadata = _json_dict(gate.metadata_json)
         if (
-            metadata.get("kind") == AUTOPILOT_TARGET_ENVELOPE_REVIEW_KIND
+            metadata.get("kind")
+            in {
+                AUTOPILOT_TARGET_ENVELOPE_REVIEW_KIND,
+                AUTOPILOT_DISPATCH_APPROVAL_KIND,
+            }
             and int(metadata.get("envelope_set_id") or 0) == int(envelope_set.id)
             and int(metadata.get("target_set_id") or 0) == int(envelope_set.target_set_id)
         ):

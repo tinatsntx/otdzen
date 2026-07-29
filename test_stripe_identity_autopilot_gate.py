@@ -29,8 +29,10 @@ from test_autopilot_activation_queue import (
     _run_with_db,
     _seed_ready_context,
 )
-from test_autopilot_authorization import _channel_record_counts
-from test_autopilot_final_outreach_readiness import _prepare_final_ready_context
+from test_autopilot_authorization import (
+    _channel_record_counts,
+    _prepare_paid_outreach_plan,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -392,7 +394,7 @@ def test_paid_email_dispatch_does_not_require_identity_or_sms_preference(monkeyp
 
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
             payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
             payment.status = PAYMENT_STATUS_PAID
@@ -401,7 +403,7 @@ def test_paid_email_dispatch_does_not_require_identity_or_sms_preference(monkeyp
             await session.commit()
 
         response = client.post(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/live-execution/run",
             headers=_admin_headers(),
         )
 
@@ -427,7 +429,7 @@ def test_sms_channel_tamper_cannot_escape_email_only_approval(monkeypatch):
 
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
             payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
             payment.status = PAYMENT_STATUS_PAID
@@ -441,7 +443,7 @@ def test_sms_channel_tamper_cannot_escape_email_only_approval(monkeypatch):
             before_counts = await _channel_record_counts(session)
 
         response = client.post(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/live-execution/run",
             headers=_admin_headers(),
         )
 

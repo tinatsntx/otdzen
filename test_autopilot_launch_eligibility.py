@@ -8,6 +8,7 @@ from packages.db.models import (
     AuditEvent,
     AutopilotLaunchEligibilityRule,
     AutopilotOutreachRun,
+    AutopilotPreflightReport,
     ProductEvent,
     VehicleRequest,
 )
@@ -19,9 +20,10 @@ from test_autopilot_activation_queue import (
     _run_with_db,
     _seed_ready_context,
 )
-from test_autopilot_authorization import _channel_record_counts
-from test_autopilot_final_preflight import _prepare_approved_activation
-from test_autopilot_outreach_staging import _run_preflight
+from test_autopilot_authorization import (
+    _channel_record_counts,
+    _prepare_paid_outreach_plan,
+)
 
 
 def test_launch_eligibility_evaluator_handles_rules_and_edge_cases(monkeypatch):
@@ -186,36 +188,42 @@ def test_operator_can_list_and_evaluate_launch_eligibility(monkeypatch):
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_final_preflight_includes_launch_eligibility_check_without_side_effects(monkeypatch):
+def test_paid_plan_revalidation_includes_launch_eligibility_check_without_side_effects(monkeypatch):
     async def scenario(session_factory):
         client = _client()
-        activation_id, _gate_id = _prepare_approved_activation(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
 
         async with session_factory() as session:
             before_counts = await _channel_record_counts(session)
 
         response = client.post(
-            f"/api/admin/autopilot-activations/{activation_id}/run-final-preflight",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/revalidate",
             headers=_admin_headers(),
         )
         assert response.status_code == 200
-        report = response.json()["report"]
+        report = response.json()["result"]
         assert report["status"] == "passed"
-        assert report["readiness_snapshot_json"]["checks"]["launch_eligibility_allowed"] is True
-        assert report["readiness_snapshot_json"]["launch_eligibility"]["status"] == "eligible"
-        assert report["readiness_snapshot_json"]["launch_eligibility"]["channel"] == "email_draft_review"
+        assert report["checks"]["launch_eligibility_allowed"] is True
+        assert report["launch_eligibility"]["status"] == "eligible"
+        assert report["launch_eligibility"]["channel"] == "email_draft_review"
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
+            run = await session.get(AutopilotOutreachRun, plan.run_id)
+            preflight = await session.get(
+                AutopilotPreflightReport,
+                run.preflight_report_id,
+            )
             assert after_counts == before_counts
+            assert preflight.status == "passed"
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_final_preflight_blocks_unknown_launch_eligibility_without_side_effects(monkeypatch):
+def test_paid_plan_revalidation_blocks_unknown_launch_eligibility_without_side_effects(monkeypatch):
     async def scenario(session_factory):
         client = _client()
-        activation_id, _gate_id = _prepare_approved_activation(client)
+        plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
             vehicle_request = await session.get(VehicleRequest, 1)
             vehicle_request.purchase_state = "CA"
@@ -223,15 +231,15 @@ def test_final_preflight_blocks_unknown_launch_eligibility_without_side_effects(
             before_counts = await _channel_record_counts(session)
 
         response = client.post(
-            f"/api/admin/autopilot-activations/{activation_id}/run-final-preflight",
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/revalidate",
             headers=_admin_headers(),
         )
         assert response.status_code == 200
-        report = response.json()["report"]
+        report = response.json()["result"]
         assert report["status"] == "blocked"
-        assert report["readiness_snapshot_json"]["checks"]["launch_eligibility_allowed"] is False
-        assert report["readiness_snapshot_json"]["launch_eligibility"]["status"] == "unknown"
-        assert any("Launch eligibility" in reason for reason in report["blocked_reasons_json"])
+        assert report["checks"]["launch_eligibility_allowed"] is False
+        assert report["launch_eligibility"]["status"] == "unknown"
+        assert any("Launch eligibility" in reason for reason in report["blocked_reasons"])
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
@@ -245,14 +253,8 @@ def test_final_preflight_blocks_unknown_launch_eligibility_without_side_effects(
 def test_revalidation_blocks_when_launch_eligibility_changes_without_side_effects(monkeypatch):
     async def scenario(session_factory):
         client = _client()
-        activation_id, _gate_id = _prepare_approved_activation(client)
-        _run_preflight(client, activation_id)
-        stage_response = client.post(
-            f"/api/admin/autopilot-activations/{activation_id}/stage-outreach-run",
-            headers=_admin_headers(),
-        )
-        assert stage_response.status_code == 200
-        run_id = stage_response.json()["run"]["id"]
+        plan = _prepare_paid_outreach_plan(client, approve=True)
+        run_id = plan.run_id
 
         async with session_factory() as session:
             session.add(

@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable, Mapping
 
 from services.messaging.templates import disclosure_present
@@ -61,6 +62,8 @@ class AutopilotApprovalScope:
     envelope_set_id: int
     envelope_set_fingerprint: str
     envelope_set_status: str
+    target_otd: object
+    walk_away_otd: object
     envelopes: tuple[AutopilotApprovalEnvelope, ...]
 
 
@@ -114,6 +117,18 @@ def _required_text(value: Any, field_name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise AutopilotApprovalDigestError(f"{field_name}_missing")
     return value
+
+
+def _canonical_money(value: Any, field_name: str) -> str:
+    if isinstance(value, bool) or value is None:
+        raise AutopilotApprovalDigestError(f"{field_name}_missing")
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError) as exc:
+        raise AutopilotApprovalDigestError(f"{field_name}_invalid") from exc
+    if not amount.is_finite() or amount < 0:
+        raise AutopilotApprovalDigestError(f"{field_name}_invalid")
+    return format(amount.quantize(Decimal("0.01")), "f")
 
 
 def _dispatch_channel(value: Any) -> str:
@@ -271,6 +286,15 @@ def _canonical_scope(scope: AutopilotApprovalScope) -> dict[str, Any]:
     ]
     if len(envelope_ids) != len(set(envelope_ids)):
         raise AutopilotApprovalDigestError("duplicate_target_envelope_id")
+    target_otd = _canonical_money(scope.target_otd, "target_otd")
+    walk_away_otd = _canonical_money(
+        scope.walk_away_otd,
+        "walk_away_otd",
+    )
+    if Decimal(walk_away_otd) < Decimal(target_otd):
+        raise AutopilotApprovalDigestError(
+            "walk_away_otd_below_target_otd"
+        )
 
     return {
         "schema_version": AUTOPILOT_APPROVAL_DIGEST_SCHEMA_VERSION,
@@ -287,6 +311,11 @@ def _canonical_scope(scope: AutopilotApprovalScope) -> dict[str, Any]:
             "id": envelope_set_id,
             "fingerprint_sha256": _sha256_text(envelope_set_fingerprint),
             "status": ENVELOPE_SET_PREPARED,
+        },
+        "buyer_price_envelope": {
+            "currency": "usd",
+            "target_otd": target_otd,
+            "walk_away_otd": walk_away_otd,
         },
         "ordered_target_envelope_ids": envelope_ids,
         "envelopes": canonical_envelopes,
@@ -347,6 +376,9 @@ def _gate_metadata(
             "envelope_set_fingerprint_sha256": canonical_payload[
                 "envelope_set"
             ]["fingerprint_sha256"],
+            "buyer_price_envelope": canonical_payload[
+                "buyer_price_envelope"
+            ],
             "ordered_target_envelope_ids": canonical_payload[
                 "ordered_target_envelope_ids"
             ],
@@ -435,6 +467,8 @@ def approval_scope_from_records(
     target_set: Any,
     envelope_set: Any,
     envelopes: Iterable[AutopilotApprovalEnvelope],
+    target_otd: Any,
+    walk_away_otd: Any,
 ) -> AutopilotApprovalScope:
     if getattr(run, "activation_request_id", None) != getattr(
         activation,
@@ -517,6 +551,8 @@ def approval_scope_from_records(
             None,
         ),
         envelope_set_status=getattr(envelope_set, "status", None),
+        target_otd=target_otd,
+        walk_away_otd=walk_away_otd,
         envelopes=tuple(envelopes),
     )
 
