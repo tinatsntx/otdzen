@@ -43,7 +43,7 @@ def test_production_public_smoke_passes_get_only_public_and_denial_probes() -> N
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Start with the quote you already have. The first teardown can run before you create a buyer account.</html>",
+                text="<html>Start with the quote you already have. Upload or paste a dealer quote.</html>",
             ),
             "www.example.test/sample-teardown": PublicSmokeHttpResponse(
                 status_code=200,
@@ -122,7 +122,7 @@ def test_production_public_smoke_fails_on_missing_public_copy() -> None:
             "www.example.test/": PublicSmokeHttpResponse(status_code=200, text="<html>Audit my quote</html>"),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Start with the quote you already have. The first teardown can run before you create a buyer account.</html>",
+                text="<html>Start with the quote you already have. Upload or paste a dealer quote.</html>",
             ),
             "www.example.test/sample-teardown": PublicSmokeHttpResponse(
                 status_code=200,
@@ -177,7 +177,7 @@ def test_production_public_smoke_fails_when_admin_endpoint_is_public() -> None:
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Start with the quote you already have. The first teardown can run before you create a buyer account.</html>",
+                text="<html>Start with the quote you already have. Upload or paste a dealer quote.</html>",
             ),
             "www.example.test/sample-teardown": PublicSmokeHttpResponse(
                 status_code=200,
@@ -242,7 +242,7 @@ def test_production_public_smoke_optionally_probes_unpaid_entitlement_without_wr
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Start with the quote you already have. The first teardown can run before you create a buyer account.</html>",
+                text="<html>Start with the quote you already have. Upload or paste a dealer quote.</html>",
             ),
             "www.example.test/sample-teardown": PublicSmokeHttpResponse(
                 status_code=200,
@@ -363,7 +363,7 @@ def test_production_public_smoke_rejects_wrong_entitlement_denial_code() -> None
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Start with the quote you already have. The first teardown can run before you create a buyer account.</html>",
+                text="<html>Start with the quote you already have. Upload or paste a dealer quote.</html>",
             ),
             "www.example.test/sample-teardown": PublicSmokeHttpResponse(
                 status_code=200,

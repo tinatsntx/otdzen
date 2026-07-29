@@ -192,7 +192,7 @@ def _endpoint_specs(config: ProductionPublicSmokeConfig) -> list[EndpointSpec]:
             expected_status_code=200,
             required_texts=(
                 "Start with the quote you already have.",
-                "The first teardown can run before you create a buyer account.",
+                "Upload or paste a dealer quote.",
             ),
         ),
         EndpointSpec(
