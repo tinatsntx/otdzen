@@ -144,7 +144,6 @@ from packages.schemas.core import (
     AutopilotLaunchEligibilityDecisionOut,
     AutopilotLaunchEligibilityEvaluateRequest,
     AutopilotLaunchEligibilityRuleOut,
-    AutopilotLiveExecutionGateOut,
     AutopilotNoopExecutionItemOut,
     AutopilotNoopExecutionReportOut,
     AutopilotOutreachRunCancelRequest,
@@ -244,6 +243,11 @@ from services.orchestrator.autopilot_approval_digest import (
     approval_scope_from_records,
     autopilot_approval_digest_record_values,
     build_autopilot_approval_digest,
+)
+from services.orchestrator.autopilot_dispatch_executor import (
+    AutopilotDispatchBlocked,
+    StubEmailTransport,
+    execute_autopilot_stub_run,
 )
 from services.automation.health import ChannelRuntimeConfig, build_automation_health
 from services.automation.recovery import (
@@ -530,9 +534,6 @@ from services.orchestrator.autopilot_noop_execution import (
     load_autopilot_noop_execution_items,
     noop_execution_event_payload,
     run_autopilot_noop_execution,
-)
-from services.orchestrator.autopilot_live_execution_gate import (
-    evaluate_autopilot_live_execution_gate,
 )
 from services.orchestrator.autopilot_pre_live_runbook import (
     build_autopilot_pre_live_runbook,
@@ -21368,77 +21369,123 @@ async def get_admin_autopilot_outreach_run_final_outreach_readiness(
 
 @app.post(
     "/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
-    response_model=AutopilotLiveExecutionGateOut,
 )
 async def run_admin_autopilot_live_execution_gate(
     run_id: int,
     request: Request,
     db: AsyncSession = Depends(get_db),
-) -> AutopilotLiveExecutionGateOut:
+) -> dict[str, Any]:
     operator_email, _, _ = require_operator(request)
-    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
-    payload = await evaluate_autopilot_live_execution_gate(db, outreach_run_id=run.id)
-    if payload is None:
-        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    stub_dispatch_enabled = (
+        os.getenv("OTDZEN_AUTOPILOT_STUB_DISPATCH_ENABLED", "")
+        .strip()
+        .lower()
+        in {"1", "true", "yes", "on"}
+    )
+    if not stub_dispatch_enabled:
+        raise HTTPException(
+            status_code=409,
+            detail="Autopilot stub dispatch is disabled",
+        )
+    transport = StubEmailTransport()
+    try:
+        result = await execute_autopilot_stub_run(
+            db,
+            outreach_run_id=run_id,
+            transport=transport,
+        )
+    except AutopilotDispatchBlocked as exc:
+        raise HTTPException(status_code=409, detail=exc.reason_code) from exc
+    if result.status == "blocked":
+        raise HTTPException(
+            status_code=409,
+            detail=result.blocked_reason or "Autopilot dispatch was blocked",
+        )
+
+    dispatches = [
+        {
+            "status": dispatch.status,
+            "dispatch_id": dispatch.dispatch_id,
+            "target_envelope_id": dispatch.target_envelope_id,
+            "conversation_id": dispatch.conversation_id,
+            "message_id": dispatch.message_id,
+            "replayed": dispatch.replayed,
+            "redacted_receipt": dispatch.redacted_receipt,
+        }
+        for dispatch in result.dispatches
+    ]
+    payload = {
+        "outreach_run_id": result.outreach_run_id,
+        "status": result.status,
+        "transport": "stub",
+        "network_delivery": False,
+        "dispatches": dispatches,
+        "dispatch_count": len(dispatches),
+        "replayed_count": sum(
+            1 for dispatch in result.dispatches if dispatch.replayed
+        ),
+        "new_dispatch_count": sum(
+            1 for dispatch in result.dispatches if not dispatch.replayed
+        ),
+        "blocked_reason": result.blocked_reason,
+        "external_provider_called": False,
+        "outreach_triggered": any(
+            not dispatch.replayed for dispatch in result.dispatches
+        ),
+    }
+    executed_run = await db.get(AutopilotOutreachRun, run_id)
     await record_audit_event(
         db,
         actor_type="operator",
         actor_id=operator_email,
-        event_type="autopilot.live_execution_gate_checked",
+        event_type="autopilot.stub_dispatch_completed",
         entity_type="autopilot_outreach_run",
-        entity_id=str(run.id),
+        entity_id=str(run_id),
         payload={
-            "buyer_id": activation.buyer_id,
-            "vehicle_request_id": activation.vehicle_request_id,
-            "activation_request_id": activation.id,
             "status": payload["status"],
-            "ready": payload["ready"],
-            "blocking_reasons": payload["blocking_reasons"],
-            "requested_channels": payload["requested_channels"],
-            "payment_status": payload["payment_gate"].get("status"),
-            "payment_gate_id": payload["payment_gate"].get("activation_payment_id"),
-            "identity_status": payload["identity_gate"].get("identity_status"),
-            "identity_gate_id": payload["identity_gate"].get(
-                "buyer_identity_verification_id"
-            ),
-            "sms_consent_status": payload["identity_gate"].get("sms_consent_status"),
-            "identity_gate_allowed": payload["identity_gate"].get(
-                "autopilot_activation_allowed"
-            ),
+            "transport": "stub",
+            "network_delivery": False,
+            "dispatch_count": payload["dispatch_count"],
+            "replayed_count": payload["replayed_count"],
+            "new_dispatch_count": payload["new_dispatch_count"],
             "external_provider_called": False,
-            "outbound_record_created": False,
-            "outreach_triggered": False,
+            "outbound_record_created": payload["new_dispatch_count"] > 0,
+            "outreach_triggered": payload["outreach_triggered"],
             "raw_sensitive_payload_stored": False,
         },
     )
     await record_product_event(
         db,
-        event_name="autopilot_live_execution_gate_checked",
+        event_name=(
+            "autopilot_outreach_sent"
+            if payload["new_dispatch_count"] > 0
+            else "autopilot_outreach_dispatch_replayed"
+        ),
         actor_type="operator",
-        buyer_id=activation.buyer_id,
-        vehicle_request_id=activation.vehicle_request_id,
+        buyer_id=executed_run.buyer_id if executed_run is not None else None,
+        vehicle_request_id=(
+            executed_run.vehicle_request_id
+            if executed_run is not None
+            else None
+        ),
         entity_type="autopilot_outreach_run",
-        entity_id=run.id,
+        entity_id=run_id,
         source="operator_autopilot_queue",
         route=request.url.path,
         properties={
             "status": payload["status"],
-            "ready": payload["ready"],
-            "blocking_reason_count": len(payload["blocking_reasons"]),
-            "requested_channels": payload["requested_channels"],
-            "payment_status": payload["payment_gate"].get("status"),
-            "identity_status": payload["identity_gate"].get("identity_status"),
-            "sms_consent_status": payload["identity_gate"].get("sms_consent_status"),
-            "identity_gate_allowed": payload["identity_gate"].get(
-                "autopilot_activation_allowed"
-            ),
+            "transport": "stub",
+            "network_delivery": False,
+            "dispatch_count": payload["dispatch_count"],
+            "replayed_count": payload["replayed_count"],
+            "new_dispatch_count": payload["new_dispatch_count"],
             "external_provider_called": False,
-            "outbound_record_created": False,
-            "outreach_triggered": False,
+            "outbound_record_created": payload["new_dispatch_count"] > 0,
+            "outreach_triggered": payload["outreach_triggered"],
         },
     )
     await db.commit()
-    return AutopilotLiveExecutionGateOut.model_validate(payload)
+    return payload
 
 
 @app.get(

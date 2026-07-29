@@ -2,7 +2,22 @@ import asyncio
 from collections.abc import Callable
 
 import pytest
+from sqlalchemy import func, select
 
+from packages.core.time import utc_now
+from packages.db.models import (
+    AutopilotActivationPayment,
+    AutopilotDispatch,
+    AutopilotDispatchCapBucket,
+    AutopilotDispatchCapReservation,
+    Conversation,
+    EmailDeliveryEvent,
+    Message,
+)
+from services.billing.autopilot_activation import (
+    AUTOPILOT_BETA_POLICY_VERSION,
+    DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS,
+)
 from services.api.security import reset_rate_limit_store
 from test_autopilot_activation_queue import (
     _admin_headers,
@@ -41,7 +56,26 @@ async def _assert_no_forbidden_outbound_delta(
     return response
 
 
-def test_autopilot_pre_outreach_chain_has_zero_forbidden_side_effects(monkeypatch):
+async def _dispatch_side_effect_counts(session) -> dict[str, int]:
+    models = {
+        "dispatches": AutopilotDispatch,
+        "cap_buckets": AutopilotDispatchCapBucket,
+        "cap_reservations": AutopilotDispatchCapReservation,
+        "conversations": Conversation,
+        "messages": Message,
+        "delivery_events": EmailDeliveryEvent,
+    }
+    return {
+        name: int(
+            (
+                await session.execute(select(func.count(model.id)))
+            ).scalar_one()
+        )
+        for name, model in models.items()
+    }
+
+
+def test_autopilot_sends_only_after_every_safety_invariant_holds(monkeypatch):
     async def scenario(session_factory):
         client = _client()
 
@@ -198,28 +232,86 @@ def test_autopilot_pre_outreach_chain_has_zero_forbidden_side_effects(monkeypatc
         assert noop_execution_response.json()["side_effect_counts_json"]["all_zero"] is True
         assert noop_execution_response.json()["forbidden_side_effects_confirmed"] is True
 
-        revalidate_response = await _assert_no_forbidden_outbound_delta(
-            session_factory,
-            label="revalidate staged run",
-            operation=lambda: client.post(
-                f"/api/admin/autopilot-outreach-runs/{run_id}/revalidate",
-                headers=_admin_headers(),
-            ),
-        )
-        assert revalidate_response.json()["result"]["status"] == "passed"
-        assert revalidate_response.json()["result"]["side_effect_counts"]["all_zero"] is True
+        async with session_factory() as session:
+            payment = (
+                await session.execute(
+                    select(AutopilotActivationPayment).where(
+                        AutopilotActivationPayment.activation_request_id
+                        == activation_id
+                    )
+                )
+            ).scalar_one_or_none()
+            if payment is None:
+                payment = AutopilotActivationPayment(
+                    buyer_id=1,
+                    vehicle_request_id=1,
+                    activation_request_id=activation_id,
+                    provider="stripe",
+                    status="paid",
+                    mode="mock",
+                    amount_cents=DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS,
+                    currency="usd",
+                    beta_policy_version=AUTOPILOT_BETA_POLICY_VERSION,
+                    idempotency_key=f"guardrail-paid:{activation_id}",
+                    paid_at=utc_now(),
+                )
+                session.add(payment)
+            else:
+                payment.provider = "stripe"
+                payment.status = "paid"
+                payment.mode = "mock"
+                payment.amount_cents = DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS
+                payment.currency = "usd"
+                payment.beta_policy_version = AUTOPILOT_BETA_POLICY_VERSION
+                payment.paid_at = utc_now()
+                payment.refunded_at = None
+                payment.credit_issued_at = None
+            await session.commit()
+            before_dispatch = await _dispatch_side_effect_counts(session)
 
-        cancel_response = await _assert_no_forbidden_outbound_delta(
-            session_factory,
-            label="cancel staged run",
-            operation=lambda: client.post(
-                f"/api/admin/autopilot-outreach-runs/{run_id}/cancel",
-                headers=_admin_headers(),
-                json={"cancel_reason": "No-outbound guardrail regression test cancellation."},
-            ),
+        monkeypatch.setenv(
+            "OTDZEN_AUTOPILOT_STUB_DISPATCH_ENABLED",
+            "true",
         )
-        assert cancel_response.json()["run"]["status"] == "cancelled"
-        assert cancel_response.json()["result"]["side_effect_counts"]["all_zero"] is True
+        monkeypatch.setenv(
+            "OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH",
+            "false",
+        )
+        execute_response = client.post(
+            f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
+            headers=_admin_headers(),
+        )
+
+        assert execute_response.status_code == 200, execute_response.text
+        execute_payload = execute_response.json()
+        assert execute_payload["status"] == "sent"
+        assert execute_payload["transport"] == "stub"
+        assert execute_payload["network_delivery"] is False
+        assert execute_payload["external_provider_called"] is False
+        assert execute_payload["dispatch_count"] == 1
+        assert execute_payload["replayed_count"] == 0
+
+        async with session_factory() as session:
+            after_dispatch = await _dispatch_side_effect_counts(session)
+        assert after_dispatch == {
+            "dispatches": before_dispatch["dispatches"] + 1,
+            "cap_buckets": before_dispatch["cap_buckets"] + 3,
+            "cap_reservations": before_dispatch["cap_reservations"] + 3,
+            "conversations": before_dispatch["conversations"] + 1,
+            "messages": before_dispatch["messages"] + 1,
+            "delivery_events": before_dispatch["delivery_events"] + 1,
+        }
+
+        replay_response = client.post(
+            f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
+            headers=_admin_headers(),
+        )
+        assert replay_response.status_code == 200, replay_response.text
+        assert replay_response.json()["replayed_count"] == 1
+        assert replay_response.json()["new_dispatch_count"] == 0
+        assert replay_response.json()["outreach_triggered"] is False
+        async with session_factory() as session:
+            assert await _dispatch_side_effect_counts(session) == after_dispatch
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 

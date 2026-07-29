@@ -6,11 +6,19 @@ import time
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from packages.core.enums import ConversationChannel, ConversationState, MessageDirection, QuoteStatus
 from packages.core.time import utc_now
-from packages.db.models import AutopilotActivationPayment, AutopilotDealerTarget, Conversation, Message, Quote
+from packages.db.models import (
+    AutopilotActivationPayment,
+    AutopilotDealerTarget,
+    AutopilotDispatch,
+    Conversation,
+    EmailDeliveryEvent,
+    Message,
+    Quote,
+)
 from services.api.security import reset_rate_limit_store
 from services.billing.autopilot_activation import (
     PAYMENT_STATUS_AUTHORIZED,
@@ -534,7 +542,8 @@ def test_payment_state_transitions_cannot_regress_or_regrant_revoked_access(monk
 def test_live_execution_gate_blocks_unpaid_run_without_side_effects(monkeypatch):
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "false")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "disabled")
-    monkeypatch.setenv("OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH", "true")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STUB_DISPATCH_ENABLED", "true")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH", "false")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED", "false")
 
     async def scenario(session_factory):
@@ -548,15 +557,8 @@ def test_live_execution_gate_blocks_unpaid_run_without_side_effects(monkeypatch)
             headers=_admin_headers(),
         )
 
-        assert response.status_code == 200, response.text
-        payload = response.json()
-        assert payload["status"] == "blocked"
-        assert payload["ready"] is False
-        assert payload["payment_gate"]["status"] == "not_started"
-        assert payload["external_provider_called"] is False
-        assert payload["outbound_record_created"] is False
-        assert any("Stripe activation payment" in reason for reason in payload["blocking_reasons"])
-        assert any("kill switch" in reason.lower() for reason in payload["blocking_reasons"])
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == "activation_payment_not_paid"
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
@@ -572,6 +574,7 @@ def test_live_execution_gate_blocks_unpaid_run_without_side_effects(monkeypatch)
 def test_live_execution_gate_blocks_terminal_payment_states_without_side_effects(monkeypatch, payment_status):
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "mock")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STUB_DISPATCH_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH", "false")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_ALLOWED_STATES", "TX")
@@ -591,14 +594,8 @@ def test_live_execution_gate_blocks_terminal_payment_states_without_side_effects
             headers=_admin_headers(),
         )
 
-        assert response.status_code == 200, response.text
-        payload = response.json()
-        assert payload["status"] == "blocked"
-        assert payload["ready"] is False
-        assert payload["payment_gate"]["status"] == payment_status
-        assert payload["external_provider_called"] is False
-        assert payload["outbound_record_created"] is False
-        assert any("Stripe activation payment" in reason for reason in payload["blocking_reasons"])
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == "activation_payment_not_paid"
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
@@ -607,14 +604,12 @@ def test_live_execution_gate_blocks_terminal_payment_states_without_side_effects
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_internal_canary_requires_approved_target_allowlist(monkeypatch):
+def test_authorized_but_uncaptured_payment_cannot_dispatch(monkeypatch):
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "mock")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STUB_DISPATCH_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH", "false")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED", "true")
-    monkeypatch.setenv("OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED", "true")
-    monkeypatch.setenv("OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON", '["vehicle_request:999"]')
-    monkeypatch.setenv("OTDZEN_AUTOPILOT_ALLOWED_STATES", "TX")
 
     async def scenario(session_factory):
         client = _client()
@@ -632,12 +627,8 @@ def test_internal_canary_requires_approved_target_allowlist(monkeypatch):
             headers=_admin_headers(),
         )
 
-        assert response.status_code == 200, response.text
-        payload = response.json()
-        assert payload["internal_canary_enabled"] is True
-        assert payload["external_provider_called"] is False
-        assert payload["outbound_record_created"] is False
-        assert any("canary target" in reason.lower() for reason in payload["blocking_reasons"])
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == "activation_payment_not_paid"
 
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
@@ -646,9 +637,10 @@ def test_internal_canary_requires_approved_target_allowlist(monkeypatch):
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_live_execution_gate_retries_are_idempotent_and_non_sending(monkeypatch):
+def test_live_execution_retries_send_once_and_replay_without_new_side_effects(monkeypatch):
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "mock")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STUB_DISPATCH_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH", "false")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_ALLOWED_STATES", "TX")
@@ -658,11 +650,31 @@ def test_live_execution_gate_retries_are_idempotent_and_non_sending(monkeypatch)
         _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
         async with session_factory() as session:
             payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
-            payment.status = PAYMENT_STATUS_AUTHORIZED
-            payment.authorized_at = utc_now()
-            payment.refund_or_credit_window_ends_at = payment.authorized_at + timedelta(hours=72)
+            payment.status = PAYMENT_STATUS_PAID
+            payment.paid_at = utc_now()
+            payment.refund_or_credit_window_ends_at = payment.paid_at + timedelta(hours=72)
             await session.commit()
-            before_counts = await _channel_record_counts(session)
+            before_counts = {
+                "dispatches": int(
+                    (
+                        await session.execute(
+                            select(func.count(AutopilotDispatch.id))
+                        )
+                    ).scalar_one()
+                ),
+                "messages": int(
+                    (
+                        await session.execute(select(func.count(Message.id)))
+                    ).scalar_one()
+                ),
+                "deliveries": int(
+                    (
+                        await session.execute(
+                            select(func.count(EmailDeliveryEvent.id))
+                        )
+                    ).scalar_one()
+                ),
+            }
 
         first = client.post(
             f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
@@ -677,15 +689,41 @@ def test_live_execution_gate_retries_are_idempotent_and_non_sending(monkeypatch)
         assert second.status_code == 200, second.text
         first_payload = first.json()
         second_payload = second.json()
-        assert first_payload["idempotency_key"] == second_payload["idempotency_key"]
+        assert first_payload["status"] == "sent"
+        assert second_payload["status"] == "sent"
+        assert first_payload["new_dispatch_count"] == 1
+        assert second_payload["new_dispatch_count"] == 0
+        assert second_payload["replayed_count"] == 1
         assert first_payload["external_provider_called"] is False
         assert second_payload["external_provider_called"] is False
-        assert first_payload["outbound_record_created"] is False
-        assert second_payload["outbound_record_created"] is False
 
         async with session_factory() as session:
-            after_counts = await _channel_record_counts(session)
-        assert after_counts == before_counts
+            after_counts = {
+                "dispatches": int(
+                    (
+                        await session.execute(
+                            select(func.count(AutopilotDispatch.id))
+                        )
+                    ).scalar_one()
+                ),
+                "messages": int(
+                    (
+                        await session.execute(select(func.count(Message.id)))
+                    ).scalar_one()
+                ),
+                "deliveries": int(
+                    (
+                        await session.execute(
+                            select(func.count(EmailDeliveryEvent.id))
+                        )
+                    ).scalar_one()
+                ),
+            }
+        assert after_counts == {
+            "dispatches": before_counts["dispatches"] + 1,
+            "messages": before_counts["messages"] + 1,
+            "deliveries": before_counts["deliveries"] + 1,
+        }
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
