@@ -99,7 +99,7 @@ export default async function OperatorAutopilotPage() {
               Autopilot activation queue
             </span>
           }
-          description="Review buyer activation intent and prepare plan-only kickoff checklists. This surface does not start dealer outreach."
+          description="Monitor Autopilot runs, cancel unsafe work, or re-run safety checks. Buyer payment and outreach-plan approval require no operator step."
         />
       </Surface>
 

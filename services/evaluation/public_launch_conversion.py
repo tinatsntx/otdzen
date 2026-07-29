@@ -339,9 +339,10 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
 
     for required in (
         "getAutopilotReadiness",
+        "getAutopilotOutreachPlan",
         "AutopilotReadinessPanel",
         "initialReadiness={autopilotReadiness}",
-        "initialAuthorization={autopilotAuthorization}",
+        "initialOutreachPlan={autopilotOutreachPlan}",
     ):
         _expect(required in request_detail, failures, f"request detail missing Autopilot readiness marker: {required}")
 

@@ -19,10 +19,8 @@ import { fetchApiJson } from "@/lib/server-api";
 import type {
   AuditEventRecord,
   ArtifactRecord,
-  AutopilotAuthorizationRecord,
-  AutopilotDealerTargetSetReviewRecord,
+  AutopilotOutreachPlanRecord,
   AutopilotReadinessRecord,
-  AutopilotTargetEnvelopeReviewRecord,
   AutomationHealthRecord,
   ClosingAuditRecord,
   CompareBoardRow,
@@ -147,29 +145,11 @@ async function getAutopilotReadiness(id: string) {
   }
 }
 
-async function getAutopilotAuthorization(id: string) {
+async function getAutopilotOutreachPlan(id: string) {
   try {
-    return await fetchApiJson<AutopilotAuthorizationRecord>(`/api/vehicle-requests/${id}/autopilot-authorization`);
+    return await fetchApiJson<AutopilotOutreachPlanRecord>(`/api/vehicle-requests/${id}/autopilot-outreach-plan`);
   } catch (error) {
-    console.error("Failed to fetch Autopilot authorization:", error);
-    return null;
-  }
-}
-
-async function getAutopilotTargetSetReview(id: string) {
-  try {
-    return await fetchApiJson<AutopilotDealerTargetSetReviewRecord>(`/api/vehicle-requests/${id}/autopilot-target-set-review`);
-  } catch (error) {
-    console.error("Failed to fetch Autopilot target set review:", error);
-    return null;
-  }
-}
-
-async function getAutopilotTargetEnvelopeReview(id: string) {
-  try {
-    return await fetchApiJson<AutopilotTargetEnvelopeReviewRecord>(`/api/vehicle-requests/${id}/autopilot-target-envelope-review`);
-  } catch (error) {
-    console.error("Failed to fetch Autopilot target envelope review:", error);
+    console.error("Failed to fetch Autopilot outreach plan:", error);
     return null;
   }
 }
@@ -193,9 +173,7 @@ export default async function RequestDetailPage({
     automationHealth,
     closingAudits,
     autopilotReadiness,
-    autopilotAuthorization,
-    autopilotTargetSetReview,
-    autopilotTargetEnvelopeReview,
+    autopilotOutreachPlan,
   ] = await Promise.all([
     getRequestDetail(id),
     getRequestConversations(id),
@@ -209,9 +187,7 @@ export default async function RequestDetailPage({
     getRequestAutomationHealth(id),
     getClosingAudits(id),
     getAutopilotReadiness(id),
-    getAutopilotAuthorization(id),
-    getAutopilotTargetSetReview(id),
-    getAutopilotTargetEnvelopeReview(id),
+    getAutopilotOutreachPlan(id),
   ]);
 
   if (!request) {
@@ -462,9 +438,7 @@ export default async function RequestDetailPage({
       <AutopilotReadinessPanel
         requestId={request.id}
         initialReadiness={autopilotReadiness}
-        initialAuthorization={autopilotAuthorization}
-        initialTargetSetReview={autopilotTargetSetReview}
-        initialTargetEnvelopeReview={autopilotTargetEnvelopeReview}
+        initialOutreachPlan={autopilotOutreachPlan}
         initialWalkAwayOtd={request.walk_away_otd}
         initialTargetOtd={request.target_otd}
       />

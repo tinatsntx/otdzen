@@ -687,6 +687,39 @@ export interface AutopilotReadinessRecord {
   activation: AutopilotActivationSummaryRecord | null;
 }
 
+export interface AutopilotOutreachPlanDealerRecord {
+  dealer_id: number | null;
+  dealer_name: string;
+  recommended_order: number;
+  channel: string;
+  recipient: string;
+  subject: string;
+  body: string;
+}
+
+export interface AutopilotOutreachPlanRecord {
+  vehicle_request_id: number;
+  activation_request_id: number | null;
+  outreach_run_id: number | null;
+  target_set_id: number | null;
+  envelope_set_id: number | null;
+  plan_status: "not_ready" | "pending_approval" | "approved" | "rejected" | "drifted" | string;
+  approval_gate_id: number | null;
+  approval_gate_status: string | null;
+  target_otd: number | null;
+  walk_away_otd: number | null;
+  dealer_count: number;
+  dealers: AutopilotOutreachPlanDealerRecord[];
+  dispatch_status: string | null;
+  dispatch_count: number;
+  queued_for_dispatch: boolean;
+  network_delivery: boolean;
+  external_provider_called: boolean;
+  buyer_safe_explanation: string;
+  created_at: string | null;
+  decided_at: string | null;
+}
+
 export interface AutopilotPaymentGateRecord {
   activation_payment_id: number | null;
   provider: string;

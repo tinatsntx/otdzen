@@ -71,6 +71,24 @@ def test_public_launch_conversion_covers_full_public_path():
     ]
 
 
+def test_public_launch_conversion_requires_combined_autopilot_plan_prop():
+    request_detail = (
+        REPO_ROOT
+        / "apps"
+        / "web"
+        / "src"
+        / "app"
+        / "app"
+        / "requests"
+        / "[id]"
+        / "page.tsx"
+    ).read_text(encoding="utf-8")
+
+    assert "getAutopilotOutreachPlan" in request_detail
+    assert "initialOutreachPlan={autopilotOutreachPlan}" in request_detail
+    assert "initialAuthorization=" not in request_detail
+
+
 def test_public_launch_conversion_covers_homepage_sales_rewrite_copy():
     report = evaluate_public_launch_conversion(REPO_ROOT)
     rewrite_check = next(check for check in report.checks if check.name == "homepage_sales_rewrite_copy")
