@@ -810,15 +810,19 @@ by the public homepage and structured data.
   review, extra paperwork, or a larger dealer set. Do not overbuild this yet.
 
 No subscription is required at launch. OTDZEN remains buyer-paid and
-dealer-independent, with no dealer kickbacks and no savings-share fee. Stripe is
-the intended provider for the later public-package checkout milestone. Existing
-`subscription_tier` values remain operational entitlement buckets for buyer
-records; do not infer public package copy from those legacy fields.
+dealer-independent, with no dealer kickbacks and no savings-share fee. Stripe
+Checkout is the approved provider surface for the one-time public packages;
+`packages/core/launch_pricing.json` is the server-authoritative catalog for
+their price and entitlements. Existing `subscription_tier` values remain
+operational buyer-record buckets and are not public package copy.
 
-The canonical pricing file also records a non-executing future Checkout Sessions
-path for Stripe API version `2026-02-25.clover`. That contract exists only to
-keep the later implementation bounded: generic public checkout and checkout-driven entitlement enforcement remain blocked.
-Founding Autopilot Beta now has an approved Stripe activation gate for serious-buyer live-outreach eligibility; it is disabled by default, uses Stripe Checkout Sessions only behind explicit Autopilot env flags, and does not change public launch-interest payment behavior.
+Package checkout is implemented but dormant by default through
+`OTDZEN_PACKAGE_CHECKOUT_MODE=disabled`. Enabling it requires the normal release
+decision; Stripe webhooks remain direct-to-API, signature-validated, and
+idempotent. The separate Founding Autopilot activation ledger remains the source
+of truth for `autopilot_buy` until the ledgers are deliberately unified. See
+[`docs/billing-checkout-boundary.md`](docs/billing-checkout-boundary.md) and run
+`python -m services.evaluation.billing_checkout_boundary` after billing changes.
 
 The homepage founding access form records package interest through
 `POST /api/launch-interest` without creating a checkout session, collecting

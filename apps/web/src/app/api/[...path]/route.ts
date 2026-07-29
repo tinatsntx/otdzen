@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 const ALLOWED_POST_PROXY_PATHS = [
   /^launch-interest$/,
   /^public\/quote-audit$/,
+  /^checkout-sessions$/,
   /^closing-audits\/\d+\/acknowledge$/,
   /^closing-audits\/\d+\/request-clarification$/,
   /^vehicle-requests$/,
@@ -93,6 +94,7 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^closing-audits\/\d+$/,
   /^conversations\/\d+$/,
   /^public\/quote-audit\/[^/]+$/,
+  /^purchases\/\d+$/,
   /^vehicle-requests\/\d+\/artifacts$/,
   /^vehicle-requests\/\d+\/closing-audits$/,
   /^vehicle-requests\/\d+\/price-plan$/,

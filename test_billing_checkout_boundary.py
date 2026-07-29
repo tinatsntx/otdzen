@@ -1,9 +1,15 @@
 from pathlib import Path
 
+import services.evaluation.billing_checkout_boundary as billing_boundary
 from services.evaluation.billing_checkout_boundary import (
+    EXPECTED_CHECKOUT_PACKAGE_IDS,
     EXPECTED_PLANNED_BILLING_PROVIDER,
-    EXPECTED_STRIPE_API_VERSION,
     EXPECTED_PRICING_PACKAGES,
+    EXPECTED_STRIPE_API_VERSION,
+    PACKAGE_CHECKOUT_MODE_KEY,
+    PACKAGE_CHECKOUT_ROUTE,
+    PACKAGE_CHECKOUT_WEBHOOK_ROUTE,
+    PURCHASE_DETAIL_ROUTE,
     evaluate_billing_checkout_boundary,
 )
 
@@ -21,37 +27,46 @@ def test_billing_checkout_boundary_gate_passes_current_repo():
     }
 
 
-def test_billing_checkout_boundary_records_public_plan_and_autopilot_activation_gate():
+def test_billing_checkout_boundary_records_live_safety_contract():
     report = evaluate_billing_checkout_boundary(REPO_ROOT)
     checks = {check.name: check for check in report.checks}
 
-    pricing_check = checks["launch_pricing_catalog"]
-    assert pricing_check.details["planned_billing_provider"] == EXPECTED_PLANNED_BILLING_PROVIDER
+    pricing = checks["launch_pricing_catalog"]
+    assert pricing.details["planned_billing_provider"] == EXPECTED_PLANNED_BILLING_PROVIDER
     assert {
         package_id: details["price_cents"]
-        for package_id, details in pricing_check.details["packages"].items()
+        for package_id, details in pricing.details["packages"].items()
     } == EXPECTED_PRICING_PACKAGES
+    assert pricing.details["generic_checkout_package_ids"] == sorted(EXPECTED_CHECKOUT_PACKAGE_IDS)
 
-    future_contract_check = checks["future_stripe_checkout_contract"]
-    assert future_contract_check.details["phase"] == "design_gate_only"
-    assert future_contract_check.details["provider"] == EXPECTED_PLANNED_BILLING_PROVIDER
-    assert future_contract_check.details["stripe_api_version"] == EXPECTED_STRIPE_API_VERSION
-    assert future_contract_check.details["recommended_surface"] == "checkout_sessions"
-    assert future_contract_check.details["mode"] == "payment"
-    assert "checkout session creation" in future_contract_check.details["blocked_current_phase"]
-    assert "entitlement enforcement" in future_contract_check.details["blocked_current_phase"]
+    checkout = checks["server_authoritative_checkout"]
+    assert checkout.details["api_routes"] == {
+        PACKAGE_CHECKOUT_ROUTE: ["POST"],
+        PURCHASE_DETAIL_ROUTE: ["GET"],
+        PACKAGE_CHECKOUT_WEBHOOK_ROUTE: ["POST"],
+    }
 
-    dependency_check = checks["current_phase_provider_dependencies"]
-    assert not dependency_check.failures
+    defaults = checks["dormant_checkout_defaults"]
+    assert defaults.details["package_checkout_mode"] == {
+        ".env.example": "disabled",
+        "render.yaml": "disabled",
+    }
+    assert PACKAGE_CHECKOUT_MODE_KEY
 
-    runtime_check = checks["current_phase_runtime_surface"]
-    assert runtime_check.details["api_route_hits"] == []
-    assert runtime_check.details["next_route_hits"] == []
-    assert runtime_check.details["runtime_hits"] == {}
-    assert "/api/identity/verification-session" in runtime_check.details["approved_autopilot_api_routes"]
-    assert "/api/buyer/sms-consent" in runtime_check.details["approved_autopilot_api_routes"]
-    assert "/api/webhooks/sms" in runtime_check.details["approved_autopilot_api_routes"]
-    assert "/api/vehicle-requests/{request_id}/autopilot-payment-gate/checkout" in runtime_check.details["approved_autopilot_api_routes"]
-    assert "services/identity/stripe_identity.py" in runtime_check.details["approved_autopilot_runtime_files"]
-    assert "services/billing/autopilot_activation.py" in runtime_check.details["approved_autopilot_runtime_hits"]
-    assert "OTDZEN_STRIPE_SECRET_KEY" in runtime_check.details["approved_autopilot_env_hits"][".env.example"]
+    webhook = checks["signed_idempotent_webhooks"]
+    assert webhook.details["webhook_route"] == PACKAGE_CHECKOUT_WEBHOOK_ROUTE
+    assert checks["purchase_snapshot_entitlement_safety"].passed
+    assert EXPECTED_STRIPE_API_VERSION == "2026-02-25.clover"
+
+
+def test_billing_checkout_boundary_rejects_an_enabled_default(monkeypatch):
+    monkeypatch.setattr(
+        billing_boundary,
+        "_environment_value",
+        lambda _path, _key, _failures: "live",
+    )
+
+    check = billing_boundary._check_dormant_checkout_defaults(REPO_ROOT)
+
+    assert not check.passed
+    assert any(PACKAGE_CHECKOUT_MODE_KEY in failure for failure in check.failures)

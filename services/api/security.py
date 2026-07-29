@@ -29,6 +29,7 @@ WEBHOOK_PATHS = {
     "/api/webhooks/stripe",
     "/api/webhooks/stripe/identity",
     "/api/webhooks/stripe/autopilot-activation",
+    "/api/webhooks/stripe/checkout",
     "/api/webhooks/sms",
     "/api/webhooks/sms/status",
     "/api/webhooks/twilio/sms/inbound",

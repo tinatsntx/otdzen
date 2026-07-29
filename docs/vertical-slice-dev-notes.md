@@ -174,18 +174,17 @@ language.
 Current public packages are Free Quote Audit (`$0`), Deal Check Pass (`$19`
 one-time), Closing Shield Only (`$29` one-time), and Autopilot Buy (`$99`
 founding price, one-time per vehicle). The later Complex Deal Add-On (`$49`) is
-documented as optional future scope only. Stripe is the planned billing provider
-for a later checkout milestone. The intended future surface is Stripe Checkout
-Sessions on API version `2026-02-25.clover` for on-session, one-time package
-payments, but pricing v0 does not add Stripe runtime, checkout, or payment
-collection. It also does not add checkout-driven entitlement enforcement.
+documented as optional future scope only. Stripe Checkout Sessions on API version
+`2026-02-25.clover` are the approved one-time package payment surface. The
+catalog is server-authoritative for price and entitlement scope; client input
+selects a package ID only.
 
-Current Founding Autopilot Beta scope adds an approved Stripe activation gate
-for serious-buyer live-outreach eligibility while keeping public package
-checkout design-gated. The activation gate is disabled by default, records
-durable payment state, and blocks live Autopilot unless payment, buyer-approved
-scope, final readiness, allowlists, provider flags, and provider approval
-evidence all pass.
+Package checkout is dormant by default with
+`OTDZEN_PACKAGE_CHECKOUT_MODE=disabled`. A direct, signature-validated,
+idempotent Stripe webhook completes durable buyer-scoped purchases and
+entitlements. `autopilot_buy` remains on the separate Autopilot activation
+ledger until that migration is explicitly unified. Buyer approval still governs
+all dealer money, credit, title, trade, contract, signature, and identity steps.
 
 The homepage founding access form records buyer interest in one of the current
 paid founding packages without creating a checkout session, collecting payment,

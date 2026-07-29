@@ -52,7 +52,14 @@
       "cta_label": "Audit my quote",
       "href": "/audit",
       "availability": "available",
-      "is_primary": false
+      "is_primary": false,
+      "entitlements": {
+        "scope_type": "public_audit_session",
+        "vehicle_workspace_limit": 0,
+        "document_scan_limit": 1,
+        "closing_shield_enabled": false,
+        "autopilot_request_limit": 0
+      }
     },
     {
       "id": "deal_check_pass",
@@ -73,7 +80,14 @@
       "cta_label": "Start deal check",
       "href": "/auth?mode=create&next=/app/requests/new",
       "availability": "available",
-      "is_primary": true
+      "is_primary": true,
+      "entitlements": {
+        "scope_type": "vehicle_request",
+        "vehicle_workspace_limit": 1,
+        "document_scan_limit": 5,
+        "closing_shield_enabled": true,
+        "autopilot_request_limit": 0
+      }
     },
     {
       "id": "closing_shield_only",
@@ -93,7 +107,14 @@
       "cta_label": "Review paperwork",
       "href": "/auth?mode=create&next=/app",
       "availability": "available",
-      "is_primary": false
+      "is_primary": false,
+      "entitlements": {
+        "scope_type": "vehicle_request",
+        "vehicle_workspace_limit": 0,
+        "document_scan_limit": null,
+        "closing_shield_enabled": true,
+        "autopilot_request_limit": 0
+      }
     },
     {
       "id": "autopilot_buy",
@@ -114,7 +135,14 @@
       "cta_label": "Start Autopilot Buy",
       "href": "/auth?mode=create&next=/app/requests/new",
       "availability": "available",
-      "is_primary": false
+      "is_primary": false,
+      "entitlements": {
+        "scope_type": "vehicle_request",
+        "vehicle_workspace_limit": 1,
+        "document_scan_limit": null,
+        "closing_shield_enabled": true,
+        "autopilot_request_limit": 1
+      }
     }
   ],
   "optional_add_ons": [
@@ -135,7 +163,14 @@
       "cta_label": "Coming later",
       "href": "/#pricing",
       "availability": "later",
-      "is_primary": false
+      "is_primary": false,
+      "entitlements": {
+        "scope_type": "vehicle_request",
+        "vehicle_workspace_limit": 0,
+        "document_scan_limit": null,
+        "closing_shield_enabled": true,
+        "autopilot_request_limit": 0
+      }
     }
   ],
   "compatibility_note": "Existing subscription_tier values remain operational entitlement buckets for buyer records. Launch packages are founding one-time offers. Stripe is the planned billing provider for a later checkout milestone, but pricing v0 does not add Stripe runtime, checkout, or payment collection."

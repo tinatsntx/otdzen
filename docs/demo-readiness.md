@@ -241,7 +241,12 @@ is committed, pushed, deployed, and smoked.
 
 - No new Autopilot live-execution provider is added by this package.
 - Founding Autopilot Beta adds an approved Stripe activation gate for serious-buyer live-outreach eligibility, but it is disabled by default and does not enable live providers by itself.
-- Generic public package checkout and checkout-driven entitlement enforcement remain blocked.
+- Generic public package checkout is implemented but dormant by default behind
+  `OTDZEN_PACKAGE_CHECKOUT_MODE=disabled`. When enabled, Stripe Checkout uses
+  server-authoritative catalog prices, signature-validated idempotent webhooks,
+  and buyer-scoped entitlement records. It does not authorize any dealer money,
+  credit, title, trade, contract, signature, or identity action without buyer
+  approval.
 - Founding access interest capture is waitlist signal only; it does not create a
   checkout session, collect payment, start a subscription, change entitlements,
   create a buyer account, or start dealer outreach.

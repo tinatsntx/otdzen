@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import time
 from datetime import timedelta
 
 import pytest
@@ -20,6 +21,9 @@ from services.billing.autopilot_activation import (
     PAYMENT_STATUS_PAID,
     PAYMENT_STATUS_REFUNDED,
     apply_stripe_autopilot_activation_webhook_event,
+    autopilot_stripe_config,
+    payment_gate_summary,
+    update_autopilot_activation_payment_status,
     verify_stripe_webhook_signature,
 )
 from test_autopilot_activation_queue import (
@@ -64,6 +68,12 @@ def test_autopilot_request_creates_disabled_payment_gate_record(monkeypatch):
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
+def test_autopilot_checkout_defaults_to_automatic_capture(monkeypatch):
+    monkeypatch.delenv("OTDZEN_AUTOPILOT_STRIPE_CAPTURE_METHOD", raising=False)
+
+    assert autopilot_stripe_config().capture_method == "automatic"
+
+
 def test_mock_checkout_creates_checkout_state_without_external_provider(monkeypatch):
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "mock")
@@ -92,7 +102,50 @@ def test_mock_checkout_creates_checkout_state_without_external_provider(monkeypa
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
+def test_checkout_rejects_client_controlled_return_urls(monkeypatch):
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "mock")
+
+    async def scenario(_session_factory):
+        client = _client()
+        request_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
+        assert request_response.status_code == 200, request_response.text
+
+        response = client.post(
+            "/api/vehicle-requests/1/autopilot-payment-gate/checkout",
+            headers=_buyer_headers(1),
+            json={
+                "success_url": "https://attacker.example/payment-complete",
+                "cancel_url": "https://attacker.example/payment-cancelled",
+            },
+        )
+
+        assert response.status_code == 422, response.text
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_authorized_payment_is_not_live_eligible(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        request_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
+        assert request_response.status_code == 200, request_response.text
+
+        async with session_factory() as session:
+            payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
+            payment.status = PAYMENT_STATUS_AUTHORIZED
+            payment.authorized_at = utc_now()
+            summary = payment_gate_summary(payment)
+
+        assert summary["eligible_for_live_outreach"] is False
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
 def test_stripe_webhook_signature_and_payment_state_idempotency(monkeypatch):
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "test")
+
     async def scenario(session_factory):
         client = _client()
         request_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
@@ -106,14 +159,22 @@ def test_stripe_webhook_signature_and_payment_state_idempotency(monkeypatch):
         event = {
             "id": "evt_autopilot_authorized",
             "type": "payment_intent.amount_capturable_updated",
+            "livemode": False,
             "data": {
                 "object": {
                     "object": "payment_intent",
                     "id": "pi_autopilot_test",
                     "status": "requires_capture",
+                    "amount": 9900,
                     "amount_capturable": 9900,
                     "currency": "usd",
-                    "metadata": {"activation_payment_id": str(payment.id)},
+                    "metadata": {
+                        "activation_payment_id": str(payment.id),
+                        "activation_request_id": str(payment.activation_request_id),
+                        "vehicle_request_id": str(payment.vehicle_request_id),
+                        "buyer_id": str(payment.buyer_id),
+                        "beta_policy_version": payment.beta_policy_version,
+                    },
                 }
             },
         }
@@ -136,6 +197,180 @@ def test_stripe_webhook_signature_and_payment_state_idempotency(monkeypatch):
         assert payment.status == PAYMENT_STATUS_AUTHORIZED
         assert len(payment.status_history_json) == 1
         assert payment.provider_payload_summary_json["raw_sensitive_payload_stored"] is False
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_signed_stripe_events_require_exact_scope_amount_currency_and_livemode(monkeypatch):
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "test")
+    monkeypatch.setenv("OTDZEN_STRIPE_WEBHOOK_SECRET", "whsec_autopilot_test")
+
+    def signed_headers(body: bytes) -> dict[str, str]:
+        timestamp = int(time.time())
+        signature = hmac.new(
+            b"whsec_autopilot_test",
+            f"{timestamp}.".encode("utf-8") + body,
+            hashlib.sha256,
+        ).hexdigest()
+        return {
+            "content-type": "application/json",
+            "Stripe-Signature": f"t={timestamp},v1={signature}",
+        }
+
+    async def scenario(session_factory):
+        client = _client()
+        request_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
+        assert request_response.status_code == 200, request_response.text
+
+        async with session_factory() as session:
+            payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
+            payment.payment_intent_id = "pi_autopilot_strict"
+            await session.commit()
+            payment_id = payment.id
+            activation_request_id = payment.activation_request_id
+            vehicle_request_id = payment.vehicle_request_id
+            buyer_id = payment.buyer_id
+            beta_policy_version = payment.beta_policy_version
+
+        base_object = {
+            "object": "payment_intent",
+            "id": "pi_autopilot_strict",
+            "status": "succeeded",
+            "amount": 9900,
+            "amount_received": 9900,
+            "currency": "usd",
+            "metadata": {
+                "activation_payment_id": str(payment_id),
+                "activation_request_id": str(activation_request_id),
+                "vehicle_request_id": str(vehicle_request_id),
+                "buyer_id": str(buyer_id),
+                "beta_policy_version": beta_policy_version,
+            },
+        }
+
+        cases = [
+            ("evt_wrong_amount", {"amount": 100}, False, "amount_mismatch"),
+            ("evt_wrong_currency", {"currency": "cad"}, False, "currency_mismatch"),
+            (
+                "evt_wrong_scope",
+                {
+                    "metadata": {
+                        **base_object["metadata"],
+                        "buyer_id": str(buyer_id + 1),
+                    }
+                },
+                False,
+                "scope_mismatch",
+            ),
+            ("evt_wrong_livemode", {}, True, "livemode_mismatch"),
+        ]
+        for event_id, object_overrides, livemode, expected_reason in cases:
+            event = {
+                "id": event_id,
+                "type": "payment_intent.succeeded",
+                "livemode": livemode,
+                "data": {"object": {**base_object, **object_overrides}},
+            }
+            body = json.dumps(event, separators=(",", ":")).encode("utf-8")
+            response = client.post(
+                "/api/webhooks/stripe/autopilot-activation",
+                content=body,
+                headers=signed_headers(body),
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["processed"] is False
+            assert response.json()["reason"] == expected_reason
+
+        valid_event = {
+            "id": "evt_strict_valid",
+            "type": "payment_intent.succeeded",
+            "livemode": False,
+            "data": {"object": base_object},
+        }
+        valid_body = json.dumps(valid_event, separators=(",", ":")).encode("utf-8")
+        valid_response = client.post(
+            "/api/webhooks/stripe/autopilot-activation",
+            content=valid_body,
+            headers=signed_headers(valid_body),
+        )
+        assert valid_response.status_code == 200, valid_response.text
+        assert valid_response.json()["processed"] is True
+        assert valid_response.json()["payment_gate"]["status"] == PAYMENT_STATUS_PAID
+        assert valid_response.json()["payment_gate"]["eligible_for_live_outreach"] is True
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_payment_state_transitions_cannot_regress_or_regrant_revoked_access(monkeypatch):
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "test")
+
+    async def scenario(session_factory):
+        client = _client()
+        request_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
+        assert request_response.status_code == 200, request_response.text
+
+        async with session_factory() as session:
+            payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
+            payment.status = PAYMENT_STATUS_PAID
+            update_autopilot_activation_payment_status(
+                payment,
+                status=PAYMENT_STATUS_EXPIRED,
+                reason="late_checkout_expired",
+                provider_event_id="evt_late_expired",
+            )
+            assert payment.status == PAYMENT_STATUS_PAID
+
+            payment.payment_intent_id = "pi_autopilot_refunded"
+            refund_result = await apply_stripe_autopilot_activation_webhook_event(
+                session,
+                {
+                    "id": "evt_refunded",
+                    "type": "charge.refunded",
+                    "livemode": False,
+                    "data": {
+                        "object": {
+                            "object": "charge",
+                            "id": "ch_autopilot_refunded",
+                            "amount": 9900,
+                            "amount_refunded": 9900,
+                            "currency": "usd",
+                            "payment_intent": "pi_autopilot_refunded",
+                        }
+                    },
+                },
+            )
+            assert refund_result["processed"] is True
+            assert payment.status == PAYMENT_STATUS_REFUNDED
+
+            late_succeeded_result = await apply_stripe_autopilot_activation_webhook_event(
+                session,
+                {
+                    "id": "evt_late_succeeded",
+                    "type": "payment_intent.succeeded",
+                    "livemode": False,
+                    "data": {
+                        "object": {
+                            "object": "payment_intent",
+                            "id": "pi_autopilot_refunded",
+                            "status": "succeeded",
+                            "amount": 9900,
+                            "amount_received": 9900,
+                            "currency": "usd",
+                            "metadata": {
+                                "activation_payment_id": str(payment.id),
+                                "activation_request_id": str(payment.activation_request_id),
+                                "vehicle_request_id": str(payment.vehicle_request_id),
+                                "buyer_id": str(payment.buyer_id),
+                                "beta_policy_version": payment.beta_policy_version,
+                            },
+                        }
+                    },
+                },
+            )
+            assert late_succeeded_result["processed"] is True
+            assert payment.status == PAYMENT_STATUS_REFUNDED
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 

@@ -103,6 +103,7 @@ from packages.db.models import (
     MessageAttachment,
     OperatorUser,
     OutreachHook,
+    Purchase,
     Quote,
     RouteStrategy,
     SmsBridgeState,
@@ -192,9 +193,13 @@ from packages.schemas.core import (
     RouteStrategySelectRequest,
     ComputeTargetPriceRequest,
     ComputeTargetPriceResponse,
+    CheckoutSessionCreateRequest,
+    CheckoutSessionOut,
     PricePlanOut,
     PolicyEvalRequest,
     ProductEventSummaryOut,
+    PurchaseOut,
+    PurchaseStripeWebhookOut,
     QuoteParseResult,
     LaunchInterestCreate,
     LaunchInterestEvidenceSnapshotListOut,
@@ -319,6 +324,17 @@ from services.billing.autopilot_activation import (
     payment_event_payload,
     payment_gate_summary,
     verify_stripe_webhook_signature,
+)
+from services.billing.checkout import (
+    CheckoutConflictError,
+    CheckoutError,
+    CheckoutProviderError,
+    CheckoutUnavailableError,
+    apply_stripe_checkout_event,
+    checkout_config,
+    create_checkout_session,
+    get_buyer_purchase,
+    serialize_purchase,
 )
 from services.catalog.vehicle_catalog import vehicle_catalog_service
 from services.identity.stripe_identity import (
@@ -10530,8 +10546,6 @@ async def create_vehicle_request_autopilot_activation_checkout(
         checkout = await create_autopilot_activation_checkout(
             db,
             activation=activation,
-            success_url=payload.success_url if payload is not None else None,
-            cancel_url=payload.cancel_url if payload is not None else None,
             buyer_email=buyer.email,
         )
     except Exception as exc:
@@ -10820,6 +10834,106 @@ async def update_buyer_sms_consent(
     )
 
 
+@app.post("/api/checkout-sessions", response_model=CheckoutSessionOut)
+async def create_package_checkout_session(
+    payload: CheckoutSessionCreateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> CheckoutSessionOut:
+    buyer = await require_buyer(request, db)
+    try:
+        result = await create_checkout_session(
+            db,
+            buyer_id=buyer.id,
+            buyer_email=buyer.email,
+            package_id=payload.package_id,
+            idempotency_key=payload.idempotency_key,
+            vehicle_request_id=payload.vehicle_request_id,
+        )
+    except CheckoutUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except CheckoutConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except CheckoutProviderError as exc:
+        await db.commit()
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except CheckoutError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    await db.commit()
+    return CheckoutSessionOut(
+        purchase=PurchaseOut.model_validate(
+            serialize_purchase(result["purchase"])
+        ),
+        checkout_url=result.get("checkout_url"),
+        checkout_available=bool(result.get("checkout_available")),
+        external_provider_called=bool(result.get("external_provider_called")),
+        reused=bool(result.get("reused")),
+    )
+
+
+@app.get("/api/purchases/{purchase_id}", response_model=PurchaseOut)
+async def get_purchase(
+    purchase_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> PurchaseOut:
+    buyer = await require_buyer(request, db)
+    purchase = await get_buyer_purchase(
+        db,
+        buyer_id=buyer.id,
+        purchase_id=purchase_id,
+    )
+    if purchase is None:
+        raise HTTPException(status_code=404, detail="Purchase not found")
+    return PurchaseOut.model_validate(serialize_purchase(purchase))
+
+
+@app.post(
+    "/api/webhooks/stripe/checkout",
+    response_model=PurchaseStripeWebhookOut,
+)
+async def stripe_package_checkout_webhook(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> PurchaseStripeWebhookOut:
+    config = checkout_config()
+    payload = await request.body()
+    if not config.webhook_secret:
+        raise HTTPException(
+            status_code=503,
+            detail="Package checkout Stripe webhook secret is not configured",
+        )
+    if not verify_stripe_webhook_signature(
+        payload,
+        request.headers.get("Stripe-Signature"),
+        config.webhook_secret,
+    ):
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature")
+    try:
+        event = json.loads(payload.decode("utf-8"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid Stripe webhook payload",
+        ) from exc
+    if not isinstance(event, dict):
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload")
+
+    result = await apply_stripe_checkout_event(db, event)
+    await db.commit()
+    purchase = result.get("purchase")
+    return PurchaseStripeWebhookOut(
+        processed=bool(result.get("processed")),
+        reason=str(result.get("reason") or "unknown"),
+        purchase=(
+            PurchaseOut.model_validate(serialize_purchase(purchase))
+            if isinstance(purchase, Purchase)
+            else None
+        ),
+    )
+
+
 @app.post("/api/webhooks/stripe", response_model=StripeIdentityWebhookOut)
 @app.post("/api/webhooks/stripe/identity", response_model=StripeIdentityWebhookOut)
 async def stripe_identity_webhook(
@@ -10911,7 +11025,9 @@ async def stripe_autopilot_activation_webhook(
     if not isinstance(event, dict):
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload")
 
-    result = await apply_stripe_autopilot_activation_webhook_event(db, event)
+    result = await apply_stripe_autopilot_activation_webhook_event(
+        db, event, config=config
+    )
     payment = result.get("payment")
     if isinstance(payment, AutopilotActivationPayment):
         event_payload = payment_event_payload(

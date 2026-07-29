@@ -25,9 +25,12 @@ PAYMENT_STATUS_REFUNDED = "refunded"
 PAYMENT_STATUS_CREDIT_ISSUED = "credit_issued"
 PAYMENT_STATUS_EXPIRED = "expired"
 PAYMENT_STATUS_FAILED = "failed"
-PAYMENT_LIVE_ELIGIBLE_STATUSES = frozenset({PAYMENT_STATUS_AUTHORIZED, PAYMENT_STATUS_PAID})
+PAYMENT_LIVE_ELIGIBLE_STATUSES = frozenset({PAYMENT_STATUS_PAID})
 PAYMENT_TERMINAL_BLOCKED_STATUSES = frozenset(
     {PAYMENT_STATUS_REFUNDED, PAYMENT_STATUS_CREDIT_ISSUED, PAYMENT_STATUS_EXPIRED, PAYMENT_STATUS_FAILED}
+)
+PAYMENT_REVOCATION_STATUSES = frozenset(
+    {PAYMENT_STATUS_REFUNDED, PAYMENT_STATUS_CREDIT_ISSUED}
 )
 
 AUTOPILOT_BETA_POLICY_VERSION = "founding-autopilot-beta-v1"
@@ -118,7 +121,7 @@ def autopilot_stripe_config() -> AutopilotStripeConfig:
         amount_cents=_env_int("OTDZEN_AUTOPILOT_BETA_AMOUNT_CENTS", DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS),
         currency=(os.environ.get("OTDZEN_AUTOPILOT_BETA_CURRENCY", DEFAULT_AUTOPILOT_BETA_CURRENCY).strip().lower() or "usd"),
         refund_window_hours=_env_int("OTDZEN_AUTOPILOT_BETA_REFUND_WINDOW_HOURS", 72),
-        capture_method=(os.environ.get("OTDZEN_AUTOPILOT_STRIPE_CAPTURE_METHOD", "manual").strip().lower() or "manual"),
+        capture_method=(os.environ.get("OTDZEN_AUTOPILOT_STRIPE_CAPTURE_METHOD", "automatic").strip().lower() or "automatic"),
         live_outreach_enabled=_env_bool("OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED", False),
         global_kill_switch=_env_bool("OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH", True),
         internal_canary_enabled=_env_bool("OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED", False),
@@ -235,6 +238,7 @@ def payment_gate_summary(
         config.checkout_available
         and payment is not None
         and status not in PAYMENT_LIVE_ELIGIBLE_STATUSES
+        and status != PAYMENT_STATUS_AUTHORIZED
         and status not in {PAYMENT_STATUS_REFUNDED, PAYMENT_STATUS_CREDIT_ISSUED}
     )
     return {
@@ -360,28 +364,49 @@ def update_autopilot_activation_payment_status(
     if provider_event_id and provider_event_id in _processed_event_ids(payment):
         return previous_status, payment.status, False
     now = utc_now()
-    changed = previous_status != status
-    payment.status = status
+    transition_allowed = True
+    if previous_status in PAYMENT_REVOCATION_STATUSES and status != previous_status:
+        transition_allowed = False
+    elif previous_status == PAYMENT_STATUS_PAID and status not in {
+        PAYMENT_STATUS_PAID,
+        *PAYMENT_REVOCATION_STATUSES,
+    }:
+        transition_allowed = False
+    elif (
+        previous_status == PAYMENT_STATUS_AUTHORIZED
+        and status in {PAYMENT_STATUS_NOT_STARTED, PAYMENT_STATUS_CHECKOUT_CREATED}
+    ):
+        transition_allowed = False
+    elif (
+        previous_status == PAYMENT_STATUS_CHECKOUT_CREATED
+        and status == PAYMENT_STATUS_NOT_STARTED
+    ):
+        transition_allowed = False
+
+    if transition_allowed:
+        payment.status = status
+    resolved_status = payment.status
+    changed = previous_status != resolved_status
     payment.updated_at = now
-    if status == PAYMENT_STATUS_CHECKOUT_CREATED:
+    if resolved_status == PAYMENT_STATUS_CHECKOUT_CREATED:
         payment.checkout_created_at = payment.checkout_created_at or now
-    elif status == PAYMENT_STATUS_AUTHORIZED:
+    elif resolved_status == PAYMENT_STATUS_AUTHORIZED:
         payment.authorized_at = payment.authorized_at or now
         payment.refund_or_credit_window_ends_at = payment.refund_or_credit_window_ends_at or (
             payment.authorized_at + timedelta(hours=autopilot_stripe_config().refund_window_hours)
         )
-    elif status == PAYMENT_STATUS_PAID:
+    elif resolved_status == PAYMENT_STATUS_PAID:
         payment.paid_at = payment.paid_at or now
         payment.refund_or_credit_window_ends_at = payment.refund_or_credit_window_ends_at or (
             payment.paid_at + timedelta(hours=autopilot_stripe_config().refund_window_hours)
         )
-    elif status == PAYMENT_STATUS_REFUNDED:
+    elif resolved_status == PAYMENT_STATUS_REFUNDED:
         payment.refunded_at = payment.refunded_at or now
-    elif status == PAYMENT_STATUS_CREDIT_ISSUED:
+    elif resolved_status == PAYMENT_STATUS_CREDIT_ISSUED:
         payment.credit_issued_at = payment.credit_issued_at or now
-    elif status == PAYMENT_STATUS_EXPIRED:
+    elif resolved_status == PAYMENT_STATUS_EXPIRED:
         payment.expired_at = payment.expired_at or now
-    elif status == PAYMENT_STATUS_FAILED:
+    elif resolved_status == PAYMENT_STATUS_FAILED:
         payment.failed_at = payment.failed_at or now
     if provider_event_id:
         payment.last_provider_event_id = provider_event_id
@@ -393,14 +418,16 @@ def update_autopilot_activation_payment_status(
         history.append(
             {
                 "from": previous_status,
-                "to": status,
+                "to": resolved_status,
+                "requested_status": status,
                 "reason": reason,
                 "provider_event_id": provider_event_id,
+                "transition_allowed": transition_allowed,
                 "changed_at": now.isoformat(),
             }
         )
         payment.status_history_json = history[-100:]
-    return previous_status, status, changed
+    return previous_status, resolved_status, changed
 
 
 def payment_event_payload(
@@ -541,16 +568,12 @@ async def create_autopilot_activation_checkout(
     db: AsyncSession,
     *,
     activation: AutopilotActivationRequest,
-    success_url: str | None = None,
-    cancel_url: str | None = None,
     buyer_email: str | None = None,
     config: AutopilotStripeConfig | None = None,
 ) -> dict[str, Any]:
     config = config or autopilot_stripe_config()
     payment = await ensure_autopilot_activation_payment(db, activation=activation, config=config)
-    default_success_url, default_cancel_url = default_checkout_urls(activation.vehicle_request_id)
-    success_url = success_url or default_success_url
-    cancel_url = cancel_url or default_cancel_url
+    success_url, cancel_url = default_checkout_urls(activation.vehicle_request_id)
     external_provider_called = False
     blocked_reasons: list[str] = []
 
@@ -562,6 +585,18 @@ async def create_autopilot_activation_checkout(
             "checkout_available": False,
             "external_provider_called": False,
             "blocked_reasons": [],
+        }
+
+    if payment.status == PAYMENT_STATUS_AUTHORIZED:
+        return {
+            "payment": payment,
+            "payment_gate": payment_gate_summary(payment, config=config),
+            "checkout_url": None,
+            "checkout_available": False,
+            "external_provider_called": False,
+            "blocked_reasons": [
+                "Autopilot activation payment is authorized and awaiting capture."
+            ],
         }
 
     if not config.gate_enabled:
@@ -653,7 +688,11 @@ async def _find_payment_for_stripe_object(
     raw_payment_id = metadata.get("activation_payment_id")
     if raw_payment_id is not None:
         try:
-            payment = await db.get(AutopilotActivationPayment, int(str(raw_payment_id)))
+            payment = await db.get(
+                AutopilotActivationPayment,
+                int(str(raw_payment_id)),
+                with_for_update=True,
+            )
         except ValueError:
             payment = None
         if payment is not None:
@@ -664,6 +703,7 @@ async def _find_payment_for_stripe_object(
             result = await db.execute(
                 select(AutopilotActivationPayment)
                 .where(AutopilotActivationPayment.activation_request_id == int(str(raw_activation_id)))
+                .with_for_update()
                 .limit(1)
             )
             payment = result.scalar_one_or_none()
@@ -684,6 +724,7 @@ async def _find_payment_for_stripe_object(
                 AutopilotActivationPayment.payment_intent_id == payment_intent_id,
             )
         )
+        .with_for_update()
         .limit(1)
     )
     return result.scalar_one_or_none()
@@ -693,9 +734,7 @@ def _status_for_stripe_event(event_type: str, obj: dict[str, Any]) -> str | None
     if event_type == "checkout.session.completed":
         if str(obj.get("payment_status") or "").lower() == "paid":
             return PAYMENT_STATUS_PAID
-        if obj.get("payment_intent"):
-            return PAYMENT_STATUS_AUTHORIZED
-        return PAYMENT_STATUS_CHECKOUT_CREATED
+        return None
     if event_type == "checkout.session.expired":
         return PAYMENT_STATUS_EXPIRED
     if event_type == "payment_intent.amount_capturable_updated":
@@ -711,10 +750,114 @@ def _status_for_stripe_event(event_type: str, obj: dict[str, Any]) -> str | None
     return None
 
 
+STRIPE_EVENT_OBJECT_TYPES = {
+    "checkout.session.completed": "checkout.session",
+    "checkout.session.expired": "checkout.session",
+    "payment_intent.amount_capturable_updated": "payment_intent",
+    "payment_intent.succeeded": "payment_intent",
+    "payment_intent.payment_failed": "payment_intent",
+    "payment_intent.canceled": "payment_intent",
+    "charge.refunded": "charge",
+    "refund.succeeded": "refund",
+}
+
+
+def _stripe_int(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return None
+
+
+def _validate_stripe_event_scope(
+    payment: AutopilotActivationPayment,
+    *,
+    event: dict[str, Any],
+    event_type: str,
+    obj: dict[str, Any],
+    config: AutopilotStripeConfig,
+) -> str | None:
+    expected_object_type = STRIPE_EVENT_OBJECT_TYPES.get(event_type)
+    if expected_object_type is None:
+        return "unsupported_event"
+    if str(obj.get("object") or "") != expected_object_type:
+        return "object_type_mismatch"
+
+    if config.mode not in {"mock", "test", "live"}:
+        return "payment_mode_mismatch"
+    livemode = event.get("livemode")
+    if not isinstance(livemode, bool) or livemode is not (config.mode == "live"):
+        return "livemode_mismatch"
+    if payment.mode in {"test", "live"} and payment.mode != config.mode:
+        return "payment_mode_mismatch"
+
+    currency = str(obj.get("currency") or "").strip().lower()
+    if not currency or currency != str(payment.currency or "").strip().lower():
+        return "currency_mismatch"
+
+    expected_amount = payment.amount_cents
+    if expected_amount is None:
+        return "amount_mismatch"
+    amount_field = "amount_total" if expected_object_type == "checkout.session" else "amount"
+    amount = _stripe_int(obj.get(amount_field))
+    if expected_object_type == "refund":
+        if amount is None or amount <= 0 or amount > expected_amount:
+            return "amount_mismatch"
+    elif amount != expected_amount:
+        return "amount_mismatch"
+    if expected_object_type == "charge":
+        amount_refunded = _stripe_int(obj.get("amount_refunded"))
+        if amount_refunded is None or amount_refunded <= 0 or amount_refunded > expected_amount:
+            return "amount_mismatch"
+
+    metadata = _metadata_dict(obj)
+    if expected_object_type in {"checkout.session", "payment_intent"}:
+        expected_scope = {
+            "activation_payment_id": payment.id,
+            "activation_request_id": payment.activation_request_id,
+            "vehicle_request_id": payment.vehicle_request_id,
+            "buyer_id": payment.buyer_id,
+            "beta_policy_version": payment.beta_policy_version,
+        }
+        if any(
+            str(metadata.get(key) or "") != str(expected_value)
+            for key, expected_value in expected_scope.items()
+        ):
+            return "scope_mismatch"
+
+    object_id = str(obj.get("id") or "")
+    object_payment_intent_id = str(obj.get("payment_intent") or "")
+    if expected_object_type == "checkout.session":
+        if payment.checkout_session_id and object_id != payment.checkout_session_id:
+            return "scope_mismatch"
+        if (
+            payment.payment_intent_id
+            and object_payment_intent_id
+            and object_payment_intent_id != payment.payment_intent_id
+        ):
+            return "scope_mismatch"
+        if str(obj.get("mode") or "") != "payment":
+            return "scope_mismatch"
+    elif expected_object_type == "payment_intent":
+        if payment.payment_intent_id and object_id != payment.payment_intent_id:
+            return "scope_mismatch"
+    else:
+        if not payment.payment_intent_id or object_payment_intent_id != payment.payment_intent_id:
+            return "scope_mismatch"
+
+    return None
+
+
 async def apply_stripe_autopilot_activation_webhook_event(
     db: AsyncSession,
     event: dict[str, Any],
+    *,
+    config: AutopilotStripeConfig | None = None,
 ) -> dict[str, Any]:
+    config = config or autopilot_stripe_config()
     event_id = str(event.get("id") or "")
     event_type = str(event.get("type") or "")
     data = event.get("data") if isinstance(event.get("data"), dict) else {}
@@ -726,6 +869,21 @@ async def apply_stripe_autopilot_activation_webhook_event(
         return {"processed": False, "reason": "payment_not_found", "payment": None, "previous_status": None}
     if event_id and event_id in _processed_event_ids(payment):
         return {"processed": True, "reason": "duplicate_event", "payment": payment, "previous_status": payment.status}
+
+    validation_failure = _validate_stripe_event_scope(
+        payment,
+        event=event,
+        event_type=event_type,
+        obj=obj,
+        config=config,
+    )
+    if validation_failure is not None:
+        return {
+            "processed": False,
+            "reason": validation_failure,
+            "payment": payment,
+            "previous_status": payment.status,
+        }
 
     if obj.get("object") == "checkout.session":
         payment.checkout_session_id = str(obj.get("id") or "") or payment.checkout_session_id

@@ -632,8 +632,7 @@ class AutopilotActivationPaymentGateOut(BaseModel):
 
 
 class AutopilotActivationCheckoutRequest(BaseModel):
-    success_url: str | None = Field(default=None, max_length=1000)
-    cancel_url: str | None = Field(default=None, max_length=1000)
+    model_config = ConfigDict(extra="forbid")
 
 
 class AutopilotActivationCheckoutOut(BaseModel):
@@ -648,6 +647,51 @@ class AutopilotStripeWebhookOut(BaseModel):
     processed: bool
     reason: str
     payment_gate: AutopilotActivationPaymentGateOut | None = None
+
+
+class CheckoutSessionCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package_id: str = Field(min_length=1, max_length=80)
+    idempotency_key: str = Field(min_length=8, max_length=200)
+    vehicle_request_id: int | None = Field(default=None, gt=0)
+
+
+class PurchaseOut(BaseModel):
+    id: int
+    buyer_id: int
+    vehicle_request_id: int | None = None
+    package_id: str
+    package_catalog_version: str
+    package_snapshot: Dict[str, Any] = Field(default_factory=dict)
+    scope_type: str
+    provider: str
+    status: str
+    entitlement_status: str
+    mode: str
+    amount_cents: int
+    currency: str
+    checkout_url: str | None = None
+    checkout_created_at: datetime | None = None
+    paid_at: datetime | None = None
+    expired_at: datetime | None = None
+    failed_at: datetime | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class CheckoutSessionOut(BaseModel):
+    purchase: PurchaseOut
+    checkout_url: str | None = None
+    checkout_available: bool = False
+    external_provider_called: bool = False
+    reused: bool = False
+
+
+class PurchaseStripeWebhookOut(BaseModel):
+    processed: bool
+    reason: str
+    purchase: PurchaseOut | None = None
 
 
 class AutopilotIdentityGateOut(BaseModel):

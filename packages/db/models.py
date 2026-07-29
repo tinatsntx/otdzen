@@ -372,6 +372,152 @@ class AutopilotActivationPayment(Base):
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
+class Purchase(Base):
+    __tablename__ = "purchases"
+    __table_args__ = (
+        UniqueConstraint(
+            "buyer_id",
+            "idempotency_key",
+            name="uq_purchases_buyer_idempotency_key",
+        ),
+        UniqueConstraint(
+            "provider",
+            "checkout_session_id",
+            name="uq_purchases_provider_checkout_session",
+        ),
+        UniqueConstraint(
+            "provider",
+            "payment_intent_id",
+            name="uq_purchases_provider_payment_intent",
+        ),
+        Index(
+            "ix_purchases_buyer_package_status",
+            "buyer_id",
+            "package_id",
+            "status",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer,
+        ForeignKey("vehicle_requests.id"),
+        nullable=True,
+        index=True,
+    )
+    package_id = Column(String, nullable=False, index=True)
+    package_catalog_version = Column(String, nullable=False)
+    package_snapshot_json = Column(JSON, nullable=False, default=dict)
+    scope_type = Column(String, nullable=False, default="vehicle_request", index=True)
+    provider = Column(String, nullable=False, default="stripe", index=True)
+    expected_provider_price_id = Column(String, nullable=True, index=True)
+    expected_livemode = Column(Boolean, nullable=True)
+    status = Column(String, nullable=False, default="pending", index=True)
+    entitlement_status = Column(
+        String,
+        nullable=False,
+        default="pending",
+        index=True,
+    )
+    mode = Column(String, nullable=False, default="disabled", index=True)
+    amount_cents = Column(Integer, nullable=False)
+    currency = Column(String, nullable=False, default="usd")
+    idempotency_key = Column(String, nullable=False)
+    checkout_session_id = Column(String, nullable=True, index=True)
+    payment_intent_id = Column(String, nullable=True, index=True)
+    customer_id = Column(String, nullable=True, index=True)
+    checkout_url = Column(Text, nullable=True)
+    provider_payload_summary_json = Column(JSON, nullable=False, default=dict)
+    metadata_json = Column(JSON, nullable=False, default=dict)
+    checkout_created_at = Column(DateTime, nullable=True)
+    paid_at = Column(DateTime, nullable=True)
+    refunded_at = Column(DateTime, nullable=True)
+    expired_at = Column(DateTime, nullable=True)
+    failed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False, index=True)
+    updated_at = Column(
+        DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+
+class PurchaseProviderEvent(Base):
+    __tablename__ = "purchase_provider_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "event_id",
+            name="uq_purchase_provider_events_provider_event",
+        ),
+        Index(
+            "ix_purchase_provider_events_purchase_type",
+            "purchase_id",
+            "event_type",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    purchase_id = Column(
+        Integer,
+        ForeignKey("purchases.id"),
+        nullable=True,
+        index=True,
+    )
+    provider = Column(String, nullable=False, default="stripe", index=True)
+    event_id = Column(String, nullable=False)
+    event_type = Column(String, nullable=False, index=True)
+    status = Column(String, nullable=False, default="received", index=True)
+    payload_summary_json = Column(JSON, nullable=False, default=dict)
+    processed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False, index=True)
+
+
+class EntitlementUsage(Base):
+    __tablename__ = "entitlement_usages"
+    __table_args__ = (
+        UniqueConstraint(
+            "purchase_id",
+            "idempotency_key",
+            name="uq_entitlement_usages_purchase_idempotency",
+        ),
+        Index(
+            "ix_entitlement_usages_purchase_capability",
+            "purchase_id",
+            "capability",
+        ),
+        Index(
+            "ix_entitlement_usages_buyer_request",
+            "buyer_id",
+            "vehicle_request_id",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    purchase_id = Column(
+        Integer,
+        ForeignKey("purchases.id"),
+        nullable=False,
+        index=True,
+    )
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer,
+        ForeignKey("vehicle_requests.id"),
+        nullable=True,
+        index=True,
+    )
+    capability = Column(String, nullable=False, index=True)
+    units = Column(Integer, nullable=False, default=1)
+    resource_type = Column(String, nullable=True, index=True)
+    resource_id = Column(String, nullable=True, index=True)
+    idempotency_key = Column(String, nullable=False)
+    metadata_json = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime, default=utc_now, nullable=False, index=True)
+
+
 class AutopilotPreflightReport(Base):
     __tablename__ = "autopilot_preflight_reports"
 

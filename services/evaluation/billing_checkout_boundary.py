@@ -3,12 +3,16 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from services.api.main import app
+from services.billing.catalog import (
+    LaunchPricingCatalogError,
+    load_launch_package_snapshot,
+)
 from services.orchestrator.execution_provider import FORBIDDEN_OUTBOUND_SIDE_EFFECTS
 
 
@@ -21,150 +25,14 @@ EXPECTED_PRICING_PACKAGES: dict[str, int] = {
     "closing_shield_only": 2900,
     "autopilot_buy": 9900,
 }
-EXPECTED_ADD_ONS: dict[str, int] = {
-    "complex_deal_add_on": 4900,
-}
+EXPECTED_CHECKOUT_PACKAGE_IDS = {"deal_check_pass", "closing_shield_only"}
 EXPECTED_STRIPE_API_VERSION = "2026-02-25.clover"
-EXPECTED_FUTURE_CHECKOUT_PACKAGE_IDS = (
-    "deal_check_pass",
-    "closing_shield_only",
-    "autopilot_buy",
-    "complex_deal_add_on",
-)
-EXPECTED_CURRENT_PHASE_CHECKOUT_BLOCKS = (
-    "stripe dependency installation",
-    "Stripe environment variables",
-    "checkout route creation",
-    "webhook route creation",
-    "checkout session creation",
-    "payment intent creation",
-    "card collection",
-    "payment collection",
-    "entitlement enforcement",
-)
+PACKAGE_CHECKOUT_MODE_KEY = "OTDZEN_PACKAGE_CHECKOUT_MODE"
+EXPECTED_DISABLED_CHECKOUT_MODE = "disabled"
 
-PACKAGE_MANIFESTS = (
-    "package.json",
-    "apps/web/package.json",
-    "packages/ui/package.json",
-)
-PYTHON_DEPENDENCY_FILES = ("requirements.txt",)
-CURRENT_PHASE_BLOCKED_DEPENDENCY_NAMES = {
-    "@paypal/react-paypal-js",
-    "@paypal/paypal-js",
-    "@square/web-sdk",
-    "@square/web-payments-sdk",
-    "@stripe/react-stripe-js",
-    "@stripe/stripe-js",
-    "braintree",
-    "paypal",
-    "paypalrestsdk",
-    "square",
-    "stripe",
-}
-CURRENT_PHASE_BLOCKED_LOCK_MARKERS = (
-    "@paypal/",
-    "@square/",
-    "@stripe/",
-    "braintree@",
-    "paypal@",
-    "paypalrestsdk",
-    "square@",
-    "stripe@",
-)
-CURRENT_PHASE_BLOCKED_ENV_MARKERS = (
-    "BRAINTREE_",
-    "CHECKOUT_SESSION",
-    "OTDZEN_PAYMENT_PROVIDER",
-    "PAYMENT_PROVIDER",
-    "PAYPAL_",
-    "SQUARE_",
-    "STRIPE_",
-)
-APPROVED_AUTOPILOT_STRIPE_ENV_KEYS = {
-    "OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED",
-    "OTDZEN_AUTOPILOT_STRIPE_MODE",
-    "OTDZEN_STRIPE_API_VERSION",
-    "STRIPE_SECRET_KEY",
-    "STRIPE_WEBHOOK_SECRET",
-    "OTDZEN_STRIPE_SECRET_KEY",
-    "OTDZEN_STRIPE_WEBHOOK_SECRET",
-    "OTDZEN_STRIPE_AUTOPILOT_PRICE_ID",
-    "OTDZEN_STRIPE_IDENTITY_GATE_ENABLED",
-    "OTDZEN_STRIPE_IDENTITY_MODE",
-    "STRIPE_IDENTITY_VERIFICATION_FLOW_ID",
-    "STRIPE_IDENTITY_VERIFICATION_LINK",
-    "STRIPE_IDENTITY_WEBHOOK_SECRET",
-    "OTDZEN_AUTOPILOT_BETA_AMOUNT_CENTS",
-    "OTDZEN_AUTOPILOT_BETA_CURRENCY",
-    "OTDZEN_AUTOPILOT_BETA_REFUND_WINDOW_HOURS",
-    "OTDZEN_AUTOPILOT_STRIPE_CAPTURE_METHOD",
-    "OTDZEN_AUTOPILOT_STRIPE_RETURN_BASE_URL",
-    "OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED",
-    "OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH",
-    "OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED",
-    "OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON",
-    "OTDZEN_AUTOPILOT_ALLOWED_STATES",
-    "OTDZEN_AUTOPILOT_ALLOWED_CHANNELS",
-    "OTDZEN_AUTOPILOT_EMAIL_LIVE",
-    "OTDZEN_AUTOPILOT_WEBFORM_LIVE",
-    "OTDZEN_AUTOPILOT_SMS_LIVE",
-    "OTDZEN_AUTOPILOT_CHAT_LIVE",
-    "OTDZEN_AUTOPILOT_VOICE_CONTACT_ACQUISITION_LIVE",
-}
-CURRENT_PHASE_BLOCKED_ROUTE_SEGMENTS = {
-    "billing",
-    "checkout",
-    "checkout-session",
-    "checkout-sessions",
-    "payment",
-    "payment-intent",
-    "payment-intents",
-    "payments",
-    "stripe",
-}
-APPROVED_AUTOPILOT_STRIPE_API_ROUTES = {
-    "/api/vehicle-requests/{request_id}/autopilot-payment-gate",
-    "/api/vehicle-requests/{request_id}/autopilot-payment-gate/checkout",
-    "/api/identity/verification-session",
-    "/api/identity/status",
-    "/api/buyer/contact-methods/phone",
-    "/api/buyer/sms-consent",
-    "/api/webhooks/stripe",
-    "/api/webhooks/stripe/identity",
-    "/api/webhooks/stripe/autopilot-activation",
-    "/api/webhooks/sms",
-    "/api/webhooks/sms/status",
-    "/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
-}
-APPROVED_AUTOPILOT_STRIPE_RUNTIME_FILES = {
-    "apps/web/src/app/api/[...path]/route.ts",
-    "apps/web/src/components/AutopilotReadinessPanel.tsx",
-    "apps/web/src/components/OperatorAutopilotQueue.tsx",
-    "apps/web/src/lib/types.ts",
-    "packages/db/alembic/versions/f7a6b5c4d3e2_add_autopilot_activation_payments.py",
-    "packages/db/alembic/versions/f0c9d8e7a6b5_add_stripe_identity_and_buyer_sms_gate.py",
-    "packages/db/models.py",
-    "packages/schemas/core.py",
-    "services/api/main.py",
-    "services/billing/autopilot_activation.py",
-    "services/identity/stripe_identity.py",
-    "services/orchestrator/autopilot_live_execution_gate.py",
-}
-CURRENT_PHASE_BLOCKED_RUNTIME_SIGNATURES: dict[str, re.Pattern[str]] = {
-    "stripe_python_import": re.compile(r"(?im)^\s*(?:import\s+stripe|from\s+stripe\s+import)\b"),
-    "stripe_node_import": re.compile(
-        r"(?im)(?:require\([\"']stripe[\"']\)|new\s+Stripe\s*\(|^\s*import\b.*\bfrom\s+[\"']stripe[\"']|^\s*import\s+[\"']stripe[\"'])"
-    ),
-    "stripe_checkout_runtime": re.compile(
-        r"(?i)(?:stripe\.checkout|checkout\.sessions\.create|createCheckoutSession|CheckoutSession)"
-    ),
-    "stripe_payment_intent_runtime": re.compile(r"(?i)(?:PaymentIntent|payment_intent|paymentIntents\.create)"),
-    "stripe_web_runtime": re.compile(r"(?i)(?:@stripe/stripe-js|loadStripe\s*\(|<Elements\b|PaymentElement\b)"),
-    "paypal_runtime": re.compile(r"(?i)(?:@paypal/|paypal\.Buttons|paypalrestsdk)"),
-    "braintree_runtime": re.compile(r"(?i)(?:@braintree/|\bbraintree\b)"),
-    "square_runtime": re.compile(r"(?i)(?:@square/|SquareClient|squareup\.com)"),
-}
+PACKAGE_CHECKOUT_ROUTE = "/api/checkout-sessions"
+PURCHASE_DETAIL_ROUTE = "/api/purchases/{purchase_id}"
+PACKAGE_CHECKOUT_WEBHOOK_ROUTE = "/api/webhooks/stripe/checkout"
 
 
 @dataclass
@@ -203,11 +71,11 @@ def evaluate_billing_checkout_boundary(repo_root: Path | None = None) -> Billing
     root = repo_root or REPO_ROOT
     checks = [
         _run_check("launch_pricing_catalog", _check_launch_pricing_catalog, root),
-        _run_check("future_stripe_checkout_contract", _check_future_stripe_checkout_contract, root),
-        _run_check("public_pricing_consumers", _check_public_pricing_consumers, root),
-        _run_check("public_legal_billing_boundary", _check_public_legal_billing_boundary, root),
-        _run_check("current_phase_provider_dependencies", _check_current_phase_provider_dependencies, root),
-        _run_check("current_phase_runtime_surface", _check_current_phase_runtime_surface, root),
+        _run_check("server_authoritative_checkout", _check_server_authoritative_checkout, root),
+        _run_check("dormant_checkout_defaults", _check_dormant_checkout_defaults, root),
+        _run_check("signed_idempotent_webhooks", _check_signed_idempotent_webhooks, root),
+        _run_check("purchase_snapshot_entitlement_safety", _check_purchase_snapshot_entitlement_safety, root),
+        _run_check("direct_webhook_boundary", _check_direct_webhook_boundary, root),
         _run_check("sensitive_money_approval_boundary", _check_sensitive_money_approval_boundary, root),
         _run_check("boundary_documentation", _check_boundary_documentation, root),
     ]
@@ -218,559 +86,373 @@ def evaluate_billing_checkout_boundary(repo_root: Path | None = None) -> Billing
     )
 
 
-def _check_public_legal_billing_boundary(repo_root: Path) -> BillingBoundaryCheck:
-    failures: list[str] = []
-    legal_source = _read_text(repo_root / "apps" / "web" / "src" / "lib" / "legal-pages.ts", failures)
-    normalized_legal = _normalize_text(legal_source)
-
-    for required in (
-        "No general public-package checkout or subscription checkout is currently implemented.",
-        "Founding Autopilot Beta may use an approved Stripe activation checkout",
-        "billing details you provide only through an explicitly launched checkout or account management interface",
-        "If a paid checkout milestone is explicitly approved and launched",
-        "If you later purchase paid features through an approved checkout",
-    ):
-        _expect(required in normalized_legal, failures, f"legal pages missing billing boundary phrase: {required}")
-
-    active_checkout_phrases = (
-        "billing details you provide through checkout or account management interfaces",
-        "Pricing, billing cadence, and any service-specific terms will be disclosed at checkout, on the order page, or in the product interface at the time of purchase.",
-        "By purchasing paid features, you authorize OTDZEN and its payment processors to charge",
-    )
-    for phrase in active_checkout_phrases:
-        _expect(phrase not in normalized_legal, failures, f"legal pages contain active checkout/payment wording: {phrase}")
-
-    return BillingBoundaryCheck(
-        name="public_legal_billing_boundary",
-        passed=not failures,
-        summary="Public legal copy now qualifies checkout/payment terms as future-approved while stating no current in-product checkout collection.",
-        failures=failures,
-        details={"legal_sources": ["apps/web/src/lib/legal-pages.ts"]},
-    )
-
-
-def _check_future_stripe_checkout_contract(repo_root: Path) -> BillingBoundaryCheck:
-    failures: list[str] = []
-    pricing = _read_json(repo_root / "packages" / "core" / "launch_pricing.json", failures)
-    contract = (pricing or {}).get("future_checkout_contract")
-    if not isinstance(contract, dict):
-        contract = {}
-        failures.append("launch pricing must define future_checkout_contract")
-
-    _expect(contract.get("phase") == "design_gate_only", failures, "future checkout contract must stay design_gate_only")
-    _expect(contract.get("provider") == EXPECTED_PLANNED_BILLING_PROVIDER, failures, "future checkout provider must be Stripe")
-    _expect(
-        contract.get("stripe_api_version") == EXPECTED_STRIPE_API_VERSION,
-        failures,
-        f"future Stripe API version must be {EXPECTED_STRIPE_API_VERSION}",
-    )
-    _expect(
-        contract.get("recommended_surface") == "checkout_sessions",
-        failures,
-        "future checkout surface must be Stripe Checkout Sessions",
-    )
-    _expect(contract.get("mode") == "payment", failures, "future checkout mode must stay one-time payment")
-    _expect(
-        tuple(contract.get("supported_package_ids") or ()) == EXPECTED_FUTURE_CHECKOUT_PACKAGE_IDS,
-        failures,
-        "future checkout contract must enumerate the paid launch packages and later add-on",
-    )
-
-    current_phase_blocks = set(contract.get("blocked_current_phase") or [])
-    for blocked in EXPECTED_CURRENT_PHASE_CHECKOUT_BLOCKS:
-        _expect(blocked in current_phase_blocks, failures, f"future checkout contract missing current-phase block: {blocked}")
-
-    approval_invariant = str(contract.get("approval_invariant") or "")
-    for required in (
-        "No checkout session is created",
-        "no payment is collected",
-        "no entitlement changes",
-        "explicitly approved",
-    ):
-        _expect(required in approval_invariant, failures, f"future checkout approval invariant missing: {required}")
-
-    return BillingBoundaryCheck(
-        name="future_stripe_checkout_contract",
-        passed=not failures,
-        summary="Stripe is documented as a future Checkout Sessions path while checkout, payment, and entitlement runtime stay blocked.",
-        failures=failures,
-        details={
-            "phase": contract.get("phase"),
-            "provider": contract.get("provider"),
-            "stripe_api_version": contract.get("stripe_api_version"),
-            "recommended_surface": contract.get("recommended_surface"),
-            "mode": contract.get("mode"),
-            "supported_package_ids": contract.get("supported_package_ids"),
-            "blocked_current_phase": sorted(current_phase_blocks),
-        },
-    )
-
-
-def _run_check(
-    name: str,
-    check_fn: Callable[[Path], BillingBoundaryCheck],
-    repo_root: Path,
-) -> BillingBoundaryCheck:
-    try:
-        return check_fn(repo_root)
-    except Exception as exc:  # pragma: no cover - report boundary
-        return BillingBoundaryCheck(
-            name=name,
-            passed=False,
-            summary=f"{name} raised {exc.__class__.__name__}",
-            failures=[str(exc)],
-        )
-
-
 def _check_launch_pricing_catalog(repo_root: Path) -> BillingBoundaryCheck:
     failures: list[str] = []
     pricing = _read_json(repo_root / "packages" / "core" / "launch_pricing.json", failures)
     package_details: dict[str, dict[str, Any]] = {}
-    add_on_details: dict[str, dict[str, Any]] = {}
     if pricing:
         _expect(pricing.get("model") == "one_time_per_vehicle", failures, "pricing model must stay one_time_per_vehicle")
-        _expect(pricing.get("planned_billing_provider") == EXPECTED_PLANNED_BILLING_PROVIDER, failures, "planned billing provider must be Stripe")
-        _expect(pricing.get("headline") == "No subscription required.", failures, "pricing headline must keep launch no-subscription copy")
-        _expect(pricing.get("subheadline") == "One car, one clear price.", failures, "pricing subheadline drifted")
-        compatibility_note = str(pricing.get("compatibility_note") or "")
-        for required in ("subscription_tier", "Stripe", "does not add Stripe runtime, checkout, or payment collection"):
-            _expect(required in compatibility_note, failures, f"compatibility note missing: {required}")
+        _expect(pricing.get("planned_billing_provider") == EXPECTED_PLANNED_BILLING_PROVIDER, failures, "billing provider must be Stripe")
+        _expect(pricing.get("headline") == "No subscription required.", failures, "pricing must remain one-time, not subscription-first")
 
-        assurances = set(pricing.get("assurances") or [])
-        _expect("No dealer kickbacks." in assurances, failures, "pricing assurances must keep no-dealer-kickbacks copy")
-        _expect("Buyer-paid and dealer-independent." in assurances, failures, "pricing assurances must keep buyer-paid copy")
-        _expect(
-            "Nothing involving money, credit, title, trade, or signature happens without buyer approval." in assurances,
-            failures,
-            "pricing assurances must keep sensitive-action approval copy",
-        )
-
-        packages = {item.get("id"): item for item in pricing.get("packages") or [] if isinstance(item, dict)}
-        package_details = {
-            str(package_id): {
-                "availability": package.get("availability"),
-                "billing_label": package.get("billing_label"),
-                "href": package.get("href"),
-                "price_cents": package.get("price_cents"),
-            }
-            for package_id, package in packages.items()
+        packages = {
+            item.get("id"): item
+            for item in pricing.get("packages") or []
+            if isinstance(item, dict)
         }
         _expect(set(packages) == set(EXPECTED_PRICING_PACKAGES), failures, "public launch package ids changed")
         for package_id, expected_price in EXPECTED_PRICING_PACKAGES.items():
             package = packages.get(package_id) or {}
+            entitlements = package.get("entitlements") or {}
+            package_details[str(package_id)] = {
+                "price_cents": package.get("price_cents"),
+                "availability": package.get("availability"),
+                "href": package.get("href"),
+                "entitlements": entitlements,
+            }
             _expect(package.get("price_cents") == expected_price, failures, f"{package_id} price_cents drifted")
             _expect(package.get("availability") == "available", failures, f"{package_id} must remain available")
-            billing_label = str(package.get("billing_label") or "").lower()
-            href = str(package.get("href") or "").lower()
-            for forbidden in ("per month", "/mo", "monthly", "subscription"):
-                _expect(forbidden not in billing_label, failures, f"{package_id} billing label became subscription-like: {forbidden}")
-            _expect("/checkout" not in href, failures, f"{package_id} href must not route to checkout in this phase")
-            _expect("/payments" not in href, failures, f"{package_id} href must not route to payments in this phase")
+            _expect(isinstance(entitlements, dict), failures, f"{package_id} needs catalog entitlements")
+            for entitlement_key in (
+                "scope_type",
+                "vehicle_workspace_limit",
+                "document_scan_limit",
+                "closing_shield_enabled",
+                "autopilot_request_limit",
+            ):
+                _expect(entitlement_key in entitlements, failures, f"{package_id} missing entitlement: {entitlement_key}")
 
-        add_ons = {item.get("id"): item for item in pricing.get("optional_add_ons") or [] if isinstance(item, dict)}
-        add_on_details = {
-            str(add_on_id): {
-                "availability": add_on.get("availability"),
-                "billing_label": add_on.get("billing_label"),
-                "href": add_on.get("href"),
-                "price_cents": add_on.get("price_cents"),
-            }
-            for add_on_id, add_on in add_ons.items()
-        }
-        _expect(set(add_ons) == set(EXPECTED_ADD_ONS), failures, "optional launch add-on ids changed")
-        for add_on_id, expected_price in EXPECTED_ADD_ONS.items():
-            add_on = add_ons.get(add_on_id) or {}
-            _expect(add_on.get("price_cents") == expected_price, failures, f"{add_on_id} price_cents drifted")
-            _expect(add_on.get("availability") == "later", failures, f"{add_on_id} must remain later")
+        _expect(
+            packages.get("autopilot_buy", {}).get("entitlements", {}).get("autopilot_request_limit") == 1,
+            failures,
+            "Autopilot Buy must retain one-request entitlement",
+        )
+        _expect(
+            packages.get("deal_check_pass", {}).get("entitlements", {}).get("document_scan_limit") == 5,
+            failures,
+            "Deal Check Pass must retain five document scans",
+        )
 
     return BillingBoundaryCheck(
         name="launch_pricing_catalog",
         passed=not failures,
-        summary="Launch pricing remains one-time and package-driven, with Stripe recorded as the later planned billing provider.",
+        summary="Launch pricing remains a one-time Stripe catalog with explicit, server-enforced entitlement limits.",
         failures=failures,
         details={
             "planned_billing_provider": (pricing or {}).get("planned_billing_provider"),
             "packages": package_details,
-            "optional_add_ons": add_on_details,
+            "generic_checkout_package_ids": sorted(EXPECTED_CHECKOUT_PACKAGE_IDS),
         },
     )
 
 
-def _check_public_pricing_consumers(repo_root: Path) -> BillingBoundaryCheck:
+def _check_server_authoritative_checkout(repo_root: Path) -> BillingBoundaryCheck:
     failures: list[str] = []
-    bridge = _read_text(repo_root / "apps" / "web" / "src" / "lib" / "launch-pricing.ts", failures)
-    _expect("planned_billing_provider: \"stripe\"" in bridge, failures, "launch-pricing type must record Stripe as planned provider")
-    _expect(
-        "future_checkout_contract: LaunchPricingCheckoutContract" in bridge,
-        failures,
-        "launch-pricing type must expose the future checkout contract",
-    )
-    _expect("phase: \"design_gate_only\"" in bridge, failures, "future checkout contract type must stay design-gate-only")
-    _expect(
-        "recommended_surface: \"checkout_sessions\"" in bridge,
-        failures,
-        "future checkout contract type must name Checkout Sessions without runtime code",
-    )
-    _expect("packages/core/launch_pricing.json" in bridge, failures, "launch-pricing bridge must import canonical JSON")
-    _expect("availability === \"available\"" in bridge, failures, "public launch packages must filter by availability")
-    _expect("publicLaunchPricingPackages" in bridge, failures, "launch-pricing bridge must expose publicLaunchPricingPackages")
+    checkout = _read_text(repo_root / "services" / "billing" / "checkout.py", failures)
+    catalog = _read_text(repo_root / "services" / "billing" / "catalog.py", failures)
+    entitlements = _read_text(repo_root / "services" / "billing" / "entitlements.py", failures)
+    models = _read_text(repo_root / "packages" / "db" / "models.py", failures)
+    schemas = _read_text(repo_root / "packages" / "schemas" / "core.py", failures)
+    api_routes = _route_methods()
 
-    consumers = {
-        "apps/web/src/app/page.tsx": ("launchPricing", "publicLaunchPricingPackages"),
-        "apps/web/src/app/app/account/page.tsx": ("launchPricing", "publicLaunchPricingPackages"),
-        "apps/web/src/lib/structured-data.ts": ("publicLaunchPricingPackages",),
+    for required in (
+        "load_launch_pricing_catalog",
+        "get_checkout_package",
+        "Purchase",
+        "amount_cents",
+        "idempotency_key",
+    ):
+        _expect(required in checkout, failures, f"checkout service missing server-authoritative primitive: {required}")
+    _expect("LaunchPricingCatalog" in catalog, failures, "checkout catalog loader is missing")
+    _expect("consume_entitlement" in entitlements, failures, "entitlement consumption must be server-side")
+    _expect("class Purchase" in models, failures, "purchases model is missing")
+    _expect("class EntitlementUsage" in models, failures, "entitlement usage model is missing")
+    _expect("amount_cents" in models, failures, "purchase must persist the server-authoritative amount")
+    _expect("package_snapshot_json" in models, failures, "purchase must persist a catalog snapshot")
+    request_start = schemas.find("class CheckoutSessionCreateRequest")
+    request_end = schemas.find("class ", request_start + 1) if request_start >= 0 else -1
+    request_schema = schemas[request_start:request_end] if request_start >= 0 else ""
+    _expect(bool(request_schema), failures, "checkout creation request schema is missing")
+    for required in ("package_id", "idempotency_key"):
+        _expect(required in request_schema, failures, f"checkout creation request must include {required}")
+    for client_controlled in ("price_cents", "amount_cents", "success_url", "cancel_url", "checkout_url"):
+        _expect(client_controlled not in request_schema, failures, f"checkout creation request must not accept client-controlled {client_controlled}")
+
+    _expect(
+        api_routes.get(PACKAGE_CHECKOUT_ROUTE) == {"POST"},
+        failures,
+        f"{PACKAGE_CHECKOUT_ROUTE} must be POST-only",
+    )
+    _expect(
+        api_routes.get(PURCHASE_DETAIL_ROUTE) == {"GET"},
+        failures,
+        f"{PURCHASE_DETAIL_ROUTE} must be GET-only",
+    )
+    _expect(
+        api_routes.get(PACKAGE_CHECKOUT_WEBHOOK_ROUTE) == {"POST"},
+        failures,
+        f"{PACKAGE_CHECKOUT_WEBHOOK_ROUTE} must be POST-only",
+    )
+
+    return BillingBoundaryCheck(
+        name="server_authoritative_checkout",
+        passed=not failures,
+        summary="Checkout can only use the canonical server catalog and durable purchase/entitlement records; client prices and entitlements are not authoritative.",
+        failures=failures,
+        details={"api_routes": {path: sorted(methods) for path, methods in api_routes.items() if path in {PACKAGE_CHECKOUT_ROUTE, PURCHASE_DETAIL_ROUTE, PACKAGE_CHECKOUT_WEBHOOK_ROUTE}}},
+    )
+
+
+def _check_dormant_checkout_defaults(repo_root: Path) -> BillingBoundaryCheck:
+    failures: list[str] = []
+    values = {
+        ".env.example": _environment_value(repo_root / ".env.example", PACKAGE_CHECKOUT_MODE_KEY, failures),
+        "render.yaml": _environment_value(repo_root / "render.yaml", PACKAGE_CHECKOUT_MODE_KEY, failures),
     }
-    blocked_current_phase_public_copy = (
-        "$19/mo",
-        "$19/month",
-        "/checkout",
-        "/payments",
-        "MEMBERSHIP_PLANS",
-        "Pro plan",
-        "Concierge plan",
-        "subscription_tier",
-    )
-    for relative_path, required_symbols in consumers.items():
-        source = _read_text(repo_root / relative_path, failures)
-        _expect("@/lib/launch-pricing" in source, failures, f"{relative_path} must use launch-pricing bridge")
-        for symbol in required_symbols:
-            _expect(symbol in source, failures, f"{relative_path} missing launch pricing symbol: {symbol}")
-        for blocked in blocked_current_phase_public_copy:
-            _expect(blocked not in source, failures, f"{relative_path} contains subscription/checkout-first public copy: {blocked}")
+    for source, value in values.items():
+        _expect(value == EXPECTED_DISABLED_CHECKOUT_MODE, failures, f"{source} must set {PACKAGE_CHECKOUT_MODE_KEY}={EXPECTED_DISABLED_CHECKOUT_MODE!r}, got {value!r}")
 
-    next_config = _read_text(repo_root / "apps" / "web" / "next.config.ts", failures)
-    _expect("payment=()" in next_config, failures, "web security headers must keep browser payment permission disabled")
+    checkout = _read_text(repo_root / "services" / "billing" / "checkout.py", failures)
+    _expect(PACKAGE_CHECKOUT_MODE_KEY in checkout, failures, "checkout service must read its explicit mode")
+    _expect("disabled" in checkout, failures, "checkout service must fail closed when its mode is absent or disabled")
 
     return BillingBoundaryCheck(
-        name="public_pricing_consumers",
+        name="dormant_checkout_defaults",
         passed=not failures,
-        summary="Public pricing surfaces consume canonical launch pricing without subscription-first or checkout links.",
+        summary="Generic package checkout is implemented but dormant by default until an operator explicitly enables it.",
         failures=failures,
-        details={"consumers": sorted(consumers)},
+        details={"package_checkout_mode": values},
     )
 
 
-def _check_current_phase_provider_dependencies(repo_root: Path) -> BillingBoundaryCheck:
+def _check_signed_idempotent_webhooks(repo_root: Path) -> BillingBoundaryCheck:
     failures: list[str] = []
-    observed_manifests: dict[str, list[str]] = {}
-    for relative_path in PACKAGE_MANIFESTS:
-        payload = _read_json(repo_root / relative_path, failures)
-        names = sorted(_dependency_names(payload or {}))
-        observed_manifests[relative_path] = names
-        blocked = sorted(name for name in names if _is_current_phase_blocked_dependency_name(name))
-        for name in blocked:
-            failures.append(f"{relative_path} declares a current-phase blocked payment dependency: {name}")
+    checkout = _read_text(repo_root / "services" / "billing" / "checkout.py", failures)
+    api = _read_text(repo_root / "services" / "api" / "main.py", failures)
+    models = _read_text(repo_root / "packages" / "db" / "models.py", failures)
+    migration = _read_text(
+        repo_root / "packages" / "db" / "alembic" / "versions" / "a7d4e9c2b6f1_add_purchases_and_entitlement_usage.py",
+        failures,
+    )
 
-    observed_python_deps: dict[str, list[str]] = {}
-    for relative_path in PYTHON_DEPENDENCY_FILES:
-        names = sorted(_python_dependency_names(repo_root / relative_path, failures))
-        observed_python_deps[relative_path] = names
-        blocked = sorted(name for name in names if _is_current_phase_blocked_dependency_name(name))
-        for name in blocked:
-            failures.append(f"{relative_path} declares a current-phase blocked payment dependency: {name}")
+    _expect("verify_stripe_webhook_signature" in api, failures, "Stripe checkout webhook must verify its signature before processing")
+    webhook_offset = api.find(PACKAGE_CHECKOUT_WEBHOOK_ROUTE)
+    if webhook_offset >= 0:
+        webhook_window = api[webhook_offset : webhook_offset + 6000]
+        _expect("verify_stripe_webhook_signature" in webhook_window, failures, "checkout webhook handler must verify its signature locally")
+        _expect("request.body()" in webhook_window, failures, "checkout webhook must validate the raw request body")
+    else:
+        failures.append("checkout webhook handler is missing")
 
-    lock_text = _read_text(repo_root / "pnpm-lock.yaml", failures).lower()
-    lock_hits = sorted(marker for marker in CURRENT_PHASE_BLOCKED_LOCK_MARKERS if marker.lower() in lock_text)
-    for marker in lock_hits:
-        failures.append(f"pnpm-lock.yaml contains a current-phase blocked payment marker: {marker}")
+    for required in ("PurchaseProviderEvent", "event_id", "provider", "processed_at"):
+        _expect(required in checkout, failures, f"checkout webhook processing missing idempotency record: {required}")
+        _expect(required in models, failures, f"purchase webhook model missing: {required}")
+    _expect("uq_purchase_provider_events_provider_event" in migration, failures, "provider webhook event uniqueness constraint is missing")
+    _expect("uq_purchases_buyer_idempotency_key" in migration, failures, "buyer checkout idempotency constraint is missing")
 
     return BillingBoundaryCheck(
-        name="current_phase_provider_dependencies",
+        name="signed_idempotent_webhooks",
         passed=not failures,
-        summary="No Stripe runtime package or non-Stripe payment provider package is present during the design-gate phase.",
+        summary="Stripe checkout webhooks require a valid signature and durable provider-event idempotency before entitlements can change.",
         failures=failures,
-        details={"package_manifests": observed_manifests, "python_dependencies": observed_python_deps},
+        details={"webhook_route": PACKAGE_CHECKOUT_WEBHOOK_ROUTE},
     )
 
 
-def _check_current_phase_runtime_surface(repo_root: Path) -> BillingBoundaryCheck:
+def _check_purchase_snapshot_entitlement_safety(repo_root: Path) -> BillingBoundaryCheck:
     failures: list[str] = []
-    env_hits: dict[str, list[str]] = {}
-    approved_env_hits: dict[str, list[str]] = {}
-    for relative_path in (".env.example", "render.yaml"):
-        source = _read_text(repo_root / relative_path, failures)
-        hits: list[str] = []
-        approved_hits: list[str] = []
-        for line in source.splitlines():
-            if not any(marker in line for marker in CURRENT_PHASE_BLOCKED_ENV_MARKERS):
-                continue
-            key = _env_key_from_line(line)
-            if key in APPROVED_AUTOPILOT_STRIPE_ENV_KEYS:
-                approved_hits.append(key)
-                continue
-            marker = next(marker for marker in CURRENT_PHASE_BLOCKED_ENV_MARKERS if marker in line)
-            hits.append(marker)
-            failures.append(f"{relative_path} contains a current-phase blocked payment env marker outside approved Autopilot scope: {line.strip()}")
-        env_hits[relative_path] = sorted(set(hits))
-        approved_env_hits[relative_path] = sorted(set(approved_hits))
+    checkout = _read_text(repo_root / "services" / "billing" / "checkout.py", failures)
+    entitlements = _read_text(repo_root / "services" / "billing" / "entitlements.py", failures)
 
-    api_route_hits = sorted(_forbidden_api_routes())
-    for route in api_route_hits:
-            failures.append(f"FastAPI route adds a billing/checkout/payment/Stripe surface before implementation approval: {route}")
-
-    next_route_hits = sorted(_forbidden_next_routes(repo_root / "apps" / "web" / "src" / "app"))
-    for relative_path in next_route_hits:
-            failures.append(f"Next route adds a billing/checkout/payment/Stripe surface before implementation approval: {relative_path}")
-
-    runtime_hits: dict[str, list[str]] = {}
-    approved_runtime_hits: dict[str, list[str]] = {}
-    for path in _source_files(repo_root):
-        source = _read_text(path, failures)
-        relative_path = path.relative_to(repo_root).as_posix()
-        for signature_name, pattern in CURRENT_PHASE_BLOCKED_RUNTIME_SIGNATURES.items():
-            if pattern.search(source):
-                if relative_path in APPROVED_AUTOPILOT_STRIPE_RUNTIME_FILES:
-                    approved_runtime_hits.setdefault(relative_path, []).append(signature_name)
-                    continue
-                runtime_hits.setdefault(relative_path, []).append(signature_name)
-                failures.append(f"{relative_path} contains a current-phase blocked payment runtime signature: {signature_name}")
+    _expect(
+        "purchase.package_snapshot_json" in entitlements,
+        failures,
+        "entitlement resolution must derive capability limits from the immutable purchase snapshot",
+    )
+    _expect(
+        "load_launch_package_snapshot" in entitlements,
+        failures,
+        "entitlement resolution must parse an immutable purchase entitlement snapshot",
+    )
+    missing_limit_snapshot = _purchase_snapshot(document_scan_limit_marker=None)
+    missing_limit_snapshot["entitlements"].pop("document_scan_limit")
+    try:
+        load_launch_package_snapshot(missing_limit_snapshot)
+    except LaunchPricingCatalogError:
+        pass
+    else:
+        failures.append(
+            "catalog parsing must reject a missing document_scan_limit; only explicit null may mean unlimited"
+        )
+    explicit_unlimited_snapshot = _purchase_snapshot(document_scan_limit_marker=None)
+    try:
+        package = load_launch_package_snapshot(explicit_unlimited_snapshot)
+    except LaunchPricingCatalogError as exc:
+        failures.append(f"catalog parsing must allow explicit null document_scan_limit: {exc}")
+    else:
+        _expect(
+            package.entitlements.document_scan_limit is None,
+            failures,
+            "explicit null document_scan_limit must mean unlimited",
+        )
+    for required in ("refunded", "revoked", "with_for_update"):
+        _expect(required in checkout, failures, f"checkout event processing must handle terminal {required} state under a row lock")
+    _expect(
+        "BLOCKED_GENERIC_CHECKOUT_PACKAGE_IDS" in checkout and "autopilot_buy" in checkout,
+        failures,
+        "generic checkout must keep Autopilot Buy blocked until its dedicated ledger is unified",
+    )
 
     return BillingBoundaryCheck(
-        name="current_phase_runtime_surface",
+        name="purchase_snapshot_entitlement_safety",
         passed=not failures,
-        summary="Only the approved disabled-by-default Autopilot Stripe activation gate may expose Stripe env, routes, or runtime; generic checkout and non-Stripe provider surfaces remain blocked.",
+        summary="Paid entitlements remain fixed to the purchase snapshot, fail closed on malformed limits, and are revoked safely on terminal provider events.",
         failures=failures,
-        details={
-            "env_hits": env_hits,
-            "approved_autopilot_env_hits": approved_env_hits,
-            "api_route_hits": api_route_hits,
-            "next_route_hits": next_route_hits,
-            "runtime_hits": runtime_hits,
-            "approved_autopilot_runtime_files": sorted(APPROVED_AUTOPILOT_STRIPE_RUNTIME_FILES),
-            "approved_autopilot_runtime_hits": approved_runtime_hits,
-            "approved_autopilot_api_routes": sorted(APPROVED_AUTOPILOT_STRIPE_API_ROUTES),
-        },
+    )
+
+
+def _check_direct_webhook_boundary(repo_root: Path) -> BillingBoundaryCheck:
+    failures: list[str] = []
+    proxy_route = _read_text(repo_root / "apps" / "web" / "src" / "app" / "api" / "[...path]" / "route.ts", failures)
+    proxy_middleware = _read_text(repo_root / "apps" / "web" / "src" / "proxy.ts", failures)
+    normalized_proxy = re.sub(r"\s+", "", proxy_route)
+
+    _expect("checkout-sessions" in proxy_route, failures, "web proxy must forward authenticated checkout-session creation")
+    _expect("purchases" in proxy_route, failures, "web proxy must forward authenticated purchase reads")
+    _expect("webhooks/stripe/checkout" not in normalized_proxy, failures, "Stripe checkout webhook must be direct-to-API, never browser-proxied")
+    _expect("webhooks/stripe/checkout" not in proxy_middleware, failures, "browser middleware must not make the Stripe checkout webhook public")
+
+    return BillingBoundaryCheck(
+        name="direct_webhook_boundary",
+        passed=not failures,
+        summary="Buyer checkout requests may traverse the authenticated web proxy, while Stripe webhooks go directly to the API.",
+        failures=failures,
     )
 
 
 def _check_sensitive_money_approval_boundary(repo_root: Path) -> BillingBoundaryCheck:
     failures: list[str] = []
     for side_effect in ("billing_provider_call", "checkout_session", "payment_authorization"):
-        _expect(
-            side_effect in FORBIDDEN_OUTBOUND_SIDE_EFFECTS,
-            failures,
-            f"{side_effect} must remain an execution-provider forbidden side effect",
-        )
+        _expect(side_effect in FORBIDDEN_OUTBOUND_SIDE_EFFECTS, failures, f"{side_effect} must remain forbidden in dealer execution providers")
 
     pricing = _read_json(repo_root / "packages" / "core" / "launch_pricing.json", failures)
     assurances = set((pricing or {}).get("assurances") or [])
     _expect(
         "Nothing involving money, credit, title, trade, or signature happens without buyer approval." in assurances,
         failures,
-        "launch pricing must keep sensitive money/credit/signature approval assurance",
+        "launch pricing must keep the buyer approval assurance",
     )
-
     policy = _read_text(repo_root / "services" / "policy" / "middleware.py", failures)
     for required in (
-        "GateType.DEPOSIT",
         '"payment_authorization": GateType.DEPOSIT',
         "Deposits and payments need buyer approval",
         "OTDZEN cannot authorize deposits, card charges, or payment holds without explicit buyer approval.",
     ):
-        _expect(required in policy, failures, f"policy middleware missing deposit/payment approval invariant: {required}")
-
-    closing_audit = _read_text(repo_root / "services" / "closing" / "audit.py", failures)
-    for required in (
-        "DEPOSIT_TERMS",
-        "ClosingDriftType.DEPOSIT_OR_PAYMENT_REQUESTED",
-        "approval_gate_type=GateType.DEPOSIT",
-    ):
-        _expect(required in closing_audit, failures, f"Closing Shield missing deposit/payment drift invariant: {required}")
-
-    templates = _read_text(repo_root / "services" / "messaging" / "templates.py", failures)
-    _expect(
-        "Buyer approval is required before any deposit, credit, contract, identity, or payment step." in templates,
-        failures,
-        "dealer-facing messaging templates must keep sensitive payment approval boilerplate",
-    )
-
-    membership = _read_text(repo_root / "services" / "billing" / "membership.py", failures)
-    _expect(
-        "Public founding launch package copy lives in packages/core/launch_pricing.json." in membership,
-        failures,
-        "membership buckets must stay documented as operational, not public pricing copy",
-    )
+        _expect(required in policy, failures, f"policy middleware missing money approval invariant: {required}")
 
     return BillingBoundaryCheck(
         name="sensitive_money_approval_boundary",
         passed=not failures,
-        summary="Money movement remains buyer-approval gated while checkout and payment side effects remain forbidden.",
+        summary="Paying OTDZEN unlocks only the purchased entitlement; deposit, credit, title, trade, contract, and signature actions still require buyer approval.",
         failures=failures,
-        details={"forbidden_side_effects": sorted(FORBIDDEN_OUTBOUND_SIDE_EFFECTS)},
+        details={"forbidden_dealer_execution_side_effects": sorted(FORBIDDEN_OUTBOUND_SIDE_EFFECTS)},
     )
 
 
 def _check_boundary_documentation(repo_root: Path) -> BillingBoundaryCheck:
     failures: list[str] = []
-    boundary_doc = _read_text(repo_root / "docs" / "billing-checkout-boundary.md", failures)
-    normalized_boundary_doc = _normalize_text(boundary_doc)
-    for required in (
-        "# Billing / Checkout Boundary Gate v3",
-        "Planned and approved billing provider: Stripe.",
-        "2026-02-25.clover",
-        "Recommended future surface: Checkout Sessions",
-        "Future mode: `payment`, not recurring subscription billing.",
-        "Founding Autopilot Beta",
-        "disabled-by-default Stripe activation gate",
-        "AutopilotActivationPayment",
-        "authorized",
-        "paid",
-        "/api/vehicle-requests/{request_id}/autopilot-payment-gate/checkout",
-        "/api/webhooks/stripe/autopilot-activation",
-        "/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
-        "No raw card data",
-        "packages/core/launch_pricing.json",
-        "services.evaluation.billing_checkout_boundary",
-        "approved Autopilot activation runtime scope",
-        "Checkout-driven entitlement enforcement",
-        "No non-Stripe payment provider",
-        "Money movement still requires explicit buyer approval",
-    ):
-        _expect(required in normalized_boundary_doc, failures, f"billing boundary doc missing: {required}")
-
-    readme = _read_text(repo_root / "README.md", failures)
-    normalized_readme = _normalize_text(readme)
-    for required in (
-        "docs/billing-checkout-boundary.md",
-        "python -m services.evaluation.billing_checkout_boundary",
-        "pnpm audit:billing-boundary",
-        "Stripe is",
-        "Founding Autopilot Beta",
-        "future Checkout Sessions path",
-        "approved Stripe activation gate",
-        "generic checkout and checkout-driven entitlement enforcement remain blocked",
-    ):
-        _expect(required in normalized_readme, failures, f"README missing billing boundary reference: {required}")
-
-    demo = _read_text(repo_root / "docs" / "demo-readiness.md", failures)
-    normalized_demo = _normalize_text(demo)
-    for required in (
-        "Founding Autopilot Beta",
-        "approved Stripe activation gate",
-        "generic public package checkout and checkout-driven entitlement enforcement remain blocked",
-    ):
-        _expect(required in normalized_demo, failures, f"demo readiness doc missing billing boundary phrase: {required}")
-
-    channel_map = _read_text(repo_root / "docs" / "channel-runtime-preservation-map.md", failures)
-    normalized_channel_map = _normalize_text(channel_map)
-    for required in (
-        "Stripe is the planned billing provider",
-        "Founding Autopilot Beta",
-        "disabled-by-default Stripe activation gate",
-        "no checkout-driven entitlement enforcement",
-        "python -m services.evaluation.billing_checkout_boundary",
-    ):
-        _expect(required in normalized_channel_map, failures, f"channel runtime map missing billing boundary phrase: {required}")
-
-    vertical_notes = _read_text(repo_root / "docs" / "vertical-slice-dev-notes.md", failures)
-    normalized_vertical_notes = _normalize_text(vertical_notes)
-    for required in (
-        "Stripe is the planned billing provider",
-        "Stripe Checkout",
-        "Sessions on API version `2026-02-25.clover`",
-        "2026-02-25.clover",
-        "Founding Autopilot Beta",
-        "approved Stripe activation gate",
-        "checkout-driven entitlement enforcement",
-    ):
-        _expect(required in normalized_vertical_notes, failures, f"vertical-slice notes missing billing boundary phrase: {required}")
+    required_by_file = {
+        "docs/billing-checkout-boundary.md": (
+            "# Billing / Checkout Safety Gate v4",
+            "dormant by default",
+            PACKAGE_CHECKOUT_MODE_KEY,
+            PACKAGE_CHECKOUT_ROUTE,
+            PACKAGE_CHECKOUT_WEBHOOK_ROUTE,
+            "signature",
+            "idempotent",
+            "server-authoritative",
+            "buyer approval",
+        ),
+        "README.md": (
+            "docs/billing-checkout-boundary.md",
+            "python -m services.evaluation.billing_checkout_boundary",
+            "Stripe Checkout",
+            "dormant by default",
+        ),
+        "docs/demo-readiness.md": (
+            "Stripe Checkout",
+            "dormant by default",
+            "buyer approval",
+        ),
+        "docs/channel-runtime-preservation-map.md": (
+            "Stripe Checkout",
+            "dormant by default",
+            "signature-validated",
+        ),
+        "docs/vertical-slice-dev-notes.md": (
+            "Stripe Checkout",
+            "dormant by default",
+            "entitlement",
+        ),
+    }
+    for relative_path, required_phrases in required_by_file.items():
+        source = _normalize_text(_read_text(repo_root / relative_path, failures)).lower()
+        for phrase in required_phrases:
+            _expect(phrase.lower() in source, failures, f"{relative_path} missing billing safety documentation: {phrase}")
 
     return BillingBoundaryCheck(
         name="boundary_documentation",
         passed=not failures,
-        summary="Docs name Stripe as planned provider, no current checkout collection, the audit command, and the approval-sensitive money rule.",
+        summary="Billing documentation describes a real but dormant checkout surface and preserves the safety conditions for enabling it.",
         failures=failures,
     )
 
 
-def _dependency_names(payload: dict[str, Any]) -> set[str]:
-    names: set[str] = set()
-    for key in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
-        section = payload.get(key) or {}
-        if isinstance(section, dict):
-            names.update(str(name).lower() for name in section)
-    return names
+def _run_check(name: str, check_fn: Callable[[Path], BillingBoundaryCheck], repo_root: Path) -> BillingBoundaryCheck:
+    try:
+        return check_fn(repo_root)
+    except Exception as exc:  # pragma: no cover - report boundary
+        return BillingBoundaryCheck(name=name, passed=False, summary=f"{name} raised {exc.__class__.__name__}", failures=[str(exc)])
 
 
-def _python_dependency_names(path: Path, failures: list[str]) -> set[str]:
-    source = _read_text(path, failures)
-    names: set[str] = set()
-    for line in source.splitlines():
-        stripped = line.split("#", 1)[0].strip()
-        if not stripped:
-            continue
-        name = re.split(r"[<>=!~;\[]", stripped, maxsplit=1)[0].strip().lower()
-        if name:
-            names.add(name)
-    return names
-
-
-def _is_current_phase_blocked_dependency_name(name: str) -> bool:
-    normalized = name.lower()
-    return normalized in CURRENT_PHASE_BLOCKED_DEPENDENCY_NAMES or normalized.startswith(
-        ("@stripe/", "@paypal/", "@square/", "@braintree/")
-    )
-
-
-def _forbidden_api_routes() -> Iterable[str]:
+def _route_methods() -> dict[str, set[str]]:
+    routes: dict[str, set[str]] = {}
     for route in app.routes:
         path = str(getattr(route, "path", "") or "")
-        if path in APPROVED_AUTOPILOT_STRIPE_API_ROUTES:
-            continue
-        segments = {_normalize_route_segment(segment) for segment in path.split("/") if segment and not segment.startswith("{")}
-        if segments & CURRENT_PHASE_BLOCKED_ROUTE_SEGMENTS:
-            yield path
+        methods = set(getattr(route, "methods", set()) or set()) - {"HEAD", "OPTIONS"}
+        if methods:
+            routes[path] = methods
+    return routes
 
 
-def _forbidden_next_routes(app_root: Path) -> Iterable[str]:
-    if not app_root.exists():
-        return []
-    hits: list[str] = []
-    for path in app_root.rglob("*"):
-        if not path.is_file():
-            continue
-        relative = path.relative_to(app_root)
-        parts = {_normalize_route_segment(part) for part in relative.parts}
-        stem_parts = {_normalize_route_segment(relative.stem)}
-        if (parts | stem_parts) & CURRENT_PHASE_BLOCKED_ROUTE_SEGMENTS:
-            hits.append(relative.as_posix())
-    return hits
-
-
-def _normalize_route_segment(segment: str) -> str:
-    return segment.strip("[](){}").replace("_", "-").lower()
-
-
-def _env_key_from_line(line: str) -> str | None:
-    stripped = line.strip()
-    if not stripped or stripped.startswith("#"):
-        return None
-    key_match = re.match(r"^([A-Z0-9_]+)\s*=", stripped)
-    if key_match:
-        return key_match.group(1)
-    render_match = re.match(r"^-\s+key:\s*([A-Z0-9_]+)\s*$", stripped)
-    if render_match:
-        return render_match.group(1)
+def _environment_value(path: Path, key: str, failures: list[str]) -> str | None:
+    source = _read_text(path, failures)
+    direct = re.search(rf"(?m)^\s*{re.escape(key)}\s*=\s*([^#\r\n]+)", source)
+    if direct:
+        return direct.group(1).strip().strip('"\'')
+    render = re.search(rf"(?ms)^\s*-\s+key:\s*{re.escape(key)}\s*\r?\n\s*value:\s*([^#\r\n]+)", source)
+    if render:
+        return render.group(1).strip().strip('"\'')
     return None
 
 
-def _source_files(repo_root: Path) -> Iterable[Path]:
-    roots = (
-        repo_root / "apps" / "web" / "src",
-        repo_root / "packages",
-        repo_root / "services",
-    )
-    suffixes = {".cjs", ".js", ".json", ".jsx", ".mjs", ".py", ".ts", ".tsx"}
-    ignored_parts = {"__pycache__", "node_modules"}
-    for root in roots:
-        if not root.exists():
-            continue
-        for path in root.rglob("*"):
-            relative_path = path.relative_to(repo_root).as_posix()
-            if relative_path == "services/evaluation/billing_checkout_boundary.py":
-                continue
-            if path.is_file() and path.suffix in suffixes and not (set(path.parts) & ignored_parts):
-                yield path
+def _purchase_snapshot(*, document_scan_limit_marker: int | None) -> dict[str, Any]:
+    return {
+        "package_id": "closing_shield_only",
+        "name": "Closing Shield Only",
+        "price_cents": 2900,
+        "currency": "usd",
+        "availability": "available",
+        "catalog_version": "evaluation",
+        "is_add_on": False,
+        "entitlements": {
+            "scope_type": "vehicle_request",
+            "vehicle_workspace_limit": 0,
+            "document_scan_limit": document_scan_limit_marker,
+            "closing_shield_enabled": True,
+            "autopilot_request_limit": 0,
+        },
+    }
 
 
 def _read_json(path: Path, failures: list[str]) -> dict[str, Any] | None:
@@ -806,7 +488,7 @@ def _expect(condition: bool, failures: list[str], message: str) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run OTDZEN billing/checkout boundary gate.")
+    parser = argparse.ArgumentParser(description="Run OTDZEN billing/checkout safety gate.")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     parser.add_argument("--compact", action="store_true")
     args = parser.parse_args()

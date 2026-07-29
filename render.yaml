@@ -124,6 +124,8 @@ services:
         value: "false"
       - key: OTDZEN_AUTOPILOT_STRIPE_MODE
         value: disabled
+      - key: OTDZEN_PACKAGE_CHECKOUT_MODE
+        value: disabled
       - key: OTDZEN_STRIPE_API_VERSION
         value: 2026-02-25.clover
       - key: STRIPE_SECRET_KEY
@@ -155,7 +157,7 @@ services:
       - key: OTDZEN_AUTOPILOT_BETA_REFUND_WINDOW_HOURS
         value: "72"
       - key: OTDZEN_AUTOPILOT_STRIPE_CAPTURE_METHOD
-        value: manual
+        value: automatic
       - key: OTDZEN_AUTOPILOT_STRIPE_RETURN_BASE_URL
         value: https://otdzen.app
       - key: OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED
@@ -463,6 +465,8 @@ services:
         value: "false"
       - key: OTDZEN_AUTOPILOT_STRIPE_MODE
         value: disabled
+      - key: OTDZEN_PACKAGE_CHECKOUT_MODE
+        value: disabled
       - key: OTDZEN_STRIPE_API_VERSION
         value: 2026-02-25.clover
       - key: STRIPE_SECRET_KEY
@@ -494,7 +498,7 @@ services:
       - key: OTDZEN_AUTOPILOT_BETA_REFUND_WINDOW_HOURS
         value: "72"
       - key: OTDZEN_AUTOPILOT_STRIPE_CAPTURE_METHOD
-        value: manual
+        value: automatic
       - key: OTDZEN_AUTOPILOT_STRIPE_RETURN_BASE_URL
         value: https://otdzen.app
       - key: OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED
