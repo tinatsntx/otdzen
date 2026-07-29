@@ -14,17 +14,32 @@ from packages.db.database import Base
 from packages.db.models import (
     AUTOPILOT_DISPATCH_CAP_SCOPES,
     AUTOPILOT_DISPATCH_STATUSES,
+    AUTOPILOT_NEGOTIATION_STATUSES,
+    AUTOPILOT_NEGOTIATION_TOUCH_KINDS,
+    AUTOPILOT_NEGOTIATION_TOUCH_STATUSES,
     AUTOPILOT_OUTREACH_RUN_EXECUTION_STATUSES,
     AutopilotApprovalDigest,
     AutopilotDispatch,
     AutopilotDispatchCapBucket,
     AutopilotDispatchCapReservation,
+    AutopilotNegotiationTouch,
+    AutopilotOutreachRun,
     DealerSuppression,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent
-DISPATCH_SCHEMA_MODELS = (
+SCHEMA_PARITY_MODELS = (
+    AutopilotOutreachRun,
     AutopilotApprovalDigest,
+    AutopilotNegotiationTouch,
+    AutopilotDispatch,
+    DealerSuppression,
+    AutopilotDispatchCapBucket,
+    AutopilotDispatchCapReservation,
+)
+MIGRATION_INTRODUCED_MODELS = (
+    AutopilotApprovalDigest,
+    AutopilotNegotiationTouch,
     AutopilotDispatch,
     DealerSuppression,
     AutopilotDispatchCapBucket,
@@ -53,6 +68,8 @@ async def _insert_dispatch(
     activation_payment_id: int | None = 1,
     purchase_id: int | None = None,
     status: str = "claimed",
+    touch_kind: str = "kickoff",
+    touch_sequence: int = 0,
 ) -> int:
     async with session_factory() as session:
         result = await session.execute(
@@ -69,12 +86,53 @@ async def _insert_dispatch(
                 purchase_id=purchase_id,
                 channel="email",
                 status=status,
+                touch_kind=touch_kind,
+                touch_sequence=touch_sequence,
                 idempotency_key=idempotency_key,
                 attempt_count=0,
                 redacted_provider_receipt_json={},
                 claimed_at=datetime(2026, 7, 29, 12, 0, 0),
                 created_at=datetime(2026, 7, 29, 12, 0, 0),
                 updated_at=datetime(2026, 7, 29, 12, 0, 0),
+            )
+        )
+        await session.commit()
+        return int(result.inserted_primary_key[0])
+
+
+async def _insert_touch(
+    session_factory,
+    *,
+    idempotency_key: str,
+    outreach_run_id: int,
+    target_envelope_id: int,
+    touch_sequence: int,
+    touch_kind: str = "follow_up",
+    status: str = "scheduled",
+) -> int:
+    timestamp = datetime(2026, 7, 29, 12, 0, 0)
+    async with session_factory() as session:
+        result = await session.execute(
+            insert(AutopilotNegotiationTouch).values(
+                buyer_id=1,
+                vehicle_request_id=1,
+                outreach_run_id=outreach_run_id,
+                target_envelope_id=target_envelope_id,
+                target_id=1,
+                dealer_id=1,
+                conversation_id=1,
+                approval_digest_id=1,
+                touch_kind=touch_kind,
+                touch_sequence=touch_sequence,
+                status=status,
+                idempotency_key=idempotency_key,
+                due_at=timestamp,
+                policy_decision_json={},
+                decision_summary_json={},
+                attempt_count=0,
+                scheduled_at=timestamp,
+                created_at=timestamp,
+                updated_at=timestamp,
             )
         )
         await session.commit()
@@ -97,6 +155,31 @@ def test_dispatch_schema_declares_execution_states_and_privacy_boundaries():
         "delivery_unknown",
     }
     assert AUTOPILOT_DISPATCH_CAP_SCOPES == {"dealer", "request", "global"}
+    assert AUTOPILOT_NEGOTIATION_STATUSES == {
+        "not_started",
+        "active",
+        "awaiting_buyer",
+        "completed",
+        "failed",
+        "cancelled",
+    }
+    assert AUTOPILOT_NEGOTIATION_TOUCH_STATUSES == {
+        "scheduled",
+        "claimed",
+        "drafted",
+        "approval_required",
+        "sent",
+        "skipped",
+        "blocked",
+        "failed",
+    }
+    assert AUTOPILOT_NEGOTIATION_TOUCH_KINDS == {
+        "follow_up",
+        "tag_reply",
+        "clarification",
+        "counter",
+        "hold_notice",
+    }
 
     dispatch_columns = set(AutopilotDispatch.__table__.columns.keys())
     assert {
@@ -110,8 +193,46 @@ def test_dispatch_schema_declares_execution_states_and_privacy_boundaries():
         "activation_payment_id",
         "purchase_id",
         "approval_digest_id",
+        "negotiation_touch_id",
+        "source_message_id",
+        "source_quote_id",
+        "proposed_otd",
+        "touch_kind",
+        "touch_sequence",
         "redacted_provider_receipt_json",
     } <= dispatch_columns
+
+    run_columns = set(AutopilotOutreachRun.__table__.columns.keys())
+    assert {
+        "negotiation_status",
+        "negotiation_started_at",
+        "negotiation_completed_at",
+        "next_action_at",
+    } <= run_columns
+
+    touch_columns = set(AutopilotNegotiationTouch.__table__.columns.keys())
+    assert {
+        "outreach_run_id",
+        "target_envelope_id",
+        "target_id",
+        "conversation_id",
+        "approval_digest_id",
+        "source_message_id",
+        "source_quote_id",
+        "approval_gate_id",
+        "message_id",
+        "touch_kind",
+        "touch_sequence",
+        "status",
+        "idempotency_key",
+        "due_at",
+        "composed_payload_digest",
+        "policy_decision_json",
+        "decision_summary_json",
+    } <= touch_columns
+    assert "recipient" not in touch_columns
+    assert "body_text" not in touch_columns
+    assert "provider_receipt" not in touch_columns
 
     suppression_columns = set(DealerSuppression.__table__.columns.keys())
     assert "contact_hash" in suppression_columns
@@ -466,7 +587,7 @@ def _assert_migrated_tables_match_models(database_path: Path) -> None:
     engine = create_engine(f"sqlite:///{database_path.as_posix()}")
     try:
         inspector = inspect(engine)
-        for model in DISPATCH_SCHEMA_MODELS:
+        for model in SCHEMA_PARITY_MODELS:
             table = model.__table__
             assert inspector.has_table(table.name)
 
@@ -574,7 +695,7 @@ def test_dispatch_migration_upgrade_downgrade_reupgrade_and_model_parity(
     )
     try:
         downgraded_inspector = inspect(downgraded_engine)
-        for model in DISPATCH_SCHEMA_MODELS:
+        for model in MIGRATION_INTRODUCED_MODELS:
             assert not downgraded_inspector.has_table(model.__tablename__)
     finally:
         downgraded_engine.dispose()

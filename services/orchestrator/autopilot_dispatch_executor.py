@@ -4,7 +4,9 @@ from dataclasses import dataclass
 from datetime import date, datetime
 import hashlib
 import inspect
+import math
 from typing import Callable
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
@@ -68,6 +70,8 @@ from services.policy.middleware import (
 AUTOPILOT_DEALER_DAILY_CAP = 3
 AUTOPILOT_REQUEST_DAILY_CAP = 25
 AUTOPILOT_GLOBAL_DAILY_CAP = 500
+AUTOPILOT_MAX_TOTAL_TOUCHES_PER_DEALER = 3
+AUTOPILOT_BUSINESS_TIME_ZONE = "America/Chicago"
 AUTOPILOT_DISPATCH_DISCLOSURE_VERSION = (
     AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION
 )
@@ -567,9 +571,26 @@ def _dispatch_idempotency_key(
     run_id: int,
     envelope_id: int,
     approval_digest: str,
+    touch_sequence: int,
+    touch_kind: str,
 ) -> str:
-    raw = f"{run_id}:{envelope_id}:{approval_digest}"
-    return f"autopilot_dispatch:{run_id}:{envelope_id}:{_sha256_text(raw)[:24]}"
+    raw = (
+        f"{run_id}:{envelope_id}:{touch_sequence}:{touch_kind}:"
+        f"{approval_digest}"
+    )
+    return (
+        f"autopilot_dispatch:{run_id}:{envelope_id}:{touch_sequence}:"
+        f"{_sha256_text(raw)[:24]}"
+    )
+
+
+def autopilot_business_hours_open(now: datetime) -> bool:
+    """Weekday 09:00-17:00 in the configured dispatch business timezone."""
+
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=ZoneInfo("UTC"))
+    local_now = now.astimezone(ZoneInfo(AUTOPILOT_BUSINESS_TIME_ZONE))
+    return local_now.weekday() < 5 and 9 <= local_now.hour < 17
 
 
 def _policy_payload(decision: object) -> dict[str, object]:
@@ -635,11 +656,41 @@ async def execute_autopilot_stub_dispatch(
     target_envelope_id: int,
     transport: StubEmailTransport,
     kill_switch_enabled: Callable[[], bool] | None = None,
+    touch_kind: str = "kickoff",
+    touch_sequence: int = 0,
+    negotiation_touch_id: int | None = None,
+    subject_override: str | None = None,
+    body_override: str | None = None,
+    source_message_id: int | None = None,
+    source_quote_id: int | None = None,
+    proposed_otd: float | None = None,
+    business_hours_open: Callable[[datetime], bool] | None = None,
 ) -> AutopilotDispatchResult:
-    """Atomically validate and fulfill one approved email on stub transport."""
+    """Validate and fulfill one digest-scoped email on stub transport."""
 
     if type(transport) is not StubEmailTransport:
         _blocked("stub_transport_required")
+    touch_kind = _status(touch_kind)
+    is_negotiation_touch = touch_kind != "kickoff"
+    if touch_sequence < 0:
+        _blocked("invalid_touch_sequence")
+    if is_negotiation_touch:
+        if (
+            touch_sequence < 1
+            or negotiation_touch_id is None
+            or not subject_override
+            or not body_override
+            or touch_kind
+            not in {"follow_up", "tag_reply", "counter", "hold_notice"}
+        ):
+            _blocked("invalid_negotiation_touch")
+    elif (
+        touch_sequence != 0
+        or negotiation_touch_id is not None
+        or subject_override is not None
+        or body_override is not None
+    ):
+        _blocked("invalid_kickoff_touch")
     kill_switch = kill_switch_enabled or (
         lambda: autopilot_stripe_config().global_kill_switch
     )
@@ -659,6 +710,8 @@ async def execute_autopilot_stub_dispatch(
         )
         if _status(activation.status) == "cancelled":
             _blocked("activation_cancelled")
+        if run.cancelled_at is not None:
+            _blocked("outreach_run_cancelled")
         if _status(run.status) not in {"staged", "sent", "partially_sent"}:
             _blocked("outreach_run_not_staged")
         if (
@@ -793,6 +846,7 @@ async def execute_autopilot_stub_dispatch(
             .where(
                 AutopilotDispatch.outreach_run_id == run.id,
                 AutopilotDispatch.target_envelope_id == current_envelope.id,
+                AutopilotDispatch.touch_sequence == touch_sequence,
             )
             .with_for_update()
         )
@@ -821,10 +875,54 @@ async def execute_autopilot_stub_dispatch(
             _blocked("dealer_not_dispatchable")
 
         recipient = recipients[current_envelope.id]
-        subject = str(current_envelope.subject_preview or "").strip()
-        body_text = ensure_disclosure(current_envelope.body_preview)
+        subject = str(
+            subject_override
+            if is_negotiation_touch
+            else current_envelope.subject_preview
+            or ""
+        ).strip()
+        body_text = ensure_disclosure(
+            body_override
+            if is_negotiation_touch
+            else current_envelope.body_preview
+        )
         if DISCLOSURE_FOOTER not in body_text:
             _blocked("current_disclosure_footer_missing")
+        if is_negotiation_touch:
+            if business_hours_open is None:
+                business_hours_open = autopilot_business_hours_open
+            business_hours_value = business_hours_open(utc_now())
+            if inspect.isawaitable(business_hours_value):
+                _blocked("invalid_business_hours_callback")
+            if business_hours_value is not True:
+                _blocked("outside_autopilot_business_hours")
+            sent_touch_count_result = await db.execute(
+                select(func.count(AutopilotDispatch.id)).where(
+                    AutopilotDispatch.outreach_run_id == run.id,
+                    AutopilotDispatch.target_envelope_id
+                    == current_envelope.id,
+                    AutopilotDispatch.status == "sent",
+                )
+            )
+            if (
+                int(sent_touch_count_result.scalar_one())
+                >= AUTOPILOT_MAX_TOTAL_TOUCHES_PER_DEALER
+            ):
+                _blocked("dealer_touch_cap_reached")
+            if touch_kind == "counter":
+                if proposed_otd is None or not math.isfinite(proposed_otd):
+                    _blocked("counter_amount_invalid")
+                target_cents = round(float(approval_scope.target_otd) * 100)
+                walk_away_cents = round(
+                    float(approval_scope.walk_away_otd) * 100
+                )
+                proposed_cents = round(float(proposed_otd) * 100)
+                if not (
+                    target_cents <= proposed_cents <= walk_away_cents
+                ):
+                    _blocked("counter_outside_approved_envelope")
+            elif proposed_otd is not None:
+                _blocked("counter_amount_on_non_counter_touch")
 
         fresh_policy = await policy_service.evaluate_outbound_message(
             subject=subject,
@@ -890,10 +988,18 @@ async def execute_autopilot_stub_dispatch(
             purchase_id=None,
             channel="email",
             status="claimed",
+            negotiation_touch_id=negotiation_touch_id,
+            touch_kind=touch_kind,
+            touch_sequence=touch_sequence,
+            source_message_id=source_message_id,
+            source_quote_id=source_quote_id,
+            proposed_otd=proposed_otd,
             idempotency_key=_dispatch_idempotency_key(
                 run_id=run.id,
                 envelope_id=current_envelope.id,
                 approval_digest=persisted_digest.approval_digest,
+                touch_sequence=touch_sequence,
+                touch_kind=touch_kind,
             ),
             attempt_count=1,
             claim_token_hash=_sha256_text(
@@ -921,13 +1027,16 @@ async def execute_autopilot_stub_dispatch(
 
         conversation_result = await db.execute(
             select(Conversation)
+            .join(Message, Message.conversation_id == Conversation.id)
             .where(
                 Conversation.buyer_id == run.buyer_id,
                 Conversation.vehicle_request_id == run.vehicle_request_id,
                 Conversation.dealer_id == dealer.id,
                 Conversation.channel == ConversationChannel.EMAIL,
+                Message.autopilot_outreach_run_id == run.id,
+                Message.autopilot_dealer_target_id == target.id,
             )
-            .order_by(Conversation.id.asc())
+            .order_by(Conversation.id.desc())
             .with_for_update()
             .limit(1)
         )
@@ -964,6 +1073,9 @@ async def execute_autopilot_stub_dispatch(
             raw_payload={
                 "autopilot_dispatch": {
                     "dispatch_id": dispatch.id,
+                    "negotiation_touch_id": negotiation_touch_id,
+                    "touch_kind": touch_kind,
+                    "touch_sequence": touch_sequence,
                     "approval_digest_id": persisted_digest.id,
                     "provider": "stub",
                     "raw_provider_receipt_included": False,
@@ -975,7 +1087,11 @@ async def execute_autopilot_stub_dispatch(
             policy_status="allowed",
             requires_buyer_approval=False,
             approval_gate_id=gate.id,
-            intent="autopilot_initial_outreach",
+            intent=(
+                "autopilot_initial_outreach"
+                if not is_negotiation_touch
+                else f"autopilot_{touch_kind}"
+            ),
         )
         db.add(message)
         await db.flush()
@@ -987,6 +1103,14 @@ async def execute_autopilot_stub_dispatch(
         await db.flush()
 
         # This is intentionally the last gate before the only transport call.
+        if run.cancelled_at is not None:
+            _blocked("outreach_run_cancelled")
+        if is_negotiation_touch:
+            final_business_hours_value = business_hours_open(utc_now())
+            if inspect.isawaitable(final_business_hours_value):
+                _blocked("invalid_business_hours_callback")
+            if final_business_hours_value is not True:
+                _blocked("outside_autopilot_business_hours")
         kill_switch_value = kill_switch()
         if inspect.isawaitable(kill_switch_value):
             _blocked("invalid_kill_switch_callback")
@@ -1022,12 +1146,14 @@ async def execute_autopilot_stub_dispatch(
         conversation.state = ConversationState.AWAITING_DEALER
         conversation.last_message_at = sent_at
         conversation.policy_snapshot_json = _policy_payload(fresh_policy)
-        target.outbound_message_id = message.id
-        target.outreach_sent_at = sent_at
-        target.outcome_status = "outreach_sent"
+        if not is_negotiation_touch:
+            target.outbound_message_id = message.id
+            target.outreach_sent_at = sent_at
+            target.outcome_status = "outreach_sent"
         target.metadata_json = {
             **dict(target.metadata_json or {}),
             "autopilot_dispatch_id": dispatch.id,
+            "latest_autopilot_dispatch_id": dispatch.id,
         }
         dispatch.status = "sent"
         dispatch.provider_message_id_hash = _sha256_text(
@@ -1051,6 +1177,7 @@ async def execute_autopilot_stub_dispatch(
             select(func.count(AutopilotDispatch.id)).where(
                 AutopilotDispatch.outreach_run_id == run.id,
                 AutopilotDispatch.status == "sent",
+                AutopilotDispatch.touch_sequence == 0,
                 AutopilotDispatch.target_envelope_id.in_(
                     sorted(envelopes),
                 ),
@@ -1134,6 +1261,7 @@ __all__ = [
     "AUTOPILOT_DEALER_DAILY_CAP",
     "AUTOPILOT_DISPATCH_DISCLOSURE_VERSION",
     "AUTOPILOT_GLOBAL_DAILY_CAP",
+    "AUTOPILOT_MAX_TOTAL_TOUCHES_PER_DEALER",
     "AUTOPILOT_REQUEST_DAILY_CAP",
     "AutopilotDispatchBlocked",
     "AutopilotDispatchResult",
@@ -1141,6 +1269,7 @@ __all__ = [
     "StubEmailReceipt",
     "StubEmailRequest",
     "StubEmailTransport",
+    "autopilot_business_hours_open",
     "execute_autopilot_stub_dispatch",
     "execute_autopilot_stub_run",
 ]

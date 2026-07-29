@@ -40,6 +40,37 @@ from packages.core.enums import (
 AUTOPILOT_OUTREACH_RUN_EXECUTION_STATUSES = frozenset(
     {"executing", "sent", "partially_sent", "failed"}
 )
+AUTOPILOT_NEGOTIATION_STATUSES = frozenset(
+    {
+        "not_started",
+        "active",
+        "awaiting_buyer",
+        "completed",
+        "failed",
+        "cancelled",
+    }
+)
+AUTOPILOT_NEGOTIATION_TOUCH_STATUSES = frozenset(
+    {
+        "scheduled",
+        "claimed",
+        "drafted",
+        "approval_required",
+        "sent",
+        "skipped",
+        "blocked",
+        "failed",
+    }
+)
+AUTOPILOT_NEGOTIATION_TOUCH_KINDS = frozenset(
+    {
+        "follow_up",
+        "tag_reply",
+        "clarification",
+        "counter",
+        "hold_notice",
+    }
+)
 AUTOPILOT_DISPATCH_STATUSES = frozenset(
     {"claimed", "sending", "sent", "blocked", "failed", "delivery_unknown"}
 )
@@ -567,6 +598,18 @@ class AutopilotPreflightReport(Base):
 
 class AutopilotOutreachRun(Base):
     __tablename__ = "autopilot_outreach_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "negotiation_status IN ('not_started', 'active', "
+            "'awaiting_buyer', 'completed', 'failed', 'cancelled')",
+            name="ck_autopilot_outreach_runs_negotiation_status",
+        ),
+        Index(
+            "ix_autopilot_outreach_runs_negotiation_due",
+            "negotiation_status",
+            "next_action_at",
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
@@ -575,6 +618,15 @@ class AutopilotOutreachRun(Base):
     preflight_report_id = Column(Integer, ForeignKey("autopilot_preflight_reports.id"), nullable=False, index=True)
     approval_gate_id = Column(Integer, ForeignKey("approval_gates.id"), nullable=True, index=True)
     status = Column(String, nullable=False, index=True)
+    negotiation_status = Column(
+        String,
+        nullable=False,
+        default="not_started",
+        index=True,
+    )
+    negotiation_started_at = Column(DateTime, nullable=True, index=True)
+    negotiation_completed_at = Column(DateTime, nullable=True, index=True)
+    next_action_at = Column(DateTime, nullable=True, index=True)
     idempotency_key = Column(String, nullable=False, unique=True, index=True)
     recommended_first_channel = Column(String, nullable=True)
     kickoff_draft_snapshot_json = Column(JSON, default=dict)
@@ -751,6 +803,158 @@ class AutopilotApprovalDigest(Base):
     created_at = Column(DateTime, default=utc_now, nullable=False, index=True)
 
 
+class AutopilotNegotiationTouch(Base):
+    """One durable scheduled or completed action in an approved negotiation."""
+
+    __tablename__ = "autopilot_negotiation_touches"
+    __table_args__ = (
+        UniqueConstraint(
+            "idempotency_key",
+            name="uq_autopilot_negotiation_touches_idempotency_key",
+        ),
+        UniqueConstraint(
+            "outreach_run_id",
+            "target_envelope_id",
+            "touch_sequence",
+            name="uq_autopilot_negotiation_touches_run_envelope_sequence",
+        ),
+        CheckConstraint(
+            "touch_kind IN ('follow_up', 'tag_reply', 'clarification', "
+            "'counter', 'hold_notice')",
+            name="ck_autopilot_negotiation_touches_kind",
+        ),
+        CheckConstraint(
+            "status IN ('scheduled', 'claimed', 'drafted', "
+            "'approval_required', 'sent', 'skipped', 'blocked', 'failed')",
+            name="ck_autopilot_negotiation_touches_status",
+        ),
+        CheckConstraint(
+            "touch_sequence > 0",
+            name="ck_autopilot_negotiation_touches_sequence",
+        ),
+        CheckConstraint(
+            "attempt_count >= 0",
+            name="ck_autopilot_negotiation_touches_attempt_count",
+        ),
+        CheckConstraint(
+            "claim_token_hash IS NULL OR length(claim_token_hash) = 64",
+            name="ck_autopilot_negotiation_touches_claim_hash",
+        ),
+        CheckConstraint(
+            "composed_payload_digest IS NULL OR "
+            "length(composed_payload_digest) = 64",
+            name="ck_autopilot_negotiation_touches_payload_digest",
+        ),
+        Index(
+            "ix_autopilot_negotiation_touches_run_status_due",
+            "outreach_run_id",
+            "status",
+            "due_at",
+        ),
+        Index(
+            "ix_autopilot_negotiation_touches_conversation_status",
+            "conversation_id",
+            "status",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer,
+        ForeignKey("vehicle_requests.id"),
+        nullable=False,
+        index=True,
+    )
+    outreach_run_id = Column(
+        Integer,
+        ForeignKey("autopilot_outreach_runs.id"),
+        nullable=False,
+        index=True,
+    )
+    target_envelope_id = Column(
+        Integer,
+        ForeignKey("autopilot_target_envelopes.id"),
+        nullable=False,
+        index=True,
+    )
+    target_id = Column(
+        Integer,
+        ForeignKey("autopilot_dealer_targets.id"),
+        nullable=False,
+        index=True,
+    )
+    dealer_id = Column(
+        Integer,
+        ForeignKey("dealers.id"),
+        nullable=False,
+        index=True,
+    )
+    conversation_id = Column(
+        Integer,
+        ForeignKey("conversations.id"),
+        nullable=False,
+        index=True,
+    )
+    approval_digest_id = Column(
+        Integer,
+        ForeignKey("autopilot_approval_digests.id"),
+        nullable=False,
+        index=True,
+    )
+    source_message_id = Column(
+        Integer,
+        ForeignKey("messages.id"),
+        nullable=True,
+        index=True,
+    )
+    source_quote_id = Column(
+        Integer,
+        ForeignKey("quotes.id"),
+        nullable=True,
+        index=True,
+    )
+    approval_gate_id = Column(
+        Integer,
+        ForeignKey("approval_gates.id"),
+        nullable=True,
+        index=True,
+    )
+    message_id = Column(
+        Integer,
+        ForeignKey("messages.id"),
+        nullable=True,
+        index=True,
+    )
+    touch_kind = Column(String, nullable=False, index=True)
+    touch_sequence = Column(Integer, nullable=False)
+    status = Column(String, nullable=False, default="scheduled", index=True)
+    idempotency_key = Column(String, nullable=False, index=True)
+    due_at = Column(DateTime, nullable=False, index=True)
+    lease_expires_at = Column(DateTime, nullable=True, index=True)
+    claim_token_hash = Column(String(64), nullable=True)
+    composed_payload_digest = Column(String(64), nullable=True)
+    policy_decision_json = Column(JSON, nullable=False, default=dict)
+    decision_summary_json = Column(JSON, nullable=False, default=dict)
+    terminal_reason_code = Column(String, nullable=True, index=True)
+    last_error_code = Column(String, nullable=True, index=True)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    scheduled_at = Column(DateTime, nullable=False, default=utc_now, index=True)
+    claimed_at = Column(DateTime, nullable=True)
+    drafted_at = Column(DateTime, nullable=True)
+    sent_at = Column(DateTime, nullable=True, index=True)
+    skipped_at = Column(DateTime, nullable=True)
+    blocked_at = Column(DateTime, nullable=True)
+    failed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False, index=True)
+    updated_at = Column(
+        DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+
 class AutopilotDispatch(Base):
     """One durable, idempotent attempt to send an approved target envelope."""
 
@@ -763,7 +967,12 @@ class AutopilotDispatch(Base):
         UniqueConstraint(
             "outreach_run_id",
             "target_envelope_id",
-            name="uq_autopilot_dispatches_run_envelope",
+            "touch_sequence",
+            name="uq_autopilot_dispatches_run_envelope_sequence",
+        ),
+        UniqueConstraint(
+            "negotiation_touch_id",
+            name="uq_autopilot_dispatches_negotiation_touch",
         ),
         CheckConstraint(
             "status IN ('claimed', 'sending', 'sent', 'blocked', 'failed', "
@@ -773,6 +982,15 @@ class AutopilotDispatch(Base):
         CheckConstraint(
             "attempt_count >= 0",
             name="ck_autopilot_dispatches_attempt_count",
+        ),
+        CheckConstraint(
+            "touch_sequence >= 0",
+            name="ck_autopilot_dispatches_touch_sequence",
+        ),
+        CheckConstraint(
+            "touch_kind IN ('kickoff', 'follow_up', 'tag_reply', "
+            "'clarification', 'counter', 'hold_notice')",
+            name="ck_autopilot_dispatches_touch_kind",
         ),
         CheckConstraint(
             "("
@@ -826,6 +1044,32 @@ class AutopilotDispatch(Base):
         nullable=False,
         index=True,
     )
+    negotiation_touch_id = Column(
+        Integer,
+        ForeignKey("autopilot_negotiation_touches.id"),
+        nullable=True,
+        index=True,
+    )
+    source_message_id = Column(
+        Integer,
+        ForeignKey("messages.id"),
+        nullable=True,
+        index=True,
+    )
+    source_quote_id = Column(
+        Integer,
+        ForeignKey("quotes.id"),
+        nullable=True,
+        index=True,
+    )
+    proposed_otd = Column(Float, nullable=True)
+    touch_kind = Column(
+        String,
+        nullable=False,
+        default="kickoff",
+        index=True,
+    )
+    touch_sequence = Column(Integer, nullable=False, default=0)
     approval_digest_id = Column(
         Integer,
         ForeignKey("autopilot_approval_digests.id"),
