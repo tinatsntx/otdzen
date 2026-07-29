@@ -12,13 +12,15 @@ from packages.core.time import utc_now
 from packages.db.models import (
     AuditEvent,
     AutopilotActivationPayment,
-    AutopilotOutreachRun,
+    AutopilotTargetEnvelope,
     BuyerCommunicationConsent,
     BuyerIdentityVerification,
     SmsMessage,
 )
 from services.api.security import reset_rate_limit_store
-from services.billing.autopilot_activation import PAYMENT_STATUS_AUTHORIZED
+from services.billing.autopilot_activation import (
+    PAYMENT_STATUS_PAID,
+)
 from services.identity import stripe_identity as stripe_identity_service
 from test_autopilot_activation_queue import (
     _admin_headers,
@@ -382,160 +384,71 @@ def test_identity_status_without_request_id_resolves_latest_buyer_context(monkey
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_live_execution_gate_blocks_until_identity_and_sms_preference_are_decided(monkeypatch):
-    _enable_identity_mock(monkeypatch)
+def test_paid_email_dispatch_does_not_require_identity_or_sms_preference(monkeypatch):
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "mock")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STUB_DISPATCH_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH", "false")
-    monkeypatch.setenv("OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED", "true")
-    monkeypatch.setenv("OTDZEN_AUTOPILOT_ALLOWED_STATES", "TX")
 
     async def scenario(session_factory):
         client = _client()
         _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
         async with session_factory() as session:
             payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
-            payment.status = PAYMENT_STATUS_AUTHORIZED
-            payment.authorized_at = utc_now()
-            payment.refund_or_credit_window_ends_at = payment.authorized_at + timedelta(hours=72)
+            payment.status = PAYMENT_STATUS_PAID
+            payment.paid_at = utc_now()
+            payment.refund_or_credit_window_ends_at = payment.paid_at + timedelta(hours=72)
             await session.commit()
-            before_counts = await _channel_record_counts(session)
 
-        blocked = client.post(
+        response = client.post(
             f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
             headers=_admin_headers(),
         )
-        assert blocked.status_code == 200, blocked.text
-        blocked_payload = blocked.json()
-        assert blocked_payload["status"] == "blocked"
-        assert blocked_payload["identity_gate"]["identity_status"] == "not_started"
-        assert blocked_payload["identity_gate"]["autopilot_activation_allowed"] is False
-        assert any("Stripe Identity verification" in reason for reason in blocked_payload["blocking_reasons"])
-        assert any("SMS preference" in reason for reason in blocked_payload["blocking_reasons"])
 
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "sent"
+        assert response.json()["network_delivery"] is False
         async with session_factory() as session:
-            identity = BuyerIdentityVerification(
-                buyer_id=1,
-                vehicle_request_id=1,
-                provider="stripe_identity",
-                status="verified",
-                stripe_verification_session_id="vs_verified_for_gate",
-                stripe_verification_flow_id="vf_test_autopilot",
-                email_verified=True,
-                phone_verified=True,
-                verified_email_hash="email-hash",
-                verified_phone_hash="phone-hash",
-                provider_payload_summary_json={"raw_sensitive_payload_stored": False},
-                metadata_json={"raw_sensitive_payload_stored": False},
-                verified_at=utc_now(),
-            )
-            consent = BuyerCommunicationConsent(
-                buyer_id=1,
-                vehicle_request_id=1,
-                channel="sms",
-                purpose="autopilot_status",
-                status="declined",
-                consent_text_version="test",
-                source="test",
-                declined_at=utc_now(),
-            )
-            session.add_all([identity, consent])
-            await session.commit()
-
-        resolved = client.post(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
-            headers=_admin_headers(),
-        )
-        assert resolved.status_code == 200, resolved.text
-        resolved_payload = resolved.json()
-        assert resolved_payload["identity_gate"]["identity_status"] == "verified"
-        assert resolved_payload["identity_gate"]["email_verified"] is True
-        assert resolved_payload["identity_gate"]["phone_verified"] is True
-        assert resolved_payload["identity_gate"]["sms_consent_status"] == "declined"
-        assert resolved_payload["identity_gate"]["autopilot_activation_allowed"] is True
-        assert not any("Stripe Identity" in reason for reason in resolved_payload["blocking_reasons"])
-        assert not any("SMS preference" in reason for reason in resolved_payload["blocking_reasons"])
-        assert resolved_payload["external_provider_called"] is False
-        assert resolved_payload["outbound_record_created"] is False
-
-        async with session_factory() as session:
-            after_counts = await _channel_record_counts(session)
-        assert after_counts == before_counts
+            assert (
+                await session.execute(select(BuyerIdentityVerification))
+            ).scalars().all() == []
+            assert (
+                await session.execute(select(BuyerCommunicationConsent))
+            ).scalars().all() == []
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_live_sms_channel_requires_sms_opt_in(monkeypatch):
-    _enable_identity_mock(monkeypatch)
+def test_sms_channel_tamper_cannot_escape_email_only_approval(monkeypatch):
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "mock")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STUB_DISPATCH_ENABLED", "true")
     monkeypatch.setenv("OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH", "false")
-    monkeypatch.setenv("OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED", "true")
-    monkeypatch.setenv("OTDZEN_AUTOPILOT_ALLOWED_STATES", "TX")
-    monkeypatch.setenv("OTDZEN_AUTOPILOT_ALLOWED_CHANNELS", "sms")
-    monkeypatch.setenv("OTDZEN_AUTOPILOT_SMS_LIVE", "true")
 
     async def scenario(session_factory):
         client = _client()
         _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
         async with session_factory() as session:
             payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
-            payment.status = PAYMENT_STATUS_AUTHORIZED
-            payment.authorized_at = utc_now()
-            payment.refund_or_credit_window_ends_at = payment.authorized_at + timedelta(hours=72)
-            run = await session.get(AutopilotOutreachRun, run_id)
-            run.recommended_first_channel = "sms"
-            identity = BuyerIdentityVerification(
-                buyer_id=1,
-                vehicle_request_id=1,
-                provider="stripe_identity",
-                status="verified",
-                stripe_verification_session_id="vs_verified_sms_gate",
-                stripe_verification_flow_id="vf_test_autopilot",
-                email_verified=True,
-                phone_verified=True,
-                verified_email_hash="email-hash",
-                verified_phone_hash="phone-hash",
-                provider_payload_summary_json={"raw_sensitive_payload_stored": False},
-                metadata_json={"raw_sensitive_payload_stored": False},
-                verified_at=utc_now(),
-            )
-            consent = BuyerCommunicationConsent(
-                buyer_id=1,
-                vehicle_request_id=1,
-                channel="sms",
-                purpose="autopilot_status",
-                status="declined",
-                consent_text_version="test",
-                source="test",
-                declined_at=utc_now(),
-            )
-            session.add_all([identity, consent])
+            payment.status = PAYMENT_STATUS_PAID
+            payment.paid_at = utc_now()
+            envelope = (
+                await session.execute(select(AutopilotTargetEnvelope))
+            ).scalars().first()
+            assert envelope is not None
+            envelope.channel = "sms"
             await session.commit()
+            before_counts = await _channel_record_counts(session)
 
-        declined = client.post(
+        response = client.post(
             f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
             headers=_admin_headers(),
         )
-        assert declined.status_code == 200, declined.text
-        declined_payload = declined.json()
-        assert declined_payload["identity_gate"]["sms_consent_status"] == "declined"
-        assert declined_payload["identity_gate"]["autopilot_activation_allowed"] is True
-        assert any("opt in to SMS" in reason for reason in declined_payload["blocking_reasons"])
 
+        assert response.status_code == 409, response.text
+        assert "channel_reference_mismatch" in response.json()["detail"]
         async with session_factory() as session:
-            consent = (await session.execute(select(BuyerCommunicationConsent))).scalar_one()
-            consent.status = "opted_in"
-            consent.consented_at = utc_now()
-            consent.declined_at = None
-            await session.commit()
-
-        opted_in = client.post(
-            f"/api/admin/autopilot-outreach-runs/{run_id}/live-execution/run",
-            headers=_admin_headers(),
-        )
-        assert opted_in.status_code == 200, opted_in.text
-        assert not any("opt in to SMS" in reason for reason in opted_in.json()["blocking_reasons"])
+            assert await _channel_record_counts(session) == before_counts
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
