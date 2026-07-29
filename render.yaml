@@ -128,6 +128,10 @@ services:
         value: live
       - key: OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED
         value: "true"
+      - key: OTDZEN_PACKAGE_ENTITLEMENT_ROLLOUT_MODE
+        value: canary
+      - key: OTDZEN_PACKAGE_ENTITLEMENT_CANARY_BUYER_IDS
+        sync: false
       - key: OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE
         value: canary
       - key: OTDZEN_PACKAGE_CHECKOUT_CANARY_BUYER_IDS
@@ -481,6 +485,8 @@ services:
         value: disabled
       - key: OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED
         value: "false"
+      - key: OTDZEN_PACKAGE_ENTITLEMENT_ROLLOUT_MODE
+        value: disabled
       - key: OTDZEN_STRIPE_API_VERSION
         value: 2026-02-25.clover
       - key: STRIPE_SECRET_KEY

@@ -62,6 +62,45 @@ def test_entitlement_enforcement_follows_checkout_rollout(monkeypatch):
     assert package_entitlement_enforcement_enabled(buyer_id=2) is True
 
 
+def test_entitlement_enforcement_can_remain_public_when_checkout_is_disabled(
+    monkeypatch,
+):
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED",
+        "true",
+    )
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_ENTITLEMENT_ROLLOUT_MODE",
+        "public",
+    )
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_MODE", "disabled")
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE", "disabled")
+
+    assert package_entitlement_enforcement_enabled(buyer_id=1) is True
+
+
+def test_entitlement_enforcement_has_an_independent_canary(
+    monkeypatch,
+):
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED",
+        "true",
+    )
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_ENTITLEMENT_ROLLOUT_MODE",
+        "canary",
+    )
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_ENTITLEMENT_CANARY_BUYER_IDS",
+        "2",
+    )
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_MODE", "disabled")
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE", "disabled")
+
+    assert package_entitlement_enforcement_enabled(buyer_id=1) is False
+    assert package_entitlement_enforcement_enabled(buyer_id=2) is True
+
+
 def _request_payload(*, public_audit_session_id: str | None = None) -> dict:
     payload = {
         "purchase_state": "TX",

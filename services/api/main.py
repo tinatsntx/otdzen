@@ -750,17 +750,39 @@ def package_entitlement_enforcement_enabled(
         "OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED",
         "",
     ).strip().lower() in {"1", "true", "yes", "on"}
-    config = checkout_config()
-    if not explicitly_enabled or config.mode == "disabled":
+    if not explicitly_enabled:
         return False
-    rollout_mode = package_checkout_rollout_mode(config)
+    configured_rollout_mode = os.getenv(
+        "OTDZEN_PACKAGE_ENTITLEMENT_ROLLOUT_MODE"
+    )
+    if configured_rollout_mode is None:
+        config = checkout_config()
+        if config.mode == "disabled":
+            return False
+        rollout_mode = package_checkout_rollout_mode(config)
+        canary_allowed = (
+            buyer_id is not None
+            and package_checkout_buyer_allowed(buyer_id, config=config)
+        )
+    else:
+        normalized_rollout_mode = configured_rollout_mode.strip().lower()
+        rollout_mode = (
+            normalized_rollout_mode
+            if normalized_rollout_mode in {"disabled", "canary", "public"}
+            else "disabled"
+        )
+        entitlement_canary_ids = os.getenv(
+            "OTDZEN_PACKAGE_ENTITLEMENT_CANARY_BUYER_IDS",
+            os.getenv("OTDZEN_PACKAGE_CHECKOUT_CANARY_BUYER_IDS", ""),
+        )
+        canary_allowed = buyer_id is not None and str(buyer_id) in {
+            value.strip()
+            for value in entitlement_canary_ids.split(",")
+            if value.strip().isdigit() and int(value.strip()) > 0
+        }
     if rollout_mode == "public":
         return True
-    return (
-        rollout_mode == "canary"
-        and buyer_id is not None
-        and package_checkout_buyer_allowed(buyer_id, config=config)
-    )
+    return rollout_mode == "canary" and canary_allowed
 
 
 def _raise_entitlement_http_error(exc: EntitlementError) -> NoReturn:
