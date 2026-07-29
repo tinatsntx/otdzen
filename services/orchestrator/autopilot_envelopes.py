@@ -34,7 +34,10 @@ from services.policy.launch_eligibility import (
     AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
     evaluate_autopilot_launch_eligibility,
 )
-from services.policy.middleware import policy_service
+from services.policy.middleware import (
+    OUTBOUND_MESSAGE_POLICY_VERSION,
+    policy_service,
+)
 
 
 AUTOPILOT_TARGET_ENVELOPE_STRATEGY_VERSION = "autopilot-target-envelope-v1"
@@ -380,6 +383,7 @@ async def build_autopilot_target_envelope_set(
                 "draft_fingerprint": packet.get("draft_fingerprint"),
                 "policy_decision_json": {
                     **policy_json,
+                    "policy_version": OUTBOUND_MESSAGE_POLICY_VERSION,
                     "policy_checked_template_id": packet.get("template_id"),
                     "policy_checked_template_version": packet.get("template_version"),
                     "policy_checked_draft_fingerprint": packet.get("draft_fingerprint"),

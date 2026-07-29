@@ -8,6 +8,11 @@ from services.messaging.templates import disclosure_footer, disclosure_present
 
 logger = logging.getLogger("otdzen.policy")
 
+# Increment this whenever the outbound message rules or their interpretation
+# changes. Persisting the version lets a buyer approval bind to the exact
+# policy ruleset that evaluated the approved copy.
+OUTBOUND_MESSAGE_POLICY_VERSION = "outbound-message-policy-v1"
+
 
 MESSAGE_RULES: dict[GateType, tuple[str, ...]] = {
     GateType.DEPOSIT: (
