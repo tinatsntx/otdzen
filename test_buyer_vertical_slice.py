@@ -307,6 +307,130 @@ def test_conversation_send_next_policy_gate_and_approval_scope(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_approval_history_includes_only_the_authenticated_buyers_resolved_gates(monkeypatch):
+    async def scenario():
+        engine, session_factory = await _engine_session()
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with session_factory() as session:
+                session.add_all(
+                    [
+                        Buyer(id=1, email="buyer@example.com", legal_name="Buyer", home_state="TX", active=True),
+                        Buyer(id=2, email="other@example.com", legal_name="Other", home_state="TX", active=True),
+                        ApprovalGate(
+                            id=1,
+                            buyer_id=1,
+                            gate_type=GateType.OUTBOUND_MESSAGE,
+                            summary="Pending buyer one approval",
+                            status=GateStatus.PENDING,
+                        ),
+                        ApprovalGate(
+                            id=2,
+                            buyer_id=1,
+                            gate_type=GateType.OUTBOUND_MESSAGE,
+                            summary="Approved buyer one approval",
+                            status=GateStatus.APPROVED,
+                        ),
+                        ApprovalGate(
+                            id=3,
+                            buyer_id=1,
+                            gate_type=GateType.OUTBOUND_MESSAGE,
+                            summary="Rejected buyer one approval",
+                            status=GateStatus.REJECTED,
+                        ),
+                        ApprovalGate(
+                            id=4,
+                            buyer_id=1,
+                            gate_type=GateType.OUTBOUND_MESSAGE,
+                            summary="Expired buyer one approval",
+                            status=GateStatus.EXPIRED,
+                        ),
+                        ApprovalGate(
+                            id=5,
+                            buyer_id=2,
+                            gate_type=GateType.OUTBOUND_MESSAGE,
+                            summary="Other buyer approval",
+                            status=GateStatus.APPROVED,
+                        ),
+                    ]
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            client = _client()
+
+            default_response = client.get(
+                "/api/approvals", headers=_buyer_headers(1, "buyer@example.com")
+            )
+            assert default_response.status_code == 200
+            assert [approval["id"] for approval in default_response.json()] == [1]
+
+            history_response = client.get(
+                "/api/approvals?include_resolved=true",
+                headers=_buyer_headers(1, "buyer@example.com"),
+            )
+            assert history_response.status_code == 200
+            history_by_id = {approval["id"]: approval["status"] for approval in history_response.json()}
+            assert history_by_id == {
+                1: "pending",
+                2: "approved",
+                3: "rejected",
+                4: "expired",
+            }
+
+            other_buyer_response = client.get(
+                "/api/approvals?include_resolved=true",
+                headers=_buyer_headers(2, "other@example.com"),
+            )
+            assert other_buyer_response.status_code == 200
+            assert {approval["id"] for approval in other_buyer_response.json()} == {5}
+
+            reversal_response = client.post(
+                "/api/approvals/2/reject",
+                headers=_buyer_headers(1, "buyer@example.com"),
+                json={"reason": "Attempt to reverse a recorded decision"},
+            )
+            assert reversal_response.status_code == 409
+            assert reversal_response.json()["detail"] == "Approval gate already resolved"
+
+            first_decision = client.post(
+                "/api/approvals/1/approve",
+                headers=_buyer_headers(1, "buyer@example.com"),
+                json={"reason": "Buyer approved"},
+            )
+            assert first_decision.status_code == 200
+            assert first_decision.json()["new_status"] == "approved"
+
+            repeated_decision = client.post(
+                "/api/approvals/1/reject",
+                headers=_buyer_headers(1, "buyer@example.com"),
+                json={"reason": "Attempt to reverse the new decision"},
+            )
+            assert repeated_decision.status_code == 409
+            assert repeated_decision.json()["detail"] == "Approval gate already resolved"
+
+            final_history = client.get(
+                "/api/approvals?include_resolved=true",
+                headers=_buyer_headers(1, "buyer@example.com"),
+            )
+            assert final_history.status_code == 200
+            final_statuses = {
+                approval["id"]: approval["status"] for approval in final_history.json()
+            }
+            assert final_statuses[1] == "approved"
+            assert final_statuses[2] == "approved"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_policy_blocks_launch_scope_actions():
     async def scenario():
         voice = await policy_service.evaluate_outbound_message(subject="Call", body="Hello", channel="voice")

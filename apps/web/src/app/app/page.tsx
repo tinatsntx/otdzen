@@ -155,7 +155,6 @@ function BuyerDashboard({
 
       <OverviewHeader
         title="Your overview"
-        filters={["Active request", "Clean OTD", "Approvals"]}
         actions={
           <>
             <ButtonLink href={dashboardCopy.primaryAction.href} size="sm">
@@ -255,7 +254,7 @@ function BuyerDashboard({
                 </p>
                 <div className="mt-6 flex flex-wrap gap-3">
                   <ButtonLink
-                    href={approvals.length > 0 ? "/app/activity" : `/app/compare?request_id=${featuredRequest.id}`}
+                    href={approvals.length > 0 ? "/app/approvals" : `/app/compare?request_id=${featuredRequest.id}`}
                     size="sm"
                   >
                     {approvals.length > 0 ? "Review approvals" : "Open compare"}
@@ -415,7 +414,6 @@ function OperatorDashboard({
 
       <OverviewHeader
         title="Your overview"
-        filters={["Last 7 days", "Live queue", "Previous period"]}
         actions={
           <>
             <ButtonLink href="/app/dealers" tone="secondary" size="sm">
@@ -623,40 +621,7 @@ function TodayPanel({
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_31rem]">
         <div>
           <p className="text-sm font-medium text-[var(--brand-slate)]">{label}</p>
-          <div className="dashboard-today__chart mt-8 h-56 overflow-hidden rounded-xl bg-white">
-            <svg className="h-full w-full" role="img" aria-label={`${label} trend`}>
-              <defs>
-                <linearGradient id="otdzenTrendFill" x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor="#12b5cb" stopOpacity="0.12" />
-                  <stop offset="100%" stopColor="#12b5cb" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              <polyline
-                fill="none"
-                points="0,142 90,138 170,130 245,126 320,111 390,106 470,94 555,78 640,75 720,62 810,58 900,44"
-                stroke="#c7d1df"
-                strokeDasharray="6 8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="4"
-                vectorEffect="non-scaling-stroke"
-              />
-              <path
-                d="M0 156 L90 154 L170 148 L245 144 L320 131 L390 126 L470 110 L555 98 L640 92 L720 78 L810 70 L900 54 L900 224 L0 224 Z"
-                fill="url(#otdzenTrendFill)"
-              />
-              <polyline
-                fill="none"
-                points="0,156 90,154 170,148 245,144 320,131 390,126 470,110 555,98 640,92 720,78 810,70 900,54"
-                stroke="#12b5cb"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="4"
-                vectorEffect="non-scaling-stroke"
-              />
-            </svg>
-          </div>
-          <div className="mt-6">
+          <div className="mt-8">
             <h2 className="text-2xl font-semibold tracking-tight text-[var(--brand-navy)]">{title}</h2>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--brand-slate)]">{description}</p>
           </div>
@@ -680,11 +645,9 @@ function TodayPanel({
 
 function OverviewHeader({
   title,
-  filters,
   actions,
 }: {
   title: string;
-  filters: string[];
   actions: ReactNode;
 }) {
   return (
@@ -692,16 +655,6 @@ function OverviewHeader({
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
           <h2 className="text-2xl font-semibold tracking-tight text-[var(--brand-navy)] sm:text-3xl">{title}</h2>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {filters.map((filter) => (
-              <span
-                key={filter}
-                className="rounded-full border border-[#d9e0ea] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--brand-slate)]"
-              >
-                {filter}
-              </span>
-            ))}
-          </div>
         </div>
         <div className="flex flex-wrap gap-2">{actions}</div>
       </div>

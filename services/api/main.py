@@ -23030,15 +23030,22 @@ async def reprocess_inbound_message(
 
 @app.get("/api/approvals")
 async def get_approvals(
-    request: Request, db: AsyncSession = Depends(get_db)
+    request: Request,
+    include_resolved: bool = Query(default=False),
+    db: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
     buyer = await current_buyer(request, db)
     operator_session = has_operator_session(request)
     if buyer is None and not operator_session:
         raise HTTPException(status_code=401, detail="Buyer authentication required")
+    visible_statuses = [GateStatus.PENDING]
+    if include_resolved:
+        visible_statuses.extend(
+            [GateStatus.APPROVED, GateStatus.REJECTED, GateStatus.EXPIRED]
+        )
     query = (
         select(ApprovalGate)
-        .where(ApprovalGate.status == GateStatus.PENDING)
+        .where(ApprovalGate.status.in_(visible_statuses))
         .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
     )
     if buyer is not None:
@@ -23082,7 +23089,13 @@ async def resolve_gate(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    gate = await db.get(ApprovalGate, gate_id)
+    gate = (
+        await db.execute(
+            select(ApprovalGate)
+            .where(ApprovalGate.id == gate_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
     if gate is None:
         raise HTTPException(status_code=404, detail="Gate not found")
 
@@ -23096,6 +23109,8 @@ async def resolve_gate(
         visible_gates = await filter_visible_operator_approval_gates(db, [gate])
         if not visible_gates:
             raise HTTPException(status_code=404, detail="Gate not found")
+    if gate.status != GateStatus.PENDING:
+        raise HTTPException(status_code=409, detail="Approval gate already resolved")
 
     gate_metadata = gate.metadata_json if isinstance(gate.metadata_json, dict) else {}
     if (

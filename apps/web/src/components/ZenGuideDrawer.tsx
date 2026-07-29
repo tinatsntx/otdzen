@@ -606,7 +606,7 @@ function PolicyDecisionBlock({ decision, compact = false }: { decision: ZenGuide
           <StatusChip tone={tone}>Policy: {decision.decision.replace(/_/g, " ")}</StatusChip>
           {decision.approval_gate_id ? (
             <a
-              href="/app#approval-center"
+              href="/app/approvals"
               className="ml-2 inline-flex rounded-full border border-[var(--border-soft)] px-3 py-1 text-xs font-medium text-[var(--brand-navy)] hover:border-[var(--brand-teal)]/35"
             >
               Approval #{decision.approval_gate_id}

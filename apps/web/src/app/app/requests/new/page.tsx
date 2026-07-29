@@ -50,6 +50,24 @@ const FINANCE_MODE_OPTIONS = [
   },
 ];
 
+type RequestFormErrors = Partial<
+  Record<
+    | "form"
+    | "purchase_state"
+    | "search_city"
+    | "finance_mode"
+    | "year_range"
+    | "make"
+    | "model"
+    | "trim"
+    | "msrp_cap"
+    | "target_otd"
+    | "walk_away_otd"
+    | "buyer_sms_phone",
+    string
+  >
+>;
+
 async function fetchCatalogOptions<T>(path: string): Promise<T> {
   const response = await fetch(getApiUrl(path), {
     method: "GET",
@@ -94,6 +112,7 @@ export default function NewRequestPage() {
   const [publicAudit, setPublicAudit] = useState<PublicQuoteAuditResponse | null>(null);
   const [publicAuditError, setPublicAuditError] = useState<string | null>(null);
   const [publicAuditLoading, setPublicAuditLoading] = useState(false);
+  const [formErrors, setFormErrors] = useState<RequestFormErrors>({});
   const publicAuditAppliedRef = useRef<string | null>(null);
   const manualOverrideKeysRef = useRef({
     trimSelectionKey: "",
@@ -141,18 +160,17 @@ export default function NewRequestPage() {
   const showCustomTrimInput = trimOptions.length === 0 || trimEntryMode === "custom" || Boolean(formData.trim && !trimMatchesSuggestion);
   const trimPickerValue = trimMatchesSuggestion ? formData.trim : showCustomTrimInput ? "__custom__" : "";
   const selectedColorPreferences = parseConstraintInput(formData.color_preferences);
-  const canSubmitRequest = Boolean(
-    buyerSessionStatus === "present" &&
-      formData.purchase_state &&
-      formData.search_city &&
-      formData.year_range &&
-      formData.make &&
-      formData.model &&
-      formData.trim &&
-      formData.msrp_cap &&
-      formData.target_otd &&
-      formData.finance_mode,
-  );
+  const clearFormError = (name: keyof RequestFormErrors) => {
+    setFormErrors((current) => {
+      if (!current[name] && !current.form) {
+        return current;
+      }
+      const next = { ...current };
+      delete next[name];
+      delete next.form;
+      return next;
+    });
+  };
 
   useEffect(() => {
     pricingGuidanceRef.current = pricingGuidance;
@@ -605,6 +623,10 @@ export default function NewRequestPage() {
 
   const handleChange = (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = event.target;
+    clearFormError(name as keyof RequestFormErrors);
+    if (name === "target_otd") {
+      clearFormError("walk_away_otd");
+    }
     setFormData((prev) => {
       if (name === "make") {
         setModelEntryMode("suggested");
@@ -651,25 +673,53 @@ export default function NewRequestPage() {
 
   const handleSmsOptInChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const checked = event.target.checked;
+    clearFormError("buyer_sms_phone");
     setFormData((prev) => ({ ...prev, sms_opt_in: checked }));
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    const nextErrors: RequestFormErrors = {};
+
     if (buyerSessionStatus !== "present") {
-      alert("Buyer sign-in is required before starting a request.");
-      return;
+      nextErrors.form = "Buyer sign-in is required before starting a request.";
     }
-    if (!canSubmitRequest) {
-      alert("Complete the local city, payment plan, vehicle, and pricing fields before starting a request.");
-      return;
+    if (!formData.purchase_state) {
+      nextErrors.purchase_state = "Select the state where you plan to buy.";
+    }
+    if (!formData.search_city.trim()) {
+      nextErrors.search_city = "Enter your primary city or local market.";
+    }
+    if (!formData.finance_mode) {
+      nextErrors.finance_mode = "Choose how you expect to pay, or select Undecided.";
+    }
+    if (!formData.year_range) {
+      nextErrors.year_range = "Select or enter the vehicle year.";
+    }
+    if (!formData.make) {
+      nextErrors.make = "Select or enter the vehicle make.";
+    }
+    if (!formData.model) {
+      nextErrors.model = "Select or enter the vehicle model.";
+    }
+    if (!formData.trim) {
+      nextErrors.trim = "Select or enter the vehicle trim.";
+    }
+    if (!formData.msrp_cap) {
+      nextErrors.msrp_cap = "Enter the highest acceptable sticker price.";
+    }
+    if (!formData.target_otd) {
+      nextErrors.target_otd = "Enter your target clean out-the-door price.";
     }
     if (formData.sms_opt_in && !formData.buyer_sms_phone.trim()) {
-      alert("Enter a mobile phone number before opting in to request text updates.");
-      return;
+      nextErrors.buyer_sms_phone = "Enter a mobile phone number before opting in to text updates.";
     }
     if (formData.walk_away_otd && Number.parseFloat(formData.walk_away_otd) < Number.parseFloat(formData.target_otd)) {
-      alert("Walk-away OTD must be greater than or equal to Target Clean OTD.");
+      nextErrors.walk_away_otd = "Walk-away OTD must be at least your target clean OTD.";
+    }
+
+    setFormErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
       return;
     }
     setLoading(true);
@@ -727,7 +777,9 @@ export default function NewRequestPage() {
       router.refresh();
     } catch (error) {
       console.error(error);
-      alert(error instanceof Error ? error.message : "Error creating request. Please try again.");
+      setFormErrors({
+        form: error instanceof Error ? error.message : "Error creating request. Please try again.",
+      });
     } finally {
       setLoading(false);
     }
@@ -836,7 +888,7 @@ export default function NewRequestPage() {
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={handleSubmit} className="space-y-6" noValidate>
           <StepSection
             step="1"
             icon={<MapPin className="h-5 w-5" />}
@@ -844,7 +896,11 @@ export default function NewRequestPage() {
             summary="A city-centered market keeps the first outreach local instead of spraying the whole state."
           >
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-            <Field label="Purchase state" help="Dealer sourcing starts here before expanding wider.">
+            <Field
+              label="Purchase state"
+              help="Dealer sourcing starts here before expanding wider."
+              error={formErrors.purchase_state}
+            >
               <select
                 required
                 name="purchase_state"
@@ -863,6 +919,7 @@ export default function NewRequestPage() {
             <Field
               label="Primary city or local market"
               help="Dallas, Fort Worth, Austin, and similar local markets are preferred before OTDZEN widens coverage."
+              error={formErrors.search_city}
             >
               <input
                 required
@@ -901,6 +958,7 @@ export default function NewRequestPage() {
                     key={option.value}
                     type="button"
                     onClick={() => {
+                      clearFormError("finance_mode");
                       setFormData((prev) => ({ ...prev, finance_mode: option.value, msrp_cap: "", target_otd: "", walk_away_otd: "" }));
                     }}
                     className={`min-h-28 rounded-2xl border p-4 text-left transition ${
@@ -919,6 +977,11 @@ export default function NewRequestPage() {
                 );
               })}
             </div>
+            {formErrors.finance_mode ? (
+              <p className="text-sm font-medium text-rose-800" role="alert">
+                {formErrors.finance_mode}
+              </p>
+            ) : null}
           </StepSection>
 
           <StepSection
@@ -928,7 +991,7 @@ export default function NewRequestPage() {
             summary="Pick from catalog suggestions first; manual entry stays available for rare or newly released vehicles."
           >
           <div className="grid grid-cols-1 gap-6 md:grid-cols-4">
-            <Field label="Year">
+            <Field label="Year" error={formErrors.year_range}>
               {yearOptions.length > 0 ? (
                 <select
                   required
@@ -955,7 +1018,7 @@ export default function NewRequestPage() {
                 />
               )}
             </Field>
-            <Field label="Make">
+            <Field label="Make" error={formErrors.make}>
               {makeOptions.length > 0 ? (
                 <select
                   required
@@ -985,6 +1048,7 @@ export default function NewRequestPage() {
             </Field>
             <Field
               label="Model"
+              error={formErrors.model}
               help={
                 modelSource === "openai_model_suggestions"
                   ? "Choose a suggested model or switch to manual entry only if the catalog misses a newly released vehicle."
@@ -998,6 +1062,7 @@ export default function NewRequestPage() {
                   value={modelPickerValue}
                   onChange={(event) => {
                     const value = event.target.value;
+                    clearFormError("model");
                     setModelEntryMode(value === "__custom__" ? "custom" : "suggested");
                     setTrimEntryMode("suggested");
                     setFormData((prev) => ({
@@ -1082,6 +1147,7 @@ export default function NewRequestPage() {
             </Field>
             <Field
               label="Trim"
+              error={formErrors.trim}
               help={
                 trimSource === "openai_trim_suggestions"
                   ? "Choose a suggested trim or switch to manual entry if the vehicle is rare or newly released."
@@ -1095,6 +1161,7 @@ export default function NewRequestPage() {
                     value={trimPickerValue}
                     onChange={(event) => {
                       const value = event.target.value;
+                      clearFormError("trim");
                       manualOverrideKeysRef.current.trimSelectionKey = value === "__custom__" ? trimSelectionKey : "";
                       setTrimEntryMode(value === "__custom__" ? "custom" : "suggested");
                       setFormData((prev) => ({
@@ -1160,6 +1227,7 @@ export default function NewRequestPage() {
                             key={option}
                             type="button"
                             onClick={() => {
+                              clearFormError("trim");
                               manualOverrideKeysRef.current.trimSelectionKey = "";
                               setTrimEntryMode("suggested");
                               setFormData((prev) => ({ ...prev, trim: option, msrp_cap: "", target_otd: "", walk_away_otd: "" }));
@@ -1302,7 +1370,7 @@ export default function NewRequestPage() {
                 </p>
               ) : null}
 
-              {pricingError ? <p className="mt-4 text-sm text-amber-200">{pricingError}</p> : null}
+              {pricingError ? <p className="mt-4 text-sm text-amber-800">{pricingError}</p> : null}
             </div>
           ) : null}
 
@@ -1323,6 +1391,7 @@ export default function NewRequestPage() {
             </Field>
             <Field
               label="MSRP Cap ($)"
+              error={formErrors.msrp_cap}
               help={
                 pricingResearchActive
                   ? "Researching current sticker guidance for this exact trim."
@@ -1338,6 +1407,7 @@ export default function NewRequestPage() {
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <Field
               label="Target Clean OTD ($)"
+              error={formErrors.target_otd}
               help={
                 pricingResearchActive
                   ? "Researching a clean out-the-door target for the selected vehicle and purchase state."
@@ -1352,6 +1422,7 @@ export default function NewRequestPage() {
             <Field
               label="Walk-away OTD ($) (Optional)"
               help="The absolute ceiling price where you would walk away from the deal."
+              error={formErrors.walk_away_otd}
             >
               <input type="number" name="walk_away_otd" value={formData.walk_away_otd} onChange={handleChange} placeholder="53500" className={inputClassName} />
             </Field>
@@ -1495,6 +1566,7 @@ export default function NewRequestPage() {
               <Field
                 label="Mobile phone for this request (optional)"
                 help="You can provide a mobile number without opting in to SMS. OTDZEN will not send request texts unless the box below is checked."
+                error={formErrors.buyer_sms_phone}
               >
                 <input
                   name="buyer_sms_phone"
@@ -1525,9 +1597,15 @@ export default function NewRequestPage() {
             </ul>
           </div>
 
+          {formErrors.form ? (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800" role="alert">
+              {formErrors.form}
+            </div>
+          ) : null}
+
           <button
             type="submit"
-            disabled={loading || !canSubmitRequest}
+            disabled={loading || buyerSessionStatus !== "present"}
             className="w-full rounded-[1.4rem] border border-transparent bg-[var(--brand-teal)] py-4 text-lg font-semibold text-white transition hover:bg-[#0fa6bb] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading
@@ -1546,15 +1624,22 @@ function Field({
   label,
   children,
   help,
+  error,
 }: {
   label: string;
   children: React.ReactNode;
   help?: string;
+  error?: string;
 }) {
   return (
     <div className="space-y-2">
       <label className="text-sm font-medium text-[var(--brand-navy)]">{label}</label>
       {children}
+      {error ? (
+        <p className="text-sm font-medium text-rose-800" role="alert">
+          {error}
+        </p>
+      ) : null}
       {help ? <p className="text-xs leading-6 text-[var(--brand-slate)]">{help}</p> : null}
     </div>
   );

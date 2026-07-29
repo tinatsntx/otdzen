@@ -33,6 +33,7 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith("/requests/") ||
     pathname === "/api/buyer-session" ||
     pathname === "/api/operator-session" ||
+    pathname === "/api/launch-interest" ||
     pathname === "/api/auth/apple/start" ||
     pathname === "/api/auth/apple/callback" ||
     pathname.startsWith("/_next/") ||
@@ -49,7 +50,12 @@ function requiresAuthenticatedSession(pathname: string): boolean {
 }
 
 function requiresOperatorSession(pathname: string): boolean {
-  return pathname.startsWith("/app/admin");
+  const operatorOnlyPaths = ["/app/dealers", "/app/operators", "/app/voice"];
+  return (
+    pathname === "/app/admin" ||
+    pathname.startsWith("/app/admin/") ||
+    operatorOnlyPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`))
+  );
 }
 
 export async function proxy(request: NextRequest) {
@@ -61,21 +67,29 @@ export async function proxy(request: NextRequest) {
 
   const buyerToken = request.cookies.get(BUYER_SESSION_COOKIE)?.value;
   const operatorToken = request.cookies.get(OPERATOR_SESSION_COOKIE)?.value;
-  if ((await isValidBuyerSession(buyerToken)) || (await isValidOperatorSession(operatorToken))) {
-    return NextResponse.next();
-  }
+  const hasOperatorSession = await isValidOperatorSession(operatorToken);
 
-  if (request.nextUrl.pathname.startsWith("/api/")) {
-    return NextResponse.json({ detail: "Unauthorized" }, { status: 401 });
-  }
-
-  if (requiresOperatorSession(request.nextUrl.pathname)) {
+  if (requiresOperatorSession(pathname)) {
+    if (hasOperatorSession) {
+      return NextResponse.next();
+    }
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json({ detail: "Unauthorized" }, { status: 401 });
+    }
     const redirectUrl = new URL(OPERATOR_ACCESS_PATH, getPublicOrigin(request));
     const nextPath = sanitizeOperatorNextPath(
       `${request.nextUrl.pathname}${request.nextUrl.search || ""}`,
     );
     redirectUrl.searchParams.set("next", nextPath);
     return NextResponse.redirect(redirectUrl);
+  }
+
+  if ((await isValidBuyerSession(buyerToken)) || hasOperatorSession) {
+    return NextResponse.next();
+  }
+
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json({ detail: "Unauthorized" }, { status: 401 });
   }
 
   const redirectUrl = new URL(BUYER_ACCESS_PATH, getPublicOrigin(request));

@@ -24,7 +24,7 @@ def test_zenguide_quote_context_actions_and_policy_states_are_visible():
     assert "Fee flags" in drawer
     assert "Blocked by policy" in drawer
     assert "Buyer approval required" in drawer
-    assert "/app#approval-center" in drawer
+    assert "/app/approvals" in drawer
     assert "Ask ZenGuide" in compare
     assert "Safe counter" in compare
     assert "zenguide:open" in compare

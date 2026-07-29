@@ -49,7 +49,7 @@ export default function WorkspaceSidebar({
           { href: "/app/admin/automation", label: "Automation", icon: <Activity className="h-4 w-4" />, section: "Operations" },
           { href: "/app/voice", label: "Voice calls", icon: <PhoneCall className="h-4 w-4" />, section: "Operations" },
           { href: "/app/compare", label: "Compare offers", icon: <Scale className="h-4 w-4" />, section: "Operations" },
-          { href: "/app#approval-queue", label: "Approval queue", icon: <CheckCircle2 className="h-4 w-4" />, section: "Controls" },
+          { href: "/app/approvals", label: "Approval queue", icon: <CheckCircle2 className="h-4 w-4" />, section: "Controls" },
           { href: "/app/activity", label: "Activity", icon: <ShieldAlert className="h-4 w-4" />, section: "Controls" },
           ...(operatorRole === "admin"
             ? [{ href: "/app/operators", label: "Operators", icon: <Users className="h-4 w-4" />, section: "Controls" }]
@@ -61,7 +61,7 @@ export default function WorkspaceSidebar({
           { href: "/app/requests/new", label: "New request", icon: <PlusCircle className="h-4 w-4" />, section: "Workspace" },
           { href: "/app/account", label: "Account", icon: <UserCircle className="h-4 w-4" />, section: "Workspace" },
           { href: "/app/compare", label: "Compare offers", icon: <Scale className="h-4 w-4" />, section: "Tools" },
-          { href: "/app#approval-center", label: "Approvals", icon: <CheckCircle2 className="h-4 w-4" />, section: "Tools" },
+          { href: "/app/approvals", label: "Approvals", icon: <CheckCircle2 className="h-4 w-4" />, section: "Tools" },
           { href: "/app/activity", label: "Activity", icon: <ShieldAlert className="h-4 w-4" />, section: "Tools" },
         ];
 

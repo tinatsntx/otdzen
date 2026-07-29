@@ -198,7 +198,10 @@ export function FoundingAccessForm({ packages }: FoundingAccessFormProps) {
               </div>
             ) : null}
             {errorMessage ? (
-              <p className="rounded-[0.875rem] border border-red-200 bg-red-50 px-4 py-3 text-sm leading-7 text-red-700">
+              <p
+                role="alert"
+                className="rounded-[0.875rem] border border-red-200 bg-red-50 px-4 py-3 text-sm leading-7 text-red-700"
+              >
                 {errorMessage}
               </p>
             ) : null}

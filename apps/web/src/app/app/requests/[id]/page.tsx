@@ -877,7 +877,7 @@ export default async function RequestDetailPage({
                             </div>
 
                             {message.delivery_status === "invalid_contact" ? (
-                              <div className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-100">
+                              <div className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-800">
                                 Invalid contact capture. This message is retained for audit only and is not a usable dealer email.
                                 {message.invalid_contact_reason ? ` Reason: ${formatMachineLabel(message.invalid_contact_reason)}.` : ""}
                               </div>
@@ -1086,13 +1086,13 @@ export default async function RequestDetailPage({
                 ) : null}
 
                 {coverage.search_expanded ? (
-                  <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-100">
+                  <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
                     No matching dealers were found inside the current preferred coverage, so sourcing expanded to the wider dealer set.
                   </p>
                 ) : null}
 
                 {coverage.coverage_capped ? (
-                  <p className="mt-4 rounded-2xl border border-sky-300/20 bg-sky-300/10 px-4 py-3 text-sm text-sky-100">
+                  <p className="mt-4 rounded-2xl border border-sky-300/20 bg-sky-300/10 px-4 py-3 text-sm text-sky-800">
                     {coverage.plan_tier ? `${coverage.plan_tier} plan` : "Current plan"} caps automatic outreach at {coverage.plan_max_dealer_outreach} dealer thread(s). Coverage below now distinguishes between stores that were eligible, stores missing a direct email, and stores where website contact discovery has or has not run.
                   </p>
                 ) : null}
@@ -1426,7 +1426,7 @@ function VoiceAttemptPanel({ attempts }: { attempts: ConversationVoiceAttemptRec
             {attempt.summary ? (
               <p className="mt-2 text-[var(--brand-slate)]">{attempt.summary}</p>
             ) : attempt.invalid_contact_reason ? (
-              <p className="mt-2 text-rose-100">Rejected: {formatMachineLabel(attempt.invalid_contact_reason)}</p>
+              <p className="mt-2 text-rose-800">Rejected: {formatMachineLabel(attempt.invalid_contact_reason)}</p>
             ) : null}
             {attempt.followup_contact_email ? (
               <p className="mt-2 text-emerald-700">Captured follow-up email: {attempt.followup_contact_email}</p>
@@ -1510,13 +1510,13 @@ function automationStatusLabel(channel: AutomationHealthRecord["channels"][numbe
 function automationStatusBadgeClassName(channel: AutomationHealthRecord["channels"][number]) {
   const base = "inline-flex shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium uppercase tracking-[0.12em]";
   if (channel.stuck_count > 0 || channel.recent_failure_count >= 3) {
-    return `${base} border-rose-200 bg-rose-50 text-rose-100`;
+    return `${base} border-rose-200 bg-rose-50 text-rose-800`;
   }
   if (channel.policy_blocked_count > 0 || channel.blocked_count > 0) {
-    return `${base} border-amber-200 bg-amber-50 text-amber-100`;
+    return `${base} border-amber-200 bg-amber-50 text-amber-800`;
   }
   if (channel.pending_count > 0) {
-    return `${base} border-sky-300/20 bg-sky-300/10 text-sky-100`;
+    return `${base} border-sky-300/20 bg-sky-300/10 text-sky-800`;
   }
   if (channel.configuration_status === "disabled" || channel.configuration_status === "missing_configuration") {
     return `${base} border-[var(--border-soft)] bg-white text-[var(--brand-slate)]`;
@@ -2227,7 +2227,7 @@ function threadMetaBadgeClassName(kind: "channel" | "strategy" | "target") {
   const base = "inline-flex rounded-full border px-3 py-1 text-[11px] font-medium uppercase tracking-[0.12em]";
   const palette: Record<string, string> = {
     channel: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
-    strategy: "border-sky-300/20 bg-sky-300/10 text-sky-100",
+    strategy: "border-sky-300/20 bg-sky-300/10 text-sky-800",
     target: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
   };
   return `${base} ${palette[kind]}`;
@@ -2257,21 +2257,21 @@ function formatCoverageStatusLabel(value: string) {
 function coverageStatusClassName(value: string) {
   const base = "inline-flex rounded-full border px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em]";
   const palette: Record<string, string> = {
-    inventory_verified: "border-sky-300/20 bg-sky-300/10 text-sky-200",
+    inventory_verified: "border-sky-300/20 bg-sky-300/10 text-sky-800",
     not_contacted: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
-    queued_for_send: "border-amber-200 bg-amber-50 text-amber-100",
-    auto_retry: "border-rose-200 bg-rose-50 text-rose-100",
+    queued_for_send: "border-amber-200 bg-amber-50 text-amber-800",
+    auto_retry: "border-rose-200 bg-rose-50 text-rose-800",
     awaiting_reply: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
-    dealer_replied: "border-emerald-200 bg-emerald-50 text-emerald-200",
-    quote_received: "border-emerald-200 bg-emerald-50 text-emerald-200",
+    dealer_replied: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    quote_received: "border-emerald-200 bg-emerald-50 text-emerald-800",
     thread_started: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
     contact_discovery_queued: "border-slate-300/15 bg-[#f8fafc] text-[var(--brand-slate)]",
     contact_discovery_needed: "border-slate-300/15 bg-[#f8fafc] text-[var(--brand-slate)]",
-    contact_discovery_running: "border-sky-300/20 bg-sky-300/10 text-sky-200",
+    contact_discovery_running: "border-sky-300/20 bg-sky-300/10 text-sky-800",
     contact_discovery_engaged: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     contact_discovery_completed: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
-    contact_discovery_fallback_ready: "border-amber-200 bg-amber-50 text-amber-100",
-    contact_discovery_blocked: "border-rose-200 bg-rose-50 text-rose-100",
+    contact_discovery_fallback_ready: "border-amber-200 bg-amber-50 text-amber-800",
+    contact_discovery_blocked: "border-rose-200 bg-rose-50 text-rose-800",
   };
   return `${base} ${palette[value] ?? palette.thread_started}`;
 }
@@ -2411,10 +2411,10 @@ function formatPolicyDecisionLabel(message: { policy_decision_json?: { allowed?:
 function policyDecisionBadgeClassName(decision: { allowed?: boolean; requires_buyer_approval?: boolean }) {
   const base = "inline-flex rounded-full border px-2.5 py-1";
   if (decision.requires_buyer_approval) {
-    return `${base} border-amber-200 bg-amber-50 text-amber-100`;
+    return `${base} border-amber-200 bg-amber-50 text-amber-800`;
   }
   if (decision.allowed === false) {
-    return `${base} border-rose-200 bg-rose-50 text-rose-100`;
+    return `${base} border-rose-200 bg-rose-50 text-rose-800`;
   }
   return `${base} border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
 }
@@ -2426,13 +2426,13 @@ function formatDealerTagLabel(boardSquare: string | null, tag: string) {
 function dealerTagBadgeClassName(category: string | null, autoApplied: boolean) {
   const base = "inline-flex rounded-full border px-3 py-1 text-[11px] font-medium uppercase tracking-[0.14em]";
   const palette: Record<string, string> = {
-    add_on_pressure: "border-rose-200 bg-rose-50 text-rose-100",
-    quote_quality: "border-amber-200 bg-amber-50 text-amber-100",
-    channel_push: "border-sky-300/20 bg-sky-300/10 text-sky-100",
+    add_on_pressure: "border-rose-200 bg-rose-50 text-rose-800",
+    quote_quality: "border-amber-200 bg-amber-50 text-amber-800",
+    channel_push: "border-sky-300/20 bg-sky-300/10 text-sky-800",
     anchoring: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
-    identity: "border-fuchsia-300/20 bg-fuchsia-300/10 text-fuchsia-100",
-    routing: "border-indigo-300/20 bg-indigo-300/10 text-indigo-100",
-    qualification: "border-emerald-200 bg-emerald-50 text-emerald-100",
+    identity: "border-fuchsia-300/20 bg-fuchsia-300/10 text-fuchsia-800",
+    routing: "border-indigo-300/20 bg-indigo-300/10 text-indigo-800",
+    qualification: "border-emerald-200 bg-emerald-50 text-emerald-800",
     friction: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
   };
   const emphasis = autoApplied ? "" : " opacity-70";
@@ -2443,29 +2443,29 @@ function statusBadgeClassName(value: string, kind: "delivery" | "parse") {
   const base = "inline-flex rounded-full border px-2.5 py-1";
   if (kind === "parse") {
     const parsePalette: Record<string, string> = {
-      parsed: "border-emerald-200 bg-emerald-50 text-emerald-100",
-      queued: "border-sky-300/20 bg-sky-300/10 text-sky-100",
-      needs_clarification: "border-amber-200 bg-amber-50 text-amber-100",
+      parsed: "border-emerald-200 bg-emerald-50 text-emerald-800",
+      queued: "border-sky-300/20 bg-sky-300/10 text-sky-800",
+      needs_clarification: "border-amber-200 bg-amber-50 text-amber-800",
       skipped: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
     };
     return `${base} ${parsePalette[value] ?? parsePalette.skipped}`;
   }
 
   const deliveryPalette: Record<string, string> = {
-    draft: "border-amber-200 bg-amber-50 text-amber-100",
-    queued: "border-sky-300/20 bg-sky-300/10 text-sky-100",
-    processed: "border-sky-300/20 bg-sky-300/10 text-sky-100",
-    delivered: "border-emerald-200 bg-emerald-50 text-emerald-100",
-    send_failed: "border-rose-200 bg-rose-50 text-rose-100",
-    approval_required: "border-amber-200 bg-amber-50 text-amber-100",
-    blocked: "border-rose-200 bg-rose-50 text-rose-100",
-    invalid_contact: "border-rose-200 bg-rose-50 text-rose-100",
+    draft: "border-amber-200 bg-amber-50 text-amber-800",
+    queued: "border-sky-300/20 bg-sky-300/10 text-sky-800",
+    processed: "border-sky-300/20 bg-sky-300/10 text-sky-800",
+    delivered: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    send_failed: "border-rose-200 bg-rose-50 text-rose-800",
+    approval_required: "border-amber-200 bg-amber-50 text-amber-800",
+    blocked: "border-rose-200 bg-rose-50 text-rose-800",
+    invalid_contact: "border-rose-200 bg-rose-50 text-rose-800",
     opened: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     clicked: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
-    deferred: "border-amber-200 bg-amber-50 text-amber-100",
-    bounced: "border-rose-200 bg-rose-50 text-rose-100",
-    dropped: "border-rose-200 bg-rose-50 text-rose-100",
-    spam_reported: "border-rose-200 bg-rose-50 text-rose-100",
+    deferred: "border-amber-200 bg-amber-50 text-amber-800",
+    bounced: "border-rose-200 bg-rose-50 text-rose-800",
+    dropped: "border-rose-200 bg-rose-50 text-rose-800",
+    spam_reported: "border-rose-200 bg-rose-50 text-rose-800",
     received: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
   };
   return `${base} ${deliveryPalette[value] ?? deliveryPalette.received}`;

@@ -134,32 +134,11 @@ export function TopStatusBar({
   return (
     <header className="app-topbar border-b border-[var(--border-soft)] bg-white">
       <div className="app-topbar__inner mx-auto flex w-full max-w-[104rem] min-w-0 flex-col gap-4 px-4 py-4 sm:px-6">
-        <div className="app-topbar__utility-row flex min-w-0 flex-col gap-3">
-          <label className="relative block w-full max-w-[28rem]">
-            <span className="sr-only">Search</span>
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#7b8798]">
-              <svg
-                aria-hidden="true"
-                className="h-4 w-4"
-                fill="none"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-              >
-                <path d="m21 21-4.35-4.35" />
-                <circle cx="11" cy="11" r="7" />
-              </svg>
-            </span>
-            <input
-              className="w-full rounded-xl border border-[var(--border-soft)] bg-[#f5f7fa] px-10 py-2.5 text-sm text-[var(--brand-navy)] placeholder:text-[#718096] outline-none transition focus:border-[rgba(18,181,203,0.55)] focus:bg-white focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]"
-              placeholder="Search"
-              type="search"
-            />
-          </label>
-          {actions ? <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-3">{actions}</div> : null}
-        </div>
+        {actions ? (
+          <div className="app-topbar__utility-row flex min-w-0 flex-wrap items-center justify-end gap-3">
+            {actions}
+          </div>
+        ) : null}
         <div className="app-topbar__title-row flex min-w-0 flex-col gap-4">
           <div className="min-w-0 space-y-2">
             <h1 className="break-words text-2xl font-semibold tracking-tight text-[var(--brand-navy)] sm:text-[2rem]">
