@@ -803,9 +803,8 @@ by the public homepage and structured data.
 - Closing Shield Only: `$29` one-time, final paperwork review against the verified
   deal before signing, payment, credit submission, title commitment, or trade
   transfer.
-- Autopilot Buy: `$99` founding price, one-time per vehicle, with buyer-authorized
-  and policy-safe email, webform, SMS, and voice surfaces, quote comparison,
-  countering, approval gates, and Closing Shield included.
+- Autopilot Buy: `$99` founding price, waitlist-only. Public checkout and live
+  dealer outreach remain disabled while fulfillment work is completed.
 - Complex Deal Add-On: `$49` later/optional for lease complexity, trade payoff
   review, extra paperwork, or a larger dealer set. Do not overbuild this yet.
 
@@ -816,15 +815,18 @@ Checkout is the approved provider surface for the one-time public packages;
 their price and entitlements. Existing `subscription_tier` values remain
 operational buyer-record buckets and are not public package copy.
 
-Package checkout is implemented but dormant by default through
-`OTDZEN_PACKAGE_CHECKOUT_MODE=disabled`. Enabling it requires the normal release
-decision; Stripe webhooks remain direct-to-API, signature-validated, and
-idempotent. The separate Founding Autopilot activation ledger remains the source
-of truth for `autopilot_buy` until the ledgers are deliberately unified. See
+Package checkout is limited to Deal Check Pass and Closing Shield Only through
+the generic checkout allowlist and server-enforced entitlements. Stripe webhooks
+remain direct-to-API, signature-validated, and idempotent. Autopilot Buy is
+waitlist-only, and its separate activation checkout remains disabled until the
+fulfillment and rollout gates are deliberately completed. See
 [`docs/billing-checkout-boundary.md`](docs/billing-checkout-boundary.md) and run
 `python -m services.evaluation.billing_checkout_boundary` after billing changes.
+Production begins with a buyer-scoped canary that applies to both checkout and
+entitlement enforcement. It opens publicly only after the signed paid-webhook
+and refund-revocation path passes in Stripe test mode.
 
-The homepage founding access form records package interest through
+The homepage Autopilot waitlist form records interest through
 `POST /api/launch-interest` without creating a checkout session, collecting
 payment, starting a subscription, changing entitlements, creating a buyer
 account, or starting dealer outreach. Submissions are idempotent by normalized

@@ -179,12 +179,13 @@ documented as optional future scope only. Stripe Checkout Sessions on API versio
 catalog is server-authoritative for price and entitlement scope; client input
 selects a package ID only.
 
-Package checkout is dormant by default with
-`OTDZEN_PACKAGE_CHECKOUT_MODE=disabled`. A direct, signature-validated,
-idempotent Stripe webhook completes durable buyer-scoped purchases and
-entitlements. `autopilot_buy` remains on the separate Autopilot activation
-ledger until that migration is explicitly unified. Buyer approval still governs
-all dealer money, credit, title, trade, contract, signature, and identity steps.
+Deal Check and Closing Shield enter production through a buyer-scoped canary
+that applies to checkout and entitlement enforcement together. A direct,
+signature-validated, idempotent Stripe webhook completes durable buyer-scoped
+purchases and entitlements, while a refund permanently revokes access.
+`autopilot_buy` remains waitlist-only on the disabled separate Autopilot
+activation ledger. Buyer approval still governs all dealer money, credit,
+title, trade, contract, signature, and identity steps.
 
 The homepage founding access form records buyer interest in one of the current
 paid founding packages without creating a checkout session, collecting payment,

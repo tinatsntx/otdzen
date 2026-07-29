@@ -11,12 +11,12 @@ export type LaunchPricingPackage = {
   included: string[];
   cta_label: string;
   href: string;
-  availability: "available" | "later";
+  availability: "available" | "waitlist" | "later";
   is_primary: boolean;
 };
 
 export type LaunchPricingCheckoutContract = {
-  phase: "design_gate_only";
+  phase: "limited_live";
   provider: "stripe";
   stripe_api_version: string;
   recommended_surface: "checkout_sessions";
@@ -44,5 +44,5 @@ export const launchPricing = launchPricingData as LaunchPricingConfig;
 export const launchPricingPackages = launchPricing.packages;
 
 export const publicLaunchPricingPackages = launchPricingPackages.filter(
-  (pricingPackage) => pricingPackage.availability === "available",
+  (pricingPackage) => pricingPackage.availability !== "later",
 );

@@ -117,11 +117,12 @@ def test_canonical_launch_catalog_exposes_machine_readable_caps():
     assert closing.entitlements.capability_limit("document_scan") is None
     assert closing.entitlements.closing_shield_enabled is True
 
-    autopilot = catalog.get_checkout_package("autopilot_buy")
+    autopilot = catalog.get_package("autopilot_buy")
     assert autopilot.entitlements.vehicle_workspace_limit == 1
     assert autopilot.entitlements.document_scan_limit is None
     assert autopilot.entitlements.capability_enabled("document_scan") is True
     assert autopilot.entitlements.autopilot_request_limit == 1
+    assert autopilot.checkout_eligible is False
 
     with pytest.raises(LaunchPricingCatalogError):
         catalog.get_checkout_package("free_quote_audit")

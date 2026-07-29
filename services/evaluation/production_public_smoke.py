@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -17,6 +17,9 @@ REPORT_VERSION = "production-public-smoke-v1"
 DEFAULT_API_BASE_URL = "https://api.otdzen.app"
 DEFAULT_WEB_BASE_URL = "https://otdzen.app"
 DEFAULT_TIMEOUT_SECONDS = 20.0
+BUYER_SESSION_COOKIE_NAME = "otdzen_buyer_session"
+ENTITLEMENT_PROBE_BOUNDARY = "otdzen-public-smoke-empty-upload"
+REDACTED_VALUE = "[REDACTED]"
 
 
 class PublicSmokeHttpResponse(BaseModel):
@@ -68,6 +71,8 @@ class ProductionPublicSmokeConfig:
     api_base_url: str = DEFAULT_API_BASE_URL
     web_base_url: str = DEFAULT_WEB_BASE_URL
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    buyer_session_cookie: str | None = field(default=None, repr=False)
+    entitlement_request_id: int | None = None
 
     @property
     def normalized_api_base_url(self) -> str:
@@ -77,8 +82,30 @@ class ProductionPublicSmokeConfig:
     def normalized_web_base_url(self) -> str:
         return self.web_base_url.rstrip("/")
 
+    @property
+    def entitlement_probe_configured(self) -> bool:
+        return bool(self.buyer_session_cookie and self.entitlement_request_id)
 
-Transport = Callable[[str, float], PublicSmokeHttpResponse]
+    @property
+    def redaction_secrets(self) -> tuple[str, ...]:
+        if not self.buyer_session_cookie:
+            return ()
+        normalized = self.buyer_session_cookie.strip()
+        cookie_prefix = f"{BUYER_SESSION_COOKIE_NAME}="
+        if normalized.startswith(cookie_prefix):
+            cookie_value = normalized[len(cookie_prefix) :].split(";", 1)[0]
+            return tuple(
+                value
+                for value in (normalized, cookie_value)
+                if value
+            )
+        return (normalized,)
+
+
+Transport = Callable[
+    [str, str, dict[str, str], bytes | None, float],
+    PublicSmokeHttpResponse,
+]
 
 
 @dataclass(frozen=True)
@@ -86,8 +113,12 @@ class EndpointSpec:
     name: str
     url: str
     expected_status_code: int
+    method: str = "GET"
+    headers: tuple[tuple[str, str], ...] = ()
+    body: bytes | None = None
     required_texts: tuple[str, ...] = ()
     expected_json_status: str | None = None
+    expected_detail_code: str | None = None
 
 
 def _env_first(*names: str) -> str | None:
@@ -99,10 +130,15 @@ def _env_first(*names: str) -> str | None:
 
 
 def config_from_env() -> ProductionPublicSmokeConfig:
+    raw_request_id = _env_first("OTDZEN_PUBLIC_SMOKE_ENTITLEMENT_REQUEST_ID")
     return ProductionPublicSmokeConfig(
         api_base_url=_env_first("OTDZEN_PUBLIC_SMOKE_API_URL") or DEFAULT_API_BASE_URL,
         web_base_url=_env_first("OTDZEN_PUBLIC_SMOKE_WEB_URL") or DEFAULT_WEB_BASE_URL,
         timeout_seconds=float(_env_first("OTDZEN_PUBLIC_SMOKE_TIMEOUT_SECONDS") or DEFAULT_TIMEOUT_SECONDS),
+        buyer_session_cookie=_env_first(
+            "OTDZEN_PUBLIC_SMOKE_BUYER_SESSION_COOKIE"
+        ),
+        entitlement_request_id=int(raw_request_id) if raw_request_id else None,
     )
 
 
@@ -110,10 +146,28 @@ def _url_for(base_url: str, path: str) -> str:
     return f"{base_url}{path if path.startswith('/') else '/' + path}"
 
 
+def _buyer_cookie_header(cookie: str) -> str:
+    normalized = cookie.strip()
+    if normalized.startswith(f"{BUYER_SESSION_COOKIE_NAME}="):
+        return normalized
+    return f"{BUYER_SESSION_COOKIE_NAME}={normalized}"
+
+
+def _empty_upload_body() -> bytes:
+    return (
+        f"--{ENTITLEMENT_PROBE_BOUNDARY}\r\n"
+        'Content-Disposition: form-data; name="file"; filename="empty.txt"\r\n'
+        "Content-Type: text/plain\r\n"
+        "\r\n"
+        "\r\n"
+        f"--{ENTITLEMENT_PROBE_BOUNDARY}--\r\n"
+    ).encode("utf-8")
+
+
 def _endpoint_specs(config: ProductionPublicSmokeConfig) -> list[EndpointSpec]:
     api_base = config.normalized_api_base_url
     web_base = config.normalized_web_base_url
-    return [
+    specs = [
         EndpointSpec(
             name="api_health",
             url=_url_for(api_base, "/health"),
@@ -128,7 +182,7 @@ def _endpoint_specs(config: ProductionPublicSmokeConfig) -> list[EndpointSpec]:
                 "Upload my quote",
                 "A dealer worksheet goes in. A clean OTD board comes out.",
                 "Run sample teardown",
-                "Start Autopilot Buy",
+                "Join the Autopilot waitlist",
                 "Start deal check",
             ),
         ),
@@ -136,7 +190,10 @@ def _endpoint_specs(config: ProductionPublicSmokeConfig) -> list[EndpointSpec]:
             name="public_quote_audit",
             url=_url_for(web_base, "/audit"),
             expected_status_code=200,
-            required_texts=("Upload the quote before the dealer visit.", "No buyer login required"),
+            required_texts=(
+                "Start with the quote you already have.",
+                "The first teardown can run before you create a buyer account.",
+            ),
         ),
         EndpointSpec(
             name="public_sample_teardown",
@@ -173,7 +230,52 @@ def _endpoint_specs(config: ProductionPublicSmokeConfig) -> list[EndpointSpec]:
             url=_url_for(api_base, "/api/admin/autopilot-execution-providers"),
             expected_status_code=403,
         ),
+        EndpointSpec(
+            name="checkout_without_credentials",
+            url=_url_for(api_base, "/api/checkout-sessions"),
+            method="POST",
+            expected_status_code=403,
+            headers=(("Content-Type", "application/json"),),
+            body=json.dumps(
+                {
+                    "package_id": "deal_check_pass",
+                    "idempotency_key": "production-public-smoke-denial",
+                },
+                separators=(",", ":"),
+            ).encode("utf-8"),
+        ),
     ]
+    if config.entitlement_probe_configured:
+        specs.append(
+            EndpointSpec(
+                name="closing_audit_without_entitlement",
+                url=_url_for(
+                    api_base,
+                    (
+                        f"/api/vehicle-requests/{config.entitlement_request_id}"
+                        "/closing-audits"
+                    ),
+                ),
+                method="POST",
+                expected_status_code=402,
+                expected_detail_code="entitlement_required",
+                headers=(
+                    (
+                        "Content-Type",
+                        (
+                            "multipart/form-data; boundary="
+                            f"{ENTITLEMENT_PROBE_BOUNDARY}"
+                        ),
+                    ),
+                    (
+                        "Cookie",
+                        _buyer_cookie_header(config.buyer_session_cookie or ""),
+                    ),
+                ),
+                body=_empty_upload_body(),
+            )
+        )
+    return specs
 
 
 def _parse_json(raw: str) -> Any:
@@ -185,8 +287,19 @@ def _parse_json(raw: str) -> Any:
         return None
 
 
-def _http_get(url: str, timeout_seconds: float) -> PublicSmokeHttpResponse:
-    request = urllib.request.Request(url=url, method="GET")
+def _http_request(
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    body: bytes | None,
+    timeout_seconds: float,
+) -> PublicSmokeHttpResponse:
+    request = urllib.request.Request(
+        url=url,
+        data=body,
+        headers=headers,
+        method=method,
+    )
     try:
         with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
             raw = response.read().decode("utf-8", errors="replace")
@@ -204,13 +317,44 @@ def _http_get(url: str, timeout_seconds: float) -> PublicSmokeHttpResponse:
         )
 
 
-def _response_summary(response: PublicSmokeHttpResponse) -> dict[str, Any]:
+def _redact_text(value: str, secrets: tuple[str, ...]) -> str:
+    redacted = value
+    for secret in secrets:
+        if secret:
+            redacted = redacted.replace(secret, REDACTED_VALUE)
+    return redacted
+
+
+def _redact_value(value: Any, secrets: tuple[str, ...]) -> Any:
+    if isinstance(value, str):
+        return _redact_text(value, secrets)
+    if isinstance(value, dict):
+        return {
+            str(key): _redact_value(item, secrets)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_value(item, secrets) for item in value]
+    return value
+
+
+def _response_summary(
+    response: PublicSmokeHttpResponse,
+    *,
+    secrets: tuple[str, ...],
+) -> dict[str, Any]:
     if isinstance(response.payload, dict):
         summary: dict[str, Any] = {"type": "object"}
         if "status" in response.payload:
-            summary["status"] = response.payload.get("status")
+            summary["status"] = _redact_value(
+                response.payload.get("status"),
+                secrets,
+            )
         if "detail" in response.payload:
-            summary["detail"] = response.payload.get("detail")
+            summary["detail"] = _redact_value(
+                response.payload.get("detail"),
+                secrets,
+            )
         return summary
     return {"type": "html" if response.text.lstrip().startswith("<") else type(response.payload).__name__}
 
@@ -219,6 +363,8 @@ def _evaluate_endpoint(
     spec: EndpointSpec,
     response: PublicSmokeHttpResponse,
     duration_ms: int,
+    *,
+    secrets: tuple[str, ...],
 ) -> PublicSmokeEndpointResult:
     missing_texts = [text for text in spec.required_texts if text not in response.text]
     reason = None
@@ -229,17 +375,30 @@ def _evaluate_endpoint(
     elif spec.expected_json_status is not None:
         if not isinstance(response.payload, dict) or response.payload.get("status") != spec.expected_json_status:
             reason = f"Expected JSON status {spec.expected_json_status!r}."
+    elif spec.expected_detail_code is not None:
+        detail = (
+            response.payload.get("detail")
+            if isinstance(response.payload, dict)
+            else None
+        )
+        detail_code = detail.get("code") if isinstance(detail, dict) else None
+        if detail_code != spec.expected_detail_code:
+            reason = (
+                f"Expected error detail code {spec.expected_detail_code!r}, "
+                f"got {detail_code!r}."
+            )
     return PublicSmokeEndpointResult(
         name=spec.name,
+        method=spec.method,
         url=spec.url,
         expected_status_code=spec.expected_status_code,
         status_code=response.status_code,
         passed=reason is None,
         duration_ms=duration_ms,
-        reason=reason,
+        reason=_redact_text(reason, secrets) if reason else None,
         required_texts=list(spec.required_texts),
         missing_texts=missing_texts,
-        response_summary=_response_summary(response),
+        response_summary=_response_summary(response, secrets=secrets),
     )
 
 
@@ -248,22 +407,40 @@ def run_production_public_smoke(
     *,
     transport: Transport | None = None,
 ) -> ProductionPublicSmokeReport:
-    http_get = transport or _http_get
+    http_request = transport or _http_request
+    secrets = config.redaction_secrets
     endpoints: list[PublicSmokeEndpointResult] = []
     for spec in _endpoint_specs(config):
         started = time.perf_counter()
         try:
-            response = http_get(spec.url, config.timeout_seconds)
+            response = http_request(
+                spec.method,
+                spec.url,
+                dict(spec.headers),
+                spec.body,
+                config.timeout_seconds,
+            )
             duration_ms = int((time.perf_counter() - started) * 1000)
-            endpoints.append(_evaluate_endpoint(spec, response, duration_ms))
+            endpoints.append(
+                _evaluate_endpoint(
+                    spec,
+                    response,
+                    duration_ms,
+                    secrets=secrets,
+                )
+            )
         except Exception as exc:  # pragma: no cover - exact network exceptions vary by runtime
             endpoints.append(
                 PublicSmokeEndpointResult(
                     name=spec.name,
+                    method=spec.method,
                     url=spec.url,
                     expected_status_code=spec.expected_status_code,
                     duration_ms=int((time.perf_counter() - started) * 1000),
-                    reason=f"Probe failed before receiving a response: {exc}",
+                    reason=_redact_text(
+                        f"Probe failed before receiving a response: {exc}",
+                        secrets,
+                    ),
                 )
             )
 
@@ -302,6 +479,8 @@ def _config_from_args(args: argparse.Namespace) -> ProductionPublicSmokeConfig:
         api_base_url=args.api_base_url or env_config.api_base_url,
         web_base_url=args.web_base_url or env_config.web_base_url,
         timeout_seconds=args.timeout_seconds if args.timeout_seconds is not None else env_config.timeout_seconds,
+        buyer_session_cookie=env_config.buyer_session_cookie,
+        entitlement_request_id=env_config.entitlement_request_id,
     )
 
 

@@ -28,7 +28,19 @@ EXPECTED_PRICING_PACKAGES: dict[str, int] = {
 EXPECTED_CHECKOUT_PACKAGE_IDS = {"deal_check_pass", "closing_shield_only"}
 EXPECTED_STRIPE_API_VERSION = "2026-02-25.clover"
 PACKAGE_CHECKOUT_MODE_KEY = "OTDZEN_PACKAGE_CHECKOUT_MODE"
-EXPECTED_DISABLED_CHECKOUT_MODE = "disabled"
+PACKAGE_ENTITLEMENT_ENFORCEMENT_KEY = (
+    "OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED"
+)
+PACKAGE_CHECKOUT_ROLLOUT_MODE_KEY = "OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE"
+PACKAGE_CHECKOUT_CANARY_BUYER_IDS_KEY = (
+    "OTDZEN_PACKAGE_CHECKOUT_CANARY_BUYER_IDS"
+)
+PACKAGE_CHECKOUT_PRICE_IDS_KEY = (
+    "OTDZEN_PACKAGE_CHECKOUT_STRIPE_PRICE_IDS_JSON"
+)
+EXPECTED_LOCAL_CHECKOUT_MODE = "disabled"
+EXPECTED_RENDER_CHECKOUT_MODE = "live"
+EXPECTED_RENDER_ROLLOUT_MODE = "canary"
 
 PACKAGE_CHECKOUT_ROUTE = "/api/checkout-sessions"
 PURCHASE_DETAIL_ROUTE = "/api/purchases/{purchase_id}"
@@ -72,7 +84,11 @@ def evaluate_billing_checkout_boundary(repo_root: Path | None = None) -> Billing
     checks = [
         _run_check("launch_pricing_catalog", _check_launch_pricing_catalog, root),
         _run_check("server_authoritative_checkout", _check_server_authoritative_checkout, root),
-        _run_check("dormant_checkout_defaults", _check_dormant_checkout_defaults, root),
+        _run_check(
+            "limited_live_checkout_rollout",
+            _check_limited_live_checkout_rollout,
+            root,
+        ),
         _run_check("signed_idempotent_webhooks", _check_signed_idempotent_webhooks, root),
         _run_check("purchase_snapshot_entitlement_safety", _check_purchase_snapshot_entitlement_safety, root),
         _run_check("direct_webhook_boundary", _check_direct_webhook_boundary, root),
@@ -111,7 +127,14 @@ def _check_launch_pricing_catalog(repo_root: Path) -> BillingBoundaryCheck:
                 "entitlements": entitlements,
             }
             _expect(package.get("price_cents") == expected_price, failures, f"{package_id} price_cents drifted")
-            _expect(package.get("availability") == "available", failures, f"{package_id} must remain available")
+            expected_availability = (
+                "waitlist" if package_id == "autopilot_buy" else "available"
+            )
+            _expect(
+                package.get("availability") == expected_availability,
+                failures,
+                f"{package_id} availability must be {expected_availability}",
+            )
             _expect(isinstance(entitlements, dict), failures, f"{package_id} needs catalog entitlements")
             for entitlement_key in (
                 "scope_type",
@@ -161,6 +184,9 @@ def _check_server_authoritative_checkout(repo_root: Path) -> BillingBoundaryChec
         "Purchase",
         "amount_cents",
         "idempotency_key",
+        "package_checkout_buyer_allowed",
+        "PACKAGE_CHECKOUT_ROLLOUT_MODE_KEY",
+        "Stripe Price is not configured",
     ):
         _expect(required in checkout, failures, f"checkout service missing server-authoritative primitive: {required}")
     _expect("LaunchPricingCatalog" in catalog, failures, "checkout catalog loader is missing")
@@ -169,6 +195,14 @@ def _check_server_authoritative_checkout(repo_root: Path) -> BillingBoundaryChec
     _expect("class EntitlementUsage" in models, failures, "entitlement usage model is missing")
     _expect("amount_cents" in models, failures, "purchase must persist the server-authoritative amount")
     _expect("package_snapshot_json" in models, failures, "purchase must persist a catalog snapshot")
+    _expect(
+        "package_checkout_buyer_allowed" in _read_text(
+            repo_root / "services" / "api" / "main.py",
+            failures,
+        ),
+        failures,
+        "entitlement enforcement must share the buyer-scoped checkout rollout",
+    )
     request_start = schemas.find("class CheckoutSessionCreateRequest")
     request_end = schemas.find("class ", request_start + 1) if request_start >= 0 else -1
     request_schema = schemas[request_start:request_end] if request_start >= 0 else ""
@@ -203,25 +237,98 @@ def _check_server_authoritative_checkout(repo_root: Path) -> BillingBoundaryChec
     )
 
 
-def _check_dormant_checkout_defaults(repo_root: Path) -> BillingBoundaryCheck:
+def _check_limited_live_checkout_rollout(
+    repo_root: Path,
+) -> BillingBoundaryCheck:
     failures: list[str] = []
-    values = {
+    checkout_modes = {
         ".env.example": _environment_value(repo_root / ".env.example", PACKAGE_CHECKOUT_MODE_KEY, failures),
         "render.yaml": _environment_value(repo_root / "render.yaml", PACKAGE_CHECKOUT_MODE_KEY, failures),
     }
-    for source, value in values.items():
-        _expect(value == EXPECTED_DISABLED_CHECKOUT_MODE, failures, f"{source} must set {PACKAGE_CHECKOUT_MODE_KEY}={EXPECTED_DISABLED_CHECKOUT_MODE!r}, got {value!r}")
+    entitlement_values = {
+        ".env.example": _environment_value(
+            repo_root / ".env.example",
+            PACKAGE_ENTITLEMENT_ENFORCEMENT_KEY,
+            failures,
+        ),
+        "render.yaml": _environment_value(
+            repo_root / "render.yaml",
+            PACKAGE_ENTITLEMENT_ENFORCEMENT_KEY,
+            failures,
+        ),
+    }
+    rollout_values = {
+        ".env.example": _environment_value(
+            repo_root / ".env.example",
+            PACKAGE_CHECKOUT_ROLLOUT_MODE_KEY,
+            failures,
+        ),
+        "render.yaml": _environment_value(
+            repo_root / "render.yaml",
+            PACKAGE_CHECKOUT_ROLLOUT_MODE_KEY,
+            failures,
+        ),
+    }
+    _expect(
+        checkout_modes[".env.example"] == EXPECTED_LOCAL_CHECKOUT_MODE,
+        failures,
+        f".env.example must keep {PACKAGE_CHECKOUT_MODE_KEY}=disabled by default",
+    )
+    _expect(
+        checkout_modes["render.yaml"] == EXPECTED_RENDER_CHECKOUT_MODE,
+        failures,
+        "Render API checkout must be live for the canary rollout",
+    )
+    _expect(
+        entitlement_values == {
+            ".env.example": "false",
+            "render.yaml": "true",
+        },
+        failures,
+        "entitlement enforcement must stay off locally and on in Render",
+    )
+    _expect(
+        rollout_values["render.yaml"] == EXPECTED_RENDER_ROLLOUT_MODE,
+        failures,
+        "Render checkout must remain buyer-scoped until the live refund canary passes",
+    )
 
     checkout = _read_text(repo_root / "services" / "billing" / "checkout.py", failures)
+    render = _read_text(repo_root / "render.yaml", failures)
     _expect(PACKAGE_CHECKOUT_MODE_KEY in checkout, failures, "checkout service must read its explicit mode")
     _expect("disabled" in checkout, failures, "checkout service must fail closed when its mode is absent or disabled")
+    for required_key in (
+        PACKAGE_CHECKOUT_CANARY_BUYER_IDS_KEY,
+        PACKAGE_CHECKOUT_PRICE_IDS_KEY,
+        "OTDZEN_PACKAGE_CHECKOUT_STRIPE_WEBHOOK_SECRET",
+    ):
+        _expect(
+            required_key in render,
+            failures,
+            f"render.yaml must declare {required_key}",
+        )
+    for required in (
+        "OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED",
+        'value: "false"',
+        "OTDZEN_AUTOPILOT_STRIPE_MODE",
+        "value: disabled",
+    ):
+        _expect(
+            required in render,
+            failures,
+            f"Autopilot Stripe gate must stay disabled: missing {required}",
+        )
 
     return BillingBoundaryCheck(
-        name="dormant_checkout_defaults",
+        name="limited_live_checkout_rollout",
         passed=not failures,
-        summary="Generic package checkout is implemented but dormant by default until an operator explicitly enables it.",
+        summary="The $19/$29 Stripe path is live only for an explicit canary buyer until purchase, refund, and entitlement revocation are proven.",
         failures=failures,
-        details={"package_checkout_mode": values},
+        details={
+            "package_checkout_mode": checkout_modes,
+            "entitlement_enforcement": entitlement_values,
+            "checkout_rollout_mode": rollout_values,
+        },
     )
 
 
@@ -364,8 +471,10 @@ def _check_boundary_documentation(repo_root: Path) -> BillingBoundaryCheck:
     required_by_file = {
         "docs/billing-checkout-boundary.md": (
             "# Billing / Checkout Safety Gate v4",
-            "dormant by default",
+            "buyer-scoped canary",
+            "refund",
             PACKAGE_CHECKOUT_MODE_KEY,
+            PACKAGE_CHECKOUT_ROLLOUT_MODE_KEY,
             PACKAGE_CHECKOUT_ROUTE,
             PACKAGE_CHECKOUT_WEBHOOK_ROUTE,
             "signature",
@@ -377,21 +486,21 @@ def _check_boundary_documentation(repo_root: Path) -> BillingBoundaryCheck:
             "docs/billing-checkout-boundary.md",
             "python -m services.evaluation.billing_checkout_boundary",
             "Stripe Checkout",
-            "dormant by default",
+            "buyer-scoped canary",
         ),
         "docs/demo-readiness.md": (
             "Stripe Checkout",
-            "dormant by default",
+            "buyer-scoped canary",
             "buyer approval",
         ),
         "docs/channel-runtime-preservation-map.md": (
             "Stripe Checkout",
-            "dormant by default",
+            "buyer-scoped canary",
             "signature-validated",
         ),
         "docs/vertical-slice-dev-notes.md": (
             "Stripe Checkout",
-            "dormant by default",
+            "buyer-scoped canary",
             "entitlement",
         ),
     }
@@ -403,7 +512,7 @@ def _check_boundary_documentation(repo_root: Path) -> BillingBoundaryCheck:
     return BillingBoundaryCheck(
         name="boundary_documentation",
         passed=not failures,
-        summary="Billing documentation describes a real but dormant checkout surface and preserves the safety conditions for enabling it.",
+        summary="Billing documentation describes the limited-live canary, refund proof, and safety conditions for opening the two-package checkout publicly.",
         failures=failures,
     )
 

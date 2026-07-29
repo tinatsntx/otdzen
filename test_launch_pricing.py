@@ -16,14 +16,17 @@ def test_launch_pricing_defines_founding_one_time_packages():
     assert payload["planned_billing_provider"] == "stripe"
 
     checkout_contract = payload["future_checkout_contract"]
-    assert checkout_contract["phase"] == "design_gate_only"
+    assert checkout_contract["phase"] == "limited_live"
     assert checkout_contract["provider"] == "stripe"
     assert checkout_contract["stripe_api_version"] == "2026-02-25.clover"
     assert checkout_contract["recommended_surface"] == "checkout_sessions"
     assert checkout_contract["mode"] == "payment"
-    assert "payment collection" in checkout_contract["blocked_current_phase"]
-    assert "entitlement enforcement" in checkout_contract["blocked_current_phase"]
-    assert "no entitlement changes" in checkout_contract["approval_invariant"]
+    assert checkout_contract["blocked_current_phase"] == [
+        "autopilot_buy",
+        "complex_deal_add_on",
+    ]
+    assert "Deal Check Pass and Closing Shield Only" in checkout_contract["approval_invariant"]
+    assert "Autopilot Buy remains waitlist-only" in checkout_contract["approval_invariant"]
 
     packages = {pricing_package["id"]: pricing_package for pricing_package in payload["packages"]}
 
@@ -42,6 +45,9 @@ def test_launch_pricing_defines_founding_one_time_packages():
         "closing_shield_only"
     ]["included"]
     assert packages["autopilot_buy"]["price_cents"] == 9900
+    assert packages["autopilot_buy"]["availability"] == "waitlist"
+    assert packages["autopilot_buy"]["cta_label"] == "Join the Autopilot waitlist"
+    assert packages["autopilot_buy"]["href"] == "/#founding-access"
     assert packages["autopilot_buy"]["buyer_moment"] == "Best when you want OTDZEN to run the written dealer negotiation loop."
     assert any("policy-safe" in item for item in packages["autopilot_buy"]["included"])
 
@@ -52,6 +58,4 @@ def test_launch_pricing_defines_founding_one_time_packages():
     assert checkout_contract["supported_package_ids"] == [
         "deal_check_pass",
         "closing_shield_only",
-        "autopilot_buy",
-        "complex_deal_add_on",
     ]

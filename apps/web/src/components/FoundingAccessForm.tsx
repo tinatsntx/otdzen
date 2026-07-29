@@ -9,18 +9,18 @@ import type { LaunchInterestResponse } from "@/lib/types";
 import { buttonClassName, StatusChip, Surface } from "@otdzen/ui";
 
 const confirmationMessage =
-  "You're on the founding access list. No payment was collected. No subscription was started. We'll email you when this package is ready.";
+  "You're on the Autopilot waitlist. No payment was collected. No subscription was started. We'll email you when Autopilot checkout is ready.";
 
 type FoundingAccessFormProps = {
   packages: LaunchPricingPackage[];
 };
 
 export function FoundingAccessForm({ packages }: FoundingAccessFormProps) {
-  const paidPackages = useMemo(
-    () => packages.filter((pricingPackage) => pricingPackage.price_cents > 0),
+  const waitlistPackages = useMemo(
+    () => packages.filter((pricingPackage) => pricingPackage.availability === "waitlist"),
     [packages],
   );
-  const defaultPackageId = paidPackages.find((pricingPackage) => pricingPackage.id === "autopilot_buy")?.id ?? paidPackages[0]?.id ?? "";
+  const defaultPackageId = waitlistPackages[0]?.id ?? "";
   const [packageId, setPackageId] = useState(defaultPackageId);
   const [email, setEmail] = useState("");
   const [zipOrState, setZipOrState] = useState("");
@@ -31,7 +31,7 @@ export function FoundingAccessForm({ packages }: FoundingAccessFormProps) {
   const [result, setResult] = useState<LaunchInterestResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  if (!paidPackages.length) {
+  if (!waitlistPackages.length) {
     return null;
   }
 
@@ -82,15 +82,15 @@ export function FoundingAccessForm({ packages }: FoundingAccessFormProps) {
   }
 
   return (
-    <Surface tone="muted" padding="lg" className="mt-8">
+    <Surface id="founding-access" tone="muted" padding="lg" className="mt-8">
       <div className="grid gap-8 lg:grid-cols-[0.86fr_1.14fr]">
         <div>
-          <StatusChip tone="info">Founding access</StatusChip>
+          <StatusChip tone="info">Autopilot waitlist</StatusChip>
           <h3 className="mt-4 text-2xl font-semibold text-[var(--brand-navy)]">
-            Request founding access
+            Join the Autopilot waitlist
           </h3>
           <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)]">
-            Pick the one-time package you are most likely to use. No checkout is active yet; this only records interest.
+            Deal Check Pass and Closing Shield Only are available through one-time checkout. Autopilot Buy is still waitlist-only, and this form only records your interest.
           </p>
           <div className="mt-5 grid gap-2 text-sm leading-7 text-[var(--brand-slate)]">
             <p>No payment is collected.</p>
@@ -108,7 +108,7 @@ export function FoundingAccessForm({ packages }: FoundingAccessFormProps) {
                 onChange={(event) => setPackageId(event.target.value)}
                 className="min-h-12 rounded-[0.875rem] border border-[var(--border-soft)] bg-white px-4 text-sm text-[var(--brand-navy)] outline-none transition focus:border-[var(--brand-teal)] focus:ring-2 focus:ring-[rgba(18,181,203,0.18)]"
               >
-                {paidPackages.map((pricingPackage) => (
+                {waitlistPackages.map((pricingPackage) => (
                   <option key={pricingPackage.id} value={pricingPackage.id}>
                     {pricingPackage.name}
                   </option>

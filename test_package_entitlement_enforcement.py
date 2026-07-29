@@ -16,7 +16,7 @@ from packages.db.models import (
     Purchase,
     VehicleRequest,
 )
-from services.api.main import app
+from services.api.main import app, package_entitlement_enforcement_enabled
 from services.billing.catalog import load_launch_pricing_catalog
 
 
@@ -34,6 +34,32 @@ def _buyer_headers(
         "x-otdzen-buyer-email": email,
         "x-otdzen-buyer-name": f"Buyer {buyer_id}",
     }
+
+
+def test_entitlement_enforcement_follows_checkout_rollout(monkeypatch):
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED",
+        "true",
+    )
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_MODE", "live")
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_CHECKOUT_STRIPE_SECRET_KEY",
+        "sk_live_checkout",
+    )
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_CHECKOUT_STRIPE_WEBHOOK_SECRET",
+        "whsec_live_checkout",
+    )
+
+    assert package_entitlement_enforcement_enabled(buyer_id=1) is False
+
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE", "canary")
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_CANARY_BUYER_IDS", "1")
+    assert package_entitlement_enforcement_enabled(buyer_id=1) is True
+    assert package_entitlement_enforcement_enabled(buyer_id=2) is False
+
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE", "public")
+    assert package_entitlement_enforcement_enabled(buyer_id=2) is True
 
 
 def _request_payload(*, public_audit_session_id: str | None = None) -> dict:

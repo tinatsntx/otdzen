@@ -510,7 +510,8 @@ export default async function LandingPage() {
           <FoundingAccessForm packages={publicLaunchPricingPackages} />
           <p className="mt-6 max-w-3xl text-sm leading-7 text-[var(--brand-slate)]">
             Complex lease, trade-payoff, extra-paperwork, or larger-dealer-set work is reserved
-            for a later optional add-on. If checkout is unavailable, you can still request founding access below.
+            for a later optional add-on. Autopilot Buy remains waitlist-only; its checkout and
+            dealer outreach are not enabled by the $19 or $29 packages.
           </p>
         </section>
 

@@ -9,7 +9,11 @@ from sqlalchemy import select
 
 from packages.db.models import Purchase, PurchaseProviderEvent
 from services.api.security import reset_rate_limit_store
-from services.billing.checkout import checkout_config
+from services.billing.checkout import (
+    checkout_config,
+    package_checkout_buyer_allowed,
+    package_checkout_rollout_mode,
+)
 from test_autopilot_activation_queue import (
     _buyer_headers,
     _client,
@@ -29,6 +33,10 @@ def _isolate_checkout_environment(monkeypatch):
         "OTDZEN_PACKAGE_CHECKOUT_STRIPE_WEBHOOK_SECRET",
         "OTDZEN_CHECKOUT_STRIPE_WEBHOOK_SECRET",
         "OTDZEN_STRIPE_SECRET_KEY",
+        "OTDZEN_PACKAGE_CHECKOUT_STRIPE_PRICE_IDS_JSON",
+        "OTDZEN_CHECKOUT_STRIPE_PRICE_IDS_JSON",
+        "OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE",
+        "OTDZEN_PACKAGE_CHECKOUT_CANARY_BUYER_IDS",
     ):
         monkeypatch.delenv(name, raising=False)
     yield
@@ -123,6 +131,101 @@ def test_package_checkout_mode_defaults_disabled_and_supports_all_modes(monkeypa
     monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_MODE", "disabled")
     monkeypatch.setenv("OTDZEN_CHECKOUT_MODE", "live")
     assert checkout_config().mode == "disabled"
+
+
+def test_live_checkout_fails_closed_until_rollout_is_explicit(monkeypatch):
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_MODE", "live")
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_CHECKOUT_STRIPE_SECRET_KEY",
+        "sk_live_checkout",
+    )
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_CHECKOUT_STRIPE_WEBHOOK_SECRET",
+        "whsec_live_checkout",
+    )
+    config = checkout_config()
+
+    assert config.checkout_available is True
+    assert package_checkout_rollout_mode(config) == "disabled"
+    assert package_checkout_buyer_allowed(1, config=config) is False
+
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE", "canary")
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_CHECKOUT_CANARY_BUYER_IDS",
+        "1, invalid, 3",
+    )
+    assert package_checkout_buyer_allowed(1, config=config) is True
+    assert package_checkout_buyer_allowed(2, config=config) is False
+
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE", "public")
+    assert package_checkout_buyer_allowed(2, config=config) is True
+
+
+def test_canary_checkout_rejects_non_canary_buyer_without_purchase(monkeypatch):
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_MODE", "mock")
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE", "canary")
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_CANARY_BUYER_IDS", "1")
+
+    async def scenario(session_factory):
+        client = _client()
+        allowed = client.post(
+            "/api/checkout-sessions",
+            headers=_buyer_headers(1),
+            json={
+                "package_id": "deal_check_pass",
+                "idempotency_key": "canary-buyer-allowed",
+            },
+        )
+        denied = client.post(
+            "/api/checkout-sessions",
+            headers=_buyer_headers(2),
+            json={
+                "package_id": "deal_check_pass",
+                "idempotency_key": "canary-buyer-denied",
+            },
+        )
+
+        assert allowed.status_code == 200, allowed.text
+        assert denied.status_code == 503, denied.text
+
+        async with session_factory() as session:
+            purchases = (await session.execute(select(Purchase))).scalars().all()
+        assert [purchase.buyer_id for purchase in purchases] == [1]
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_live_checkout_requires_canonical_price_mapping_before_purchase(
+    monkeypatch,
+):
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_MODE", "live")
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE", "public")
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_CHECKOUT_STRIPE_SECRET_KEY",
+        "sk_live_checkout",
+    )
+    monkeypatch.setenv(
+        "OTDZEN_PACKAGE_CHECKOUT_STRIPE_WEBHOOK_SECRET",
+        "whsec_live_checkout",
+    )
+
+    async def scenario(session_factory):
+        response = _client().post(
+            "/api/checkout-sessions",
+            headers=_buyer_headers(1),
+            json={
+                "package_id": "deal_check_pass",
+                "idempotency_key": "live-price-map-required",
+            },
+        )
+
+        assert response.status_code == 503, response.text
+        assert "Stripe Price is not configured" in response.text
+        async with session_factory() as session:
+            purchases = (await session.execute(select(Purchase))).scalars().all()
+        assert purchases == []
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
 def test_disabled_checkout_is_buyer_only_and_does_not_create_purchase(monkeypatch):

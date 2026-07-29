@@ -29,6 +29,10 @@ GENERIC_CHECKOUT_PACKAGE_IDS = frozenset(
     }
 )
 BLOCKED_GENERIC_CHECKOUT_PACKAGE_IDS = frozenset({"autopilot_buy"})
+PACKAGE_CHECKOUT_ROLLOUT_MODE_KEY = "OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE"
+PACKAGE_CHECKOUT_CANARY_BUYER_IDS_KEY = (
+    "OTDZEN_PACKAGE_CHECKOUT_CANARY_BUYER_IDS"
+)
 SUPPORTED_CHECKOUT_EVENTS = frozenset(
     {
         "checkout.session.completed",
@@ -149,6 +153,48 @@ def checkout_config() -> CheckoutConfig:
     )
 
 
+def package_checkout_rollout_mode(
+    config: CheckoutConfig | None = None,
+) -> str:
+    configured = os.environ.get(PACKAGE_CHECKOUT_ROLLOUT_MODE_KEY)
+    if configured is None:
+        return "disabled" if (config or checkout_config()).mode == "live" else "public"
+    mode = configured.strip().lower()
+    return mode if mode in {"disabled", "canary", "public"} else "disabled"
+
+
+def package_checkout_canary_buyer_ids() -> frozenset[int]:
+    buyer_ids: set[int] = set()
+    for value in os.environ.get(
+        PACKAGE_CHECKOUT_CANARY_BUYER_IDS_KEY,
+        "",
+    ).split(","):
+        normalized = value.strip()
+        if not normalized:
+            continue
+        try:
+            buyer_id = int(normalized)
+        except ValueError:
+            continue
+        if buyer_id > 0:
+            buyer_ids.add(buyer_id)
+    return frozenset(buyer_ids)
+
+
+def package_checkout_buyer_allowed(
+    buyer_id: int,
+    *,
+    config: CheckoutConfig | None = None,
+) -> bool:
+    rollout_mode = package_checkout_rollout_mode(config)
+    if rollout_mode == "public":
+        return True
+    return (
+        rollout_mode == "canary"
+        and buyer_id in package_checkout_canary_buyer_ids()
+    )
+
+
 def _checkout_package(package_id: str) -> tuple[Any, LaunchPackage]:
     normalized_package_id = str(package_id or "").strip()
     if normalized_package_id in BLOCKED_GENERIC_CHECKOUT_PACKAGE_IDS:
@@ -221,6 +267,10 @@ def _create_stripe_checkout_session(
         "line_items[0][quantity]": 1,
     }
     provider_price_id = config.price_ids.get(package.package_id)
+    if config.mode == "live" and not provider_price_id:
+        raise CheckoutUnavailableError(
+            f"Stripe Price is not configured for {package.package_id}"
+        )
     if provider_price_id:
         form["line_items[0][price]"] = provider_price_id
     else:
@@ -350,8 +400,14 @@ async def create_checkout_session(
     config = config or checkout_config()
     if not config.checkout_available:
         raise CheckoutUnavailableError("Checkout is disabled")
+    if not package_checkout_buyer_allowed(buyer_id, config=config):
+        raise CheckoutUnavailableError("Checkout is not available for this buyer")
 
     catalog, package = _checkout_package(package_id)
+    if config.mode == "live" and not config.price_ids.get(package.package_id):
+        raise CheckoutUnavailableError(
+            f"Stripe Price is not configured for {package.package_id}"
+        )
     normalized_key = _normalize_idempotency_key(idempotency_key)
 
     if vehicle_request_id is not None:

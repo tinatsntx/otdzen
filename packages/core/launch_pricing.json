@@ -3,29 +3,20 @@
   "model": "one_time_per_vehicle",
   "planned_billing_provider": "stripe",
   "future_checkout_contract": {
-    "phase": "design_gate_only",
+    "phase": "limited_live",
     "provider": "stripe",
     "stripe_api_version": "2026-02-25.clover",
     "recommended_surface": "checkout_sessions",
     "mode": "payment",
     "supported_package_ids": [
       "deal_check_pass",
-      "closing_shield_only",
+      "closing_shield_only"
+    ],
+    "blocked_current_phase": [
       "autopilot_buy",
       "complex_deal_add_on"
     ],
-    "blocked_current_phase": [
-      "stripe dependency installation",
-      "Stripe environment variables",
-      "checkout route creation",
-      "webhook route creation",
-      "checkout session creation",
-      "payment intent creation",
-      "card collection",
-      "payment collection",
-      "entitlement enforcement"
-    ],
-    "approval_invariant": "No checkout session is created, no payment is collected, and no entitlement changes until buyer-facing offer and checkout implementation is explicitly approved."
+    "approval_invariant": "Live one-time checkout and server-enforced entitlements are limited to Deal Check Pass and Closing Shield Only. Autopilot Buy remains waitlist-only with checkout disabled."
   },
   "headline": "No subscription required.",
   "subheadline": "One car, one clear price.",
@@ -132,9 +123,9 @@
         "Closing Shield included",
         "No dealer kickbacks or savings-share fee"
       ],
-      "cta_label": "Start Autopilot Buy",
-      "href": "/auth?mode=create&next=/app/requests/new",
-      "availability": "available",
+      "cta_label": "Join the Autopilot waitlist",
+      "href": "/#founding-access",
+      "availability": "waitlist",
       "is_primary": false,
       "entitlements": {
         "scope_type": "vehicle_request",
@@ -173,5 +164,5 @@
       }
     }
   ],
-  "compatibility_note": "Existing subscription_tier values remain operational entitlement buckets for buyer records. Launch packages are founding one-time offers. Stripe is the planned billing provider for a later checkout milestone, but pricing v0 does not add Stripe runtime, checkout, or payment collection."
+  "compatibility_note": "Existing subscription_tier values remain operational entitlement buckets for buyer records. Deal Check Pass and Closing Shield Only are founding one-time Stripe offers with server-enforced entitlements. Autopilot Buy remains waitlist-only with checkout disabled."
 }

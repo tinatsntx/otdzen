@@ -52,10 +52,10 @@ This may include:
 - vehicle preferences, target out-the-door price, financing mode, trade-in details you choose to provide, deal-breakers, and other request information;
 - communications you send to us or through the service;
 - support inquiries, survey responses, or feedback;
-- billing details you provide only through an explicitly launched checkout or account management interface, including an approved Autopilot Beta activation checkout if enabled; and
+- billing details you provide through the live Deal Check Pass or Closing Shield Only checkout or an account management interface; and
 - any other information you choose to submit.
 
-No general public-package checkout or subscription checkout is currently implemented. Stripe is the planned billing provider, and Founding Autopilot Beta may use an approved Stripe activation checkout only when explicitly enabled and disclosed in-product.
+Stripe processes the live one-time checkout for Deal Check Pass and Closing Shield Only. Autopilot Buy remains waitlist-only with checkout disabled, and OTDZEN does not offer a public subscription checkout.
 
 B. Uploaded documents and files
 
@@ -110,7 +110,7 @@ We use information for the following purposes:
 - to manage, log, route, and document communications related to active vehicle quote requests;
 - to enforce buyer approval gates around deposits, financing applications, identity release, title actions, contract steps, and signatures;
 - to provide support, respond to questions, and communicate with you;
-- if a checkout milestone is explicitly launched, including an approved Autopilot Beta activation checkout, to process billing, one-time purchases, cancellations, refunds, or beta credits;
+- to process billing, one-time purchases, cancellations, and refunds for live Deal Check Pass and Closing Shield Only checkout;
 - to monitor security, detect abuse, prevent fraud, and enforce our Terms and Conditions;
 - to perform analytics, debugging, quality assurance, and product improvement;
 - to create audit trails, maintain business records, and support compliance obligations; and
@@ -329,11 +329,11 @@ If you authorize OTDZEN to assist with an active request, OTDZEN may facilitate 
 
 6. Fees, Billing, Cancellations, and Refunds
 
-No general public-package checkout or subscription checkout is currently implemented. Stripe is the planned billing provider, and Founding Autopilot Beta may use an approved Stripe activation checkout only when explicitly enabled and disclosed in-product.
+Deal Check Pass and Closing Shield Only are available as one-time public purchases through Stripe Checkout. Autopilot Buy remains waitlist-only, and its checkout is not publicly enabled. OTDZEN does not offer a public subscription checkout.
 
-Certain OTDZEN features may later require payment, one-time workflow fees, per-vehicle fees, or other charges. Current founding launch packages are intended to be one-time offers for a specific vehicle workflow, and no subscription is required unless a separate offer clearly says otherwise. If a paid checkout milestone is explicitly approved and launched, including Founding Autopilot Beta activation, pricing, billing cadence, and any service-specific terms will be disclosed on the order page, checkout page, or product interface before purchase.
+Current founding launch packages are one-time offers for a specific vehicle workflow, and no subscription is required unless a separate offer clearly says otherwise. Pricing, billing cadence, and service-specific terms are disclosed on the order page, Stripe Checkout page, or product interface before purchase.
 
-If you later purchase paid features through an approved checkout, you authorize OTDZEN and its payment processors to charge the amounts you agree to pay, plus applicable taxes and fees.
+When you purchase a paid feature through an approved checkout, you authorize OTDZEN and its payment processors to charge the amounts you agree to pay, plus applicable taxes and fees.
 
 Unless otherwise required by law or expressly stated on the order page:
 - per-vehicle or one-time workflow fees are refundable before OTDZEN materially begins work on the specific paid request;

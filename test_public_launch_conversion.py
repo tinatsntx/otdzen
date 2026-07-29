@@ -40,8 +40,8 @@ def test_public_launch_conversion_uses_canonical_pricing_ctas():
     assert entrypoint_check.passed
     assert entrypoint_check.details["pricing_ctas"] == {
         "autopilot_buy": {
-            "cta_label": "Start Autopilot Buy",
-            "href": "/auth?mode=create&next=/app/requests/new",
+            "cta_label": "Join the Autopilot waitlist",
+            "href": "/#founding-access",
         },
         "closing_shield_only": {
             "cta_label": "Review paperwork",

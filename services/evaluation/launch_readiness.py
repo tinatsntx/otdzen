@@ -130,7 +130,14 @@ def _check_launch_pricing_source(repo_root: Path) -> LaunchReadinessCheck:
         for package_id, price_cents in EXPECTED_PRICING_PACKAGES.items():
             package = packages.get(package_id) or {}
             _expect(package.get("price_cents") == price_cents, failures, f"{package_id} price_cents drifted")
-            _expect(package.get("availability") == "available", failures, f"{package_id} must remain available")
+            expected_availability = (
+                "waitlist" if package_id == "autopilot_buy" else "available"
+            )
+            _expect(
+                package.get("availability") == expected_availability,
+                failures,
+                f"{package_id} availability must be {expected_availability}",
+            )
         add_ons = {item.get("id"): item for item in pricing.get("optional_add_ons") or []}
         complex_add_on = add_ons.get("complex_deal_add_on") or {}
         _expect(complex_add_on.get("price_cents") == 4900, failures, "complex_deal_add_on price_cents drifted")
@@ -143,7 +150,7 @@ def _check_launch_pricing_source(repo_root: Path) -> LaunchReadinessCheck:
 
     launch_pricing_ts = _read_text(repo_root / "apps" / "web" / "src" / "lib" / "launch-pricing.ts", failures)
     _expect("packages/core/launch_pricing.json" in launch_pricing_ts, failures, "web launch-pricing bridge must import canonical JSON")
-    _expect("availability === \"available\"" in launch_pricing_ts, failures, "public packages must filter by availability")
+    _expect("availability !== \"later\"" in launch_pricing_ts, failures, "public packages must filter out later-only packages")
 
     public_consumers = [
         repo_root / "apps" / "web" / "src" / "app" / "page.tsx",

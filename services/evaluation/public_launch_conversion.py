@@ -513,7 +513,7 @@ def _check_public_marketing_entrypoints(repo_root: Path) -> PublicLaunchConversi
     pricing = _read_json(repo_root / "packages" / "core" / "launch_pricing.json", failures)
     pricing_ctas: dict[str, dict[str, Any]] = {}
     for pricing_package in (pricing or {}).get("packages", []):
-        if not isinstance(pricing_package, dict) or pricing_package.get("availability") != "available":
+        if not isinstance(pricing_package, dict) or pricing_package.get("availability") == "later":
             continue
         package_id = str(pricing_package.get("id") or "")
         cta_label = str(pricing_package.get("cta_label") or "")
@@ -966,12 +966,14 @@ def _check_founding_interest_capture(repo_root: Path) -> PublicLaunchConversionC
         _expect(required in home, failures, f"homepage missing founding access form marker: {required}")
 
     for required in (
-        "Request founding access",
+        "Join the Autopilot waitlist",
         "/api/launch-interest",
         "package_id: packageId",
         "zip_or_state: zipOrState",
         "vehicle_year_make_model: vehicleYearMakeModel",
-        "No checkout is active yet; this only records interest.",
+        'pricingPackage.availability === "waitlist"',
+        "Deal Check Pass and Closing Shield Only are available through one-time checkout.",
+        "Autopilot Buy is still waitlist-only",
         "No payment was collected.",
         "No subscription was started.",
         "No dealer outreach starts from this form.",

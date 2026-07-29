@@ -351,6 +351,8 @@ from services.billing.checkout import (
     checkout_config,
     create_checkout_session,
     get_buyer_purchase,
+    package_checkout_buyer_allowed,
+    package_checkout_rollout_mode,
     serialize_purchase,
 )
 from services.billing.entitlements import (
@@ -740,12 +742,25 @@ LAUNCH_INTEREST_READINESS_SIGNAL_SCORE = 20
 LAUNCH_INTEREST_READINESS_READY_SCORE = 100
 
 
-def package_entitlement_enforcement_enabled() -> bool:
+def package_entitlement_enforcement_enabled(
+    *,
+    buyer_id: int | None = None,
+) -> bool:
     explicitly_enabled = os.getenv(
         "OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED",
         "",
     ).strip().lower() in {"1", "true", "yes", "on"}
-    return explicitly_enabled and checkout_config().mode != "disabled"
+    config = checkout_config()
+    if not explicitly_enabled or config.mode == "disabled":
+        return False
+    rollout_mode = package_checkout_rollout_mode(config)
+    if rollout_mode == "public":
+        return True
+    return (
+        rollout_mode == "canary"
+        and buyer_id is not None
+        and package_checkout_buyer_allowed(buyer_id, config=config)
+    )
 
 
 def _raise_entitlement_http_error(exc: EntitlementError) -> NoReturn:
@@ -770,7 +785,7 @@ async def require_package_entitlement(
     capability: str,
     vehicle_request_id: int | None = None,
 ) -> None:
-    if not package_entitlement_enforcement_enabled():
+    if not package_entitlement_enforcement_enabled(buyer_id=buyer_id):
         return
     resolution = await resolve_entitlement(
         db,
@@ -800,7 +815,7 @@ async def consume_package_entitlement(
     resource_type: str,
     resource_id: str,
 ) -> None:
-    if not package_entitlement_enforcement_enabled():
+    if not package_entitlement_enforcement_enabled(buyer_id=buyer_id):
         return
     try:
         await consume_entitlement(
@@ -847,7 +862,7 @@ def load_public_launch_package_ids() -> set[str]:
     for package in payload.get("packages", []):
         if not isinstance(package, dict):
             continue
-        if package.get("availability") != "available":
+        if package.get("availability") != "waitlist":
             continue
         package_id = str(package.get("id") or "").strip()
         if package_id:
