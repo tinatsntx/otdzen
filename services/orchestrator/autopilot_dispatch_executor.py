@@ -1,0 +1,1168 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime
+import hashlib
+import inspect
+from typing import Callable
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from packages.core.enums import (
+    ConversationChannel,
+    ConversationState,
+    MessageDirection,
+)
+from packages.core.time import utc_now
+from packages.db.models import (
+    ApprovalGate,
+    AutopilotActivationPayment,
+    AutopilotActivationRequest,
+    AutopilotApprovalDigest,
+    AutopilotDealerTarget,
+    AutopilotDealerTargetSet,
+    AutopilotDispatch,
+    AutopilotDispatchCapBucket,
+    AutopilotDispatchCapReservation,
+    AutopilotOutreachRun,
+    AutopilotPreflightReport,
+    AutopilotTargetEnvelope,
+    AutopilotTargetEnvelopeSet,
+    Conversation,
+    Dealer,
+    DealerContactPoint,
+    DealerSuppression,
+    EmailDeliveryEvent,
+    Message,
+    VehicleRequest,
+)
+from services.billing.autopilot_activation import (
+    AUTOPILOT_BETA_POLICY_VERSION,
+    DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS,
+    PAYMENT_STATUS_PAID,
+    autopilot_stripe_config,
+)
+from services.messaging.templates import (
+    DISCLOSURE_FOOTER,
+    ensure_disclosure,
+)
+from services.orchestrator.autopilot_approval_digest import (
+    AutopilotApprovalDigestError,
+    approval_envelope_from_records,
+    approval_scope_from_records,
+    validate_persisted_autopilot_approval_digest,
+)
+from services.policy.launch_eligibility import (
+    AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
+)
+from services.policy.middleware import (
+    OUTBOUND_MESSAGE_POLICY_VERSION,
+    policy_service,
+)
+
+
+AUTOPILOT_DEALER_DAILY_CAP = 3
+AUTOPILOT_REQUEST_DAILY_CAP = 25
+AUTOPILOT_GLOBAL_DAILY_CAP = 500
+AUTOPILOT_DISPATCH_DISCLOSURE_VERSION = (
+    AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION
+)
+AUTOPILOT_AUTHORIZATION_KIND = "autopilot_outreach_authorization"
+AUTOPILOT_TARGET_SET_REVIEW_KIND = "autopilot_dealer_target_set_review"
+AUTOPILOT_TARGET_ENVELOPE_REVIEW_KIND = "autopilot_target_envelope_review"
+
+
+class AutopilotDispatchBlocked(RuntimeError):
+    def __init__(self, reason_code: str):
+        super().__init__(reason_code)
+        self.reason_code = reason_code
+
+
+@dataclass(frozen=True)
+class StubEmailRequest:
+    idempotency_key: str
+    to_address: str
+    subject: str
+    body_text: str
+
+
+@dataclass(frozen=True)
+class StubEmailReceipt:
+    provider: str
+    provider_message_id: str
+    status: str
+
+
+class StubEmailTransport:
+    """In-memory transport. It cannot call an external provider."""
+
+    provider = "stub"
+
+    def __init__(self) -> None:
+        self.sent_requests: list[StubEmailRequest] = []
+
+    async def send_email(self, request: StubEmailRequest) -> StubEmailReceipt:
+        self.sent_requests.append(request)
+        provider_message_id = "stub_" + _sha256_text(
+            f"{request.idempotency_key}:{request.to_address}:"
+            f"{request.subject}:{request.body_text}"
+        )[:32]
+        return StubEmailReceipt(
+            provider=self.provider,
+            provider_message_id=provider_message_id,
+            status="sent",
+        )
+
+
+@dataclass(frozen=True)
+class AutopilotDispatchResult:
+    status: str
+    dispatch_id: int
+    outreach_run_id: int
+    target_envelope_id: int
+    conversation_id: int
+    message_id: int
+    replayed: bool
+    redacted_receipt: dict[str, object]
+
+
+@dataclass(frozen=True)
+class AutopilotRunDispatchResult:
+    status: str
+    outreach_run_id: int
+    dispatches: tuple[AutopilotDispatchResult, ...]
+    blocked_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class _CapSpec:
+    scope: str
+    bucket_key: str
+    limit_value: int
+    dealer_id: int | None = None
+    vehicle_request_id: int | None = None
+
+
+def _sha256_text(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _status(value: object) -> str:
+    if hasattr(value, "value"):
+        return str(getattr(value, "value")).strip().lower()
+    return str(value or "").strip().lower()
+
+
+def _normalized_email(value: object) -> str:
+    return str(value or "").strip().lower()
+
+
+def _blocked(reason_code: str) -> None:
+    raise AutopilotDispatchBlocked(reason_code)
+
+
+def _metadata(record: object) -> dict[str, object]:
+    value = getattr(record, "metadata_json", None)
+    return value if isinstance(value, dict) else {}
+
+
+def _approved_gate(
+    gate: ApprovalGate | None,
+    *,
+    kind: str,
+    buyer_id: int,
+    vehicle_request_id: int,
+    reference_key: str,
+    reference_id: int,
+) -> bool:
+    if gate is None:
+        return False
+    metadata = _metadata(gate)
+    return bool(
+        _status(gate.status) == "approved"
+        and _status(gate.gate_type) == "outbound_message"
+        and gate.resolved_at is not None
+        and gate.decided_at is not None
+        and gate.buyer_id == buyer_id
+        and gate.vehicle_request_id == vehicle_request_id
+        and metadata.get("kind") == kind
+        and int(metadata.get(reference_key) or 0) == reference_id
+    )
+
+
+async def _locked_scope_gate(
+    db: AsyncSession,
+    *,
+    kind: str,
+    buyer_id: int,
+    vehicle_request_id: int,
+    reference_key: str,
+    reference_id: int,
+    missing_reason: str,
+) -> ApprovalGate:
+    result = await db.execute(
+        select(ApprovalGate)
+        .where(
+            ApprovalGate.buyer_id == buyer_id,
+            ApprovalGate.vehicle_request_id == vehicle_request_id,
+        )
+        .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
+        .with_for_update()
+    )
+    for gate in result.scalars().all():
+        if _approved_gate(
+            gate,
+            kind=kind,
+            buyer_id=buyer_id,
+            vehicle_request_id=vehicle_request_id,
+            reference_key=reference_key,
+            reference_id=reference_id,
+        ):
+            return gate
+    _blocked(missing_reason)
+
+
+async def _locked_by_id(
+    db: AsyncSession,
+    model: type,
+    record_id: int,
+    *,
+    missing_reason: str,
+):
+    result = await db.execute(
+        select(model)
+        .where(model.id == record_id)
+        .with_for_update()
+    )
+    record = result.scalar_one_or_none()
+    if record is None:
+        _blocked(missing_reason)
+    return record
+
+
+def _validate_payment(
+    payment: AutopilotActivationPayment | None,
+    *,
+    activation: AutopilotActivationRequest,
+    run: AutopilotOutreachRun,
+) -> None:
+    if payment is None:
+        _blocked("activation_payment_missing")
+    assert payment is not None
+    if (
+        payment.activation_request_id != activation.id
+        or payment.buyer_id != activation.buyer_id
+        or payment.vehicle_request_id != activation.vehicle_request_id
+        or run.activation_request_id != activation.id
+        or run.buyer_id != activation.buyer_id
+        or run.vehicle_request_id != activation.vehicle_request_id
+    ):
+        _blocked("activation_payment_scope_mismatch")
+    if _status(payment.status) != PAYMENT_STATUS_PAID or payment.paid_at is None:
+        _blocked("activation_payment_not_paid")
+    if (
+        payment.provider != "stripe"
+        or _status(payment.mode) not in {"mock", "test", "live"}
+        or payment.amount_cents != DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS
+        or _status(payment.currency) != "usd"
+        or payment.beta_policy_version != AUTOPILOT_BETA_POLICY_VERSION
+    ):
+        _blocked("activation_payment_terms_mismatch")
+    if payment.refunded_at is not None or payment.credit_issued_at is not None:
+        _blocked("activation_payment_revoked")
+    refund_status = _status(payment.refund_credit_eligibility_status)
+    if "refund" in refund_status or "credit_issued" in refund_status:
+        _blocked("activation_payment_revoked")
+
+
+async def _approval_scope_from_locked_records(
+    db: AsyncSession,
+    *,
+    activation: AutopilotActivationRequest,
+    run: AutopilotOutreachRun,
+    target_set: AutopilotDealerTargetSet,
+    envelope_set: AutopilotTargetEnvelopeSet,
+) -> tuple[
+    object,
+    dict[int, AutopilotTargetEnvelope],
+    dict[int, AutopilotDealerTarget],
+    dict[int, str],
+]:
+    envelopes_result = await db.execute(
+        select(AutopilotTargetEnvelope)
+        .where(
+            AutopilotTargetEnvelope.envelope_set_id == envelope_set.id,
+        )
+        .order_by(AutopilotTargetEnvelope.id.asc())
+        .with_for_update()
+    )
+    envelopes = list(envelopes_result.scalars().all())
+    prepared_envelopes = [
+        envelope for envelope in envelopes if _status(envelope.status) == "prepared"
+    ]
+    if not prepared_envelopes:
+        _blocked("prepared_target_envelopes_missing")
+
+    target_ids = sorted({envelope.target_id for envelope in prepared_envelopes})
+    targets_result = await db.execute(
+        select(AutopilotDealerTarget)
+        .where(AutopilotDealerTarget.id.in_(target_ids))
+        .order_by(AutopilotDealerTarget.id.asc())
+        .with_for_update()
+    )
+    targets = {target.id: target for target in targets_result.scalars().all()}
+    if set(target_ids) != set(targets):
+        _blocked("dealer_target_missing")
+
+    contact_ids = sorted(
+        {
+            target.contact_point_id
+            for target in targets.values()
+            if target.contact_point_id is not None
+        }
+    )
+    contacts_result = await db.execute(
+        select(DealerContactPoint)
+        .where(DealerContactPoint.id.in_(contact_ids))
+        .order_by(DealerContactPoint.id.asc())
+        .with_for_update()
+    )
+    contacts = {
+        contact.id: contact for contact in contacts_result.scalars().all()
+    }
+    dealer_ids = sorted(
+        {
+            target.dealer_id
+            for target in targets.values()
+            if target.dealer_id is not None
+        }
+    )
+    dealers_result = await db.execute(
+        select(Dealer)
+        .where(Dealer.id.in_(dealer_ids))
+        .order_by(Dealer.id.asc())
+        .with_for_update()
+    )
+    dealers = {dealer.id: dealer for dealer in dealers_result.scalars().all()}
+
+    approval_envelopes = []
+    recipients: dict[int, str] = {}
+    for envelope in prepared_envelopes:
+        target = targets[envelope.target_id]
+        if target.contact_point_id is not None:
+            contact = contacts.get(target.contact_point_id)
+            recipient = _normalized_email(
+                contact.contact_value if contact is not None else None
+            )
+            contact_valid = bool(
+                contact is not None
+                and contact.is_active is True
+                and contact.dealer_id == target.dealer_id
+                and _status(contact.channel) == "email"
+                and recipient
+            )
+        else:
+            dealer = dealers.get(target.dealer_id)
+            recipient = _normalized_email(
+                dealer.contact_email if dealer is not None else None
+            )
+            contact_valid = bool(
+                dealer is not None
+                and dealer.active is True
+                and recipient
+            )
+        if not contact_valid:
+            _blocked("approved_email_contact_missing_or_stale")
+        recipients[envelope.id] = recipient
+        try:
+            approval_envelopes.append(
+                approval_envelope_from_records(
+                    envelope=envelope,
+                    target=target,
+                    recipient_reference=recipient,
+                    final_disclosed_body=ensure_disclosure(
+                        envelope.body_preview
+                    ),
+                )
+            )
+        except AutopilotApprovalDigestError as exc:
+            _blocked(f"approval_scope_invalid:{exc}")
+
+    try:
+        scope = approval_scope_from_records(
+            activation=activation,
+            run=run,
+            target_set=target_set,
+            envelope_set=envelope_set,
+            envelopes=approval_envelopes,
+        )
+    except AutopilotApprovalDigestError as exc:
+        _blocked(f"approval_scope_invalid:{exc}")
+    return (
+        scope,
+        {envelope.id: envelope for envelope in prepared_envelopes},
+        targets,
+        recipients,
+    )
+
+
+async def _suppression_exists(
+    db: AsyncSession,
+    *,
+    buyer_id: int,
+    dealer_id: int,
+    recipient_hash: str,
+    now: datetime,
+) -> bool:
+    result = await db.execute(
+        select(DealerSuppression.id)
+        .where(
+            DealerSuppression.active.is_(True),
+            DealerSuppression.revoked_at.is_(None),
+            DealerSuppression.starts_at <= now,
+            or_(
+                DealerSuppression.expires_at.is_(None),
+                DealerSuppression.expires_at > now,
+            ),
+            or_(
+                DealerSuppression.channel.is_(None),
+                DealerSuppression.channel == "email",
+            ),
+            or_(
+                and_(
+                    DealerSuppression.scope == "global",
+                    DealerSuppression.buyer_id.is_(None),
+                ),
+                and_(
+                    DealerSuppression.scope == "buyer",
+                    DealerSuppression.buyer_id == buyer_id,
+                ),
+            ),
+            or_(
+                DealerSuppression.dealer_id == dealer_id,
+                DealerSuppression.contact_hash == recipient_hash,
+            ),
+        )
+        .order_by(DealerSuppression.id.asc())
+        .with_for_update()
+        .limit(1)
+    )
+    return result.scalar_one_or_none() is not None
+
+
+def _cap_specs(
+    *,
+    dealer_id: int,
+    vehicle_request_id: int,
+) -> tuple[_CapSpec, ...]:
+    # Global first gives every worker the same lock order.
+    return (
+        _CapSpec(
+            scope="global",
+            bucket_key="global",
+            limit_value=AUTOPILOT_GLOBAL_DAILY_CAP,
+        ),
+        _CapSpec(
+            scope="request",
+            bucket_key=str(vehicle_request_id),
+            vehicle_request_id=vehicle_request_id,
+            limit_value=AUTOPILOT_REQUEST_DAILY_CAP,
+        ),
+        _CapSpec(
+            scope="dealer",
+            bucket_key=str(dealer_id),
+            dealer_id=dealer_id,
+            limit_value=AUTOPILOT_DEALER_DAILY_CAP,
+        ),
+    )
+
+
+async def _lock_cap_bucket(
+    db: AsyncSession,
+    *,
+    bucket_date: date,
+    spec: _CapSpec,
+) -> AutopilotDispatchCapBucket:
+    values = {
+        "bucket_date": bucket_date,
+        "scope": spec.scope,
+        "bucket_key": spec.bucket_key,
+        "dealer_id": spec.dealer_id,
+        "vehicle_request_id": spec.vehicle_request_id,
+        "limit_value": spec.limit_value,
+    }
+    dialect_name = db.get_bind().dialect.name
+    if dialect_name == "postgresql":
+        statement = postgresql_insert(
+            AutopilotDispatchCapBucket
+        ).values(**values)
+    elif dialect_name == "sqlite":
+        statement = sqlite_insert(AutopilotDispatchCapBucket).values(**values)
+    else:
+        _blocked("unsupported_dispatch_database")
+    await db.execute(
+        statement.on_conflict_do_nothing(
+            index_elements=["bucket_date", "scope", "bucket_key"],
+        )
+    )
+    result = await db.execute(
+        select(AutopilotDispatchCapBucket)
+        .where(
+            AutopilotDispatchCapBucket.bucket_date == bucket_date,
+            AutopilotDispatchCapBucket.scope == spec.scope,
+            AutopilotDispatchCapBucket.bucket_key == spec.bucket_key,
+        )
+        .with_for_update()
+    )
+    bucket = result.scalar_one_or_none()
+    if bucket is None:
+        _blocked("dispatch_cap_bucket_unavailable")
+    if (
+        bucket.limit_value != spec.limit_value
+        or bucket.dealer_id != spec.dealer_id
+        or bucket.vehicle_request_id != spec.vehicle_request_id
+    ):
+        _blocked("dispatch_cap_bucket_mismatch")
+    return bucket
+
+
+async def _lock_available_cap_buckets(
+    db: AsyncSession,
+    *,
+    now: datetime,
+    dealer_id: int,
+    vehicle_request_id: int,
+) -> list[tuple[AutopilotDispatchCapBucket, int]]:
+    locked: list[tuple[AutopilotDispatchCapBucket, int]] = []
+    for spec in _cap_specs(
+        dealer_id=dealer_id,
+        vehicle_request_id=vehicle_request_id,
+    ):
+        bucket = await _lock_cap_bucket(
+            db,
+            bucket_date=now.date(),
+            spec=spec,
+        )
+        count_result = await db.execute(
+            select(func.count(AutopilotDispatchCapReservation.id)).where(
+                AutopilotDispatchCapReservation.cap_bucket_id == bucket.id,
+            )
+        )
+        reserved_count = int(count_result.scalar_one())
+        if reserved_count >= bucket.limit_value:
+            _blocked(f"dispatch_{spec.scope}_daily_cap_reached")
+        locked.append((bucket, reserved_count + 1))
+    return locked
+
+
+def _dispatch_idempotency_key(
+    *,
+    run_id: int,
+    envelope_id: int,
+    approval_digest: str,
+) -> str:
+    raw = f"{run_id}:{envelope_id}:{approval_digest}"
+    return f"autopilot_dispatch:{run_id}:{envelope_id}:{_sha256_text(raw)[:24]}"
+
+
+def _policy_payload(decision: object) -> dict[str, object]:
+    return {
+        "allowed": getattr(decision, "allowed", None) is True,
+        "severity": str(getattr(decision, "severity", "") or ""),
+        "gate_required": getattr(decision, "gate_required", None),
+        "reasons": list(getattr(decision, "reasons", None) or []),
+        "policy_version": OUTBOUND_MESSAGE_POLICY_VERSION,
+    }
+
+
+def _redacted_receipt(
+    *,
+    receipt: StubEmailReceipt,
+    recipient: str,
+    subject: str,
+    body_text: str,
+) -> dict[str, object]:
+    return {
+        "provider": "stub",
+        "status": receipt.status,
+        "provider_message_id_sha256": _sha256_text(
+            receipt.provider_message_id
+        ),
+        "recipient_sha256": _sha256_text(recipient),
+        "subject_sha256": _sha256_text(subject),
+        "body_sha256": _sha256_text(body_text),
+        "raw_contact_value_included": False,
+        "raw_message_subject_included": False,
+        "raw_message_body_included": False,
+        "external_provider_called": False,
+    }
+
+
+def _result_from_dispatch(
+    dispatch: AutopilotDispatch,
+    *,
+    replayed: bool,
+) -> AutopilotDispatchResult:
+    if (
+        dispatch.id is None
+        or dispatch.conversation_id is None
+        or dispatch.message_id is None
+    ):
+        _blocked("persisted_dispatch_incomplete")
+    return AutopilotDispatchResult(
+        status=dispatch.status,
+        dispatch_id=dispatch.id,
+        outreach_run_id=dispatch.outreach_run_id,
+        target_envelope_id=dispatch.target_envelope_id,
+        conversation_id=dispatch.conversation_id,
+        message_id=dispatch.message_id,
+        replayed=replayed,
+        redacted_receipt=dict(dispatch.redacted_provider_receipt_json or {}),
+    )
+
+
+async def execute_autopilot_stub_dispatch(
+    db: AsyncSession,
+    *,
+    outreach_run_id: int,
+    target_envelope_id: int,
+    transport: StubEmailTransport,
+    kill_switch_enabled: Callable[[], bool] | None = None,
+) -> AutopilotDispatchResult:
+    """Atomically validate and fulfill one approved email on stub transport."""
+
+    if type(transport) is not StubEmailTransport:
+        _blocked("stub_transport_required")
+    kill_switch = kill_switch_enabled or (
+        lambda: autopilot_stripe_config().global_kill_switch
+    )
+
+    async with db.begin():
+        run = await _locked_by_id(
+            db,
+            AutopilotOutreachRun,
+            outreach_run_id,
+            missing_reason="outreach_run_missing",
+        )
+        activation = await _locked_by_id(
+            db,
+            AutopilotActivationRequest,
+            run.activation_request_id,
+            missing_reason="activation_request_missing",
+        )
+        if _status(activation.status) == "cancelled":
+            _blocked("activation_cancelled")
+        if _status(run.status) not in {"staged", "sent", "partially_sent"}:
+            _blocked("outreach_run_not_staged")
+        if (
+            _status(run.status) != "sent"
+            and run.expires_at is not None
+            and run.expires_at <= utc_now()
+        ):
+            _blocked("outreach_run_expired")
+        if run.forbidden_side_effects_confirmed is not True:
+            _blocked("outreach_run_safety_proof_missing")
+        preflight = await _locked_by_id(
+            db,
+            AutopilotPreflightReport,
+            run.preflight_report_id,
+            missing_reason="autopilot_preflight_missing",
+        )
+        if (
+            preflight.activation_request_id != activation.id
+            or preflight.buyer_id != run.buyer_id
+            or preflight.vehicle_request_id != run.vehicle_request_id
+            or _status(preflight.status) != "passed"
+            or preflight.forbidden_side_effects_confirmed is not True
+        ):
+            _blocked("autopilot_preflight_not_passed")
+        authorization_gate = await _locked_by_id(
+            db,
+            ApprovalGate,
+            run.approval_gate_id,
+            missing_reason="autopilot_authorization_missing",
+        )
+        if not _approved_gate(
+            authorization_gate,
+            kind=AUTOPILOT_AUTHORIZATION_KIND,
+            buyer_id=run.buyer_id,
+            vehicle_request_id=run.vehicle_request_id,
+            reference_key="activation_request_id",
+            reference_id=activation.id,
+        ):
+            _blocked("autopilot_authorization_not_approved")
+        authorization_snapshot = (
+            run.authorization_snapshot_json
+            if isinstance(run.authorization_snapshot_json, dict)
+            else {}
+        )
+        if (
+            int(authorization_snapshot.get("approval_gate_id") or 0)
+            != authorization_gate.id
+            or _status(
+                authorization_snapshot.get("authorization_status")
+                or authorization_snapshot.get("status")
+            )
+            not in {
+                "approved_no_outreach_started",
+                "policy_safe_outreach_ready",
+            }
+        ):
+            _blocked("autopilot_authorization_snapshot_mismatch")
+        payment_result = await db.execute(
+            select(AutopilotActivationPayment)
+            .where(
+                AutopilotActivationPayment.activation_request_id
+                == activation.id,
+            )
+            .with_for_update()
+        )
+        payment = payment_result.scalar_one_or_none()
+        _validate_payment(payment, activation=activation, run=run)
+        assert payment is not None
+
+        envelope = await _locked_by_id(
+            db,
+            AutopilotTargetEnvelope,
+            target_envelope_id,
+            missing_reason="target_envelope_missing",
+        )
+        envelope_set = await _locked_by_id(
+            db,
+            AutopilotTargetEnvelopeSet,
+            envelope.envelope_set_id,
+            missing_reason="target_envelope_set_missing",
+        )
+        target_set = await _locked_by_id(
+            db,
+            AutopilotDealerTargetSet,
+            envelope_set.target_set_id,
+            missing_reason="dealer_target_set_missing",
+        )
+        if (
+            envelope_set.outreach_run_id != run.id
+            or target_set.outreach_run_id != run.id
+            or envelope_set.activation_request_id != activation.id
+            or target_set.activation_request_id != activation.id
+        ):
+            _blocked("dispatch_record_graph_mismatch")
+        if (
+            _status(target_set.status) != "ready"
+            or _status(envelope_set.status) != "prepared"
+            or target_set.forbidden_side_effects_confirmed is not True
+            or envelope_set.forbidden_side_effects_confirmed is not True
+        ):
+            _blocked("approved_dispatch_plan_not_ready")
+
+        await _locked_scope_gate(
+            db,
+            kind=AUTOPILOT_TARGET_SET_REVIEW_KIND,
+            buyer_id=run.buyer_id,
+            vehicle_request_id=run.vehicle_request_id,
+            reference_key="target_set_id",
+            reference_id=target_set.id,
+            missing_reason="dealer_target_set_not_approved",
+        )
+
+        (
+            approval_scope,
+            envelopes,
+            targets,
+            recipients,
+        ) = await _approval_scope_from_locked_records(
+            db,
+            activation=activation,
+            run=run,
+            target_set=target_set,
+            envelope_set=envelope_set,
+        )
+        current_envelope = envelopes.get(envelope.id)
+        if current_envelope is None:
+            _blocked("target_envelope_not_prepared")
+        target = targets[current_envelope.target_id]
+
+        gate = await _locked_scope_gate(
+            db,
+            kind=AUTOPILOT_TARGET_ENVELOPE_REVIEW_KIND,
+            buyer_id=run.buyer_id,
+            vehicle_request_id=run.vehicle_request_id,
+            reference_key="envelope_set_id",
+            reference_id=envelope_set.id,
+            missing_reason="dispatch_approval_gate_missing",
+        )
+        digest_result = await db.execute(
+            select(AutopilotApprovalDigest)
+            .where(AutopilotApprovalDigest.approval_gate_id == gate.id)
+            .with_for_update()
+        )
+        persisted_digest = digest_result.scalar_one_or_none()
+        digest_validation = validate_persisted_autopilot_approval_digest(
+            approval_gate=gate,
+            approval_digest_record=persisted_digest,
+            current_scope=approval_scope,
+        )
+        if not digest_validation.valid or persisted_digest is None:
+            _blocked(
+                "approval_digest_invalid:"
+                + ",".join(digest_validation.reasons)
+            )
+
+        existing_result = await db.execute(
+            select(AutopilotDispatch)
+            .where(
+                AutopilotDispatch.outreach_run_id == run.id,
+                AutopilotDispatch.target_envelope_id == current_envelope.id,
+            )
+            .with_for_update()
+        )
+        existing = existing_result.scalar_one_or_none()
+        if existing is not None:
+            if existing.status == "sent":
+                return _result_from_dispatch(existing, replayed=True)
+            _blocked(f"dispatch_already_{existing.status}")
+
+        if _status(current_envelope.channel) not in {
+            "email",
+            "email_draft_review",
+        }:
+            _blocked("email_only_dispatch")
+        dealer = await _locked_by_id(
+            db,
+            Dealer,
+            current_envelope.dealer_id,
+            missing_reason="dealer_missing",
+        )
+        if (
+            dealer.active is not True
+            or dealer.do_not_call is True
+            or target.dealer_id != dealer.id
+        ):
+            _blocked("dealer_not_dispatchable")
+
+        recipient = recipients[current_envelope.id]
+        subject = str(current_envelope.subject_preview or "").strip()
+        body_text = ensure_disclosure(current_envelope.body_preview)
+        if DISCLOSURE_FOOTER not in body_text:
+            _blocked("current_disclosure_footer_missing")
+
+        fresh_policy = await policy_service.evaluate_outbound_message(
+            subject=subject,
+            body=body_text,
+            channel="email",
+        )
+        if (
+            fresh_policy.allowed is not True
+            or fresh_policy.gate_required is not None
+            or fresh_policy.requires_buyer_approval is True
+        ):
+            _blocked(
+                "fresh_policy_blocked:"
+                + ",".join(fresh_policy.reasons or ["policy_blocked"])
+            )
+
+        await _locked_by_id(
+            db,
+            VehicleRequest,
+            run.vehicle_request_id,
+            missing_reason="vehicle_request_missing",
+        )
+        launch_snapshot = (
+            current_envelope.metadata_json.get("launch_eligibility")
+            if isinstance(current_envelope.metadata_json, dict)
+            else None
+        )
+        if (
+            _status(current_envelope.launch_eligibility_status) != "eligible"
+            or not isinstance(launch_snapshot, dict)
+            or launch_snapshot.get("allowed") is not True
+            or _status(launch_snapshot.get("status")) != "eligible"
+        ):
+            _blocked("dispatch_launch_eligibility_blocked")
+
+        recipient_hash = _sha256_text(recipient)
+        if await _suppression_exists(
+            db,
+            buyer_id=run.buyer_id,
+            dealer_id=dealer.id,
+            recipient_hash=recipient_hash,
+            now=utc_now(),
+        ):
+            _blocked("dealer_or_contact_suppressed")
+
+        now = utc_now()
+        cap_buckets = await _lock_available_cap_buckets(
+            db,
+            now=now,
+            dealer_id=dealer.id,
+            vehicle_request_id=run.vehicle_request_id,
+        )
+        dispatch = AutopilotDispatch(
+            buyer_id=run.buyer_id,
+            vehicle_request_id=run.vehicle_request_id,
+            outreach_run_id=run.id,
+            target_envelope_id=current_envelope.id,
+            approval_digest_id=persisted_digest.id,
+            approval_gate_id=gate.id,
+            dealer_id=dealer.id,
+            payment_source_type="autopilot_activation_payment",
+            activation_payment_id=payment.id,
+            purchase_id=None,
+            channel="email",
+            status="claimed",
+            idempotency_key=_dispatch_idempotency_key(
+                run_id=run.id,
+                envelope_id=current_envelope.id,
+                approval_digest=persisted_digest.approval_digest,
+            ),
+            attempt_count=1,
+            claim_token_hash=_sha256_text(
+                f"{run.id}:{current_envelope.id}:{now.isoformat()}"
+            ),
+            disclosure_version=AUTOPILOT_DISPATCH_DISCLOSURE_VERSION,
+            composed_payload_digest=_sha256_text(
+                f"{recipient}\n{subject}\n{body_text}"
+            ),
+            provider_name="stub",
+            claimed_at=now,
+        )
+        db.add(dispatch)
+        await db.flush()
+        for bucket, slot_number in cap_buckets:
+            db.add(
+                AutopilotDispatchCapReservation(
+                    dispatch_id=dispatch.id,
+                    cap_bucket_id=bucket.id,
+                    scope=bucket.scope,
+                    slot_number=slot_number,
+                    reserved_at=now,
+                )
+            )
+
+        conversation_result = await db.execute(
+            select(Conversation)
+            .where(
+                Conversation.buyer_id == run.buyer_id,
+                Conversation.vehicle_request_id == run.vehicle_request_id,
+                Conversation.dealer_id == dealer.id,
+                Conversation.channel == ConversationChannel.EMAIL,
+            )
+            .order_by(Conversation.id.asc())
+            .with_for_update()
+            .limit(1)
+        )
+        conversation = conversation_result.scalar_one_or_none()
+        if conversation is None:
+            conversation = Conversation(
+                buyer_id=run.buyer_id,
+                dealer_id=dealer.id,
+                vehicle_request_id=run.vehicle_request_id,
+                channel=ConversationChannel.EMAIL,
+                state=ConversationState.DRAFTING,
+                subject_line=subject,
+                dealer_email=recipient,
+                channel_strategy="autopilot_stub_dispatch",
+                preferred_record_channel=ConversationChannel.EMAIL.value,
+                disclosure_version=AUTOPILOT_DISPATCH_DISCLOSURE_VERSION,
+            )
+            db.add(conversation)
+            await db.flush()
+
+        message = Message(
+            conversation_id=conversation.id,
+            autopilot_outreach_run_id=run.id,
+            autopilot_dealer_target_id=target.id,
+            buyer_id=run.buyer_id,
+            provider="stub",
+            direction=MessageDirection.OUTBOUND,
+            channel=ConversationChannel.EMAIL,
+            subject=subject,
+            body_text=body_text,
+            body_html=None,
+            to_address=recipient,
+            external_to=recipient,
+            raw_payload={
+                "autopilot_dispatch": {
+                    "dispatch_id": dispatch.id,
+                    "approval_digest_id": persisted_digest.id,
+                    "provider": "stub",
+                    "raw_provider_receipt_included": False,
+                }
+            },
+            delivery_status="sending",
+            parse_status="not_applicable",
+            policy_decision_json=_policy_payload(fresh_policy),
+            policy_status="allowed",
+            requires_buyer_approval=False,
+            approval_gate_id=gate.id,
+            intent="autopilot_initial_outreach",
+        )
+        db.add(message)
+        await db.flush()
+        dispatch.conversation_id = conversation.id
+        dispatch.message_id = message.id
+        dispatch.status = "sending"
+        dispatch.sending_at = utc_now()
+        run.status = "executing"
+        await db.flush()
+
+        # This is intentionally the last gate before the only transport call.
+        kill_switch_value = kill_switch()
+        if inspect.isawaitable(kill_switch_value):
+            _blocked("invalid_kill_switch_callback")
+        if kill_switch_value is not False:
+            _blocked("autopilot_global_kill_switch_enabled")
+
+        receipt = await transport.send_email(
+            StubEmailRequest(
+                idempotency_key=dispatch.idempotency_key,
+                to_address=recipient,
+                subject=subject,
+                body_text=body_text,
+            )
+        )
+        if (
+            receipt.provider != "stub"
+            or receipt.status != "sent"
+            or not receipt.provider_message_id
+        ):
+            _blocked("stub_transport_receipt_invalid")
+
+        sent_at = utc_now()
+        redacted_receipt = _redacted_receipt(
+            receipt=receipt,
+            recipient=recipient,
+            subject=subject,
+            body_text=body_text,
+        )
+        message.provider_message_id = receipt.provider_message_id
+        message.external_message_id = receipt.provider_message_id
+        message.delivery_status = "sent"
+        message.sent_at = sent_at
+        conversation.state = ConversationState.AWAITING_DEALER
+        conversation.last_message_at = sent_at
+        conversation.policy_snapshot_json = _policy_payload(fresh_policy)
+        target.outbound_message_id = message.id
+        target.outreach_sent_at = sent_at
+        target.outcome_status = "outreach_sent"
+        target.metadata_json = {
+            **dict(target.metadata_json or {}),
+            "autopilot_dispatch_id": dispatch.id,
+        }
+        dispatch.status = "sent"
+        dispatch.provider_message_id_hash = _sha256_text(
+            receipt.provider_message_id
+        )
+        dispatch.redacted_provider_receipt_json = redacted_receipt
+        dispatch.sent_at = sent_at
+        dispatch.lease_expires_at = None
+        db.add(
+            EmailDeliveryEvent(
+                message_id=message.id,
+                provider="stub",
+                event_type="sent",
+                provider_event_id=receipt.provider_message_id,
+                occurred_at=sent_at,
+                payload_json=redacted_receipt,
+            )
+        )
+
+        sent_count_result = await db.execute(
+            select(func.count(AutopilotDispatch.id)).where(
+                AutopilotDispatch.outreach_run_id == run.id,
+                AutopilotDispatch.status == "sent",
+                AutopilotDispatch.target_envelope_id.in_(
+                    sorted(envelopes),
+                ),
+            )
+        )
+        sent_count = int(sent_count_result.scalar_one())
+        # The just-flushed row is visible to this transaction.
+        run.status = (
+            "sent" if sent_count >= len(envelopes) else "partially_sent"
+        )
+        run.side_effect_counts_json = {
+            **dict(run.side_effect_counts_json or {}),
+            "dispatches_sent": sent_count,
+            "conversations_created_or_reused": 1,
+            "messages_created": sent_count,
+            "delivery_events_created": sent_count,
+            "external_provider_calls": 0,
+            "stub_transport_calls": sent_count,
+        }
+        await db.flush()
+        result = _result_from_dispatch(dispatch, replayed=False)
+
+    return result
+
+
+async def execute_autopilot_stub_run(
+    db: AsyncSession,
+    *,
+    outreach_run_id: int,
+    transport: StubEmailTransport,
+    kill_switch_enabled: Callable[[], bool] | None = None,
+) -> AutopilotRunDispatchResult:
+    """Fulfill every prepared envelope, stopping safely on the first block."""
+
+    async with db.begin():
+        envelope_ids_result = await db.execute(
+            select(AutopilotTargetEnvelope.id)
+            .join(
+                AutopilotTargetEnvelopeSet,
+                AutopilotTargetEnvelopeSet.id
+                == AutopilotTargetEnvelope.envelope_set_id,
+            )
+            .where(
+                AutopilotTargetEnvelopeSet.outreach_run_id == outreach_run_id,
+                AutopilotTargetEnvelope.status == "prepared",
+            )
+            .order_by(AutopilotTargetEnvelope.id.asc())
+        )
+        envelope_ids = list(envelope_ids_result.scalars().all())
+    if not envelope_ids:
+        _blocked("prepared_target_envelopes_missing")
+
+    dispatches: list[AutopilotDispatchResult] = []
+    for envelope_id in envelope_ids:
+        try:
+            dispatches.append(
+                await execute_autopilot_stub_dispatch(
+                    db,
+                    outreach_run_id=outreach_run_id,
+                    target_envelope_id=envelope_id,
+                    transport=transport,
+                    kill_switch_enabled=kill_switch_enabled,
+                )
+            )
+        except AutopilotDispatchBlocked as exc:
+            return AutopilotRunDispatchResult(
+                status="partially_sent" if dispatches else "blocked",
+                outreach_run_id=outreach_run_id,
+                dispatches=tuple(dispatches),
+                blocked_reason=exc.reason_code,
+            )
+
+    return AutopilotRunDispatchResult(
+        status="sent",
+        outreach_run_id=outreach_run_id,
+        dispatches=tuple(dispatches),
+    )
+
+
+__all__ = [
+    "AUTOPILOT_DEALER_DAILY_CAP",
+    "AUTOPILOT_DISPATCH_DISCLOSURE_VERSION",
+    "AUTOPILOT_GLOBAL_DAILY_CAP",
+    "AUTOPILOT_REQUEST_DAILY_CAP",
+    "AutopilotDispatchBlocked",
+    "AutopilotDispatchResult",
+    "AutopilotRunDispatchResult",
+    "StubEmailReceipt",
+    "StubEmailRequest",
+    "StubEmailTransport",
+    "execute_autopilot_stub_dispatch",
+    "execute_autopilot_stub_run",
+]
