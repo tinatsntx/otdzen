@@ -770,9 +770,17 @@ def _policy_checks_recorded(envelopes: list[AutopilotTargetEnvelope]) -> bool:
         return False
     for envelope in envelopes:
         policy = _json_dict(envelope.policy_decision_json)
-        if "allowed" not in policy:
+        if policy.get("allowed") is not True:
             return False
-        if not policy.get("policy_checked_draft_fingerprint"):
+        checked_fingerprint = str(
+            policy.get("policy_checked_draft_fingerprint") or ""
+        ).strip()
+        current_fingerprint = str(envelope.draft_fingerprint or "").strip()
+        if (
+            not checked_fingerprint
+            or not current_fingerprint
+            or checked_fingerprint != current_fingerprint
+        ):
             return False
     return True
 

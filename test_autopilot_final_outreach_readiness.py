@@ -1,8 +1,9 @@
 import asyncio
 
 import pytest
+from sqlalchemy import select
 
-from packages.db.models import AutopilotOutreachRun
+from packages.db.models import AutopilotOutreachRun, AutopilotTargetEnvelope
 from services.api.security import reset_rate_limit_store
 from test_autopilot_activation_queue import (
     _admin_headers,
@@ -186,6 +187,51 @@ def test_final_outreach_readiness_blocks_launch_eligibility_regression(monkeypat
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
             assert after_counts == before_counts
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+@pytest.mark.parametrize("regression", ["policy_blocked", "fingerprint_changed"])
+def test_final_outreach_readiness_blocks_stale_or_disallowed_envelope_policy(
+    monkeypatch, regression
+):
+    async def scenario(session_factory):
+        client = _client()
+        _activation_id, run_id, _target_set_id, envelope_set_id = (
+            _prepare_final_ready_context(client)
+        )
+        async with session_factory() as session:
+            result = await session.execute(
+                select(AutopilotTargetEnvelope).where(
+                    AutopilotTargetEnvelope.envelope_set_id == envelope_set_id
+                )
+            )
+            envelope = result.scalars().first()
+            assert envelope is not None
+            if regression == "policy_blocked":
+                envelope.policy_decision_json = {
+                    **dict(envelope.policy_decision_json or {}),
+                    "allowed": False,
+                }
+            else:
+                envelope.draft_fingerprint = "changed-after-policy-check"
+            await session.commit()
+
+        response = client.get(
+            f"/api/admin/autopilot-outreach-runs/{run_id}/final-outreach-readiness",
+            headers=_admin_headers(),
+        )
+
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["status"] == "blocked"
+        assert payload["ready"] is False
+        assert (
+            _checklist(payload)[
+                "target_envelope_policy_checks_passed_or_recorded"
+            ]["status"]
+            == "blocked"
+        )
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
