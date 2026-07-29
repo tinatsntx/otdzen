@@ -4,7 +4,13 @@ import pytest
 from sqlalchemy import select
 
 from packages.core.enums import GateStatus, GateType
-from packages.db.models import ApprovalGate, AuditEvent, ProductEvent
+from packages.db.models import (
+    ApprovalGate,
+    AuditEvent,
+    AutopilotApprovalDigest,
+    Dealer,
+    ProductEvent,
+)
 from services.api.security import reset_rate_limit_store
 from test_autopilot_activation_queue import (
     _admin_headers,
@@ -94,6 +100,12 @@ def test_operator_requests_target_envelope_buyer_review_idempotently_without_out
             assert gate.status == GateStatus.PENDING
             assert gate.metadata_json["envelope_set_id"] == envelope_set_id
             assert gate.metadata_json["outbound_records_created"] is False
+            digest_metadata = gate.metadata_json["dispatch_approval"]
+            assert digest_metadata["kind"] == "autopilot_dispatch_approval"
+            assert len(digest_metadata["approval_digest"]) == 64
+            assert digest_metadata["raw_contact_value_included"] is False
+            assert digest_metadata["raw_message_subject_included"] is False
+            assert digest_metadata["raw_message_body_included"] is False
             assert "sales@austintoyota.example" not in str(gate.metadata_json)
             assert len(product_events) == 1
             assert len(audit_events) == 1
@@ -147,11 +159,23 @@ def test_buyer_views_and_approves_target_envelope_review_without_outbound_record
         async with session_factory() as session:
             after_counts = await _channel_record_counts(session)
             gate = await session.get(ApprovalGate, gate_id)
+            digest_records = (
+                await session.execute(
+                    select(AutopilotApprovalDigest).where(
+                        AutopilotApprovalDigest.approval_gate_id == gate_id
+                    )
+                )
+            ).scalars().all()
             product_events = (await session.execute(select(ProductEvent))).scalars().all()
             audit_events = (await session.execute(select(AuditEvent))).scalars().all()
 
             assert after_counts == before_counts
             assert gate.status == GateStatus.APPROVED
+            assert len(digest_records) == 1
+            assert digest_records[0].approval_digest == (
+                gate.metadata_json["dispatch_approval"]["approval_digest"]
+            )
+            assert digest_records[0].approved_at == gate.decided_at
             assert "autopilot_target_envelope_review_approved" in [event.event_name for event in product_events]
             assert "autopilot.target_envelope_review_approved" in [event.event_type for event in audit_events]
 
@@ -190,6 +214,39 @@ def test_buyer_rejects_target_envelope_review_without_outbound_records(monkeypat
             assert gate.status == GateStatus.REJECTED
             assert "autopilot_target_envelope_review_rejected" in [event.event_name for event in product_events]
             assert "autopilot.target_envelope_review_rejected" in [event.event_type for event in audit_events]
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_buyer_approval_rejects_recipient_change_after_review_request(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        _activation_id, _run_id, _target_set_id, envelope_set_id = (
+            _prepare_envelope_set(client)
+        )
+        requested = client.post(
+            f"/api/admin/autopilot-target-envelope-sets/{envelope_set_id}/request-buyer-review",
+            headers=_admin_headers(),
+        )
+        assert requested.status_code == 200, requested.text
+
+        async with session_factory() as session:
+            dealer = (await session.execute(select(Dealer))).scalars().first()
+            assert dealer is not None
+            dealer.contact_email = "changed-recipient@example-dealer.test"
+            await session.commit()
+
+        approved = client.post(
+            "/api/vehicle-requests/1/autopilot-target-envelope-review/approve",
+            headers=_buyer_headers(1),
+        )
+
+        assert approved.status_code == 409, approved.text
+        assert "changed" in approved.json()["detail"].lower()
+        async with session_factory() as session:
+            assert (
+                await session.execute(select(AutopilotApprovalDigest))
+            ).scalars().all() == []
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 

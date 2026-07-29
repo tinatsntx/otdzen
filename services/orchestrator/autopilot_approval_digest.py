@@ -31,7 +31,7 @@ class AutopilotApprovalEnvelope:
     target_envelope_id: int
     target_id: int
     dealer_id: int
-    contact_point_id: int
+    contact_point_id: int | None
     channel: str
     recipient_reference: str
     subject: str
@@ -130,9 +130,10 @@ def _canonical_envelope(
     )
     target_id = _required_positive_int(envelope.target_id, "target_id")
     dealer_id = _required_positive_int(envelope.dealer_id, "dealer_id")
-    contact_point_id = _required_positive_int(
-        envelope.contact_point_id,
-        "contact_point_id",
+    contact_point_id = (
+        _required_positive_int(envelope.contact_point_id, "contact_point_id")
+        if envelope.contact_point_id is not None
+        else None
     )
     recommended_order = _required_positive_int(
         envelope.recommended_order,
@@ -200,6 +201,11 @@ def _canonical_envelope(
         "target_id": target_id,
         "dealer_id": dealer_id,
         "contact_point_id": contact_point_id,
+        "contact_reference": (
+            f"contact_point:{contact_point_id}"
+            if contact_point_id is not None
+            else f"dealer:{dealer_id}:primary_email"
+        ),
         "target_status": envelope.target_status,
         "recommended_order": recommended_order,
         "channel": channel,
@@ -298,6 +304,7 @@ def _gate_metadata(
             "target_id": envelope["target_id"],
             "dealer_id": envelope["dealer_id"],
             "contact_point_id": envelope["contact_point_id"],
+            "contact_reference": envelope["contact_reference"],
             "target_status": envelope["target_status"],
             "recommended_order": envelope["recommended_order"],
             "channel": envelope["channel"],

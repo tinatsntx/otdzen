@@ -64,6 +64,7 @@ from packages.db.models import (
     Artifact,
     AutopilotActivationPayment,
     AutopilotActivationRequest,
+    AutopilotApprovalDigest,
     AutopilotDealerTarget,
     AutopilotDealerTargetSet,
     AutopilotExecutionProviderApprovalEvidence,
@@ -235,6 +236,14 @@ from services.analytics.events import build_product_event_summary, record_produc
 from services.orchestrator.autopilot_activation import (
     build_autopilot_kickoff_draft,
     build_autopilot_kickoff_plan,
+)
+from services.orchestrator.autopilot_approval_digest import (
+    AUTOPILOT_DISPATCH_APPROVAL_METADATA_KEY,
+    AutopilotApprovalDigestError,
+    approval_envelope_from_records,
+    approval_scope_from_records,
+    autopilot_approval_digest_record_values,
+    build_autopilot_approval_digest,
 )
 from services.automation.health import ChannelRuntimeConfig, build_automation_health
 from services.automation.recovery import (
@@ -19630,6 +19639,119 @@ async def validate_autopilot_target_envelope_set_for_review(
     return envelopes
 
 
+async def build_autopilot_dispatch_approval_scope(
+    db: AsyncSession,
+    *,
+    envelope_set: AutopilotTargetEnvelopeSet,
+):
+    target_set = await db.get(
+        AutopilotDealerTargetSet,
+        envelope_set.target_set_id,
+    )
+    run = await db.get(AutopilotOutreachRun, envelope_set.outreach_run_id)
+    activation = await db.get(
+        AutopilotActivationRequest,
+        envelope_set.activation_request_id,
+    )
+    if target_set is None or run is None or activation is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Autopilot dispatch approval context is incomplete",
+        )
+
+    envelopes = await validate_autopilot_target_envelope_set_for_review(
+        db,
+        envelope_set=envelope_set,
+    )
+    targets = {
+        target.id: target
+        for target in await load_autopilot_dealer_targets(
+            db,
+            target_set_id=target_set.id,
+        )
+    }
+    approval_envelopes = []
+    for envelope in envelopes:
+        if envelope.status != "prepared":
+            continue
+        target = targets.get(envelope.target_id)
+        if target is None or target.dealer_id is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Each approved Autopilot target requires a dealer",
+            )
+        if target.contact_point_id is not None:
+            contact_point = await db.get(
+                DealerContactPoint,
+                target.contact_point_id,
+            )
+            recipient = (
+                str(contact_point.contact_value or "").strip().lower()
+                if contact_point is not None
+                else ""
+            )
+            contact_valid = bool(
+                contact_point is not None
+                and contact_point.is_active
+                and contact_point.dealer_id == target.dealer_id
+                and contact_point.channel == "email"
+                and recipient
+            )
+        else:
+            dealer = await db.get(Dealer, target.dealer_id)
+            recipient = (
+                str(dealer.contact_email or "").strip().lower()
+                if dealer is not None
+                else ""
+            )
+            contact_valid = bool(dealer is not None and dealer.active and recipient)
+        if not contact_valid:
+            raise HTTPException(
+                status_code=400,
+                detail="The approved Autopilot email contact is missing or stale",
+            )
+        final_body = ensure_disclosure(envelope.body_preview)
+        fresh_policy = await policy_service.evaluate_outbound_message(
+            subject=envelope.subject_preview,
+            body=final_body,
+            channel="email",
+        )
+        if fresh_policy.allowed is not True:
+            raise HTTPException(
+                status_code=400,
+                detail=fresh_policy.reason
+                or "Autopilot dispatch approval failed the current outbound policy",
+            )
+        try:
+            approval_envelopes.append(
+                approval_envelope_from_records(
+                    envelope=envelope,
+                    target=target,
+                    recipient_reference=recipient,
+                    final_disclosed_body=final_body,
+                )
+            )
+        except AutopilotApprovalDigestError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Autopilot dispatch approval is invalid: {exc}",
+            ) from exc
+
+    try:
+        return approval_scope_from_records(
+            activation=activation,
+            run=run,
+            target_set=target_set,
+            envelope_set=envelope_set,
+            envelopes=approval_envelopes,
+        )
+    except AutopilotApprovalDigestError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Autopilot dispatch approval is invalid: {exc}",
+        ) from exc
+
+
 def serialize_autopilot_target_envelope(
     envelope: AutopilotTargetEnvelope,
 ) -> AutopilotTargetEnvelopeOut:
@@ -22108,12 +22230,39 @@ async def request_admin_autopilot_target_envelope_buyer_review(
         _run,
         _activation,
     ) = await ensure_visible_operator_autopilot_target_envelope_set(db, envelope_set_id)
-    await validate_autopilot_target_envelope_set_for_review(
-        db, envelope_set=envelope_set
+    approval_scope = await build_autopilot_dispatch_approval_scope(
+        db,
+        envelope_set=envelope_set,
     )
+    approval_digest = build_autopilot_approval_digest(approval_scope)
     gate, created = await create_or_reuse_autopilot_target_envelope_review_gate(
         db, envelope_set=envelope_set
     )
+    current_metadata = (
+        dict(gate.metadata_json)
+        if isinstance(gate.metadata_json, dict)
+        else {}
+    )
+    existing_digest_metadata = current_metadata.get(
+        AUTOPILOT_DISPATCH_APPROVAL_METADATA_KEY
+    )
+    expected_digest_metadata = approval_digest.gate_metadata[
+        AUTOPILOT_DISPATCH_APPROVAL_METADATA_KEY
+    ]
+    if (
+        not created
+        and existing_digest_metadata is not None
+        and existing_digest_metadata != expected_digest_metadata
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="The Autopilot plan changed after review was requested; create a fresh review",
+        )
+    gate.metadata_json = {
+        **current_metadata,
+        **approval_digest.gate_metadata,
+    }
+    await db.flush()
     if created:
         await record_autopilot_target_envelope_review_event(
             db,
@@ -22177,24 +22326,77 @@ async def decide_autopilot_target_envelope_review(
         raise HTTPException(
             status_code=404, detail="Autopilot target envelope set not found"
         )
+    locked_envelope_set_result = await db.execute(
+        select(AutopilotTargetEnvelopeSet)
+        .where(AutopilotTargetEnvelopeSet.id == envelope_set.id)
+        .with_for_update()
+    )
+    envelope_set = locked_envelope_set_result.scalar_one()
     gate = await autopilot_target_envelope_review_gate(db, envelope_set=envelope_set)
     if gate is None or gate.status != GateStatus.PENDING:
         raise HTTPException(
             status_code=404, detail="Pending target envelope review not found"
         )
+    locked_gate_result = await db.execute(
+        select(ApprovalGate)
+        .where(ApprovalGate.id == gate.id)
+        .with_for_update()
+    )
+    gate = locked_gate_result.scalar_one()
     if gate.buyer_id != buyer.id:
         raise HTTPException(
             status_code=404, detail="Pending target envelope review not found"
         )
     if action == "approve":
-        await validate_autopilot_target_envelope_set_for_review(
-            db, envelope_set=envelope_set
+        approval_scope = await build_autopilot_dispatch_approval_scope(
+            db,
+            envelope_set=envelope_set,
         )
+        expected_digest = build_autopilot_approval_digest(approval_scope)
+        gate_metadata = (
+            dict(gate.metadata_json)
+            if isinstance(gate.metadata_json, dict)
+            else {}
+        )
+        if gate_metadata.get(AUTOPILOT_DISPATCH_APPROVAL_METADATA_KEY) != (
+            expected_digest.gate_metadata[
+                AUTOPILOT_DISPATCH_APPROVAL_METADATA_KEY
+            ]
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="The Autopilot plan changed after buyer review was requested",
+            )
 
     gate.status = GateStatus.APPROVED if action == "approve" else GateStatus.REJECTED
     gate.resolved_at = utc_now()
     gate.decided_at = gate.resolved_at
     gate.decision_reason = action
+    if action == "approve":
+        await db.flush()
+        try:
+            digest_values = autopilot_approval_digest_record_values(
+                approval_gate=gate,
+                scope=approval_scope,
+            )
+        except AutopilotApprovalDigestError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Autopilot approval digest validation failed: {exc}",
+            ) from exc
+        existing_digest = (
+            await db.execute(
+                select(AutopilotApprovalDigest).where(
+                    AutopilotApprovalDigest.approval_gate_id == gate.id
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_digest is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="An immutable Autopilot approval digest already exists",
+            )
+        db.add(AutopilotApprovalDigest(**digest_values))
     event_suffix = "approved" if gate.status == GateStatus.APPROVED else "rejected"
     await record_autopilot_target_envelope_review_event(
         db,
