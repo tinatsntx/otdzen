@@ -1,4 +1,20 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float, Enum, JSON, LargeBinary, Text, UniqueConstraint, Index
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+)
 
 from packages.core.time import utc_now
 
@@ -20,6 +36,14 @@ from packages.core.enums import (
     QuoteStatus,
     RequestStatus,
 )
+
+AUTOPILOT_OUTREACH_RUN_EXECUTION_STATUSES = frozenset(
+    {"executing", "sent", "partially_sent", "failed"}
+)
+AUTOPILOT_DISPATCH_STATUSES = frozenset(
+    {"claimed", "sending", "sent", "blocked", "failed", "delivery_unknown"}
+)
+AUTOPILOT_DISPATCH_CAP_SCOPES = frozenset({"dealer", "request", "global"})
 
 class Buyer(Base):
     __tablename__ = "buyers"
@@ -678,6 +702,361 @@ class AutopilotTargetEnvelope(Base):
     warnings_json = Column(JSON, default=list)
     metadata_json = Column(JSON, default=dict)
     created_at = Column(DateTime, default=utc_now, index=True)
+
+
+class AutopilotApprovalDigest(Base):
+    """Immutable buyer-approval evidence for one staged outreach plan."""
+
+    __tablename__ = "autopilot_approval_digests"
+    __table_args__ = (
+        UniqueConstraint(
+            "approval_gate_id",
+            name="uq_autopilot_approval_digests_gate",
+        ),
+        CheckConstraint(
+            "digest_algorithm = 'sha256' AND length(approval_digest) = 64",
+            name="ck_autopilot_approval_digests_sha256",
+        ),
+        Index(
+            "ix_autopilot_approval_digests_run_buyer",
+            "outreach_run_id",
+            "buyer_id",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer,
+        ForeignKey("vehicle_requests.id"),
+        nullable=False,
+        index=True,
+    )
+    outreach_run_id = Column(
+        Integer,
+        ForeignKey("autopilot_outreach_runs.id"),
+        nullable=False,
+        index=True,
+    )
+    approval_gate_id = Column(
+        Integer,
+        ForeignKey("approval_gates.id"),
+        nullable=False,
+        index=True,
+    )
+    approval_digest = Column(String(64), nullable=False, index=True)
+    digest_algorithm = Column(String, nullable=False, default="sha256")
+    schema_version = Column(String, nullable=False)
+    approved_at = Column(DateTime, nullable=False, index=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False, index=True)
+
+
+class AutopilotDispatch(Base):
+    """One durable, idempotent attempt to send an approved target envelope."""
+
+    __tablename__ = "autopilot_dispatches"
+    __table_args__ = (
+        UniqueConstraint(
+            "idempotency_key",
+            name="uq_autopilot_dispatches_idempotency_key",
+        ),
+        UniqueConstraint(
+            "outreach_run_id",
+            "target_envelope_id",
+            name="uq_autopilot_dispatches_run_envelope",
+        ),
+        CheckConstraint(
+            "status IN ('claimed', 'sending', 'sent', 'blocked', 'failed', "
+            "'delivery_unknown')",
+            name="ck_autopilot_dispatches_status",
+        ),
+        CheckConstraint(
+            "attempt_count >= 0",
+            name="ck_autopilot_dispatches_attempt_count",
+        ),
+        CheckConstraint(
+            "("
+            "payment_source_type = 'autopilot_activation_payment' "
+            "AND activation_payment_id IS NOT NULL AND purchase_id IS NULL"
+            ") OR ("
+            "payment_source_type = 'purchase' "
+            "AND purchase_id IS NOT NULL AND activation_payment_id IS NULL"
+            ")",
+            name="ck_autopilot_dispatches_payment_source",
+        ),
+        Index(
+            "ix_autopilot_dispatches_run_status",
+            "outreach_run_id",
+            "status",
+        ),
+        Index(
+            "ix_autopilot_dispatches_buyer_request",
+            "buyer_id",
+            "vehicle_request_id",
+        ),
+        Index(
+            "ix_autopilot_dispatches_dealer_status",
+            "dealer_id",
+            "status",
+        ),
+        Index(
+            "ix_autopilot_dispatches_approval_digest",
+            "approval_digest_id",
+            "target_envelope_id",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=False, index=True)
+    vehicle_request_id = Column(
+        Integer,
+        ForeignKey("vehicle_requests.id"),
+        nullable=False,
+        index=True,
+    )
+    outreach_run_id = Column(
+        Integer,
+        ForeignKey("autopilot_outreach_runs.id"),
+        nullable=False,
+        index=True,
+    )
+    target_envelope_id = Column(
+        Integer,
+        ForeignKey("autopilot_target_envelopes.id"),
+        nullable=False,
+        index=True,
+    )
+    approval_digest_id = Column(
+        Integer,
+        ForeignKey("autopilot_approval_digests.id"),
+        nullable=False,
+        index=True,
+    )
+    approval_gate_id = Column(
+        Integer,
+        ForeignKey("approval_gates.id"),
+        nullable=False,
+        index=True,
+    )
+    dealer_id = Column(
+        Integer,
+        ForeignKey("dealers.id"),
+        nullable=False,
+        index=True,
+    )
+    conversation_id = Column(
+        Integer,
+        ForeignKey("conversations.id"),
+        nullable=True,
+        index=True,
+    )
+    message_id = Column(
+        Integer,
+        ForeignKey("messages.id"),
+        nullable=True,
+        index=True,
+    )
+    payment_source_type = Column(String, nullable=False, index=True)
+    activation_payment_id = Column(
+        Integer,
+        ForeignKey("autopilot_activation_payments.id"),
+        nullable=True,
+        index=True,
+    )
+    purchase_id = Column(
+        Integer,
+        ForeignKey("purchases.id"),
+        nullable=True,
+        index=True,
+    )
+    channel = Column(String, nullable=False, index=True)
+    status = Column(String, nullable=False, default="claimed", index=True)
+    idempotency_key = Column(String, nullable=False, index=True)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    claim_token_hash = Column(String(64), nullable=True)
+    lease_expires_at = Column(DateTime, nullable=True, index=True)
+    disclosure_version = Column(String, nullable=True, index=True)
+    composed_payload_digest = Column(String(64), nullable=True)
+    provider_name = Column(String, nullable=True, index=True)
+    provider_message_id_hash = Column(String(64), nullable=True)
+    redacted_provider_receipt_json = Column(JSON, nullable=False, default=dict)
+    blocked_reason_code = Column(String, nullable=True, index=True)
+    last_error_code = Column(String, nullable=True, index=True)
+    claimed_at = Column(DateTime, nullable=False, default=utc_now, index=True)
+    sending_at = Column(DateTime, nullable=True)
+    sent_at = Column(DateTime, nullable=True, index=True)
+    blocked_at = Column(DateTime, nullable=True)
+    failed_at = Column(DateTime, nullable=True)
+    delivery_unknown_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False, index=True)
+    updated_at = Column(
+        DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+
+class DealerSuppression(Base):
+    """Hashed dealer/contact suppression without raw destination data."""
+
+    __tablename__ = "dealer_suppressions"
+    __table_args__ = (
+        UniqueConstraint(
+            "suppression_key",
+            name="uq_dealer_suppressions_suppression_key",
+        ),
+        CheckConstraint(
+            "(scope = 'global' AND buyer_id IS NULL) "
+            "OR (scope = 'buyer' AND buyer_id IS NOT NULL)",
+            name="ck_dealer_suppressions_scope",
+        ),
+        CheckConstraint(
+            "dealer_id IS NOT NULL OR contact_hash IS NOT NULL",
+            name="ck_dealer_suppressions_target",
+        ),
+        CheckConstraint(
+            "contact_hash IS NULL OR "
+            "(hash_algorithm = 'sha256' AND length(contact_hash) = 64)",
+            name="ck_dealer_suppressions_contact_hash",
+        ),
+        Index(
+            "ix_dealer_suppressions_dealer_lookup",
+            "dealer_id",
+            "scope",
+            "buyer_id",
+            "channel",
+            "active",
+        ),
+        Index(
+            "ix_dealer_suppressions_contact_lookup",
+            "contact_hash",
+            "scope",
+            "buyer_id",
+            "channel",
+            "active",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    suppression_key = Column(String(64), nullable=False, index=True)
+    scope = Column(String, nullable=False, index=True)
+    buyer_id = Column(Integer, ForeignKey("buyers.id"), nullable=True, index=True)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
+    contact_hash = Column(String(64), nullable=True, index=True)
+    hash_algorithm = Column(String, nullable=True, default="sha256")
+    channel = Column(String, nullable=True, index=True)
+    reason_code = Column(String, nullable=False, index=True)
+    source = Column(String, nullable=False, index=True)
+    redacted_evidence_json = Column(JSON, nullable=False, default=dict)
+    active = Column(Boolean, nullable=False, default=True, index=True)
+    starts_at = Column(DateTime, nullable=False, default=utc_now, index=True)
+    expires_at = Column(DateTime, nullable=True, index=True)
+    revoked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=utc_now, index=True)
+
+
+class AutopilotDispatchCapBucket(Base):
+    """Stable daily row locked before reserving a dealer/request/global slot."""
+
+    __tablename__ = "autopilot_dispatch_cap_buckets"
+    __table_args__ = (
+        UniqueConstraint(
+            "bucket_date",
+            "scope",
+            "bucket_key",
+            name="uq_autopilot_dispatch_cap_buckets_day_scope",
+        ),
+        CheckConstraint(
+            "scope IN ('dealer', 'request', 'global')",
+            name="ck_autopilot_dispatch_cap_buckets_scope",
+        ),
+        CheckConstraint(
+            "("
+            "scope = 'dealer' AND dealer_id IS NOT NULL "
+            "AND vehicle_request_id IS NULL"
+            ") OR ("
+            "scope = 'request' AND vehicle_request_id IS NOT NULL "
+            "AND dealer_id IS NULL"
+            ") OR ("
+            "scope = 'global' AND dealer_id IS NULL "
+            "AND vehicle_request_id IS NULL AND bucket_key = 'global'"
+            ")",
+            name="ck_autopilot_dispatch_cap_buckets_target",
+        ),
+        CheckConstraint(
+            "limit_value > 0",
+            name="ck_autopilot_dispatch_cap_buckets_limit",
+        ),
+        Index(
+            "ix_autopilot_dispatch_cap_buckets_lookup",
+            "bucket_date",
+            "scope",
+            "bucket_key",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    bucket_date = Column(Date, nullable=False, index=True)
+    scope = Column(String, nullable=False, index=True)
+    bucket_key = Column(String, nullable=False)
+    dealer_id = Column(Integer, ForeignKey("dealers.id"), nullable=True, index=True)
+    vehicle_request_id = Column(
+        Integer,
+        ForeignKey("vehicle_requests.id"),
+        nullable=True,
+        index=True,
+    )
+    limit_value = Column(Integer, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=utc_now, index=True)
+
+
+class AutopilotDispatchCapReservation(Base):
+    """Append-only cap slot; failures remain counted to fail closed."""
+
+    __tablename__ = "autopilot_dispatch_cap_reservations"
+    __table_args__ = (
+        UniqueConstraint(
+            "dispatch_id",
+            "scope",
+            name="uq_autopilot_dispatch_cap_reservations_dispatch_scope",
+        ),
+        UniqueConstraint(
+            "cap_bucket_id",
+            "slot_number",
+            name="uq_autopilot_dispatch_cap_reservations_bucket_slot",
+        ),
+        CheckConstraint(
+            "scope IN ('dealer', 'request', 'global')",
+            name="ck_autopilot_dispatch_cap_reservations_scope",
+        ),
+        CheckConstraint(
+            "slot_number > 0",
+            name="ck_autopilot_dispatch_cap_reservations_slot",
+        ),
+        Index(
+            "ix_autopilot_dispatch_cap_reservations_bucket",
+            "cap_bucket_id",
+            "reserved_at",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    dispatch_id = Column(
+        Integer,
+        ForeignKey("autopilot_dispatches.id"),
+        nullable=False,
+        index=True,
+    )
+    cap_bucket_id = Column(
+        Integer,
+        ForeignKey("autopilot_dispatch_cap_buckets.id"),
+        nullable=False,
+        index=True,
+    )
+    scope = Column(String, nullable=False, index=True)
+    slot_number = Column(Integer, nullable=False)
+    reserved_at = Column(DateTime, nullable=False, default=utc_now, index=True)
 
 
 class AutopilotNoopExecutionReport(Base):
