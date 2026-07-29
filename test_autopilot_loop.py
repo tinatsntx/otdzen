@@ -30,6 +30,7 @@ from services.api.main import auto_send_bootstrapped_messages
 from services.orchestrator.autopilot_dispatch_executor import (
     AutopilotDispatchBlocked,
     StubEmailTransport,
+    autopilot_business_hours_open,
     execute_autopilot_stub_dispatch,
     execute_autopilot_stub_run,
 )
@@ -523,6 +524,8 @@ def test_explicit_stop_creates_suppression_and_never_replies() -> None:
                     await session.execute(select(DealerSuppression))
                 ).scalar_one()
                 assert suppression.reason_code == "dealer_opt_out"
+                assert suppression.scope == "global"
+                assert suppression.buyer_id is None
                 assert suppression.contact_hash
                 assert suppression.redacted_evidence_json == {
                     "source_message_id": 2,
@@ -539,6 +542,19 @@ def test_explicit_stop_creates_suppression_and_never_replies() -> None:
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_business_hours_follow_dealer_state_timezone() -> None:
+    monday_1500_utc = datetime(
+        2026,
+        8,
+        3,
+        15,
+        0,
+        tzinfo=timezone.utc,
+    )
+    assert autopilot_business_hours_open(monday_1500_utc, "TX") is True
+    assert autopilot_business_hours_open(monday_1500_utc, "CA") is False
 
 
 def test_business_hours_defers_without_side_effects() -> None:

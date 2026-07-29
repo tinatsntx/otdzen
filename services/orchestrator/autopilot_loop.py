@@ -28,6 +28,7 @@ from packages.db.models import (
     AutopilotTargetEnvelope,
     AutopilotTargetEnvelopeSet,
     Conversation,
+    Dealer,
     DealerEventTag,
     DealerSuppression,
     Message,
@@ -64,7 +65,8 @@ AUTOPILOT_TERMINAL_TARGET_OUTCOMES = frozenset(
     }
 )
 _OPT_OUT_PATTERN = re.compile(
-    r"\b(?:unsubscribe|stop\s+(?:emailing|contacting)|do\s+not\s+contact)\b",
+    r"\b(?:unsubscribe|remove\s+me|opt\s+out|no\s+more\s+emails?|"
+    r"stop\s+(?:emailing|contacting)|do\s+not\s+contact)\b",
     re.IGNORECASE,
 )
 _REFUSAL_PATTERN = re.compile(
@@ -101,6 +103,7 @@ class _SendWork:
     source_message_id: int | None
     source_quote_id: int | None
     proposed_otd: float | None
+    dealer_state: str | None
 
 
 def _status(value: object) -> str:
@@ -570,8 +573,8 @@ async def _prepare_target_work(
                 db.add(
                     DealerSuppression(
                         suppression_key=suppression_key,
-                        scope="buyer",
-                        buyer_id=run.buyer_id,
+                        scope="global",
+                        buyer_id=None,
                         dealer_id=target.dealer_id,
                         contact_hash=contact_hash,
                         hash_algorithm="sha256",
@@ -693,6 +696,7 @@ async def _prepare_target_work(
                 f"{plan.rendered_template.subject}\n"
                 f"{plan.rendered_template.body_text}"
             )
+            dealer = await db.get(Dealer, target.dealer_id)
             return (
                 _SendWork(
                     touch_id=touch.id,
@@ -705,6 +709,7 @@ async def _prepare_target_work(
                     source_message_id=inbound.id,
                     source_quote_id=quote.id,
                     proposed_otd=plan.proposed_otd,
+                    dealer_state=dealer.state if dealer is not None else None,
                 ),
                 int(scheduled),
                 0,
@@ -739,6 +744,7 @@ async def _prepare_target_work(
             touch.composed_payload_digest = _sha256_text(
                 f"{rendered.subject}\n{rendered.body_text}"
             )
+            dealer = await db.get(Dealer, target.dealer_id)
             return (
                 _SendWork(
                     touch_id=touch.id,
@@ -751,6 +757,7 @@ async def _prepare_target_work(
                     source_message_id=inbound.id,
                     source_quote_id=None,
                     proposed_otd=None,
+                    dealer_state=dealer.state if dealer is not None else None,
                 ),
                 int(scheduled),
                 0,
@@ -794,6 +801,7 @@ async def _prepare_target_work(
     touch.composed_payload_digest = _sha256_text(
         f"{rendered.subject}\n{rendered.body_text}"
     )
+    dealer = await db.get(Dealer, target.dealer_id)
     return (
         _SendWork(
             touch_id=touch.id,
@@ -806,6 +814,7 @@ async def _prepare_target_work(
             source_message_id=None,
             source_quote_id=None,
             proposed_otd=None,
+            dealer_state=dealer.state if dealer is not None else None,
         ),
         int(scheduled),
         0,
@@ -831,7 +840,6 @@ async def run_autopilot_loop_iteration(
         effective_now = (
             effective_now.astimezone(timezone.utc).replace(tzinfo=None)
         )
-    hours_callback = business_hours_open or autopilot_business_hours_open
     run_ids_result = await db.execute(
         select(AutopilotOutreachRun.id)
         .where(
@@ -912,6 +920,11 @@ async def run_autopilot_loop_iteration(
         blocked_delta = 0
         deferred_delta = 0
         for work in work_items:
+            hours_callback = business_hours_open or (
+                lambda when, state=work.dealer_state: (
+                    autopilot_business_hours_open(when, state)
+                )
+            )
             if hours_callback(effective_now) is not True:
                 async with db.begin():
                     touch = await db.get(

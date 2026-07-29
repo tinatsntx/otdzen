@@ -72,6 +72,22 @@ AUTOPILOT_REQUEST_DAILY_CAP = 25
 AUTOPILOT_GLOBAL_DAILY_CAP = 500
 AUTOPILOT_MAX_TOTAL_TOUCHES_PER_DEALER = 3
 AUTOPILOT_BUSINESS_TIME_ZONE = "America/Chicago"
+AUTOPILOT_STATE_TIME_ZONES = {
+    **{state: "America/Los_Angeles" for state in {"CA", "NV", "OR", "WA"}},
+    **{
+        state: "America/Denver"
+        for state in {"AZ", "CO", "ID", "MT", "NM", "UT", "WY"}
+    },
+    **{
+        state: "America/Chicago"
+        for state in {
+            "AL", "AR", "IA", "IL", "KS", "LA", "MN", "MO", "MS",
+            "ND", "NE", "OK", "SD", "TN", "TX", "WI",
+        }
+    },
+    "AK": "America/Anchorage",
+    "HI": "Pacific/Honolulu",
+}
 AUTOPILOT_DISPATCH_DISCLOSURE_VERSION = (
     AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION
 )
@@ -584,12 +600,19 @@ def _dispatch_idempotency_key(
     )
 
 
-def autopilot_business_hours_open(now: datetime) -> bool:
-    """Weekday 09:00-17:00 in the configured dispatch business timezone."""
+def autopilot_business_hours_open(
+    now: datetime,
+    dealer_state: str | None = None,
+) -> bool:
+    """Weekday 09:00-17:00 in the dealer's state-based timezone."""
 
     if now.tzinfo is None:
         now = now.replace(tzinfo=ZoneInfo("UTC"))
-    local_now = now.astimezone(ZoneInfo(AUTOPILOT_BUSINESS_TIME_ZONE))
+    time_zone = AUTOPILOT_STATE_TIME_ZONES.get(
+        str(dealer_state or "").strip().upper(),
+        "America/New_York",
+    )
+    local_now = now.astimezone(ZoneInfo(time_zone))
     return local_now.weekday() < 5 and 9 <= local_now.hour < 17
 
 
@@ -890,7 +913,9 @@ async def execute_autopilot_stub_dispatch(
             _blocked("current_disclosure_footer_missing")
         if is_negotiation_touch:
             if business_hours_open is None:
-                business_hours_open = autopilot_business_hours_open
+                business_hours_open = lambda when: (
+                    autopilot_business_hours_open(when, dealer.state)
+                )
             business_hours_value = business_hours_open(utc_now())
             if inspect.isawaitable(business_hours_value):
                 _blocked("invalid_business_hours_callback")
