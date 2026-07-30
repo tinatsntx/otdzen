@@ -176,6 +176,9 @@ services:
         value: automatic
       - key: OTDZEN_AUTOPILOT_STRIPE_RETURN_BASE_URL
         value: https://otdzen.app
+      # Pass 4.4 go-live value: sendgrid, only after provider-console and DNS verification.
+      - key: OTDZEN_AUTOPILOT_EXECUTION_PROVIDER
+        value: stub
       - key: OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED
         value: "false"
       - key: OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH
@@ -525,6 +528,9 @@ services:
         value: automatic
       - key: OTDZEN_AUTOPILOT_STRIPE_RETURN_BASE_URL
         value: https://otdzen.app
+      # Pass 4.4 go-live value: sendgrid, only after provider-console and DNS verification.
+      - key: OTDZEN_AUTOPILOT_EXECUTION_PROVIDER
+        value: stub
       - key: OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED
         value: "false"
       - key: OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH

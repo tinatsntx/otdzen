@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
+import re
 
 import pytest
 
@@ -20,6 +22,33 @@ from services.orchestrator.live_execution_providers import (
     WebformExecutionTransport,
     resolve_autopilot_execution_transport,
 )
+
+
+def test_render_declares_stub_execution_provider_for_api_and_worker() -> None:
+    render_text = Path("render.yaml").read_text(encoding="utf-8")
+    declarations = re.findall(
+        r"- key: OTDZEN_AUTOPILOT_EXECUTION_PROVIDER\s+value: ([^\s#]+)",
+        render_text,
+    )
+
+    assert declarations == ["stub", "stub"]
+    assert render_text.count(
+        "# Pass 4.4 go-live value: sendgrid, only after provider-console and DNS verification."
+    ) == 2
+    assert (
+        render_text.count(
+            "- key: OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED\n"
+            '        value: "false"'
+        )
+        == 2
+    )
+    assert (
+        render_text.count(
+            "- key: OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH\n"
+            '        value: "true"'
+        )
+        == 2
+    )
 
 
 def _request(
