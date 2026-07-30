@@ -1,8 +1,9 @@
 # OTDZEN Phase 1 QA evidence
 
-Tested locally against the production-shaped Worker at
-`http://127.0.0.1:4322` on 2026-07-29 America/Chicago. The same browser suite is
-rerun against the owner-only Sites URL after deployment.
+Tested against the deployed, owner-only Sites URL
+`https://otdzen-buyer-guide.tinatsntx.chatgpt.site` on 2026-07-29
+America/Chicago. The browser suite authenticated at the Sites access gate; the
+site remained unavailable to unapproved viewers.
 
 ## Route and runtime checks
 
@@ -18,7 +19,10 @@ rerun against the owner-only Sites URL after deployment.
 - Exact CSP, HSTS, nosniff, Referrer-Policy, and Permissions-Policy headers were
   present on the custom 404 response.
 
-Machine-readable detail: [browser-qa.json](./browser-qa.json).
+Machine-readable detail: [browser-qa.json](./browser-qa.json). One isolated
+access-gateway 500 occurred during an earlier high-volume duplicate link pass.
+The Worker recorded no error, and a deterministic rerun with each unique URL
+checked once (plus one retry for a 5xx) passed every route without a retry.
 
 ## Accessibility
 
@@ -37,9 +41,9 @@ Lighthouse JSON: [home](./lighthouse-home.json),
 [access](./lighthouse-access.json).
 
 The Windows Lighthouse launcher reported an `EPERM` warning while deleting each
-temporary Chrome profile after it had written a complete report. Every JSON
-report has a final URL, completed audit set, no Lighthouse runtime error, and
-the scores above.
+temporary Chrome profile after it had written the accessibility report. Every
+JSON report has the deployed final URL, the complete accessibility audit set,
+no Lighthouse runtime error, and the scores above.
 
 Reduced-motion emulation found no active animation longer than 1ms at
 360/768/1024/1280 on all five audited routes.
@@ -72,10 +76,11 @@ Sample teardown footer link`
 ## D1 form
 
 A synthetic QA submission for `codex-qa@example.com` passed through the
-production-shaped endpoint after the 3-second gate. A direct local D1 query
-confirmed the eight allowed values: first name, email, ZIP, shopping timeframe,
-referral source, consent timestamp, exact consent-version text, and submission
-timestamp. No IP address, user agent, or referrer column exists.
+deployed D1 endpoint after the 3-second gate. A direct local D1 query against
+the production-shaped schema separately confirmed the eight allowed values:
+first name, email, ZIP, shopping timeframe, referral source, consent timestamp,
+exact consent-version text, and submission timestamp. No IP address, user
+agent, or referrer column exists.
 
 ## Screenshot index
 

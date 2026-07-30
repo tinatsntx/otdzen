@@ -1,6 +1,6 @@
 {
-  "baseUrl": "http://127.0.0.1:4322",
-  "generatedAt": "2026-07-30T00:25:26.272Z",
+  "baseUrl": "https://otdzen-buyer-guide.tinatsntx.chatgpt.site",
+  "generatedAt": "2026-07-30T00:34:21.055Z",
   "routes": {
     "/": {
       "status": 200,
@@ -290,15 +290,15 @@
   "redirects": {
     "/sample-teardown": {
       "status": 301,
-      "location": "http://127.0.0.1:4322/teardown"
+      "location": "https://otdzen-buyer-guide.tinatsntx.chatgpt.site/teardown"
     },
     "/out-the-door-price-calculator": {
       "status": 301,
-      "location": "http://127.0.0.1:4322/calculator"
+      "location": "https://otdzen-buyer-guide.tinatsntx.chatgpt.site/calculator"
     },
     "/audit": {
       "status": 302,
-      "location": "http://127.0.0.1:4322/teardown"
+      "location": "https://otdzen-buyer-guide.tinatsntx.chatgpt.site/teardown"
     }
   },
   "notFound": {

@@ -95,8 +95,9 @@ Phase 1 baseline captured 2026-07-29:
 | `https://www.otdzen.com/` | 308 | `https://otdzen.app` |
 | `https://otdzen.app/` | 200 | none |
 
-Repeat the same requests after deployment and require exact equality before
-closing Phase 1.
+Post-deployment check captured 2026-07-29: all three status/location pairs were
+identical to the baseline above. No production hostname was attached to Sites,
+and the `.com` and `.app` behavior did not change.
 
 ## `.app` to `.com` blockers
 

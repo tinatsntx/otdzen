@@ -5,6 +5,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright";
 
 const baseUrl = (process.env.QA_BASE_URL || "http://127.0.0.1:4322").replace(/\/+$/, "");
+const authToken = process.env.QA_AUTH_TOKEN || "";
 const evidenceRoot = new URL("../evidence/", import.meta.url).pathname.slice(1);
 const screenshotDirectory = join(evidenceRoot, "screenshots");
 await mkdir(screenshotDirectory, { recursive: true });
@@ -40,9 +41,14 @@ const report = {
   form: {},
   redirects: {},
 };
+const linkStatusCache = new Map();
 
 const browser = await chromium.launch({ headless: true });
-const context = await browser.newContext();
+const context = await browser.newContext({
+  extraHTTPHeaders: authToken
+    ? { "OAI-Sites-Authorization": `Bearer ${authToken}` }
+    : {},
+});
 
 for (const route of routes) {
   const page = await context.newPage();
@@ -78,10 +84,17 @@ for (const route of routes) {
     if (/^(?:mailto:|tel:|https?:\/\/)/.test(href) && !href.startsWith(baseUrl)) continue;
     const target = new URL(href, `${baseUrl}${route}`);
     if (target.origin !== new URL(baseUrl).origin) continue;
-    const linkResponse = await context.request.get(`${target.origin}${target.pathname}${target.search}`, {
-      maxRedirects: 5,
-    });
-    if (linkResponse.status() >= 400) broken.push(`${href} (${linkResponse.status()})`);
+    const requestUrl = `${target.origin}${target.pathname}${target.search}`;
+    let status = linkStatusCache.get(requestUrl);
+    if (status === undefined) {
+      let linkResponse = await context.request.get(requestUrl, { maxRedirects: 5 });
+      if (linkResponse.status() >= 500) {
+        linkResponse = await context.request.get(requestUrl, { maxRedirects: 5 });
+      }
+      status = linkResponse.status();
+      linkStatusCache.set(requestUrl, status);
+    }
+    if (status >= 400) broken.push(`${href} (${status})`);
     if (target.hash && target.pathname === route) {
       const exists = await page.locator(target.hash).count();
       if (exists === 0) broken.push(`${href} (missing fragment)`);
