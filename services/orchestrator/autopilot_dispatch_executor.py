@@ -1226,6 +1226,27 @@ async def execute_autopilot_dispatch(
             _blocked("invalid_kill_switch_callback")
         if kill_switch_value is not False:
             _blocked("autopilot_global_kill_switch_enabled")
+        canary_config = autopilot_stripe_config()
+        if canary_config.internal_canary_enabled:
+            normalized_recipient = _normalized_destination(
+                recipient,
+                channel=channel,
+            )
+            allowed_recipients = {
+                normalized
+                for target in canary_config.internal_canary_targets
+                if (
+                    normalized := _normalized_destination(
+                        target,
+                        channel=channel,
+                    )
+                )
+            }
+            if (
+                not normalized_recipient
+                or normalized_recipient not in allowed_recipients
+            ):
+                _blocked("dispatch_recipient_not_allowlisted")
 
         try:
             receipt = await transport.deliver(

@@ -833,6 +833,80 @@ def test_authorization_suppression_and_kill_switch_fail_closed() -> None:
     asyncio.run(scenario("kill_switch"))
 
 
+def test_final_dispatch_boundary_blocks_non_allowlisted_canary_recipient(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED", "true")
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON",
+        json.dumps(["owned-canary@otdzen.com"]),
+    )
+
+    async def scenario() -> None:
+        engine, factory = await _session_factory()
+        try:
+            async with factory() as session:
+                ids = await _seed_approved_run(session)
+                await session.commit()
+                before = await _counts(session)
+                await session.rollback()
+                transport = StubEmailTransport()
+
+                with pytest.raises(AutopilotDispatchBlocked) as caught:
+                    await execute_autopilot_stub_dispatch(
+                        session,
+                        outreach_run_id=ids["run_id"],
+                        target_envelope_id=ids["envelope_id"],
+                        transport=transport,
+                        kill_switch_enabled=lambda: False,
+                    )
+
+                assert (
+                    caught.value.reason_code
+                    == "dispatch_recipient_not_allowlisted"
+                )
+                assert await _counts(session) == before
+                assert transport.sent_requests == []
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_final_dispatch_boundary_matches_canary_recipient_exactly_after_normalization(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED", "true")
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON",
+        json.dumps([f"  {RECIPIENT.upper()}  "]),
+    )
+
+    async def scenario() -> None:
+        engine, factory = await _session_factory()
+        try:
+            async with factory() as session:
+                ids = await _seed_approved_run(session)
+                await session.commit()
+                transport = StubEmailTransport()
+
+                result = await execute_autopilot_stub_dispatch(
+                    session,
+                    outreach_run_id=ids["run_id"],
+                    target_envelope_id=ids["envelope_id"],
+                    transport=transport,
+                    kill_switch_enabled=lambda: False,
+                )
+
+                assert result.status == "sent"
+                assert len(transport.sent_requests) == 1
+                assert transport.sent_requests[0].to_address == RECIPIENT
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_dealer_daily_cap_is_reserved_concurrency_safely() -> None:
     async def scenario() -> None:
         engine, factory = await _session_factory()
