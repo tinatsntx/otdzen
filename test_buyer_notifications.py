@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from packages.core.enums import (
+    ConversationChannel,
+    ConversationState,
     FinanceMode,
     GateStatus,
     GateType,
@@ -25,6 +27,7 @@ from packages.db.models import (
     Buyer,
     BuyerNotificationDelivery,
     BuyerNotificationPreference,
+    Conversation,
     Dealer,
     Quote,
     VehicleRequest,
@@ -47,6 +50,8 @@ from services.messaging.buyer_notifications import (
     run_buyer_notification_iteration,
     unsubscribe_buyer,
 )
+from services.ingest.persistence import persist_quote_parse
+from packages.schemas.core import QuoteParseResult
 
 
 SNAPSHOT_PATH = Path(
@@ -162,8 +167,19 @@ async def _seed_sources(session):
         status=RequestStatus.QUOTE_VERIFIED,
     )
     dealer = Dealer(id=20, rooftop_name="Example Toyota", state="TX")
+    conversation = Conversation(
+        id=25,
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+        dealer_id=dealer.id,
+        channel=ConversationChannel.EMAIL,
+        state=ConversationState.AWAITING_DEALER,
+        disclosure_version="email-v2-2026-04",
+        policy_snapshot_id="notification-test-policy",
+    )
     quote = Quote(
         id=30,
+        conversation_id=conversation.id,
         buyer_id=buyer.id,
         vehicle_request_id=vehicle_request.id,
         dealer_id=dealer.id,
@@ -175,6 +191,7 @@ async def _seed_sources(session):
         id=40,
         buyer_id=buyer.id,
         vehicle_request_id=vehicle_request.id,
+        conversation_id=conversation.id,
         gate_type=GateType.DEPOSIT,
         summary="Approve a refundable deposit request",
         status=GateStatus.PENDING,
@@ -191,9 +208,61 @@ async def _seed_sources(session):
         side_effect_counts_json={"dispatches_sent": 3},
         forbidden_side_effects_confirmed=True,
     )
-    session.add_all([buyer, vehicle_request, dealer, quote, gate, run])
+    session.add_all(
+        [buyer, vehicle_request, dealer, conversation, quote, gate, run]
+    )
     await session.commit()
     return buyer, quote, gate, run
+
+
+def test_verified_quote_persistence_enqueues_once_and_ambiguous_parse_does_not():
+    async def scenario(session, _session_factory):
+        await _seed_sources(session)
+        conversation = await session.get(Conversation, 25)
+        verified = QuoteParseResult(
+            comparable_score=0.91,
+            parse_confidence=0.92,
+            out_the_door_total=36950.0,
+            vehicle_price=36950.0,
+            fees=[],
+            is_ambiguous=False,
+        )
+        ambiguous = QuoteParseResult(
+            comparable_score=0.4,
+            parse_confidence=0.4,
+            out_the_door_total=36950.0,
+            vehicle_price=36950.0,
+            fees=[],
+            is_ambiguous=True,
+        )
+
+        verified_quote = await persist_quote_parse(
+            session,
+            conversation=conversation,
+            parsed=verified,
+        )
+        ambiguous_quote = await persist_quote_parse(
+            session,
+            conversation=conversation,
+            parsed=ambiguous,
+        )
+        await session.commit()
+
+        deliveries = (
+            await session.execute(
+                select(BuyerNotificationDelivery).order_by(
+                    BuyerNotificationDelivery.id
+                )
+            )
+        ).scalars().all()
+        assert verified_quote.status == QuoteStatus.SUPERSEDED
+        assert ambiguous_quote.status == QuoteStatus.DRAFT
+        assert len(deliveries) == 1
+        assert deliveries[0].notification_type == "new_quote"
+        assert deliveries[0].source_entity_type == "quote"
+        assert deliveries[0].source_entity_id == str(verified_quote.id)
+
+    asyncio.run(_with_session(scenario))
 
 
 async def _with_session(scenario):

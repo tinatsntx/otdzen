@@ -40,6 +40,9 @@ from services.messaging.dealer_tags import (
     dealer_tag_definition,
     render_dealer_tag_follow_up,
 )
+from services.messaging.buyer_notifications import (
+    enqueue_pending_approval_notification,
+)
 from services.orchestrator.autopilot_dispatch_executor import (
     AUTOPILOT_MAX_TOTAL_TOUCHES_PER_DEALER,
     AutopilotDispatchBlocked,
@@ -419,6 +422,10 @@ async def _create_sensitive_gate(
         )
         db.add(gate)
         await db.flush()
+        await enqueue_pending_approval_notification(
+            db,
+            approval_gate=gate,
+        )
         _event(
             db,
             run=run,

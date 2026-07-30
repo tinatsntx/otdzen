@@ -21,6 +21,7 @@ from packages.db.models import (
     AutopilotDealerTargetSet,
     AutopilotTargetEnvelope,
     AutopilotTargetEnvelopeSet,
+    BuyerNotificationDelivery,
     ContactDiscoveryAttempt,
     Conversation,
     EmailDeliveryEvent,
@@ -224,6 +225,9 @@ def test_paid_activation_auto_builds_one_buyer_outreach_plan(monkeypatch):
             audit_events = (
                 await session.execute(select(AuditEvent))
             ).scalars().all()
+            notification_deliveries = (
+                await session.execute(select(BuyerNotificationDelivery))
+            ).scalars().all()
 
         assert after_counts == before_counts
         assert activation.reviewed_by_operator_id is None
@@ -242,6 +246,13 @@ def test_paid_activation_auto_builds_one_buyer_outreach_plan(monkeypatch):
         assert "autopilot.outreach_plan_prepared" in {
             event.event_type for event in audit_events
         }
+        assert len(notification_deliveries) == 1
+        assert notification_deliveries[0].notification_type == "pending_approval"
+        assert notification_deliveries[0].source_entity_type == "approval_gate"
+        assert (
+            notification_deliveries[0].source_entity_id
+            == str(plan.approval_gate_id)
+        )
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 

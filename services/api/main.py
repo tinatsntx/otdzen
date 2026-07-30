@@ -414,6 +414,10 @@ from services.ingest.quote_review import (
 )
 from services.inventory.sourcing import inventory_sourcing_service
 from services.messaging.adapter import email_adapter
+from services.messaging.buyer_notifications import (
+    enqueue_new_quote_notification,
+    enqueue_pending_approval_notification,
+)
 from services.messaging.dealer_tags import (
     dealer_tag_definition,
     detect_dealer_tags,
@@ -5936,6 +5940,10 @@ async def create_or_update_approval_gate(
     )
     db.add(gate)
     await db.flush()
+    await enqueue_pending_approval_notification(
+        db,
+        approval_gate=gate,
+    )
     await record_product_event(
         db,
         event_name="approval_gate_created",
@@ -15112,6 +15120,10 @@ async def verify_quote(
             "parse_confidence": quote.parse_confidence,
         },
     )
+    await enqueue_new_quote_notification(
+        db,
+        quote=quote,
+    )
     await db.commit()
     await db.refresh(quote)
     return await serialize_normalized_quote(db, quote)
@@ -20348,6 +20360,10 @@ async def ensure_paid_autopilot_outreach_plan(
         )
         db.add(gate)
         await db.flush()
+        await enqueue_pending_approval_notification(
+            db,
+            approval_gate=gate,
+        )
         gate_created = True
 
     run.approval_gate_id = gate.id

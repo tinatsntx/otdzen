@@ -7,6 +7,7 @@ from packages.core.enums import QuoteStatus, RequestStatus
 from packages.db.models import Conversation, FeeLine, Message, Quote, VehicleRequest
 from packages.schemas.core import QuoteParseResult
 from services.ingest.parser import summarize_quote_components
+from services.messaging.buyer_notifications import enqueue_new_quote_notification
 from services.pricing.clean_otd import compute_clean_otd
 
 
@@ -90,5 +91,8 @@ async def persist_quote_parse(
         vehicle_request.status = (
             RequestStatus.QUOTE_VERIFIED if not parsed.is_ambiguous else RequestStatus.QUOTE_PARSED
         )
+
+    if quote.status == QuoteStatus.VERIFIED:
+        await enqueue_new_quote_notification(db, quote=quote)
 
     return quote
