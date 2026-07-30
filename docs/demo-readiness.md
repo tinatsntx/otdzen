@@ -338,7 +338,7 @@ with route/model/source-file proof in the channel runtime smoke.
   `services.evaluation.billing_checkout_boundary`. It records the approved
   Stripe activation gate while generic public package checkout and
   checkout-driven entitlement enforcement remain blocked.
-- Phase 4: live email provider design gate only, with no provider enablement.
+- Wave 2: live email adapters are code-eligible while production runtime flags remain off.
   Covered by `services.evaluation.live_email_provider_design_gate`.
 - Phase 5: live provider implementation only after explicit approval.
 

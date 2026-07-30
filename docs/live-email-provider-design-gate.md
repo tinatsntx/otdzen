@@ -3,13 +3,14 @@
 ## Purpose
 
 This Phase 4 gate protects OTDZEN's existing production-oriented email runtime
-while keeping future Autopilot live email execution behind a separate approval
-milestone.
+while keeping production Autopilot live email execution behind runtime and
+provider-console gates.
 
-No provider enablement is introduced by this gate. It does not approve
-Autopilot execution, and it does not approve Autopilot execution-provider
-registration. It does not send production email, call SendGrid, connect to SMTP
-or IMAP, create delivery records, or require live email credentials in CI.
+Code eligibility is not production enablement. Wave 2 approves the guarded
+SendGrid and PrivateEmail adapters in the code manifest, but production runtime flags remain off.
+This gate does not send production email, call SendGrid,
+connect to SMTP or IMAP, create delivery records, or require live email
+credentials in CI.
 
 ## Current Email Runtime To Preserve
 
@@ -28,20 +29,19 @@ or IMAP, create delivery records, or require live email credentials in CI.
 
 ## Autopilot Boundary
 
-`sendgrid` and `private_email` remain governance-only providers for Autopilot.
-They must stay:
+`sendgrid` and `private_email` are code-eligible only through the DB-backed
+dispatch executor. They must have:
 
-- `blocked_pending_review` in the execution-provider manifest.
-- absent from `REGISTERED_EXECUTION_PROVIDERS`.
-- without approved live email channels.
-- `live_outbound_enabled=false`.
-- `external_provider_enabled=false`.
-- `creates_outbound_records=false`.
+- `approved` in the execution-provider manifest for the `email` channel.
+- manifest capability flags that match their guarded adapters.
+- dispatch-time digest, payment, policy, suppression, caps, kill-switch, and
+  disclosure enforcement.
+- production runtime flags kept off until provider consoles and secrets are
+  verified.
 
 Approval evidence may satisfy review checklist items, but evidence must not
-change provider approval status or make either email provider executable. A
-later provider implementation still needs explicit product, policy, compliance,
-and deployment approval.
+turn on production runtime flags. Provider-console, deliverability, credential,
+rollback, and canary verification remain explicit operational launch gates.
 
 ## Required Evidence Before Any Later Enablement
 
@@ -76,6 +76,6 @@ pnpm audit:live-email-provider
 ```
 
 The audit checks runtime symbols, email routes, policy-before-delivery ordering,
-configuration/secret boundaries, blocked Autopilot email providers, approval
-packet evidence keys, and this documentation. It must remain read-only and
-non-executing.
+configuration/secret boundaries, code-eligible Autopilot email providers,
+operational approval-packet blockers, and this documentation. It must remain
+read-only and non-executing.

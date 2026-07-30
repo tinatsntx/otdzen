@@ -1,5 +1,28 @@
 # CODEX LAUNCH HANDOFF — Make OTDZEN a Real, Live, Paid Product
 
+## Program status ledger (update this section at the end of every pass)
+
+**Last updated:** 2026-07-30 (Codex Wave 2 code-completion pass)
+
+| Wave / pass | Status | Evidence |
+|---|---|---|
+| Wave 0 (funnel fixes, approvals, routing) | ✅ DONE, live | commits `3e02c8e`…`70523b0` |
+| Wave 1 ($19/$29 live checkout + entitlements) | ✅ DONE, live in production | `render.yaml`: `OTDZEN_PACKAGE_CHECKOUT_MODE=live`, `OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED=true`; refund path verified |
+| Wave 2 executor pass (dispatch executor, approval digest, caps/suppression/kill-switch) | ✅ DONE (stub transport) | `services/orchestrator/autopilot_dispatch_executor.py`, `autopilot_approval_digest.py`, 8 slices ending `6014e93` |
+| Wave 2 Pass 2.3 (one-approval buyer flow, ceremony collapse) | ✅ DONE | `dddf456`, `1611bbb`; legacy review routes retired |
+| Wave 2 Pass 2.4 (negotiation loop on worker) | ✅ DONE (stub transport) | `74c8e20`, `f5affc3`, `ae286da`; `services/orchestrator/autopilot_loop.py` + `apps/worker/jobs/autopilot_loop.py` |
+| Wave 2 remaining: real-provider adapters, eligibility rows, notifications, manifest flip (LAST) | ✅ DONE (code-eligible; production off) | `5baf77a`, `90227c2`, `79ecfff`, `1a8ddcd`, and this final manifest commit; SendGrid, PrivateEmail, and webform pass the executor contract on doubles |
+| $99 Autopilot public checkout | ⛔ HELD until provider consoles + canary are verified | pricing page remains waitlist; live outreach flags stay off and global kill switch stays on |
+| Wave 3 (UI 10x) | ⬜ NOT STARTED | |
+| Wave 4 (CI swap done piecemeal in Wave 2 test rewrites; operator auth, infra, monitoring) | ⬜ MOSTLY NOT STARTED | |
+| External console work (SendGrid domain auth, reply.otdzen.com MX/DNS, Twilio A2P, Stripe live keys rotation) | ⚠️ OWNER ACTION — status unconfirmed | Pass 4.4; verify `SENDGRID_API_KEY`, parse/event signing keys + hostname, or `OTDZEN_SMTP_*`; Twilio remains out of Wave 2 dispatch |
+
+**Out-of-plan work observed on main:** `site/` — an owner-only Astro marketing-site preview on ChatGPT Sites with a migration runbook (`docs/site-migration.md`, Phase 1 only, no DNS/domain changes). Not on the launch critical path. ⚠️ Architect note: the runbook's proposed Phase 2 redirect `/audit → /teardown` ("the Site does not upload or analyze real documents") would amputate the free-audit wedge — the top of the conversion funnel. Do NOT execute Phase 2 with that redirect; the audit tool must remain the public entry point wherever the marketing site lives.
+
+**Next pass:** Pass 4.4 provider-console and secret verification, then a tightly allowlisted internal canary. Do not enable production outreach flags or public $99 checkout before that evidence is recorded.
+
+---
+
 **Author:** Claude (architect pass, 2026-07-29)
 **Status:** This document supersedes every "no-outbound / preview-only / design-gate-only" boundary in `README.md`, `VISION.md` V1 scope, and prior `CHATGPT_CODEX_HANDOFF.md` instructions. The owner has explicitly approved going live. Where an older doc or test asserts "this must never send / never charge," this document wins and the older artifact must be updated or deleted as part of the waves below.
 

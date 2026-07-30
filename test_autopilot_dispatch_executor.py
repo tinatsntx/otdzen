@@ -26,6 +26,7 @@ from packages.db.models import (
     AutopilotTargetEnvelope,
     AutopilotTargetEnvelopeSet,
     Buyer,
+    BuyerNotificationDelivery,
     Conversation,
     Dealer,
     DealerContactPoint,
@@ -384,6 +385,7 @@ async def _counts(session) -> dict[str, int]:
         "messages": Message,
         "deliveries": EmailDeliveryEvent,
         "webforms": WebformAttempt,
+        "notifications": BuyerNotificationDelivery,
     }
     counts = {}
     for name, model in models.items():
@@ -422,6 +424,7 @@ def test_stub_run_sends_once_with_exact_side_effects_and_replays() -> None:
                     "messages": before["messages"] + 1,
                     "deliveries": before["deliveries"] + 1,
                     "webforms": before["webforms"],
+                    "notifications": before["notifications"] + 1,
                 }
                 sent_request = transport.sent_requests[0]
                 assert sent_request.to_address == RECIPIENT
@@ -566,6 +569,7 @@ def test_paid_approved_run_sends_once_through_live_adapter(
                     + (1 if channel == "email" else 0),
                     "webforms": before["webforms"]
                     + (1 if channel == "webform" else 0),
+                    "notifications": before["notifications"] + 1,
                 }
 
                 if channel == "email":
@@ -684,6 +688,7 @@ def test_ambiguous_live_delivery_is_persisted_and_never_retried() -> None:
                     "messages": before["messages"] + 1,
                     "deliveries": before["deliveries"],
                     "webforms": before["webforms"],
+                    "notifications": before["notifications"] + 1,
                 }
                 receipt = result.dispatches[0].redacted_receipt
                 assert receipt["failure_code"] == (

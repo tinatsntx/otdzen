@@ -16,19 +16,28 @@ def test_live_email_provider_design_gate_passes_current_repo():
     }
 
 
-def test_live_email_provider_design_gate_keeps_autopilot_email_providers_blocked():
+def test_live_email_provider_design_gate_separates_code_and_production_eligibility():
     report = evaluate_live_email_provider_design_gate(REPO_ROOT)
     boundary_check = next(check for check in report.checks if check.name == "autopilot_email_provider_boundary")
 
     assert boundary_check.passed
     assert boundary_check.details["registry"]["approved_registered_provider_names"] == ["noop"]
-    assert set(boundary_check.details["blocked_results"]) == {"private_email", "sendgrid"}
-    for provider_name, result in boundary_check.details["blocked_results"].items():
-        assert result["adapter"] == "blocked", provider_name
-        assert result["status"] == "blocked", provider_name
-        assert result["allowed"] is False, provider_name
-        assert result["external_provider_called"] is False, provider_name
-        assert result["outbound_record_created"] is False, provider_name
+    assert set(boundary_check.details["code_eligible_entries"]) == {
+        "private_email",
+        "sendgrid",
+    }
+    for provider_name, entry in boundary_check.details[
+        "code_eligible_entries"
+    ].items():
+        assert entry["approval_status"] == "approved", provider_name
+        assert entry["approved_channels"] == ["email"], provider_name
+        assert entry["live_outbound_enabled"] is True, provider_name
+        assert entry["external_provider_enabled"] is True, provider_name
+        assert entry["creates_outbound_records"] is True, provider_name
+    assert all(
+        boundary_check.details["operational_blockers"][provider_name]
+        for provider_name in ("private_email", "sendgrid")
+    )
 
 
 def test_live_email_provider_design_gate_does_not_require_provider_secrets_in_ci():

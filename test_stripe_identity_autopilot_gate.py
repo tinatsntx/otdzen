@@ -448,7 +448,10 @@ def test_sms_channel_tamper_cannot_escape_email_only_approval(monkeypatch):
         )
 
         assert response.status_code == 409, response.text
-        assert "channel_reference_mismatch" in response.json()["detail"]
+        assert (
+            response.json()["detail"]
+            == "dispatch_channel_not_supported"
+        )
         async with session_factory() as session:
             assert await _channel_record_counts(session) == before_counts
 

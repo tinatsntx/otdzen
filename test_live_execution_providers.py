@@ -10,6 +10,7 @@ from services.messaging.webforms import WebformExecutionResult
 from services.orchestrator.execution_provider_manifest import (
     EXECUTION_PROVIDER_APPROVAL_APPROVED,
     ExecutionProviderManifestEntry,
+    get_execution_provider_manifest_entry,
 )
 from services.orchestrator.live_execution_providers import (
     LiveExecutionProviderBlocked,
@@ -242,6 +243,7 @@ def test_live_transport_resolver_requires_manifest_and_exact_capability() -> Non
         resolve_autopilot_execution_transport(
             "sendgrid",
             config=_config(),
+            manifest_lookup=lambda _name: None,
         )
     assert (
         caught.value.reason_code
@@ -251,13 +253,41 @@ def test_live_transport_resolver_requires_manifest_and_exact_capability() -> Non
     transport = resolve_autopilot_execution_transport(
         "sendgrid",
         config=_config(),
-        manifest_lookup=_approved_sendgrid,
         provider_factories={
             "sendgrid": FakeTransport,
         },
     )
     assert transport.provider == "sendgrid"
     assert transport.network_delivery is True
+
+
+@pytest.mark.parametrize(
+    ("provider_name", "channel"),
+    [
+        ("sendgrid", "email"),
+        ("private_email", "email"),
+        ("webform", "webform"),
+    ],
+)
+def test_wave_two_manifest_is_code_eligible_but_runtime_gated(
+    provider_name: str,
+    channel: str,
+) -> None:
+    entry = get_execution_provider_manifest_entry(provider_name)
+
+    assert entry is not None
+    assert entry.registration_approved is True
+    assert entry.approved_channels == (channel,)
+    assert entry.live_outbound_enabled is True
+    assert entry.external_provider_enabled is True
+    assert entry.creates_outbound_records is True
+
+    with pytest.raises(LiveExecutionProviderBlocked) as caught:
+        resolve_autopilot_execution_transport(
+            provider_name,
+            config=_config(live=False),
+        )
+    assert caught.value.reason_code == "autopilot_live_outreach_disabled"
 
 
 def test_live_transport_resolver_blocks_missing_provider_configuration() -> None:

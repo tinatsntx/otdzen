@@ -36,6 +36,7 @@ from services.orchestrator.execution_provider import (
     validate_execution_provider_registry,
 )
 from services.orchestrator.execution_provider_manifest import (
+    EXECUTION_PROVIDER_APPROVAL_APPROVED,
     EXECUTION_PROVIDER_APPROVAL_BLOCKED,
     EXECUTION_PROVIDER_APPROVAL_MANIFEST,
     list_execution_provider_manifest_entries,
@@ -280,6 +281,11 @@ REQUIRED_ENV_KEYS = {
 }
 
 LIVE_PROVIDER_NAMES = {"sendgrid", "private_email", "webform", "twilio_sms", "voice"}
+CODE_ELIGIBLE_PROVIDER_CHANNELS = {
+    "sendgrid": "email",
+    "private_email": "email",
+    "webform": "webform",
+}
 
 PRESERVED_CHANNEL_SURFACES: dict[str, dict[str, tuple[str, ...] | str]] = {
     "dealer_outreach_and_inventory_sourcing": {
@@ -717,13 +723,51 @@ def _check_execution_provider_boundary(repo_root: Path) -> ChannelRuntimeCheck:
     blocked_results: dict[str, dict[str, Any]] = {}
     for provider_name in sorted(LIVE_PROVIDER_NAMES):
         entry = manifest_entries.get(provider_name) or {}
-        _expect(
-            entry.get("approval_status") == EXECUTION_PROVIDER_APPROVAL_BLOCKED,
-            failures,
-            f"{provider_name} must remain blocked_pending_review",
-        )
-        _expect(entry.get("registration_approved") is False, failures, f"{provider_name} must not be registration approved")
-        _expect(entry.get("approved_channels") == [], failures, f"{provider_name} must not expose approved live channels")
+        approved_channel = CODE_ELIGIBLE_PROVIDER_CHANNELS.get(provider_name)
+        if approved_channel is not None:
+            _expect(
+                entry.get("approval_status")
+                == EXECUTION_PROVIDER_APPROVAL_APPROVED,
+                failures,
+                f"{provider_name} must be code-eligible",
+            )
+            _expect(
+                entry.get("registration_approved") is True,
+                failures,
+                f"{provider_name} must be manifest approved",
+            )
+            _expect(
+                entry.get("approved_channels") == [approved_channel],
+                failures,
+                f"{provider_name} approved channel drifted",
+            )
+            for flag in (
+                "live_outbound_enabled",
+                "external_provider_enabled",
+                "creates_outbound_records",
+            ):
+                _expect(
+                    entry.get(flag) is True,
+                    failures,
+                    f"{provider_name} manifest {flag} drifted",
+                )
+        else:
+            _expect(
+                entry.get("approval_status")
+                == EXECUTION_PROVIDER_APPROVAL_BLOCKED,
+                failures,
+                f"{provider_name} must remain blocked_pending_review",
+            )
+            _expect(
+                entry.get("registration_approved") is False,
+                failures,
+                f"{provider_name} must not be registration approved",
+            )
+            _expect(
+                entry.get("approved_channels") == [],
+                failures,
+                f"{provider_name} must not expose approved live channels",
+            )
 
         result = execute_execution_provider(
             ExecutionProviderRequest(
@@ -753,7 +797,7 @@ def _check_execution_provider_boundary(repo_root: Path) -> ChannelRuntimeCheck:
     return ChannelRuntimeCheck(
         name="execution_provider_boundary",
         passed=not failures,
-        summary="Live channel providers remain represented for future review but blocked for Autopilot execution.",
+        summary="Wave 2 adapters are code-eligible, SMS/voice remain blocked, and the legacy validation endpoint cannot send.",
         failures=failures,
         details={"registry": registry_validation, "blocked_results": blocked_results},
     )

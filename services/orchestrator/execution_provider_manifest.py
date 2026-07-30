@@ -244,24 +244,51 @@ EXECUTION_PROVIDER_APPROVAL_MANIFEST: dict[str, ExecutionProviderManifestEntry] 
     ),
     "sendgrid": ExecutionProviderManifestEntry(
         name="sendgrid",
-        approval_status=EXECUTION_PROVIDER_APPROVAL_BLOCKED,
+        approval_status=EXECUTION_PROVIDER_APPROVAL_APPROVED,
         adapter_kind="live_email_provider",
-        approved_channels=(),
-        reason="Live email delivery requires separate policy, buyer-approval, compliance, and deployment review.",
+        approved_channels=("email",),
+        live_outbound_enabled=True,
+        external_provider_enabled=True,
+        creates_outbound_records=True,
+        review_required=False,
+        review_ticket="WAVE2-2026-07-30",
+        reason=(
+            "Code-eligible only through the DB-backed Autopilot dispatch "
+            "executor; production runtime flags and provider verification "
+            "remain separate launch gates."
+        ),
     ),
     "private_email": ExecutionProviderManifestEntry(
         name="private_email",
-        approval_status=EXECUTION_PROVIDER_APPROVAL_BLOCKED,
+        approval_status=EXECUTION_PROVIDER_APPROVAL_APPROVED,
         adapter_kind="live_email_provider",
-        approved_channels=(),
-        reason="SMTP/IMAP delivery remains outside Autopilot execution until explicitly reviewed.",
+        approved_channels=("email",),
+        live_outbound_enabled=True,
+        external_provider_enabled=True,
+        creates_outbound_records=True,
+        review_required=False,
+        review_ticket="WAVE2-2026-07-30",
+        reason=(
+            "Code-eligible only through the DB-backed Autopilot dispatch "
+            "executor; production runtime flags and mailbox verification "
+            "remain separate launch gates."
+        ),
     ),
     "webform": ExecutionProviderManifestEntry(
         name="webform",
-        approval_status=EXECUTION_PROVIDER_APPROVAL_BLOCKED,
+        approval_status=EXECUTION_PROVIDER_APPROVAL_APPROVED,
         adapter_kind="live_webform_provider",
-        approved_channels=(),
-        reason="Dealer webform submission requires separate anti-spam, policy, and audit review.",
+        approved_channels=("webform",),
+        live_outbound_enabled=True,
+        external_provider_enabled=True,
+        creates_outbound_records=True,
+        review_required=False,
+        review_ticket="WAVE2-2026-07-30",
+        reason=(
+            "Code-eligible only through the DB-backed Autopilot dispatch "
+            "executor; production runtime flags and dealer-domain review "
+            "remain separate launch gates."
+        ),
     ),
     "twilio_sms": ExecutionProviderManifestEntry(
         name="twilio_sms",
@@ -322,7 +349,7 @@ EXECUTION_PROVIDER_APPROVAL_PACKETS: dict[str, ExecutionProviderApprovalPacket] 
         adapter_kind="live_email_provider",
         approval_status=EXECUTION_PROVIDER_APPROVAL_BLOCKED,
         requested_channels=("email",),
-        reason="Live email delivery remains blocked until policy, compliance, deliverability, and deployment review are complete.",
+        reason="The guarded adapter is code-eligible; production delivery remains blocked until provider-console, deliverability, credential, and deployment review are complete.",
         required_evidence=_required_evidence(
             *_COMMON_LIVE_PROVIDER_EVIDENCE,
             (
@@ -337,9 +364,9 @@ EXECUTION_PROVIDER_APPROVAL_PACKETS: dict[str, ExecutionProviderApprovalPacket] 
             ),
         ),
         approval_blockers=(
-            "No production SendGrid delivery adapter is approved for Autopilot execution.",
-            "No evidence packet has approved deliverability, suppression, rollback, and buyer-approval controls.",
-            "No live email provider credentials should be required for the current no-op launch path.",
+            "Production SendGrid runtime flags remain disabled pending Pass 4.4 verification.",
+            "Provider-console evidence has not yet verified domain authentication, suppression, rollback, and inbound signing controls.",
+            "The production SENDGRID_API_KEY and webhook signing configuration must be verified without exposing secret values.",
         ),
         operator_review_notes=(
             "Keep the existing stub/draft flow as the only safe email behavior until this packet is approved.",
@@ -353,7 +380,7 @@ EXECUTION_PROVIDER_APPROVAL_PACKETS: dict[str, ExecutionProviderApprovalPacket] 
         adapter_kind="live_email_provider",
         approval_status=EXECUTION_PROVIDER_APPROVAL_BLOCKED,
         requested_channels=("email",),
-        reason="Private mailbox delivery is blocked until mailbox authorization, audit, compliance, and revocation controls are reviewed.",
+        reason="The guarded adapter is code-eligible; production mailbox delivery remains blocked until mailbox authorization, audit, credential, and revocation controls are verified.",
         required_evidence=_required_evidence(
             *_COMMON_LIVE_PROVIDER_EVIDENCE,
             (
@@ -368,8 +395,8 @@ EXECUTION_PROVIDER_APPROVAL_PACKETS: dict[str, ExecutionProviderApprovalPacket] 
             ),
         ),
         approval_blockers=(
-            "No private mailbox send adapter is approved for Autopilot execution.",
-            "Mailbox credential storage, revocation, and inbound thread reconciliation have not been approved.",
+            "Production PrivateEmail runtime flags remain disabled pending Pass 4.4 verification.",
+            "Mailbox credentials, revocation, sent-folder continuity, and inbound thread reconciliation have not been verified.",
         ),
         operator_review_notes=(
             "Private mailbox approval must be separate from SendGrid approval because credential and inbox risks differ.",
@@ -383,7 +410,7 @@ EXECUTION_PROVIDER_APPROVAL_PACKETS: dict[str, ExecutionProviderApprovalPacket] 
         adapter_kind="live_webform_provider",
         approval_status=EXECUTION_PROVIDER_APPROVAL_BLOCKED,
         requested_channels=("webform",),
-        reason="Dealer webform submission remains blocked until anti-spam, consent, policy, evidence, and terms review are complete.",
+        reason="The guarded adapter is code-eligible; production dealer webform submission remains blocked until domain policy, anti-spam, receipt, and canary verification are complete.",
         required_evidence=_required_evidence(
             *_COMMON_LIVE_PROVIDER_EVIDENCE,
             (
@@ -398,9 +425,9 @@ EXECUTION_PROVIDER_APPROVAL_PACKETS: dict[str, ExecutionProviderApprovalPacket] 
             ),
         ),
         approval_blockers=(
-            "No dealer webform submitter is approved for Autopilot execution.",
-            "Terms review, anti-spam controls, and receipt evidence are not approved.",
-            "Contact discovery or live webform submission must not start from the operator console.",
+            "Production webform runtime flags remain disabled pending Pass 4.4 verification.",
+            "Dealer-domain terms, anti-spam controls, and receipt evidence have not been verified.",
+            "Live webform execution must enter through the DB-backed dispatch executor, never the legacy operator validation endpoint.",
         ),
         operator_review_notes=(
             "Webform provider approval must preserve dealer domain policy and rate limits.",

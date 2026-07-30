@@ -10,14 +10,11 @@ from typing import Any
 
 from services.api.main import app
 from services.orchestrator.execution_provider import (
-    EXECUTION_PROVIDER_BLOCKED,
     EXECUTION_PROVIDER_NOOP,
-    EXECUTION_PROVIDER_STATUS_BLOCKED,
-    ExecutionProviderRequest,
-    execute_execution_provider,
     validate_execution_provider_registry,
 )
 from services.orchestrator.execution_provider_manifest import (
+    EXECUTION_PROVIDER_APPROVAL_APPROVED,
     EXECUTION_PROVIDER_APPROVAL_BLOCKED,
     EXECUTION_PROVIDER_APPROVAL_MANIFEST,
     get_execution_provider_approval_packet,
@@ -409,7 +406,8 @@ def _check_autopilot_email_provider_boundary(repo_root: Path) -> LiveEmailProvid
     _expect(LIVE_EMAIL_PROVIDERS.issubset(EXECUTION_PROVIDER_APPROVAL_MANIFEST), failures, "email providers missing from approval manifest")
 
     manifest_entries = {entry["name"]: entry for entry in list_execution_provider_manifest_entries()}
-    blocked_results: dict[str, dict[str, Any]] = {}
+    code_eligible_entries: dict[str, dict[str, Any]] = {}
+    operational_blockers: dict[str, list[str]] = {}
     packet_keys: dict[str, list[str]] = {}
     validations = {validation["provider_name"]: validation for validation in list_execution_provider_approval_validations()}
 
@@ -417,14 +415,21 @@ def _check_autopilot_email_provider_boundary(repo_root: Path) -> LiveEmailProvid
         entry = manifest_entries.get(provider_name) or {}
         _expect(entry.get("adapter_kind") in LIVE_EMAIL_ADAPTER_KINDS, failures, f"{provider_name} adapter kind drifted")
         _expect(
-            entry.get("approval_status") == EXECUTION_PROVIDER_APPROVAL_BLOCKED,
+            entry.get("approval_status") == EXECUTION_PROVIDER_APPROVAL_APPROVED,
             failures,
-            f"{provider_name} must remain blocked_pending_review",
+            f"{provider_name} must be code-eligible in the Wave 2 manifest",
         )
-        _expect(entry.get("registration_approved") is False, failures, f"{provider_name} must not be registration approved")
-        _expect(entry.get("approved_channels") == [], failures, f"{provider_name} must not expose approved email channels")
+        _expect(entry.get("registration_approved") is True, failures, f"{provider_name} must be registration approved")
+        _expect(entry.get("approved_channels") == ["email"], failures, f"{provider_name} must expose only email")
         for flag in ("live_outbound_enabled", "external_provider_enabled", "creates_outbound_records"):
-            _expect(entry.get(flag) is False, failures, f"{provider_name} manifest {flag} must stay false")
+            _expect(entry.get(flag) is True, failures, f"{provider_name} manifest {flag} must be code eligible")
+        code_eligible_entries[provider_name] = {
+            "approval_status": entry.get("approval_status"),
+            "approved_channels": entry.get("approved_channels"),
+            "live_outbound_enabled": entry.get("live_outbound_enabled"),
+            "external_provider_enabled": entry.get("external_provider_enabled"),
+            "creates_outbound_records": entry.get("creates_outbound_records"),
+        }
 
         packet = get_execution_provider_approval_packet(provider_name)
         _expect(packet is not None, failures, f"{provider_name} missing approval packet")
@@ -452,38 +457,25 @@ def _check_autopilot_email_provider_boundary(repo_root: Path) -> LiveEmailProvid
         _expect(validation.get("live_outbound_enabled") is False, failures, f"{provider_name} validation live_outbound_enabled must stay false")
         _expect(validation.get("external_provider_called") is False, failures, f"{provider_name} validation must not call provider")
         _expect(validation.get("outbound_record_created") is False, failures, f"{provider_name} validation must not create outbound records")
-
-        result = execute_execution_provider(
-            ExecutionProviderRequest(
-                provider_name=provider_name,
-                target_envelope_id=1,
-                channel="email",
-                template_id="otdzen.live_email_provider_design_gate",
-                template_version="v1",
-                draft_fingerprint="live-email-provider-design-gate",
-                policy_decision={"allowed": True},
-                launch_eligibility_status="eligible",
-            )
-        ).to_payload()
-        blocked_results[provider_name] = {
-            "adapter": result.get("adapter"),
-            "status": result.get("status"),
-            "allowed": result.get("allowed"),
-            "external_provider_called": result.get("external_provider_called"),
-            "outbound_record_created": result.get("outbound_record_created"),
-        }
-        _expect(result.get("adapter") == EXECUTION_PROVIDER_BLOCKED, failures, f"{provider_name} adapter must be blocked")
-        _expect(result.get("status") == EXECUTION_PROVIDER_STATUS_BLOCKED, failures, f"{provider_name} status must be blocked")
-        _expect(result.get("allowed") is False, failures, f"{provider_name} execution-provider request must not be allowed")
-        _expect(result.get("external_provider_called") is False, failures, f"{provider_name} must not call external provider")
-        _expect(result.get("outbound_record_created") is False, failures, f"{provider_name} must not create outbound records")
+        operational_blockers[provider_name] = list(
+            validation.get("blockers") or []
+        )
 
     return LiveEmailProviderDesignCheck(
         name="autopilot_email_provider_boundary",
         passed=not failures,
-        summary="SendGrid and PrivateEmail remain governance-only Autopilot providers with no live execution enablement.",
+        summary=(
+            "SendGrid and PrivateEmail are code-eligible only; production "
+            "runtime flags, provider configuration, and operational evidence "
+            "remain separate launch gates."
+        ),
         failures=failures,
-        details={"registry": registry_validation, "blocked_results": blocked_results, "packet_keys": packet_keys},
+        details={
+            "registry": registry_validation,
+            "code_eligible_entries": code_eligible_entries,
+            "operational_blockers": operational_blockers,
+            "packet_keys": packet_keys,
+        },
     )
 
 
@@ -492,10 +484,10 @@ def _check_design_gate_documentation(repo_root: Path) -> LiveEmailProviderDesign
     gate_doc = _read_text(repo_root / "docs" / "live-email-provider-design-gate.md", failures)
     for required in (
         "# Live Email Provider Design Gate v1",
-        "No provider enablement",
+        "Code eligibility is not production enablement",
         "SendGrid",
         "PrivateEmail",
-        "not approve Autopilot execution",
+        "production runtime flags remain off",
         "python -m services.evaluation.live_email_provider_design_gate",
         "pnpm audit:live-email-provider",
     ):
@@ -512,7 +504,7 @@ def _check_design_gate_documentation(repo_root: Path) -> LiveEmailProviderDesign
 
     demo = _read_text(repo_root / "docs" / "demo-readiness.md", failures)
     for required in (
-        "Phase 4: live email provider design gate only, with no provider enablement.",
+        "Wave 2: live email adapters are code-eligible while production runtime flags remain off.",
         "live email provider design gate",
     ):
         _expect(required in demo, failures, f"demo readiness missing live email design gate reference: {required}")
@@ -534,7 +526,7 @@ def _check_design_gate_documentation(repo_root: Path) -> LiveEmailProviderDesign
     return LiveEmailProviderDesignCheck(
         name="design_gate_documentation",
         passed=not failures,
-        summary="Docs identify the Phase 4 live email provider design gate, commands, and no-enablement boundary.",
+        summary="Docs identify the live email design gate, commands, and code-versus-production boundary.",
         failures=failures,
     )
 

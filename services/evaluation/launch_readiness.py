@@ -19,6 +19,7 @@ from services.messaging.templates import (
 )
 from services.orchestrator.autopilot_execution_readiness import FINAL_OUTREACH_SIDE_EFFECT_MODELS
 from services.orchestrator.execution_provider_manifest import (
+    EXECUTION_PROVIDER_APPROVAL_APPROVED,
     EXECUTION_PROVIDER_APPROVAL_BLOCKED,
     list_execution_provider_manifest_entries,
 )
@@ -33,6 +34,11 @@ EXPECTED_PRICING_PACKAGES: dict[str, int] = {
     "autopilot_buy": 9900,
 }
 EXPECTED_LIVE_PROVIDER_NAMES = {"sendgrid", "private_email", "webform", "twilio_sms", "voice"}
+CODE_ELIGIBLE_PROVIDER_CHANNELS = {
+    "sendgrid": "email",
+    "private_email": "email",
+    "webform": "webform",
+}
 EXPECTED_SIDE_EFFECT_KEYS = {
     "conversations",
     "messages",
@@ -221,13 +227,41 @@ def _check_channel_preservation(repo_root: Path) -> LaunchReadinessCheck:
     _expect(EXPECTED_LIVE_PROVIDER_NAMES.issubset(manifest_entries), failures, "live provider manifest entries missing")
     for provider_name in EXPECTED_LIVE_PROVIDER_NAMES:
         entry = manifest_entries.get(provider_name) or {}
-        _expect(
-            entry.get("approval_status") == EXECUTION_PROVIDER_APPROVAL_BLOCKED,
-            failures,
-            f"{provider_name} must remain blocked_pending_review",
-        )
-        _expect(entry.get("registration_approved") is False, failures, f"{provider_name} must not be registration approved")
-        _expect(entry.get("approved_channels") == [], failures, f"{provider_name} must not expose approved live channels")
+        approved_channel = CODE_ELIGIBLE_PROVIDER_CHANNELS.get(provider_name)
+        if approved_channel is not None:
+            _expect(
+                entry.get("approval_status")
+                == EXECUTION_PROVIDER_APPROVAL_APPROVED,
+                failures,
+                f"{provider_name} must be code-eligible",
+            )
+            _expect(
+                entry.get("registration_approved") is True,
+                failures,
+                f"{provider_name} must be manifest approved",
+            )
+            _expect(
+                entry.get("approved_channels") == [approved_channel],
+                failures,
+                f"{provider_name} approved channel drifted",
+            )
+        else:
+            _expect(
+                entry.get("approval_status")
+                == EXECUTION_PROVIDER_APPROVAL_BLOCKED,
+                failures,
+                f"{provider_name} must remain blocked_pending_review",
+            )
+            _expect(
+                entry.get("registration_approved") is False,
+                failures,
+                f"{provider_name} must not be registration approved",
+            )
+            _expect(
+                entry.get("approved_channels") == [],
+                failures,
+                f"{provider_name} must not expose approved live channels",
+            )
 
     render_yaml = _read_text(repo_root / "render.yaml", failures)
     for env_key in (
@@ -248,7 +282,7 @@ def _check_channel_preservation(repo_root: Path) -> LaunchReadinessCheck:
     return LaunchReadinessCheck(
         name="channel_preservation",
         passed=not failures,
-        summary="Existing channel surfaces are still represented and live providers remain blocked for Autopilot registration.",
+        summary="Existing channel surfaces remain represented; Wave 2 adapters are code-eligible while SMS and voice stay blocked.",
         failures=failures,
         details={
             "side_effect_keys": sorted(actual_side_effect_keys),

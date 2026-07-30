@@ -151,13 +151,24 @@ def test_execution_provider_registry_exposes_only_noop_capabilities():
     assert "payment_authorization" in noop["forbidden_side_effects"]
 
 
-def test_execution_provider_manifest_approves_only_noop_for_registration():
+def test_execution_provider_manifest_approves_wave_two_adapters_only():
     entries = {entry["name"]: entry for entry in list_execution_provider_manifest_entries()}
 
     assert entries[EXECUTION_PROVIDER_NOOP]["approval_status"] == EXECUTION_PROVIDER_APPROVAL_APPROVED
     assert entries[EXECUTION_PROVIDER_NOOP]["registration_approved"] is True
     assert entries[EXECUTION_PROVIDER_NOOP]["approved_channels"] == ["email_draft_review"]
-    for provider_name in ["sendgrid", "private_email", "webform", "twilio_sms", "voice"]:
+    for provider_name, channel in [
+        ("sendgrid", "email"),
+        ("private_email", "email"),
+        ("webform", "webform"),
+    ]:
+        assert entries[provider_name]["approval_status"] == EXECUTION_PROVIDER_APPROVAL_APPROVED
+        assert entries[provider_name]["registration_approved"] is True
+        assert entries[provider_name]["approved_channels"] == [channel]
+        assert entries[provider_name]["live_outbound_enabled"] is True
+        assert entries[provider_name]["external_provider_enabled"] is True
+        assert entries[provider_name]["creates_outbound_records"] is True
+    for provider_name in ["twilio_sms", "voice"]:
         assert entries[provider_name]["approval_status"] == EXECUTION_PROVIDER_APPROVAL_BLOCKED
         assert entries[provider_name]["registration_approved"] is False
         assert entries[provider_name]["approved_channels"] == []
@@ -185,7 +196,12 @@ def test_execution_provider_approval_packets_cover_live_providers_and_remain_rea
         assert parsed.required_evidence
         assert all(item.required is True for item in parsed.required_evidence)
         assert all(item.status == "required" for item in parsed.required_evidence)
-        assert parsed.manifest_entry["approval_status"] == EXECUTION_PROVIDER_APPROVAL_BLOCKED
+        expected_manifest_status = (
+            EXECUTION_PROVIDER_APPROVAL_APPROVED
+            if provider_name in {"sendgrid", "private_email", "webform"}
+            else EXECUTION_PROVIDER_APPROVAL_BLOCKED
+        )
+        assert parsed.manifest_entry["approval_status"] == expected_manifest_status
 
     assert get_execution_provider_approval_packet("sendgrid").provider_name == "sendgrid"
     assert get_execution_provider_approval_packet("unknown_provider") is None
@@ -327,7 +343,7 @@ def test_noop_provider_missing_context_stays_simulated_and_not_allowed():
 
 
 @pytest.mark.parametrize("provider_name", ["sendgrid", "private_email", "webform", "twilio_sms", "voice", ""])
-def test_unknown_or_live_execution_provider_is_blocked(provider_name):
+def test_unregistered_or_disallowed_execution_provider_is_blocked(provider_name):
     payload = execute_execution_provider(_valid_request(provider_name=provider_name)).to_payload()
 
     assert payload["adapter"] == EXECUTION_PROVIDER_BLOCKED
@@ -368,7 +384,7 @@ def test_voice_contact_escalation_worker_respects_blocked_provider_manifest(monk
     }
 
 
-def test_manifest_blocks_accidentally_registered_live_provider(monkeypatch):
+def test_manifest_blocks_registered_provider_with_capability_drift(monkeypatch):
     class AccidentalSendgridProvider:
         capabilities = ExecutionProviderCapabilities(
             name="sendgrid",
@@ -376,13 +392,13 @@ def test_manifest_blocks_accidentally_registered_live_provider(monkeypatch):
             registered=True,
             enabled=True,
             supported_channels=("email",),
-            live_outbound_enabled=True,
-            external_provider_enabled=True,
-            creates_outbound_records=True,
+            live_outbound_enabled=False,
+            external_provider_enabled=False,
+            creates_outbound_records=False,
         )
 
         def execute(self, _request):  # pragma: no cover - the guardrail must keep this unreachable.
-            raise AssertionError("Unapproved live provider should never execute")
+            raise AssertionError("Drifted live provider should never execute")
 
     monkeypatch.setitem(
         execution_provider_module.REGISTERED_EXECUTION_PROVIDERS,
@@ -393,7 +409,7 @@ def test_manifest_blocks_accidentally_registered_live_provider(monkeypatch):
     validation = validate_registered_execution_providers(execution_provider_module.REGISTERED_EXECUTION_PROVIDERS)
     assert validation.passed is False
     assert "sendgrid" in validation.blocked_registered_provider_names
-    assert any("blocked_pending_review" in failure for failure in validation.failures)
+    assert any("flag does not match" in failure for failure in validation.failures)
 
     capabilities = list_execution_provider_capabilities()
     assert [provider["name"] for provider in capabilities] == [EXECUTION_PROVIDER_NOOP]
