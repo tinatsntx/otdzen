@@ -33,6 +33,7 @@ from packages.db.models import (
     AutopilotPreflightReport,
     AutopilotTargetEnvelope,
     AutopilotTargetEnvelopeSet,
+    Buyer,
     Conversation,
     Dealer,
     DealerContactPoint,
@@ -48,7 +49,9 @@ from services.billing.autopilot_activation import (
     DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS,
     PAYMENT_STATUS_PAID,
     autopilot_stripe_config,
+    is_internal_comp_activation_payment,
 )
+from services.api.internal_records import is_internal_comp_buyer_record
 from services.messaging.templates import (
     DISCLOSURE_FOOTER,
     ensure_disclosure,
@@ -254,6 +257,7 @@ def _validate_payment(
     *,
     activation: AutopilotActivationRequest,
     run: AutopilotOutreachRun,
+    buyer: Buyer,
 ) -> None:
     if payment is None:
         _blocked("activation_payment_missing")
@@ -269,15 +273,24 @@ def _validate_payment(
         _blocked("activation_payment_scope_mismatch")
     if _status(payment.status) != PAYMENT_STATUS_PAID or payment.paid_at is None:
         _blocked("activation_payment_not_paid")
-    if (
-        payment.provider != "stripe"
-        or _status(payment.mode) not in {"mock", "test", "live"}
-        or payment.amount_cents != DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS
-        or _status(payment.currency) != "usd"
-        or payment.beta_policy_version != AUTOPILOT_BETA_POLICY_VERSION
-    ):
+    stripe_terms_valid = bool(
+        payment.provider == "stripe"
+        and _status(payment.mode) in {"mock", "test", "live"}
+        and payment.amount_cents == DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS
+        and _status(payment.currency) == "usd"
+        and payment.beta_policy_version == AUTOPILOT_BETA_POLICY_VERSION
+    )
+    comp_terms_valid = bool(
+        is_internal_comp_buyer_record(buyer)
+        and buyer.id == activation.buyer_id
+        and is_internal_comp_activation_payment(payment)
+    )
+    if not stripe_terms_valid and not comp_terms_valid:
         _blocked("activation_payment_terms_mismatch")
-    if payment.refunded_at is not None or payment.credit_issued_at is not None:
+    if (
+        payment.refunded_at is not None
+        or payment.credit_issued_at is not None
+    ):
         _blocked("activation_payment_revoked")
     refund_status = _status(payment.refund_credit_eligibility_status)
     if "refund" in refund_status or "credit_issued" in refund_status:
@@ -816,7 +829,18 @@ async def execute_autopilot_dispatch(
             .with_for_update()
         )
         payment = payment_result.scalar_one_or_none()
-        _validate_payment(payment, activation=activation, run=run)
+        payment_buyer = await _locked_by_id(
+            db,
+            Buyer,
+            activation.buyer_id,
+            missing_reason="activation_buyer_missing",
+        )
+        _validate_payment(
+            payment,
+            activation=activation,
+            run=run,
+            buyer=payment_buyer,
+        )
         assert payment is not None
 
         envelope = await _locked_by_id(

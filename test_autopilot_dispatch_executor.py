@@ -769,6 +769,84 @@ def test_payment_and_immutable_digest_fail_closed(
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize(
+    ("revenue_eligible", "expected_status"),
+    [
+        (False, "sent"),
+        (True, "activation_payment_terms_mismatch"),
+    ],
+)
+def test_internal_comp_payment_linkage_requires_exact_non_revenue_marker(
+    revenue_eligible: bool,
+    expected_status: str,
+) -> None:
+    async def scenario() -> None:
+        engine, factory = await _session_factory()
+        try:
+            async with factory() as session:
+                ids = await _seed_approved_run(session)
+                buyer = await session.get(Buyer, ids["buyer_id"])
+                payment = await session.get(
+                    AutopilotActivationPayment,
+                    ids["payment_id"],
+                )
+                assert buyer is not None
+                assert payment is not None
+                buyer.email = "qa-canary@otdzen.com"
+                buyer.legal_name = "OTDZEN QA Buyer"
+                payment.provider = "internal_comp"
+                payment.mode = "comp"
+                payment.idempotency_key = (
+                    f"autopilot_internal_comp:{ids['activation_id']}:"
+                    "founding-autopilot-beta-v1"
+                )
+                payment.metadata_json = {
+                    "processed_event_ids": [],
+                    "required_for_live_outreach": True,
+                    "internal_comp_activation": True,
+                    "internal_buyer_verified": True,
+                    "reason_code": "provider_canary",
+                    "revenue_eligible": revenue_eligible,
+                    "payment_collected": False,
+                    "cash_value_cents": 0,
+                }
+                payment.provider_payload_summary_json = {
+                    "payment_kind": "internal_comp",
+                    "external_provider_called": False,
+                }
+                await session.commit()
+                before = await _counts(session)
+                await session.rollback()
+                transport = StubEmailTransport()
+
+                if expected_status == "sent":
+                    result = await execute_autopilot_stub_dispatch(
+                        session,
+                        outreach_run_id=ids["run_id"],
+                        target_envelope_id=ids["envelope_id"],
+                        transport=transport,
+                        kill_switch_enabled=lambda: False,
+                    )
+                    assert result.status == "sent"
+                    assert len(transport.sent_requests) == 1
+                else:
+                    with pytest.raises(AutopilotDispatchBlocked) as caught:
+                        await execute_autopilot_stub_dispatch(
+                            session,
+                            outreach_run_id=ids["run_id"],
+                            target_envelope_id=ids["envelope_id"],
+                            transport=transport,
+                            kill_switch_enabled=lambda: False,
+                        )
+                    assert caught.value.reason_code == expected_status
+                    assert await _counts(session) == before
+                    assert transport.sent_requests == []
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_authorization_suppression_and_kill_switch_fail_closed() -> None:
     async def scenario(mutation: str) -> None:
         engine, factory = await _session_factory()

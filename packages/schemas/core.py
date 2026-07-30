@@ -617,6 +617,9 @@ class AutopilotActivationPaymentGateOut(BaseModel):
     beta_policy_version: str = "founding-autopilot-beta-v1"
     required_for_live_outreach: bool = True
     eligible_for_live_outreach: bool = False
+    internal_comp_activation: bool = False
+    revenue_eligible: bool = True
+    payment_collected: bool = False
     checkout_available: bool = False
     checkout_url: str | None = None
     refund_or_credit_window_hours: int | None = None
@@ -633,6 +636,12 @@ class AutopilotActivationPaymentGateOut(BaseModel):
 
 class AutopilotActivationCheckoutRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class AutopilotCompActivationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason_code: Literal["provider_canary"] = "provider_canary"
 
 
 class AutopilotActivationCheckoutOut(BaseModel):

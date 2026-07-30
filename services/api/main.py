@@ -120,6 +120,7 @@ from packages.schemas.core import (
     AutopilotActivationListItemOut,
     AutopilotActivationCheckoutOut,
     AutopilotActivationCheckoutRequest,
+    AutopilotCompActivationRequest,
     AutopilotActivationPaymentGateOut,
     AutopilotActivationRequestOut,
     AutopilotActivationSummaryOut,
@@ -338,11 +339,13 @@ from services.billing.membership import (
     get_buyer_membership_plan,
 )
 from services.billing.autopilot_activation import (
+    AutopilotCompActivationError,
     apply_stripe_autopilot_activation_webhook_event,
     autopilot_stripe_config,
     create_autopilot_activation_checkout,
     ensure_autopilot_activation_payment,
     get_autopilot_activation_payment,
+    issue_internal_comp_autopilot_activation,
     payment_event_payload,
     payment_gate_summary,
     verify_stripe_webhook_signature,
@@ -18085,6 +18088,107 @@ async def get_admin_autopilot_activation(
     require_operator(request)
     activation = await ensure_visible_operator_autopilot_activation(db, activation_id)
     return await serialize_autopilot_activation(db, activation)
+
+
+@app.post(
+    "/api/admin/autopilot-activations/{activation_id}/internal-comp",
+    response_model=AutopilotActivationPaymentGateOut,
+)
+async def issue_admin_autopilot_internal_comp(
+    activation_id: int,
+    payload: AutopilotCompActivationRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotActivationPaymentGateOut:
+    operator_email, _, _ = require_admin_operator(request)
+    activation = await db.get(AutopilotActivationRequest, activation_id)
+    if activation is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Autopilot activation not found",
+        )
+    if activation.status == "cancelled":
+        raise HTTPException(
+            status_code=409,
+            detail="Cancelled Autopilot activation cannot be comped",
+        )
+    buyer = await db.get(Buyer, activation.buyer_id)
+    vehicle_request = await db.get(
+        VehicleRequest,
+        activation.vehicle_request_id,
+    )
+    if (
+        buyer is None
+        or vehicle_request is None
+        or vehicle_request.buyer_id != buyer.id
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Autopilot activation scope is invalid",
+        )
+
+    try:
+        payment, created = await issue_internal_comp_autopilot_activation(
+            db,
+            activation=activation,
+            buyer=buyer,
+        )
+    except AutopilotCompActivationError as exc:
+        status_code = (
+            403
+            if exc.reason_code
+            == "autopilot_comp_internal_buyer_required"
+            else 409
+        )
+        raise HTTPException(
+            status_code=status_code,
+            detail=exc.reason_code,
+        ) from exc
+
+    event_suffix = "activated" if created else "reused"
+    event_payload = {
+        "buyer_id": buyer.id,
+        "vehicle_request_id": vehicle_request.id,
+        "activation_request_id": activation.id,
+        "activation_payment_id": payment.id,
+        "reason_code": payload.reason_code,
+        "internal_comp_activation": True,
+        "internal_buyer_verified": True,
+        "nominal_amount_cents": payment.amount_cents,
+        "cash_value_cents": 0,
+        "revenue_eligible": False,
+        "payment_collected": False,
+        "external_provider_called": False,
+        "public_checkout_enabled": False,
+    }
+    await record_audit_event(
+        db,
+        actor_type="operator",
+        actor_id=operator_email,
+        event_type=f"autopilot.internal_comp_{event_suffix}",
+        entity_type="autopilot_activation_payment",
+        entity_id=str(payment.id),
+        payload=event_payload,
+    )
+    if created:
+        await record_product_event(
+            db,
+            event_name="autopilot_internal_comp_activated",
+            actor_type="operator",
+            buyer_id=buyer.id,
+            vehicle_request_id=vehicle_request.id,
+            entity_type="autopilot_activation_payment",
+            entity_id=payment.id,
+            source="operator_autopilot_canary",
+            route=request.url.path,
+            properties=event_payload,
+            suppress_errors=False,
+        )
+    await db.commit()
+    await db.refresh(payment)
+    return AutopilotActivationPaymentGateOut.model_validate(
+        payment_gate_summary(payment)
+    )
 
 
 async def record_autopilot_evidence_pack_viewed(

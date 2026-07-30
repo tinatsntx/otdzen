@@ -48,6 +48,17 @@ def is_internal_buyer_record(buyer: Buyer | None) -> bool:
     )
 
 
+def is_internal_comp_buyer_record(buyer: Buyer | None) -> bool:
+    if buyer is None or not is_internal_buyer_record(buyer):
+        return False
+    email = (buyer.email or "").strip().lower()
+    return bool(
+        email.endswith("@mock.com")
+        or "codex-check" in email
+        or _contains_test_marker(email)
+    )
+
+
 def is_internal_operator_record(operator: OperatorUser | None) -> bool:
     if operator is None:
         return False

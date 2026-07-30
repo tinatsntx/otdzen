@@ -14,7 +14,12 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.core.time import utc_now
-from packages.db.models import AutopilotActivationPayment, AutopilotActivationRequest
+from packages.db.models import (
+    AutopilotActivationPayment,
+    AutopilotActivationRequest,
+    Buyer,
+)
+from services.api.internal_records import is_internal_comp_buyer_record
 
 
 PAYMENT_STATUS_NOT_STARTED = "not_started"
@@ -37,6 +42,10 @@ AUTOPILOT_BETA_POLICY_VERSION = "founding-autopilot-beta-v1"
 DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS = 9900
 DEFAULT_AUTOPILOT_BETA_CURRENCY = "usd"
 STRIPE_API_VERSION = "2026-02-25.clover"
+AUTOPILOT_INTERNAL_COMP_PROVIDER = "internal_comp"
+AUTOPILOT_INTERNAL_COMP_MODE = "comp"
+AUTOPILOT_INTERNAL_COMP_REASON = "provider_canary"
+AUTOPILOT_INTERNAL_COMP_REFUND_STATUS = "internal_comp_no_cash_value"
 
 AUTOPILOT_BETA_BUYER_COPY = (
     "Autopilot Beta is live dealer outreach, not a guaranteed quote service.",
@@ -45,6 +54,12 @@ AUTOPILOT_BETA_BUYER_COPY = (
     "If no verified dealer response or quote is received within the beta window, OTDZEN will apply the posted refund or credit policy.",
     "Money, credit, title, trade, deposit, contract, and signature steps always require your separate approval.",
 )
+
+
+class AutopilotCompActivationError(ValueError):
+    def __init__(self, reason_code: str):
+        super().__init__(reason_code)
+        self.reason_code = reason_code
 
 
 @dataclass(frozen=True)
@@ -211,6 +226,168 @@ async def ensure_autopilot_activation_payment(
     return payment
 
 
+def is_internal_comp_activation_payment(
+    payment: AutopilotActivationPayment | None,
+) -> bool:
+    if payment is None:
+        return False
+    metadata = (
+        payment.metadata_json
+        if isinstance(payment.metadata_json, dict)
+        else {}
+    )
+    return bool(
+        payment.provider == AUTOPILOT_INTERNAL_COMP_PROVIDER
+        and payment.mode == AUTOPILOT_INTERNAL_COMP_MODE
+        and payment.status == PAYMENT_STATUS_PAID
+        and payment.paid_at is not None
+        and payment.amount_cents == DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS
+        and payment.currency == DEFAULT_AUTOPILOT_BETA_CURRENCY
+        and payment.beta_policy_version == AUTOPILOT_BETA_POLICY_VERSION
+        and metadata.get("internal_comp_activation") is True
+        and metadata.get("internal_buyer_verified") is True
+        and metadata.get("revenue_eligible") is False
+        and metadata.get("payment_collected") is False
+        and metadata.get("cash_value_cents") == 0
+        and payment.idempotency_key.startswith("autopilot_internal_comp:")
+        and payment.checkout_session_id is None
+        and payment.payment_intent_id is None
+        and payment.customer_id is None
+        and payment.checkout_url is None
+        and payment.last_provider_event_id is None
+        and payment.refunded_at is None
+        and payment.credit_issued_at is None
+    )
+
+
+def _pristine_activation_payment(
+    payment: AutopilotActivationPayment,
+) -> bool:
+    metadata = (
+        payment.metadata_json
+        if isinstance(payment.metadata_json, dict)
+        else {}
+    )
+    return bool(
+        payment.status == PAYMENT_STATUS_NOT_STARTED
+        and payment.checkout_session_id is None
+        and payment.payment_intent_id is None
+        and payment.customer_id is None
+        and payment.checkout_url is None
+        and payment.last_provider_event_id is None
+        and not metadata.get("processed_event_ids")
+        and payment.authorized_at is None
+        and payment.paid_at is None
+        and payment.refunded_at is None
+        and payment.credit_issued_at is None
+        and payment.expired_at is None
+        and payment.failed_at is None
+    )
+
+
+async def issue_internal_comp_autopilot_activation(
+    db: AsyncSession,
+    *,
+    activation: AutopilotActivationRequest,
+    buyer: Buyer,
+) -> tuple[AutopilotActivationPayment, bool]:
+    if (
+        buyer.id != activation.buyer_id
+        or buyer.active is not True
+        or not is_internal_comp_buyer_record(buyer)
+    ):
+        raise AutopilotCompActivationError(
+            "autopilot_comp_internal_buyer_required"
+        )
+
+    payment = await get_autopilot_activation_payment(
+        db,
+        activation_request_id=activation.id,
+    )
+    if is_internal_comp_activation_payment(payment):
+        assert payment is not None
+        return payment, False
+    if payment is not None and not _pristine_activation_payment(payment):
+        raise AutopilotCompActivationError(
+            "autopilot_comp_existing_payment_conflict"
+        )
+
+    now = utc_now()
+    idempotency_key = (
+        f"autopilot_internal_comp:{activation.id}:"
+        f"{AUTOPILOT_BETA_POLICY_VERSION}"
+    )
+    previous_status = (
+        payment.status if payment is not None else PAYMENT_STATUS_NOT_STARTED
+    )
+    if payment is None:
+        payment = AutopilotActivationPayment(
+            buyer_id=activation.buyer_id,
+            vehicle_request_id=activation.vehicle_request_id,
+            activation_request_id=activation.id,
+            idempotency_key=idempotency_key,
+        )
+        db.add(payment)
+
+    payment.provider = AUTOPILOT_INTERNAL_COMP_PROVIDER
+    payment.status = PAYMENT_STATUS_PAID
+    payment.mode = AUTOPILOT_INTERNAL_COMP_MODE
+    payment.amount_cents = DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS
+    payment.currency = DEFAULT_AUTOPILOT_BETA_CURRENCY
+    payment.beta_policy_version = AUTOPILOT_BETA_POLICY_VERSION
+    payment.idempotency_key = idempotency_key
+    payment.provider_payload_summary_json = {
+        "payment_kind": "internal_comp",
+        "external_provider_called": False,
+        "raw_sensitive_payload_stored": False,
+    }
+    payment.status_history_json = [
+        *(
+            payment.status_history_json
+            if isinstance(payment.status_history_json, list)
+            else []
+        ),
+        {
+            "previous_status": previous_status,
+            "status": PAYMENT_STATUS_PAID,
+            "source": "operator_internal_comp",
+            "reason_code": AUTOPILOT_INTERNAL_COMP_REASON,
+            "at": now.isoformat(),
+            "external_provider_called": False,
+        },
+    ]
+    payment.metadata_json = {
+        "processed_event_ids": [],
+        "required_for_live_outreach": True,
+        "internal_comp_activation": True,
+        "internal_buyer_verified": True,
+        "reason_code": AUTOPILOT_INTERNAL_COMP_REASON,
+        "revenue_eligible": False,
+        "payment_collected": False,
+        "cash_value_cents": 0,
+    }
+    payment.refund_or_credit_window_ends_at = None
+    payment.refund_credit_eligibility_status = (
+        AUTOPILOT_INTERNAL_COMP_REFUND_STATUS
+    )
+    payment.refund_credit_basis_json = {
+        "internal_comp_activation": True,
+        "cash_value_cents": 0,
+        "refund_or_credit_not_applicable": True,
+    }
+    payment.eligibility_checked_at = now
+    payment.checkout_created_at = None
+    payment.authorized_at = None
+    payment.paid_at = now
+    payment.refunded_at = None
+    payment.credit_issued_at = None
+    payment.expired_at = None
+    payment.failed_at = None
+    payment.updated_at = now
+    await db.flush()
+    return payment, True
+
+
 def format_amount_label(amount_cents: int | None, currency: str | None) -> str:
     if amount_cents is None:
         return "Not configured"
@@ -227,7 +404,12 @@ def payment_gate_summary(
     status = payment.status if payment is not None else PAYMENT_STATUS_NOT_STARTED
     amount_cents = payment.amount_cents if payment is not None else config.amount_cents
     currency = payment.currency if payment is not None else config.currency
-    eligible = status in PAYMENT_LIVE_ELIGIBLE_STATUSES
+    internal_comp_activation = is_internal_comp_activation_payment(payment)
+    eligible = status in PAYMENT_LIVE_ELIGIBLE_STATUSES and (
+        payment is None
+        or payment.provider != AUTOPILOT_INTERNAL_COMP_PROVIDER
+        or internal_comp_activation
+    )
     refund_deadline = payment.refund_or_credit_window_ends_at if payment is not None else None
     refund_status = (
         payment.refund_credit_eligibility_status
@@ -253,6 +435,12 @@ def payment_gate_summary(
         "beta_policy_version": payment.beta_policy_version if payment is not None else AUTOPILOT_BETA_POLICY_VERSION,
         "required_for_live_outreach": True,
         "eligible_for_live_outreach": eligible,
+        "internal_comp_activation": internal_comp_activation,
+        "revenue_eligible": not internal_comp_activation,
+        "payment_collected": bool(
+            status == PAYMENT_STATUS_PAID
+            and not internal_comp_activation
+        ),
         "checkout_available": checkout_available,
         "checkout_url": payment.checkout_url if payment is not None and checkout_available else None,
         "refund_or_credit_window_hours": config.refund_window_hours,
