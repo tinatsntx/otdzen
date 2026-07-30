@@ -40,6 +40,8 @@ from packages.db.models import (
     EmailDeliveryEvent,
     Message,
     VehicleRequest,
+    WebformAttempt,
+    WebformRecipe,
 )
 from services.billing.autopilot_activation import (
     AUTOPILOT_BETA_POLICY_VERSION,
@@ -50,6 +52,19 @@ from services.billing.autopilot_activation import (
 from services.messaging.templates import (
     DISCLOSURE_FOOTER,
     ensure_disclosure,
+)
+from services.messaging.buyer_notifications import (
+    enqueue_run_completion_notification,
+)
+from services.orchestrator.live_execution_providers import (
+    AutopilotExecutionTransport,
+    LiveExecutionDeliveryUnknown,
+    LiveExecutionProviderError,
+    LiveExecutionReceipt,
+    LiveExecutionRequest,
+    StubEmailReceipt,
+    StubEmailRequest,
+    StubEmailTransport,
 )
 from services.orchestrator.autopilot_approval_digest import (
     AUTOPILOT_DISPATCH_APPROVAL_KIND,
@@ -98,42 +113,6 @@ class AutopilotDispatchBlocked(RuntimeError):
 
 
 @dataclass(frozen=True)
-class StubEmailRequest:
-    idempotency_key: str
-    to_address: str
-    subject: str
-    body_text: str
-
-
-@dataclass(frozen=True)
-class StubEmailReceipt:
-    provider: str
-    provider_message_id: str
-    status: str
-
-
-class StubEmailTransport:
-    """In-memory transport. It cannot call an external provider."""
-
-    provider = "stub"
-
-    def __init__(self) -> None:
-        self.sent_requests: list[StubEmailRequest] = []
-
-    async def send_email(self, request: StubEmailRequest) -> StubEmailReceipt:
-        self.sent_requests.append(request)
-        provider_message_id = "stub_" + _sha256_text(
-            f"{request.idempotency_key}:{request.to_address}:"
-            f"{request.subject}:{request.body_text}"
-        )[:32]
-        return StubEmailReceipt(
-            provider=self.provider,
-            provider_message_id=provider_message_id,
-            status="sent",
-        )
-
-
-@dataclass(frozen=True)
 class AutopilotDispatchResult:
     status: str
     dispatch_id: int
@@ -174,6 +153,17 @@ def _status(value: object) -> str:
 
 def _normalized_email(value: object) -> str:
     return str(value or "").strip().lower()
+
+
+def _canonical_channel(value: object) -> str:
+    channel = _status(value)
+    return "email" if channel == "email_draft_review" else channel
+
+
+def _normalized_destination(value: object, *, channel: str) -> str:
+    if channel == "email":
+        return _normalized_email(value)
+    return str(value or "").strip()
 
 
 def _blocked(reason_code: str) -> None:
@@ -371,40 +361,57 @@ async def _approval_scope_from_locked_records(
     dealers = {dealer.id: dealer for dealer in dealers_result.scalars().all()}
 
     approval_envelopes = []
-    recipients: dict[int, str] = {}
+    destinations: dict[int, str] = {}
     for envelope in prepared_envelopes:
         target = targets[envelope.target_id]
+        channel = _canonical_channel(envelope.channel)
+        if channel not in {"email", "webform"}:
+            _blocked("dispatch_channel_not_supported")
         if target.contact_point_id is not None:
             contact = contacts.get(target.contact_point_id)
-            recipient = _normalized_email(
-                contact.contact_value if contact is not None else None
+            raw_destination = (
+                (
+                    contact.contact_value
+                    if channel == "email"
+                    else contact.endpoint_url
+                )
+                if contact is not None
+                else None
+            )
+            destination = _normalized_destination(
+                raw_destination,
+                channel=channel,
             )
             contact_valid = bool(
                 contact is not None
                 and contact.is_active is True
                 and contact.dealer_id == target.dealer_id
-                and _status(contact.channel) == "email"
-                and recipient
+                and _canonical_channel(contact.channel) == channel
+                and destination
             )
-        else:
+        elif channel == "email":
             dealer = dealers.get(target.dealer_id)
-            recipient = _normalized_email(
-                dealer.contact_email if dealer is not None else None
+            destination = _normalized_destination(
+                dealer.contact_email if dealer is not None else None,
+                channel=channel,
             )
             contact_valid = bool(
                 dealer is not None
                 and dealer.active is True
-                and recipient
+                and destination
             )
+        else:
+            destination = ""
+            contact_valid = False
         if not contact_valid:
-            _blocked("approved_email_contact_missing_or_stale")
-        recipients[envelope.id] = recipient
+            _blocked(f"approved_{channel}_contact_missing_or_stale")
+        destinations[envelope.id] = destination
         try:
             approval_envelopes.append(
                 approval_envelope_from_records(
                     envelope=envelope,
                     target=target,
-                    recipient_reference=recipient,
+                    recipient_reference=destination,
                     final_disclosed_body=ensure_disclosure(
                         envelope.body_preview
                     ),
@@ -429,7 +436,7 @@ async def _approval_scope_from_locked_records(
         scope,
         {envelope.id: envelope for envelope in prepared_envelopes},
         targets,
-        recipients,
+        destinations,
     )
 
 
@@ -439,6 +446,7 @@ async def _suppression_exists(
     buyer_id: int,
     dealer_id: int,
     recipient_hash: str,
+    channel: str,
     now: datetime,
 ) -> bool:
     result = await db.execute(
@@ -453,7 +461,7 @@ async def _suppression_exists(
             ),
             or_(
                 DealerSuppression.channel.is_(None),
-                DealerSuppression.channel == "email",
+                DealerSuppression.channel == channel,
             ),
             or_(
                 and_(
@@ -475,6 +483,38 @@ async def _suppression_exists(
         .limit(1)
     )
     return result.scalar_one_or_none() is not None
+
+
+async def _locked_webform_recipe(
+    db: AsyncSession,
+    *,
+    dealer: Dealer,
+    target: AutopilotDealerTarget,
+    target_url: str,
+) -> WebformRecipe:
+    if target.contact_point_id is None:
+        _blocked("approved_webform_contact_missing_or_stale")
+    result = await db.execute(
+        select(WebformRecipe)
+        .where(
+            WebformRecipe.active.is_(True),
+            WebformRecipe.form_url == target_url,
+            or_(
+                WebformRecipe.dealer_id == dealer.id,
+                and_(
+                    WebformRecipe.dealer_id.is_(None),
+                    WebformRecipe.dealer_domain == dealer.primary_domain,
+                ),
+            ),
+        )
+        .order_by(WebformRecipe.dealer_id.desc(), WebformRecipe.id.desc())
+        .with_for_update()
+        .limit(1)
+    )
+    recipe = result.scalar_one_or_none()
+    if recipe is None:
+        _blocked("approved_webform_recipe_missing_or_stale")
+    return recipe
 
 
 def _cap_specs(
@@ -628,13 +668,13 @@ def _policy_payload(decision: object) -> dict[str, object]:
 
 def _redacted_receipt(
     *,
-    receipt: StubEmailReceipt,
+    receipt: LiveExecutionReceipt,
     recipient: str,
     subject: str,
     body_text: str,
 ) -> dict[str, object]:
-    return {
-        "provider": "stub",
+    payload: dict[str, object] = {
+        "provider": receipt.provider,
         "status": receipt.status,
         "provider_message_id_sha256": _sha256_text(
             receipt.provider_message_id
@@ -645,8 +685,16 @@ def _redacted_receipt(
         "raw_contact_value_included": False,
         "raw_message_subject_included": False,
         "raw_message_body_included": False,
-        "external_provider_called": False,
+        "raw_provider_receipt_included": False,
+        "external_provider_called": receipt.external_provider_called,
     }
+    if receipt.internet_message_id:
+        payload["internet_message_id_sha256"] = _sha256_text(
+            receipt.internet_message_id
+        )
+    if receipt.metadata:
+        payload["provider_metadata"] = dict(receipt.metadata)
+    return payload
 
 
 def _result_from_dispatch(
@@ -672,12 +720,12 @@ def _result_from_dispatch(
     )
 
 
-async def execute_autopilot_stub_dispatch(
+async def execute_autopilot_dispatch(
     db: AsyncSession,
     *,
     outreach_run_id: int,
     target_envelope_id: int,
-    transport: StubEmailTransport,
+    transport: AutopilotExecutionTransport,
     kill_switch_enabled: Callable[[], bool] | None = None,
     touch_kind: str = "kickoff",
     touch_sequence: int = 0,
@@ -689,10 +737,10 @@ async def execute_autopilot_stub_dispatch(
     proposed_otd: float | None = None,
     business_hours_open: Callable[[datetime], bool] | None = None,
 ) -> AutopilotDispatchResult:
-    """Validate and fulfill one digest-scoped email on stub transport."""
+    """Validate and fulfill one digest-scoped outbound action."""
 
-    if type(transport) is not StubEmailTransport:
-        _blocked("stub_transport_required")
+    if not isinstance(transport, AutopilotExecutionTransport):
+        _blocked("autopilot_execution_transport_invalid")
     touch_kind = _status(touch_kind)
     is_negotiation_touch = touch_kind != "kickoff"
     if touch_sequence < 0:
@@ -808,7 +856,7 @@ async def execute_autopilot_stub_dispatch(
             approval_scope,
             envelopes,
             targets,
-            recipients,
+            destinations,
         ) = await _approval_scope_from_locked_records(
             db,
             activation=activation,
@@ -879,11 +927,11 @@ async def execute_autopilot_stub_dispatch(
                 return _result_from_dispatch(existing, replayed=True)
             _blocked(f"dispatch_already_{existing.status}")
 
-        if _status(current_envelope.channel) not in {
-            "email",
-            "email_draft_review",
-        }:
-            _blocked("email_only_dispatch")
+        channel = _canonical_channel(current_envelope.channel)
+        if channel not in {"email", "webform"}:
+            _blocked("dispatch_channel_not_supported")
+        if channel not in transport.supported_channels:
+            _blocked("transport_channel_mismatch")
         dealer = await _locked_by_id(
             db,
             Dealer,
@@ -897,7 +945,7 @@ async def execute_autopilot_stub_dispatch(
         ):
             _blocked("dealer_not_dispatchable")
 
-        recipient = recipients[current_envelope.id]
+        recipient = destinations[current_envelope.id]
         subject = str(
             subject_override
             if is_negotiation_touch
@@ -952,7 +1000,7 @@ async def execute_autopilot_stub_dispatch(
         fresh_policy = await policy_service.evaluate_outbound_message(
             subject=subject,
             body=body_text,
-            channel="email",
+            channel=channel,
         )
         if (
             fresh_policy.allowed is not True
@@ -989,9 +1037,21 @@ async def execute_autopilot_stub_dispatch(
             buyer_id=run.buyer_id,
             dealer_id=dealer.id,
             recipient_hash=recipient_hash,
+            channel=channel,
             now=utc_now(),
         ):
             _blocked("dealer_or_contact_suppressed")
+
+        webform_recipe = (
+            await _locked_webform_recipe(
+                db,
+                dealer=dealer,
+                target=target,
+                target_url=recipient,
+            )
+            if channel == "webform"
+            else None
+        )
 
         now = utc_now()
         cap_buckets = await _lock_available_cap_buckets(
@@ -1011,7 +1071,7 @@ async def execute_autopilot_stub_dispatch(
             payment_source_type="autopilot_activation_payment",
             activation_payment_id=payment.id,
             purchase_id=None,
-            channel="email",
+            channel=channel,
             status="claimed",
             negotiation_touch_id=negotiation_touch_id,
             touch_kind=touch_kind,
@@ -1034,7 +1094,7 @@ async def execute_autopilot_stub_dispatch(
             composed_payload_digest=_sha256_text(
                 f"{recipient}\n{subject}\n{body_text}"
             ),
-            provider_name="stub",
+            provider_name=transport.provider,
             claimed_at=now,
         )
         db.add(dispatch)
@@ -1057,7 +1117,7 @@ async def execute_autopilot_stub_dispatch(
                 Conversation.buyer_id == run.buyer_id,
                 Conversation.vehicle_request_id == run.vehicle_request_id,
                 Conversation.dealer_id == dealer.id,
-                Conversation.channel == ConversationChannel.EMAIL,
+                Conversation.channel == ConversationChannel(channel),
                 Message.autopilot_outreach_run_id == run.id,
                 Message.autopilot_dealer_target_id == target.id,
             )
@@ -1071,12 +1131,12 @@ async def execute_autopilot_stub_dispatch(
                 buyer_id=run.buyer_id,
                 dealer_id=dealer.id,
                 vehicle_request_id=run.vehicle_request_id,
-                channel=ConversationChannel.EMAIL,
+                channel=ConversationChannel(channel),
                 state=ConversationState.DRAFTING,
                 subject_line=subject,
-                dealer_email=recipient,
-                channel_strategy="autopilot_stub_dispatch",
-                preferred_record_channel=ConversationChannel.EMAIL.value,
+                dealer_email=recipient if channel == "email" else None,
+                channel_strategy=f"autopilot_{transport.provider}_dispatch",
+                preferred_record_channel=channel,
                 disclosure_version=AUTOPILOT_DISPATCH_DISCLOSURE_VERSION,
             )
             db.add(conversation)
@@ -1087,9 +1147,9 @@ async def execute_autopilot_stub_dispatch(
             autopilot_outreach_run_id=run.id,
             autopilot_dealer_target_id=target.id,
             buyer_id=run.buyer_id,
-            provider="stub",
+            provider=transport.provider,
             direction=MessageDirection.OUTBOUND,
-            channel=ConversationChannel.EMAIL,
+            channel=ConversationChannel(channel),
             subject=subject,
             body_text=body_text,
             body_html=None,
@@ -1102,7 +1162,7 @@ async def execute_autopilot_stub_dispatch(
                     "touch_kind": touch_kind,
                     "touch_sequence": touch_sequence,
                     "approval_digest_id": persisted_digest.id,
-                    "provider": "stub",
+                    "provider": transport.provider,
                     "raw_provider_receipt_included": False,
                 }
             },
@@ -1120,6 +1180,31 @@ async def execute_autopilot_stub_dispatch(
         )
         db.add(message)
         await db.flush()
+        webform_attempt: WebformAttempt | None = None
+        if channel == "webform":
+            assert webform_recipe is not None
+            webform_attempt = WebformAttempt(
+                conversation_id=conversation.id,
+                dealer_id=dealer.id,
+                dealer_contact_point_id=target.contact_point_id,
+                webform_recipe_id=webform_recipe.id,
+                provider=transport.provider,
+                status="sending",
+                request_payload_json={
+                    "autopilot_dispatch_id": dispatch.id,
+                    "target_url_sha256": _sha256_text(recipient),
+                    "subject_sha256": _sha256_text(subject),
+                    "body_sha256": _sha256_text(body_text),
+                    "recipe_id": webform_recipe.id,
+                    "raw_contact_value_included": False,
+                    "raw_message_subject_included": False,
+                    "raw_message_body_included": False,
+                    "raw_form_fields_included": False,
+                },
+                result_json={},
+            )
+            db.add(webform_attempt)
+            await db.flush()
         dispatch.conversation_id = conversation.id
         dispatch.message_id = message.id
         dispatch.status = "sending"
@@ -1142,20 +1227,102 @@ async def execute_autopilot_stub_dispatch(
         if kill_switch_value is not False:
             _blocked("autopilot_global_kill_switch_enabled")
 
-        receipt = await transport.send_email(
-            StubEmailRequest(
-                idempotency_key=dispatch.idempotency_key,
-                to_address=recipient,
-                subject=subject,
-                body_text=body_text,
+        try:
+            receipt = await transport.deliver(
+                LiveExecutionRequest(
+                    idempotency_key=dispatch.idempotency_key,
+                    channel=channel,
+                    destination=recipient,
+                    subject=subject,
+                    body_text=body_text,
+                    conversation_id=conversation.id,
+                    message_id=message.id,
+                    dealer_id=dealer.id,
+                    vehicle_request_id=run.vehicle_request_id,
+                    webform_target_url=(
+                        recipient if channel == "webform" else None
+                    ),
+                    webform_recipe_json=(
+                        dict(webform_recipe.recipe_json or {})
+                        if webform_recipe is not None
+                        else {}
+                    ),
+                    webform_attempt_id=(
+                        webform_attempt.id
+                        if webform_attempt is not None
+                        else None
+                    ),
+                )
             )
-        )
-        if (
-            receipt.provider != "stub"
-            or receipt.status != "sent"
-            or not receipt.provider_message_id
-        ):
-            _blocked("stub_transport_receipt_invalid")
+            if (
+                receipt.provider != transport.provider
+                or not receipt.provider_message_id
+                or receipt.external_provider_called
+                is not transport.network_delivery
+                or (
+                    channel == "email"
+                    and receipt.status not in {"sent", "queued"}
+                )
+                or (
+                    channel == "webform"
+                    and receipt.status != "submitted"
+                )
+            ):
+                raise LiveExecutionDeliveryUnknown(
+                    "execution_provider_receipt_invalid"
+                )
+        except LiveExecutionDeliveryUnknown:
+            unknown_at = utc_now()
+            redacted_unknown_receipt = {
+                "provider": transport.provider,
+                "status": "delivery_unknown",
+                "recipient_sha256": _sha256_text(recipient),
+                "subject_sha256": _sha256_text(subject),
+                "body_sha256": _sha256_text(body_text),
+                "raw_contact_value_included": False,
+                "raw_message_subject_included": False,
+                "raw_message_body_included": False,
+                "raw_provider_receipt_included": False,
+                "external_provider_called": bool(
+                    transport.network_delivery
+                ),
+                "failure_code": "provider_delivery_outcome_unknown",
+            }
+            dispatch.status = "delivery_unknown"
+            dispatch.last_error_code = "provider_delivery_outcome_unknown"
+            dispatch.redacted_provider_receipt_json = (
+                redacted_unknown_receipt
+            )
+            dispatch.lease_expires_at = None
+            message.delivery_status = "delivery_unknown"
+            message.raw_payload = {
+                **dict(message.raw_payload or {}),
+                "delivery_outcome": "unknown",
+            }
+            if webform_attempt is not None:
+                webform_attempt.status = "delivery_unknown"
+                webform_attempt.result_json = redacted_unknown_receipt
+            run.status = "failed"
+            run.side_effect_counts_json = {
+                **dict(run.side_effect_counts_json or {}),
+                "dispatches_sent": 0,
+                "conversations_created_or_reused": 1,
+                "messages_created": 1,
+                "delivery_events_created": 0,
+                "webform_attempts_created": int(
+                    webform_attempt is not None
+                ),
+                "external_provider_calls": int(
+                    transport.network_delivery
+                ),
+                "stub_transport_calls": 0,
+                "delivery_unknown": 1,
+            }
+            run.updated_at = unknown_at
+            await db.flush()
+            return _result_from_dispatch(dispatch, replayed=False)
+        except LiveExecutionProviderError as exc:
+            _blocked(f"execution_provider_failed:{exc}")
 
         sent_at = utc_now()
         redacted_receipt = _redacted_receipt(
@@ -1166,7 +1333,8 @@ async def execute_autopilot_stub_dispatch(
         )
         message.provider_message_id = receipt.provider_message_id
         message.external_message_id = receipt.provider_message_id
-        message.delivery_status = "sent"
+        message.internet_message_id = receipt.internet_message_id
+        message.delivery_status = receipt.status
         message.sent_at = sent_at
         conversation.state = ConversationState.AWAITING_DEALER
         conversation.last_message_at = sent_at
@@ -1187,16 +1355,22 @@ async def execute_autopilot_stub_dispatch(
         dispatch.redacted_provider_receipt_json = redacted_receipt
         dispatch.sent_at = sent_at
         dispatch.lease_expires_at = None
-        db.add(
-            EmailDeliveryEvent(
-                message_id=message.id,
-                provider="stub",
-                event_type="sent",
-                provider_event_id=receipt.provider_message_id,
-                occurred_at=sent_at,
-                payload_json=redacted_receipt,
+        if channel == "email":
+            db.add(
+                EmailDeliveryEvent(
+                    message_id=message.id,
+                    provider=transport.provider,
+                    event_type=receipt.status,
+                    provider_event_id=receipt.provider_message_id,
+                    occurred_at=sent_at,
+                    payload_json=redacted_receipt,
+                )
             )
-        )
+        else:
+            assert webform_attempt is not None
+            webform_attempt.status = receipt.status
+            webform_attempt.result_json = redacted_receipt
+            webform_attempt.submitted_at = sent_at
 
         sent_count_result = await db.execute(
             select(func.count(AutopilotDispatch.id)).where(
@@ -1218,9 +1392,18 @@ async def execute_autopilot_stub_dispatch(
             "dispatches_sent": sent_count,
             "conversations_created_or_reused": 1,
             "messages_created": sent_count,
-            "delivery_events_created": sent_count,
-            "external_provider_calls": 0,
-            "stub_transport_calls": sent_count,
+            "delivery_events_created": (
+                sent_count if channel == "email" else 0
+            ),
+            "webform_attempts_created": (
+                sent_count if channel == "webform" else 0
+            ),
+            "external_provider_calls": (
+                sent_count if transport.network_delivery else 0
+            ),
+            "stub_transport_calls": (
+                sent_count if transport.network_delivery is False else 0
+            ),
         }
         await db.flush()
         result = _result_from_dispatch(dispatch, replayed=False)
@@ -1228,11 +1411,11 @@ async def execute_autopilot_stub_dispatch(
     return result
 
 
-async def execute_autopilot_stub_run(
+async def execute_autopilot_run(
     db: AsyncSession,
     *,
     outreach_run_id: int,
-    transport: StubEmailTransport,
+    transport: AutopilotExecutionTransport,
     kill_switch_enabled: Callable[[], bool] | None = None,
 ) -> AutopilotRunDispatchResult:
     """Fulfill every prepared envelope, stopping safely on the first block."""
@@ -1258,16 +1441,46 @@ async def execute_autopilot_stub_run(
     dispatches: list[AutopilotDispatchResult] = []
     for envelope_id in envelope_ids:
         try:
-            dispatches.append(
-                await execute_autopilot_stub_dispatch(
-                    db,
-                    outreach_run_id=outreach_run_id,
-                    target_envelope_id=envelope_id,
-                    transport=transport,
-                    kill_switch_enabled=kill_switch_enabled,
-                )
+            dispatch_result = await execute_autopilot_dispatch(
+                db,
+                outreach_run_id=outreach_run_id,
+                target_envelope_id=envelope_id,
+                transport=transport,
+                kill_switch_enabled=kill_switch_enabled,
             )
+            dispatches.append(dispatch_result)
+            if dispatch_result.status != "sent":
+                terminal_run = await db.get(
+                    AutopilotOutreachRun,
+                    outreach_run_id,
+                )
+                if terminal_run is not None:
+                    await enqueue_run_completion_notification(
+                        db,
+                        outreach_run=terminal_run,
+                    )
+                    await db.commit()
+                return AutopilotRunDispatchResult(
+                    status="failed",
+                    outreach_run_id=outreach_run_id,
+                    dispatches=tuple(dispatches),
+                    blocked_reason="provider_delivery_outcome_unknown",
+                )
         except AutopilotDispatchBlocked as exc:
+            if dispatches:
+                terminal_run = await db.get(
+                    AutopilotOutreachRun,
+                    outreach_run_id,
+                )
+                if (
+                    terminal_run is not None
+                    and terminal_run.status == "partially_sent"
+                ):
+                    await enqueue_run_completion_notification(
+                        db,
+                        outreach_run=terminal_run,
+                    )
+                    await db.commit()
             return AutopilotRunDispatchResult(
                 status="partially_sent" if dispatches else "blocked",
                 outreach_run_id=outreach_run_id,
@@ -1275,10 +1488,71 @@ async def execute_autopilot_stub_run(
                 blocked_reason=exc.reason_code,
             )
 
+    terminal_run = await db.get(AutopilotOutreachRun, outreach_run_id)
+    if terminal_run is not None:
+        await enqueue_run_completion_notification(
+            db,
+            outreach_run=terminal_run,
+        )
+        await db.commit()
     return AutopilotRunDispatchResult(
         status="sent",
         outreach_run_id=outreach_run_id,
         dispatches=tuple(dispatches),
+    )
+
+
+async def execute_autopilot_stub_dispatch(
+    db: AsyncSession,
+    *,
+    outreach_run_id: int,
+    target_envelope_id: int,
+    transport: StubEmailTransport,
+    kill_switch_enabled: Callable[[], bool] | None = None,
+    touch_kind: str = "kickoff",
+    touch_sequence: int = 0,
+    negotiation_touch_id: int | None = None,
+    subject_override: str | None = None,
+    body_override: str | None = None,
+    source_message_id: int | None = None,
+    source_quote_id: int | None = None,
+    proposed_otd: float | None = None,
+    business_hours_open: Callable[[datetime], bool] | None = None,
+) -> AutopilotDispatchResult:
+    if type(transport) is not StubEmailTransport:
+        _blocked("stub_transport_required")
+    return await execute_autopilot_dispatch(
+        db,
+        outreach_run_id=outreach_run_id,
+        target_envelope_id=target_envelope_id,
+        transport=transport,
+        kill_switch_enabled=kill_switch_enabled,
+        touch_kind=touch_kind,
+        touch_sequence=touch_sequence,
+        negotiation_touch_id=negotiation_touch_id,
+        subject_override=subject_override,
+        body_override=body_override,
+        source_message_id=source_message_id,
+        source_quote_id=source_quote_id,
+        proposed_otd=proposed_otd,
+        business_hours_open=business_hours_open,
+    )
+
+
+async def execute_autopilot_stub_run(
+    db: AsyncSession,
+    *,
+    outreach_run_id: int,
+    transport: StubEmailTransport,
+    kill_switch_enabled: Callable[[], bool] | None = None,
+) -> AutopilotRunDispatchResult:
+    if type(transport) is not StubEmailTransport:
+        _blocked("stub_transport_required")
+    return await execute_autopilot_run(
+        db,
+        outreach_run_id=outreach_run_id,
+        transport=transport,
+        kill_switch_enabled=kill_switch_enabled,
     )
 
 
@@ -1295,6 +1569,8 @@ __all__ = [
     "StubEmailRequest",
     "StubEmailTransport",
     "autopilot_business_hours_open",
+    "execute_autopilot_dispatch",
+    "execute_autopilot_run",
     "execute_autopilot_stub_dispatch",
     "execute_autopilot_stub_run",
 ]

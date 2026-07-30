@@ -250,8 +250,13 @@ from services.orchestrator.autopilot_approval_digest import (
 )
 from services.orchestrator.autopilot_dispatch_executor import (
     AutopilotDispatchBlocked,
-    StubEmailTransport,
-    execute_autopilot_stub_run,
+    execute_autopilot_run,
+)
+from services.orchestrator.live_execution_providers import (
+    AUTOPILOT_STUB_PROVIDER_NAMES,
+    LiveExecutionProviderBlocked,
+    requested_autopilot_execution_provider,
+    resolve_autopilot_execution_transport,
 )
 from services.automation.health import ChannelRuntimeConfig, build_automation_health
 from services.automation.recovery import (
@@ -22208,14 +22213,26 @@ async def run_admin_autopilot_live_execution_gate(
         .lower()
         in {"1", "true", "yes", "on"}
     )
-    if not stub_dispatch_enabled:
+    requested_provider = requested_autopilot_execution_provider()
+    if (
+        requested_provider in AUTOPILOT_STUB_PROVIDER_NAMES
+        and not stub_dispatch_enabled
+    ):
         raise HTTPException(
             status_code=409,
             detail="Autopilot stub dispatch is disabled",
         )
-    transport = StubEmailTransport()
     try:
-        result = await execute_autopilot_stub_run(
+        transport = resolve_autopilot_execution_transport(
+            requested_provider
+        )
+    except LiveExecutionProviderBlocked as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=exc.reason_code,
+        ) from exc
+    try:
+        result = await execute_autopilot_run(
             db,
             outreach_run_id=run_id,
             transport=transport,
@@ -22240,11 +22257,19 @@ async def run_admin_autopilot_live_execution_gate(
         }
         for dispatch in result.dispatches
     ]
+    external_provider_called = any(
+        dispatch.redacted_receipt.get("external_provider_called") is True
+        for dispatch in result.dispatches
+        if not dispatch.replayed
+    )
+    network_delivery = bool(
+        transport.network_delivery and external_provider_called
+    )
     payload = {
         "outreach_run_id": result.outreach_run_id,
         "status": result.status,
-        "transport": "stub",
-        "network_delivery": False,
+        "transport": transport.provider,
+        "network_delivery": network_delivery,
         "dispatches": dispatches,
         "dispatch_count": len(dispatches),
         "replayed_count": sum(
@@ -22254,7 +22279,7 @@ async def run_admin_autopilot_live_execution_gate(
             1 for dispatch in result.dispatches if not dispatch.replayed
         ),
         "blocked_reason": result.blocked_reason,
-        "external_provider_called": False,
+        "external_provider_called": external_provider_called,
         "outreach_triggered": any(
             not dispatch.replayed for dispatch in result.dispatches
         ),
@@ -22264,17 +22289,21 @@ async def run_admin_autopilot_live_execution_gate(
         db,
         actor_type="operator",
         actor_id=operator_email,
-        event_type="autopilot.stub_dispatch_completed",
+        event_type=(
+            "autopilot.stub_dispatch_completed"
+            if transport.provider == "stub"
+            else "autopilot.dispatch_completed"
+        ),
         entity_type="autopilot_outreach_run",
         entity_id=str(run_id),
         payload={
             "status": payload["status"],
-            "transport": "stub",
-            "network_delivery": False,
+            "transport": transport.provider,
+            "network_delivery": network_delivery,
             "dispatch_count": payload["dispatch_count"],
             "replayed_count": payload["replayed_count"],
             "new_dispatch_count": payload["new_dispatch_count"],
-            "external_provider_called": False,
+            "external_provider_called": external_provider_called,
             "outbound_record_created": payload["new_dispatch_count"] > 0,
             "outreach_triggered": payload["outreach_triggered"],
             "raw_sensitive_payload_stored": False,
@@ -22300,12 +22329,12 @@ async def run_admin_autopilot_live_execution_gate(
         route=request.url.path,
         properties={
             "status": payload["status"],
-            "transport": "stub",
-            "network_delivery": False,
+            "transport": transport.provider,
+            "network_delivery": network_delivery,
             "dispatch_count": payload["dispatch_count"],
             "replayed_count": payload["replayed_count"],
             "new_dispatch_count": payload["new_dispatch_count"],
-            "external_provider_called": False,
+            "external_provider_called": external_provider_called,
             "outbound_record_created": payload["new_dispatch_count"] > 0,
             "outreach_triggered": payload["outreach_triggered"],
         },
@@ -23394,19 +23423,54 @@ async def decide_vehicle_request_autopilot_outreach_plan(
         .lower()
         in {"1", "true", "yes", "on"}
     )
-    if action == "approve" and stub_dispatch_enabled:
+    requested_provider = requested_autopilot_execution_provider()
+    dispatch_requested = bool(
+        stub_dispatch_enabled
+        if requested_provider in AUTOPILOT_STUB_PROVIDER_NAMES
+        else True
+    )
+    if action == "approve" and dispatch_requested:
+        resolved_transport = None
+        dispatch_result = None
         try:
-            dispatch_result = await execute_autopilot_stub_run(
+            resolved_transport = resolve_autopilot_execution_transport(
+                requested_provider
+            )
+            dispatch_result = await execute_autopilot_run(
                 db,
                 outreach_run_id=run.id,
-                transport=StubEmailTransport(),
+                transport=resolved_transport,
             )
             dispatch_status = dispatch_result.status
             dispatch_count = len(dispatch_result.dispatches)
             queued_for_dispatch = dispatch_result.status != "sent"
-        except AutopilotDispatchBlocked as exc:
+        except (
+            AutopilotDispatchBlocked,
+            LiveExecutionProviderBlocked,
+        ) as exc:
             dispatch_status = f"blocked:{exc.reason_code}"
             queued_for_dispatch = True
+        transport_name = (
+            resolved_transport.provider
+            if resolved_transport is not None
+            else "blocked"
+        )
+        external_provider_called = bool(
+            dispatch_result is not None
+            and any(
+                dispatch.redacted_receipt.get(
+                    "external_provider_called"
+                )
+                is True
+                for dispatch in dispatch_result.dispatches
+                if not dispatch.replayed
+            )
+        )
+        network_delivery = bool(
+            resolved_transport is not None
+            and resolved_transport.network_delivery
+            and external_provider_called
+        )
         dispatch_event_payload = {
             "buyer_id": buyer.id,
             "vehicle_request_id": vehicle_request.id,
@@ -23416,16 +23480,21 @@ async def decide_vehicle_request_autopilot_outreach_plan(
             "status": dispatch_status,
             "dispatch_count": dispatch_count,
             "queued_for_dispatch": queued_for_dispatch,
-            "transport": "stub",
-            "network_delivery": False,
-            "external_provider_called": False,
+            "requested_provider": requested_provider,
+            "transport": transport_name,
+            "network_delivery": network_delivery,
+            "external_provider_called": external_provider_called,
             "raw_provider_receipt_included": False,
         }
         await record_audit_event(
             db,
             actor_type="system",
             actor_id="autopilot_plan_approval",
-            event_type="autopilot.stub_dispatch_completed",
+            event_type=(
+                "autopilot.stub_dispatch_completed"
+                if transport_name == "stub"
+                else "autopilot.dispatch_completed"
+            ),
             entity_type="autopilot_outreach_run",
             entity_id=str(run.id),
             payload=dispatch_event_payload,

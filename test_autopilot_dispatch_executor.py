@@ -28,15 +28,20 @@ from packages.db.models import (
     Buyer,
     Conversation,
     Dealer,
+    DealerContactPoint,
     DealerSuppression,
     EmailDeliveryEvent,
     Message,
     VehicleRequest,
+    WebformAttempt,
+    WebformRecipe,
 )
 from services.billing.autopilot_activation import (
     AUTOPILOT_BETA_POLICY_VERSION,
 )
 from services.messaging.templates import DISCLOSURE_FOOTER, ensure_disclosure
+from services.messaging.adapter import OutboundSendResult
+from services.messaging.webforms import WebformExecutionResult
 from services.orchestrator.autopilot_approval_digest import (
     approval_envelope_from_records,
     approval_scope_from_records,
@@ -47,8 +52,14 @@ from services.orchestrator.autopilot_dispatch_executor import (
     AUTOPILOT_DEALER_DAILY_CAP,
     AutopilotDispatchBlocked,
     StubEmailTransport,
+    execute_autopilot_run,
     execute_autopilot_stub_dispatch,
     execute_autopilot_stub_run,
+)
+from services.orchestrator.live_execution_providers import (
+    PrivateEmailExecutionTransport,
+    SendGridExecutionTransport,
+    WebformExecutionTransport,
 )
 from services.policy.middleware import OUTBOUND_MESSAGE_POLICY_VERSION
 
@@ -56,6 +67,7 @@ from services.policy.middleware import OUTBOUND_MESSAGE_POLICY_VERSION
 SUBJECT = "Request for an itemized OTD quote"
 BODY = "Please provide the vehicle price and an itemized fee breakdown."
 RECIPIENT = "sales@safe-dealer.example"
+WEBFORM_URL = "https://safe-dealer.example/contact"
 
 
 async def _session_factory():
@@ -65,7 +77,11 @@ async def _session_factory():
     return engine, async_sessionmaker(engine, expire_on_commit=False)
 
 
-async def _seed_approved_run(session) -> dict[str, int]:
+async def _seed_approved_run(
+    session,
+    *,
+    channel: str = "email_draft_review",
+) -> dict[str, int]:
     now = utc_now()
     buyer = Buyer(
         email="buyer@example.com",
@@ -97,6 +113,31 @@ async def _seed_approved_run(session) -> dict[str, int]:
     )
     session.add_all([vehicle_request, dealer])
     await session.flush()
+    contact_point = None
+    webform_recipe = None
+    recipient_reference = RECIPIENT
+    if channel == "webform":
+        contact_point = DealerContactPoint(
+            dealer_id=dealer.id,
+            channel="webform",
+            endpoint_url=WEBFORM_URL,
+            contact_role="sales",
+            is_active=True,
+        )
+        webform_recipe = WebformRecipe(
+            dealer_id=dealer.id,
+            dealer_domain=dealer.primary_domain,
+            form_url=WEBFORM_URL,
+            version_label="v1",
+            recipe_json={
+                "mode": "playwright",
+                "submit": {"selector": "#submit"},
+            },
+            active=True,
+        )
+        session.add_all([contact_point, webform_recipe])
+        await session.flush()
+        recipient_reference = WEBFORM_URL
 
     activation = AutopilotActivationRequest(
         buyer_id=buyer.id,
@@ -146,7 +187,7 @@ async def _seed_approved_run(session) -> dict[str, int]:
         approval_gate_id=authorization_gate.id,
         status="staged",
         idempotency_key="approved-run-v1",
-        recommended_first_channel="email_draft_review",
+        recommended_first_channel=channel,
         kickoff_draft_snapshot_json={"draft_status": "prepared"},
         authorization_snapshot_json={
             "authorization_status": "approved_no_outreach_started",
@@ -192,10 +233,12 @@ async def _seed_approved_run(session) -> dict[str, int]:
         target_set_id=target_set.id,
         dealer_id=dealer.id,
         dealer_name=dealer.rooftop_name,
-        channel="email_draft_review",
+        channel=channel,
         recommended_order=1,
         status="included",
-        contact_point_id=None,
+        contact_point_id=(
+            contact_point.id if contact_point is not None else None
+        ),
         outcome_status="not_started",
     )
     session.add(target)
@@ -220,10 +263,11 @@ async def _seed_approved_run(session) -> dict[str, int]:
         target_id=target.id,
         dealer_id=dealer.id,
         dealer_name=dealer.rooftop_name,
-        channel="email_draft_review",
+        channel=channel,
         status="prepared",
         subject_preview=SUBJECT,
         body_preview=BODY,
+        webform_preview=BODY if channel == "webform" else None,
         template_id="autopilot-kickoff",
         template_version="v1",
         draft_fingerprint="draft-fingerprint-v1",
@@ -256,7 +300,7 @@ async def _seed_approved_run(session) -> dict[str, int]:
             approval_envelope_from_records(
                 envelope=envelope,
                 target=target,
-                recipient_reference=RECIPIENT,
+                recipient_reference=recipient_reference,
                 final_disclosed_body=ensure_disclosure(BODY),
             ),
         ),
@@ -323,6 +367,12 @@ async def _seed_approved_run(session) -> dict[str, int]:
         "envelope_id": envelope.id,
         "approval_digest_id": 1,
         "payment_id": payment.id,
+        "contact_point_id": (
+            contact_point.id if contact_point is not None else None
+        ),
+        "webform_recipe_id": (
+            webform_recipe.id if webform_recipe is not None else None
+        ),
     }
 
 
@@ -333,6 +383,7 @@ async def _counts(session) -> dict[str, int]:
         "conversations": Conversation,
         "messages": Message,
         "deliveries": EmailDeliveryEvent,
+        "webforms": WebformAttempt,
     }
     counts = {}
     for name, model in models.items():
@@ -370,6 +421,7 @@ def test_stub_run_sends_once_with_exact_side_effects_and_replays() -> None:
                     "conversations": before["conversations"] + 1,
                     "messages": before["messages"] + 1,
                     "deliveries": before["deliveries"] + 1,
+                    "webforms": before["webforms"],
                 }
                 sent_request = transport.sent_requests[0]
                 assert sent_request.to_address == RECIPIENT
@@ -403,6 +455,257 @@ def test_stub_run_sends_once_with_exact_side_effects_and_replays() -> None:
                 assert target.outbound_message_id is not None
                 assert target.outreach_sent_at is not None
                 assert target.outcome_status == "outreach_sent"
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("provider_name", "channel"),
+    [
+        ("sendgrid", "email"),
+        ("private_email", "email"),
+        ("webform", "webform"),
+    ],
+)
+def test_paid_approved_run_sends_once_through_live_adapter(
+    provider_name: str,
+    channel: str,
+) -> None:
+    async def scenario() -> None:
+        engine, factory = await _session_factory()
+        provider_calls: list[dict] = []
+        try:
+            async with factory() as session:
+                ids = await _seed_approved_run(
+                    session,
+                    channel=channel,
+                )
+                before = await _counts(session)
+                await session.rollback()
+
+                if provider_name == "webform":
+                    async def fake_webform_execute(**kwargs):
+                        provider_calls.append(kwargs)
+                        return WebformExecutionResult(
+                            status="submitted",
+                            result_json={
+                                "mode": "playwright",
+                                "final_url": (
+                                    "https://safe-dealer.example/thanks"
+                                ),
+                                "fields_applied": sorted(
+                                    kwargs["fields"]
+                                ),
+                            },
+                            screenshot_bytes=b"private-screenshot",
+                            dom_html="<html>private DOM</html>",
+                        )
+
+                    transport = WebformExecutionTransport(
+                        executor=fake_webform_execute,
+                        sender_email="quotes@otdzen.example",
+                    )
+                else:
+                    class FakeEmailProvider:
+                        async def send_outbound(self, **kwargs):
+                            provider_calls.append(kwargs)
+                            return OutboundSendResult(
+                                provider=provider_name,
+                                reply_to="reply@otdzen.example",
+                                provider_message_id=(
+                                    f"{provider_name}-message-1"
+                                ),
+                                internet_message_id=(
+                                    "<autopilot-1@otdzen.example>"
+                                ),
+                                request_payload={
+                                    "recipient": kwargs["to_address"],
+                                    "body": kwargs["body_text"],
+                                },
+                                response_payload={
+                                    "private_provider_data": "redact"
+                                },
+                                status_code=(
+                                    202
+                                    if provider_name == "sendgrid"
+                                    else 250
+                                ),
+                            )
+
+                    transport = (
+                        SendGridExecutionTransport(
+                            FakeEmailProvider()
+                        )
+                        if provider_name == "sendgrid"
+                        else PrivateEmailExecutionTransport(
+                            FakeEmailProvider()
+                        )
+                    )
+
+                result = await execute_autopilot_run(
+                    session,
+                    outreach_run_id=ids["run_id"],
+                    transport=transport,
+                    kill_switch_enabled=lambda: False,
+                )
+                after = await _counts(session)
+                await session.rollback()
+
+                assert result.status == "sent"
+                assert len(result.dispatches) == 1
+                assert result.dispatches[0].replayed is False
+                assert len(provider_calls) == 1
+                assert after == {
+                    "dispatches": before["dispatches"] + 1,
+                    "reservations": before["reservations"] + 3,
+                    "conversations": before["conversations"] + 1,
+                    "messages": before["messages"] + 1,
+                    "deliveries": before["deliveries"]
+                    + (1 if channel == "email" else 0),
+                    "webforms": before["webforms"]
+                    + (1 if channel == "webform" else 0),
+                }
+
+                if channel == "email":
+                    assert (
+                        provider_calls[0]["to_address"]
+                        == RECIPIENT
+                    )
+                    assert provider_calls[0][
+                        "body_text"
+                    ].endswith(DISCLOSURE_FOOTER)
+                else:
+                    assert (
+                        provider_calls[0]["target_url"]
+                        == WEBFORM_URL
+                    )
+                    assert provider_calls[0]["fields"][
+                        "message"
+                    ].endswith(DISCLOSURE_FOOTER)
+
+                receipt = result.dispatches[0].redacted_receipt
+                serialized = json.dumps(receipt, sort_keys=True)
+                assert recipient_reference_for(channel) not in serialized
+                assert SUBJECT not in serialized
+                assert BODY not in serialized
+                assert "private_provider_data" not in serialized
+                assert "private DOM" not in serialized
+                assert receipt["provider"] == provider_name
+                assert receipt["external_provider_called"] is True
+                assert receipt["raw_provider_receipt_included"] is False
+
+                dispatch = await session.get(
+                    AutopilotDispatch,
+                    result.dispatches[0].dispatch_id,
+                )
+                message = await session.get(
+                    Message,
+                    result.dispatches[0].message_id,
+                )
+                assert dispatch.provider_name == provider_name
+                assert dispatch.status == "sent"
+                assert message.provider == provider_name
+                assert message.body_text.endswith(DISCLOSURE_FOOTER)
+                if channel == "webform":
+                    attempts = (
+                        await session.execute(
+                            select(WebformAttempt)
+                        )
+                    ).scalars().all()
+                    assert len(attempts) == 1
+                    assert attempts[0].status == "submitted"
+                    assert (
+                        attempts[0].request_payload_json[
+                            "raw_form_fields_included"
+                        ]
+                        is False
+                    )
+
+                await session.rollback()
+                replay = await execute_autopilot_run(
+                    session,
+                    outreach_run_id=ids["run_id"],
+                    transport=transport,
+                    kill_switch_enabled=lambda: False,
+                )
+                assert replay.dispatches[0].replayed is True
+                assert len(provider_calls) == 1
+                assert await _counts(session) == after
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def recipient_reference_for(channel: str) -> str:
+    return WEBFORM_URL if channel == "webform" else RECIPIENT
+
+
+def test_ambiguous_live_delivery_is_persisted_and_never_retried() -> None:
+    async def scenario() -> None:
+        engine, factory = await _session_factory()
+        calls = 0
+        try:
+            async with factory() as session:
+                ids = await _seed_approved_run(session, channel="email")
+                before = await _counts(session)
+                await session.rollback()
+
+                class AmbiguousEmailProvider:
+                    async def send_outbound(self, **_kwargs):
+                        nonlocal calls
+                        calls += 1
+                        raise TimeoutError("private provider detail")
+
+                transport = SendGridExecutionTransport(
+                    AmbiguousEmailProvider()
+                )
+                result = await execute_autopilot_run(
+                    session,
+                    outreach_run_id=ids["run_id"],
+                    transport=transport,
+                    kill_switch_enabled=lambda: False,
+                )
+                after = await _counts(session)
+
+                assert result.status == "failed"
+                assert result.blocked_reason == (
+                    "provider_delivery_outcome_unknown"
+                )
+                assert len(result.dispatches) == 1
+                assert result.dispatches[0].status == "delivery_unknown"
+                assert calls == 1
+                assert after == {
+                    "dispatches": before["dispatches"] + 1,
+                    "reservations": before["reservations"] + 3,
+                    "conversations": before["conversations"] + 1,
+                    "messages": before["messages"] + 1,
+                    "deliveries": before["deliveries"],
+                    "webforms": before["webforms"],
+                }
+                receipt = result.dispatches[0].redacted_receipt
+                assert receipt["failure_code"] == (
+                    "provider_delivery_outcome_unknown"
+                )
+                assert "private provider detail" not in json.dumps(receipt)
+
+                run = await session.get(
+                    AutopilotOutreachRun,
+                    ids["run_id"],
+                )
+                assert run.status == "failed"
+                await session.rollback()
+                retry = await execute_autopilot_run(
+                    session,
+                    outreach_run_id=ids["run_id"],
+                    transport=transport,
+                    kill_switch_enabled=lambda: False,
+                )
+                assert retry.status == "blocked"
+                assert retry.blocked_reason == "outreach_run_not_staged"
+                assert calls == 1
         finally:
             await engine.dispose()
 
