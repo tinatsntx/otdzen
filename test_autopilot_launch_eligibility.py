@@ -1,9 +1,11 @@
 import asyncio
+from collections import Counter
 from datetime import timedelta
 
 from sqlalchemy import select
 
 from packages.core.time import utc_now
+from packages.core.us_states import US_STATE_CODES
 from packages.db.models import (
     AuditEvent,
     AutopilotLaunchEligibilityRule,
@@ -12,7 +14,11 @@ from packages.db.models import (
     ProductEvent,
     VehicleRequest,
 )
-from services.policy.launch_eligibility import evaluate_autopilot_launch_eligibility
+from seed_db import seed_autopilot_launch_eligibility_rules
+from services.policy.launch_eligibility import (
+    AUTOPILOT_LIVE_DISCLOSURE_VERSION,
+    evaluate_autopilot_launch_eligibility,
+)
 from test_autopilot_activation_queue import (
     _admin_headers,
     _buyer_headers,
@@ -24,6 +30,44 @@ from test_autopilot_authorization import (
     _channel_record_counts,
     _prepare_paid_outreach_plan,
 )
+
+
+async def _seed_ready_context_with_live_eligibility(session) -> None:
+    await _seed_ready_context(session)
+    await seed_autopilot_launch_eligibility_rules(session)
+
+
+def test_seeded_live_eligibility_covers_every_supported_state_and_channel(monkeypatch):
+    async def scenario(session_factory):
+        async with session_factory() as session:
+            rules = (
+                await session.execute(
+                    select(AutopilotLaunchEligibilityRule).where(
+                        AutopilotLaunchEligibilityRule.active.is_(True),
+                        AutopilotLaunchEligibilityRule.status == "eligible",
+                        AutopilotLaunchEligibilityRule.channel.in_(("email", "webform")),
+                        AutopilotLaunchEligibilityRule.disclosure_version
+                        == AUTOPILOT_LIVE_DISCLOSURE_VERSION,
+                    )
+                )
+            ).scalars().all()
+
+            combinations = Counter((rule.state_code, rule.channel) for rule in rules)
+            expected = {
+                (state_code, channel)
+                for state_code in US_STATE_CODES
+                for channel in ("email", "webform")
+            }
+            assert set(combinations) == expected
+            assert all(count == 1 for count in combinations.values())
+
+    asyncio.run(
+        _run_with_db(
+            monkeypatch,
+            _seed_ready_context_with_live_eligibility,
+            scenario,
+        )
+    )
 
 
 def test_launch_eligibility_evaluator_handles_rules_and_edge_cases(monkeypatch):
@@ -39,14 +83,23 @@ def test_launch_eligibility_evaluator_handles_rules_and_edge_cases(monkeypatch):
             assert eligible.allowed is True
             assert eligible.matched_rule_id == 1
 
-            review_required = await evaluate_autopilot_launch_eligibility(
+            email_eligible = await evaluate_autopilot_launch_eligibility(
                 session,
                 state_code="TX",
                 channel="email",
-                disclosure_version="email-v1",
+                disclosure_version=AUTOPILOT_LIVE_DISCLOSURE_VERSION,
             )
-            assert review_required.status == "review_required"
-            assert review_required.allowed is False
+            assert email_eligible.status == "eligible"
+            assert email_eligible.allowed is True
+
+            webform_eligible = await evaluate_autopilot_launch_eligibility(
+                session,
+                state_code="TX",
+                channel="webform",
+                disclosure_version=AUTOPILOT_LIVE_DISCLOSURE_VERSION,
+            )
+            assert webform_eligible.status == "eligible"
+            assert webform_eligible.allowed is True
 
             missing_rule = await evaluate_autopilot_launch_eligibility(
                 session,
@@ -85,7 +138,7 @@ def test_launch_eligibility_evaluator_handles_rules_and_edge_cases(monkeypatch):
             session.add_all(
                 [
                     AutopilotLaunchEligibilityRule(
-                        id=10,
+                        id=1000,
                         state_code="CA",
                         channel="email_draft_review",
                         status="eligible",
@@ -95,7 +148,7 @@ def test_launch_eligibility_evaluator_handles_rules_and_edge_cases(monkeypatch):
                         active=False,
                     ),
                     AutopilotLaunchEligibilityRule(
-                        id=11,
+                        id=1001,
                         state_code="OK",
                         channel="email_draft_review",
                         status="eligible",
@@ -107,7 +160,7 @@ def test_launch_eligibility_evaluator_handles_rules_and_edge_cases(monkeypatch):
                         effective_to=utc_now() - timedelta(days=1),
                     ),
                     AutopilotLaunchEligibilityRule(
-                        id=12,
+                        id=1002,
                         state_code="TX",
                         channel="email_draft_review",
                         status="blocked",
@@ -136,18 +189,25 @@ def test_launch_eligibility_evaluator_handles_rules_and_edge_cases(monkeypatch):
             )
             assert expired_rule.status == "unknown"
 
-            newer_block = await evaluate_autopilot_launch_eligibility(
+            ambiguous = await evaluate_autopilot_launch_eligibility(
                 session,
                 state_code="TX",
                 channel="email_draft_review",
                 disclosure_version="email-v1",
             )
-            assert newer_block.status == "blocked"
-            assert newer_block.allowed is False
-            assert newer_block.matched_rule_id == 12
-            assert newer_block.matched_rule_count == 2
+            assert ambiguous.status == "unknown"
+            assert ambiguous.allowed is False
+            assert ambiguous.matched_rule_id is None
+            assert ambiguous.matched_rule_count == 2
+            assert "fails closed" in ambiguous.reason
 
-    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+    asyncio.run(
+        _run_with_db(
+            monkeypatch,
+            _seed_ready_context_with_live_eligibility,
+            scenario,
+        )
+    )
 
 
 def test_operator_can_list_and_evaluate_launch_eligibility(monkeypatch):
@@ -280,7 +340,10 @@ def test_revalidation_blocks_when_launch_eligibility_changes_without_side_effect
         payload = response.json()
         assert payload["result"]["status"] == "blocked"
         assert payload["result"]["checks"]["launch_eligibility_allowed"] is False
-        assert payload["result"]["launch_eligibility"]["status"] == "blocked"
+        assert payload["result"]["launch_eligibility"]["status"] == "unknown"
+        assert (
+            payload["result"]["launch_eligibility"]["matched_rule_count"] == 2
+        )
         assert payload["result"]["side_effect_counts"]["all_zero"] is True
 
         async with session_factory() as session:

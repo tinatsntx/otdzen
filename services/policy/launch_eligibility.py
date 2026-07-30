@@ -24,6 +24,7 @@ AUTOPILOT_LAUNCH_ELIGIBILITY_CHANNELS = {
 }
 AUTOPILOT_DRAFT_REVIEW_CHANNEL = "email_draft_review"
 AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION = "email-v1"
+AUTOPILOT_LIVE_DISCLOSURE_VERSION = "email-v2-2026-04"
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,7 @@ def _unknown_decision(
     channel: str | None,
     disclosure_version: str | None,
     reason: str,
+    matched_rule_count: int = 0,
 ) -> AutopilotLaunchEligibilityDecision:
     evaluated_at = utc_now()
     return AutopilotLaunchEligibilityDecision(
@@ -99,7 +101,7 @@ def _unknown_decision(
         disclosure_version=disclosure_version,
         reason=reason,
         matched_rule_id=None,
-        matched_rule_count=0,
+        matched_rule_count=matched_rule_count,
         operator_message=_operator_message("unknown", reason),
         buyer_safe_message=_buyer_safe_message("unknown"),
         source=None,
@@ -211,12 +213,21 @@ async def evaluate_autopilot_launch_eligibility(
             disclosure_version=normalized_disclosure,
             reason="No active launch eligibility rule matched this state, channel, and disclosure version.",
         )
+    if len(matches) > 1:
+        return _unknown_decision(
+            state_code=normalized_state,
+            channel=normalized_channel,
+            disclosure_version=normalized_disclosure,
+            reason=(
+                "Multiple active launch eligibility rules matched this state, channel, "
+                "and disclosure version; eligibility fails closed until the overlap is resolved."
+            ),
+            matched_rule_count=len(matches),
+        )
 
     rule = matches[0]
     status = normalize_launch_eligibility_status(rule.status)
     reason = (rule.reason or "").strip() or f"Matched launch eligibility rule #{rule.id}."
-    if len(matches) > 1:
-        reason = f"{reason} Multiple matching rules exist; using the newest active rule."
     return AutopilotLaunchEligibilityDecision(
         status=status,
         allowed=status == "eligible",

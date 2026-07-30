@@ -18,6 +18,7 @@ from packages.core.enums import (
     RequestStatus,
 )
 from packages.core.time import utc_now
+from packages.core.us_states import US_STATE_CODES
 from packages.db.database import AsyncSessionLocal
 from packages.db.models import (
     ApprovalGate,
@@ -47,6 +48,7 @@ from packages.db.models import (
     ClosingDriftItem,
 )
 from services.ingest.artifacts import prepare_artifact
+from services.policy.launch_eligibility import AUTOPILOT_LIVE_DISCLOSURE_VERSION
 
 
 DEFAULT_AUTOPILOT_LAUNCH_ELIGIBILITY_RULES = [
@@ -57,24 +59,6 @@ DEFAULT_AUTOPILOT_LAUNCH_ELIGIBILITY_RULES = [
         "status": "eligible",
         "disclosure_version": "email-v1",
         "reason": "Email draft review is eligible for staged operator review in Texas.",
-        "source": "seed",
-    },
-    {
-        "id": 2,
-        "state_code": "TX",
-        "channel": "email",
-        "status": "review_required",
-        "disclosure_version": "email-v1",
-        "reason": "Live email outreach requires a later policy-gated launch implementation and operator review.",
-        "source": "seed",
-    },
-    {
-        "id": 3,
-        "state_code": "TX",
-        "channel": "webform",
-        "status": "review_required",
-        "disclosure_version": "webform-v1",
-        "reason": "Webform submission is not part of the current no-outbound Autopilot stage.",
         "source": "seed",
     },
     {
@@ -97,9 +81,39 @@ DEFAULT_AUTOPILOT_LAUNCH_ELIGIBILITY_RULES = [
     },
 ]
 
+DEFAULT_AUTOPILOT_LIVE_ELIGIBILITY_RULES = [
+    {
+        "state_code": state_code,
+        "channel": channel,
+        "status": "eligible",
+        "disclosure_version": AUTOPILOT_LIVE_DISCLOSURE_VERSION,
+        "reason": (
+            f"{channel.title()} outreach is eligible for policy-checked Autopilot "
+            f"execution in {state_code} with the current disclosure."
+        ),
+        "source": "seed",
+    }
+    for state_code in sorted(US_STATE_CODES)
+    for channel in ("email", "webform")
+]
+
 
 async def seed_autopilot_launch_eligibility_rules(db) -> None:
     now = utc_now()
+    stale_live_seed_result = await db.execute(
+        select(AutopilotLaunchEligibilityRule).where(
+            AutopilotLaunchEligibilityRule.source == "seed",
+            AutopilotLaunchEligibilityRule.state_code == "TX",
+            AutopilotLaunchEligibilityRule.channel.in_(("email", "webform")),
+            AutopilotLaunchEligibilityRule.active.is_(True),
+            AutopilotLaunchEligibilityRule.disclosure_version.in_(("email-v1", "webform-v1")),
+        )
+    )
+    for stale_rule in stale_live_seed_result.scalars().all():
+        stale_rule.active = False
+        stale_rule.effective_to = stale_rule.effective_to or now
+        stale_rule.updated_at = now
+
     for values in DEFAULT_AUTOPILOT_LAUNCH_ELIGIBILITY_RULES:
         existing = await db.get(AutopilotLaunchEligibilityRule, values["id"])
         if existing is not None:
@@ -110,6 +124,28 @@ async def seed_autopilot_launch_eligibility_rules(db) -> None:
                 active=True,
                 effective_from=now,
                 metadata_json={"seed": True, "no_outbound": True},
+            )
+        )
+    for values in DEFAULT_AUTOPILOT_LIVE_ELIGIBILITY_RULES:
+        existing_result = await db.execute(
+            select(AutopilotLaunchEligibilityRule.id).where(
+                AutopilotLaunchEligibilityRule.state_code == values["state_code"],
+                AutopilotLaunchEligibilityRule.channel == values["channel"],
+                AutopilotLaunchEligibilityRule.disclosure_version == values["disclosure_version"],
+                AutopilotLaunchEligibilityRule.active.is_(True),
+            )
+        )
+        if existing_result.scalars().first() is not None:
+            continue
+        db.add(
+            AutopilotLaunchEligibilityRule(
+                **values,
+                active=True,
+                effective_from=now,
+                metadata_json={
+                    "seed": True,
+                    "policy_checked_execution_only": True,
+                },
             )
         )
 
