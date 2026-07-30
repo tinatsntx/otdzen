@@ -2,7 +2,7 @@
 
 ## Program status ledger (update this section at the end of every pass)
 
-**Last updated:** 2026-07-30 (Codex Wave 2 code-completion pass)
+**Last updated:** 2026-07-30 (Codex Pass 4.4 provider-canary preflight)
 
 | Wave / pass | Status | Evidence |
 |---|---|---|
@@ -12,14 +12,15 @@
 | Wave 2 Pass 2.3 (one-approval buyer flow, ceremony collapse) | ✅ DONE | `dddf456`, `1611bbb`; legacy review routes retired |
 | Wave 2 Pass 2.4 (negotiation loop on worker) | ✅ DONE (stub transport) | `74c8e20`, `f5affc3`, `ae286da`; `services/orchestrator/autopilot_loop.py` + `apps/worker/jobs/autopilot_loop.py` |
 | Wave 2 remaining: real-provider adapters, eligibility rows, notifications, manifest flip (LAST) | ✅ DONE (code-eligible; production off) | `5baf77a`, `90227c2`, `79ecfff`, `1a8ddcd`, and this final manifest commit; SendGrid, PrivateEmail, and webform pass the executor contract on doubles |
+| Pass 4.4 internal SendGrid canary | ⛔ BLOCKED — no live send attempted | Redacted Render inspection found `SENDGRID_API_KEY`, `SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY`, `SENDGRID_PARSE_WEBHOOK_PUBLIC_KEY`, and `SENDGRID_PARSE_HOSTNAME` absent on API and worker; `SENDGRID_PARSE_ENABLED=false`. Authoritative DNS reports `reply.otdzen.com` NXDOMAIN, so required MX `10 mx.sendgrid.net` is absent. Final-boundary review also found `OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON` does not validate the actual destination email in the dispatch executor, allowed state/channel checks are advisory rather than final-boundary checks, and `OTDZEN_AUTOPILOT_EXECUTION_PROVIDER` is undeclared so the runtime defaults to `stub`. All live flags remained off and the global kill switch remained on. |
 | $99 Autopilot public checkout | ⛔ HELD until provider consoles + canary are verified | pricing page remains waitlist; live outreach flags stay off and global kill switch stays on |
 | Wave 3 (UI 10x) | ⬜ NOT STARTED | |
 | Wave 4 (CI swap done piecemeal in Wave 2 test rewrites; operator auth, infra, monitoring) | ⬜ MOSTLY NOT STARTED | |
-| External console work (SendGrid domain auth, reply.otdzen.com MX/DNS, Twilio A2P, Stripe live keys rotation) | ⚠️ OWNER ACTION — status unconfirmed | Pass 4.4; verify `SENDGRID_API_KEY`, parse/event signing keys + hostname, or `OTDZEN_SMTP_*`; Twilio remains out of Wave 2 dispatch |
+| External console work (SendGrid domain auth, reply.otdzen.com MX/DNS, Twilio A2P, Stripe live keys rotation) | ⚠️ OWNER ACTION — SendGrid incomplete | Present: apex SPF/PrivateEmail MX, DMARC, and SendGrid `s1`/`s2` DKIM. Missing: `reply.otdzen.com` MX `10 mx.sendgrid.net` and the Render SendGrid API/signing configuration named in Pass 4.4. Event Webhook enablement, signed verification, delivery-event selection, Inbound Parse URL, and `send_raw=true` remain console-unverified. Twilio remains out of Wave 2 dispatch. |
 
 **Out-of-plan work observed on main:** `site/` — an owner-only Astro marketing-site preview on ChatGPT Sites with a migration runbook (`docs/site-migration.md`, Phase 1 only, no DNS/domain changes). Not on the launch critical path. ⚠️ Architect note: the runbook's proposed Phase 2 redirect `/audit → /teardown` ("the Site does not upload or analyze real documents") would amputate the free-audit wedge — the top of the conversion funnel. Do NOT execute Phase 2 with that redirect; the audit tool must remain the public entry point wherever the marketing site lives.
 
-**Next pass:** Pass 4.4 provider-console and secret verification, then a tightly allowlisted internal canary. Do not enable production outreach flags or public $99 checkout before that evidence is recorded.
+**Next pass:** Before retrying Pass 4.4, enforce the exact canary destination address plus state/channel allowlists at the final dispatch boundary and cover them with deny/allow tests; declare the SendGrid variables and explicit execution provider on the API service as well as the worker; create `reply.otdzen.com` MX `10 mx.sendgrid.net`; configure and verify signed Event Webhook + Inbound Parse (`send_raw=true`); add valid-signature, invalid-signature/no-side-effect, delivery-event, and signed inbound operator-smoke probes; make the evidence pack report live dispatch truthfully; and re-run redacted secret-presence checks. Only then open a tightly timed one-message canary window. Do not enable production outreach flags or public $99 checkout before that evidence is recorded.
 
 ---
 
