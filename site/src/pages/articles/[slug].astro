@@ -1,0 +1,78 @@
+---
+import { getCollection, render, type CollectionEntry } from "astro:content";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { previewOrigin } from "../../data/site";
+
+export async function getStaticPaths() {
+  const articles = await getCollection("articles");
+  return articles.map((article) => ({
+    params: { slug: article.data.slug },
+    props: { article },
+  }));
+}
+
+interface Props {
+  article: CollectionEntry<"articles">;
+}
+
+const { article } = Astro.props;
+const { Content } = await render(article);
+const formatDate = (date: Date) =>
+  new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" }).format(date);
+const path = `/articles/${article.data.slug}`;
+const articleSchema = {
+  "@context": "https://schema.org",
+  "@type": "Article",
+  headline: article.data.title,
+  description: article.data.meta_description,
+  datePublished: article.data.date_published.toISOString().slice(0, 10),
+  dateModified: article.data.date_modified.toISOString().slice(0, 10),
+  author: { "@type": "Organization", name: article.data.author_name },
+  publisher: {
+    "@type": "Organization",
+    name: "OTDZEN",
+    logo: { "@type": "ImageObject", url: `${previewOrigin}/otdzen-icon-mark-light.svg` },
+  },
+  mainEntityOfPage: `${previewOrigin}${path}`,
+};
+---
+
+<BaseLayout
+  title={article.data.meta_title}
+  description={article.data.meta_description}
+  path={path}
+  type="article"
+  jsonLd={articleSchema}
+>
+  <article>
+    <header class="page-hero">
+      <div class="container article-header">
+        <a class="back-link" href="/articles">← All buyer guides</a>
+        <p class="eyebrow mt-24">{article.data.category}</p>
+        <h1>{article.data.title}</h1>
+        <div class="article-meta mt-24">
+          <span>By {article.data.author_name}</span>
+          <span>Reviewed by {article.data.reviewed_by}</span>
+          <time datetime={article.data.date_modified.toISOString()}>
+            Updated {formatDate(article.data.date_modified)}
+          </time>
+        </div>
+      </div>
+    </header>
+
+    <div class="container">
+      <div class="prose">
+        <aside class="quick-answer">
+          <h2>Quick answer</h2>
+          <p>{article.data.quick_answer}</p>
+        </aside>
+        <Content />
+        <p><a class="button" href="/calculator">Try the calculator</a></p>
+        <aside class="legal-callout">
+          <strong>General education only.</strong> OTDZEN does not provide legal, tax, or financing
+          advice. Verify current official requirements and every final written term before signing.
+        </aside>
+      </div>
+    </div>
+  </article>
+</BaseLayout>

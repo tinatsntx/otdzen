@@ -1,0 +1,47 @@
+---
+import { getCollection } from "astro:content";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import PageHero from "../../components/PageHero.astro";
+
+const articles = (await getCollection("articles")).sort(
+  (left, right) => right.data.date_modified.valueOf() - left.data.date_modified.valueOf(),
+);
+const formatDate = (date: Date) =>
+  new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
+---
+
+<BaseLayout
+  title="Car Buying Guides and Checklists | OTDZEN"
+  description="Read five practical guides on written out-the-door quotes, first-car preparation, inspections, financing red flags, and new-versus-used cost."
+  path="/articles"
+>
+  <PageHero
+    eyebrow="BUYER-SIDE GUIDES"
+    title="Buyer guides"
+    lead="Use these practical guides to prepare your budget, request comparable written quotes, inspect a vehicle, and review financing without losing sight of total cost."
+  />
+
+  <section class="section-compact">
+    <div class="container article-grid">
+      {
+        articles.map((article) => (
+          <article class="card article-card">
+            <div class="article-meta">
+              <span>{article.data.category}</span>
+              <time datetime={article.data.date_published.toISOString()}>
+                Published {formatDate(article.data.date_published)}
+              </time>
+            </div>
+            <h2 class="mt-16">{article.data.title}</h2>
+            <p>{article.data.quick_answer}</p>
+            <div class="button-row">
+              <a class="button button-secondary" href={`/articles/${article.data.slug}`}>
+                Read guide
+              </a>
+            </div>
+          </article>
+        ))
+      }
+    </div>
+  </section>
+</BaseLayout>

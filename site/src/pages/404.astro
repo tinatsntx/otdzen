@@ -1,0 +1,26 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="Page Not Found | OTDZEN"
+  description="The requested OTDZEN page could not be found. Return to the buyer tools, sample teardown, fee checker, calculator, or practical car-buying guides."
+  path="/404"
+>
+  <section class="section error-page">
+    <div class="container">
+      <p class="eyebrow">404 · PAGE NOT FOUND</p>
+      <h1>That page does not exist</h1>
+      <p class="lead">
+        The page may have moved. Return to the buyer tools or inspect the fictional worksheet
+        teardown.
+      </p>
+      <div class="button-row">
+        <a class="button" href="/">Go home</a>
+        <a class="button button-secondary" href="/teardown">Open teardown</a>
+        <a class="button button-secondary" href="/calculator">Open calculator</a>
+        <a class="button button-secondary" href="/articles">Read buyer guides</a>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

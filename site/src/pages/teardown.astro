@@ -1,0 +1,148 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import PageHero from "../components/PageHero.astro";
+import worksheets from "../data/worksheets.json";
+---
+
+<BaseLayout
+  title="Sample Dealer Worksheet Teardown | OTDZEN"
+  description="Explore four fictional dealer worksheets, reveal add-ons and fee patterns, compare complete costs, and copy clearer written questions for a dealer."
+  path="/teardown"
+>
+  <PageHero
+    eyebrow="FOUR FICTIONAL WORKSHEETS · ONE CLEAN COMPARISON"
+    title="Sample deal teardown"
+    lead="Choose a fictional worksheet to inspect the advertised price, dealer-controlled charges, financing assumptions, and total paid over the loan."
+  >
+    <p class="callout callout-warning mt-24">
+      <span class="badge">Fictional demonstration data</span> Every dealer, vehicle, fee, price,
+      payment, and message on this page is fictional. This is not legal, tax, or financing advice.
+    </p>
+  </PageHero>
+
+  <section class="section-compact">
+    <div class="container" data-teardown data-stateful="Sample teardown">
+      <div class="tabs-shell">
+        <div class="worksheet-tabs" role="tablist" aria-label="Fictional dealer worksheets">
+          {
+            worksheets.map((worksheet, index) => (
+              <button
+                class="worksheet-tab"
+                id={`worksheet-tab-${worksheet.id}`}
+                type="button"
+                role="tab"
+                aria-controls="worksheet-panel"
+                aria-selected={index === 0 ? "true" : "false"}
+                tabindex={index === 0 ? 0 : -1}
+                data-worksheet-id={worksheet.id}
+              >
+                <strong>{worksheet.label}</strong>
+                <span>{worksheet.tacticSummary}</span>
+              </button>
+            ))
+          }
+        </div>
+      </div>
+
+      <div
+        class="panel mt-24"
+        id="worksheet-panel"
+        role="tabpanel"
+        aria-labelledby="worksheet-tab-a"
+      >
+        <div class="teardown-toolbar">
+          <div class="button-row">
+            <button class="toggle" type="button" aria-pressed="false" data-flagged-toggle>
+              Show flagged only <span data-flagged-count></span>
+            </button>
+            <button class="button button-secondary" type="button" data-expand-all>
+              Expand all
+            </button>
+          </div>
+          <button class="button" type="button" data-open-comparison>Compare all four</button>
+        </div>
+
+        <div class="summary-strip" data-teardown-summary aria-live="polite"></div>
+        <div class="line-groups" data-line-groups></div>
+
+        <div class="contrast-callout">
+          <h2>Read the contrast, not just the discount.</h2>
+          <p>
+            Worksheet A has the lowest monthly payment ($696) but the highest OTD ($44,411) and
+            highest total paid ($60,464). Worksheet D has the highest monthly ($709), lowest OTD
+            ($40,724), and pays $13,924 less over the loan.
+          </p>
+        </div>
+
+        <section class="mt-32" aria-labelledby="questions-heading">
+          <h2 id="questions-heading">Questions to ask in writing</h2>
+          <ol class="checklist" data-questions></ol>
+        </section>
+
+        <section class="message-panel" aria-labelledby="message-heading">
+          <h2 id="message-heading">Clarification message</h2>
+          <p>
+            Copy this fictional example and adapt it to your own written quote. Nothing is sent
+            automatically. <span class="badge">Fictional demonstration data</span>
+          </p>
+          <div class="message-text" data-message-text></div>
+          <p class="small">This site does not send messages. Copy it and send it yourself.</p>
+          <div class="button-row">
+            <button class="button button-secondary" type="button" data-copy-message>
+              Copy message
+            </button>
+            <span aria-live="polite" data-copy-status></span>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <dialog data-comparison-dialog aria-labelledby="comparison-title">
+    <div class="dialog-top">
+      <div>
+        <p class="eyebrow">FICTIONAL SIDE-BY-SIDE</p>
+        <h2 id="comparison-title">Compare the complete written cost</h2>
+        <p class="lead">Select a column heading to sort the four demonstration worksheets.</p>
+      </div>
+      <button class="icon-button" type="button" aria-label="Close comparison" data-close-dialog>
+        ×
+      </button>
+    </div>
+    <div class="table-shell">
+      <table class="comparison-table">
+        <caption>
+          All figures are fictional demonstration data. Lower and higher highlights are relative
+          only to these four examples.
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Dealer</th>
+            <th scope="col" aria-sort="none">
+              <button type="button" data-sort="advertisedPrice">Advertised</button>
+            </th>
+            <th scope="col" aria-sort="none">
+              <button type="button" data-sort="dealerControlledSubtotal">Dealer-controlled</button>
+            </th>
+            <th scope="col" aria-sort="ascending">
+              <button type="button" data-sort="outTheDoorPrice">OTD</button>
+            </th>
+            <th scope="col" aria-sort="none">
+              <button type="button" data-sort="monthlyPayment">Monthly</button>
+            </th>
+            <th scope="col" aria-sort="none">
+              <button type="button" data-sort="termMonths">Term</button>
+            </th>
+            <th scope="col" aria-sort="none">
+              <button type="button" data-sort="totalPaidOverLoanLife">Total paid</button>
+            </th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="comparison-mobile" data-comparison-mobile></div>
+  </dialog>
+
+  <script id="worksheets-data" type="application/json" set:html={JSON.stringify(worksheets)} />
+</BaseLayout>

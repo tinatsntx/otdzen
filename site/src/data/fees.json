@@ -1,0 +1,242 @@
+[
+  {
+    "name": "Sales or use tax",
+    "aliases": ["sales tax", "use tax", "vehicle tax"],
+    "feeLineType": "tax",
+    "classification": "legitimate",
+    "explanation": "State and local governments usually calculate this charge from the taxable vehicle price. The rate and taxable base vary, so compare the written figure with an official state or county estimate.",
+    "askThis": "What tax rate and taxable amount did you use for my ZIP?"
+  },
+  {
+    "name": "Title fee",
+    "aliases": ["certificate of title", "titling fee"],
+    "feeLineType": "registration",
+    "classification": "legitimate",
+    "explanation": "A state title charge records legal ownership of the vehicle. It should be itemized separately, match the applicable government schedule, and not be bundled with a dealer-controlled service fee.",
+    "askThis": "Is this the exact government title charge for this transaction?"
+  },
+  {
+    "name": "Registration, license and plate fee",
+    "aliases": ["registration fee", "license fee", "plate fee", "tags"],
+    "feeLineType": "registration",
+    "classification": "legitimate",
+    "explanation": "These government charges register the vehicle and issue or transfer plates. Amounts can vary by location, vehicle, and term, but the worksheet should show what is estimated or final.",
+    "askThis": "Which registration and plate amounts are estimates, and which are final?"
+  },
+  {
+    "name": "Notary fee",
+    "aliases": ["notarization", "notary"],
+    "feeLineType": "registration",
+    "classification": "legitimate",
+    "explanation": "Some states or transactions require notarized documents. The amount is typically modest and should correspond to an actual notarization requirement rather than a broad dealer administrative charge.",
+    "askThis": "Which document requires notarization, and is this amount set by law?"
+  },
+  {
+    "name": "Tire, battery or environmental disposal fee",
+    "aliases": ["tire fee", "battery fee", "environmental fee", "disposal fee"],
+    "feeLineType": "tax",
+    "classification": "legitimate",
+    "explanation": "Government programs may assess small tire, battery, or environmental charges. The dealer should identify the specific program and amount instead of combining it with unrelated preparation or protection products.",
+    "askThis": "Which government program requires this fee, and what is its published amount?"
+  },
+  {
+    "name": "Destination or freight charge",
+    "aliases": ["destination", "freight", "delivery charge"],
+    "feeLineType": "other",
+    "classification": "legitimate",
+    "explanation": "Manufacturers commonly set a destination charge for delivering a new vehicle to the dealer. Confirm it is not already included in the advertised sticker price before counting it again.",
+    "askThis": "Is this destination amount already included in the advertised or sticker price?"
+  },
+  {
+    "name": "Documentation fee",
+    "aliases": ["doc fee", "document fee", "dealer documentation"],
+    "feeLineType": "doc",
+    "classification": "legitimate",
+    "explanation": "Dealers charge this for processing sales paperwork. It may be capped by state law and rarely waived, but it still belongs in the written out-the-door comparison for every dealer.",
+    "askThis": "Is this the only dealer paperwork or processing fee on the quote?"
+  },
+  {
+    "name": "Loyalty, conquest or military rebate",
+    "aliases": ["loyalty rebate", "conquest rebate", "military rebate"],
+    "feeLineType": "rebate",
+    "classification": "legitimate",
+    "explanation": "Manufacturer incentives can legitimately reduce the price when the buyer meets written eligibility rules. Confirm the proof required, expiration date, and whether the discount changes with financing choices.",
+    "askThis": "What written eligibility and financing conditions apply to this rebate?"
+  },
+  {
+    "name": "Electronic filing fee",
+    "aliases": ["e-file", "electronic registration", "filing service"],
+    "feeLineType": "registration",
+    "classification": "negotiable",
+    "explanation": "A dealer may charge for electronically submitting title or registration paperwork. Ask which portion is a government charge and which portion pays for the dealer's chosen filing service.",
+    "askThis": "How much is government-required, and how much is the dealer service charge?"
+  },
+  {
+    "name": "Dealer prep",
+    "aliases": ["dealer preparation", "pre-delivery inspection", "PDI"],
+    "feeLineType": "addon",
+    "classification": "negotiable",
+    "explanation": "Basic vehicle preparation is often part of the dealer's normal delivery work. Ask for the specific services performed and whether this charge duplicates destination, reconditioning, or another line.",
+    "askThis": "What work does this cover, and can the charge be removed?"
+  },
+  {
+    "name": "Advertising or ad-association fee",
+    "aliases": ["advertising fee", "ad fee", "marketing assessment"],
+    "feeLineType": "other",
+    "classification": "negotiable",
+    "explanation": "Dealers sometimes pass through regional advertising costs. Even when the amount originates with a manufacturer program, it should be disclosed early and included consistently in every advertised-price comparison.",
+    "askThis": "Was this included in the advertised price, and is it required on every vehicle?"
+  },
+  {
+    "name": "Window tint",
+    "aliases": ["tint", "dealer tint", "privacy glass"],
+    "feeLineType": "addon",
+    "classification": "negotiable",
+    "explanation": "Dealer-installed tint is a product rather than a government charge. Ask whether it is already installed, what warranty applies, and what the quote looks like without it.",
+    "askThis": "Can I buy the vehicle without this tint charge?"
+  },
+  {
+    "name": "Accessory bundle or all-weather mats",
+    "aliases": ["accessory package", "floor mats", "all weather package"],
+    "feeLineType": "addon",
+    "classification": "negotiable",
+    "explanation": "Accessories can be useful, but bundling them obscures individual prices and buyer choice. Request each item and price separately, then ask for a quote without products you do not want.",
+    "askThis": "Will you itemize every accessory and remove the ones I decline?"
+  },
+  {
+    "name": "Extended service contract or VSC",
+    "aliases": ["extended warranty", "service contract", "VSC"],
+    "feeLineType": "addon",
+    "classification": "negotiable",
+    "explanation": "A vehicle service contract is an optional protection product with exclusions, term limits, and cancellation rules. Compare its written coverage and price separately from the vehicle purchase.",
+    "askThis": "Is this optional, and can I review the complete contract before deciding?"
+  },
+  {
+    "name": "GAP insurance",
+    "aliases": ["gap waiver", "guaranteed asset protection", "GAP"],
+    "feeLineType": "addon",
+    "classification": "negotiable",
+    "explanation": "GAP coverage can help when a financed vehicle is totaled with a remaining loan balance, but it is optional and may be available from lenders or insurers at different prices.",
+    "askThis": "What is the standalone price, coverage limit, and cancellation policy?"
+  },
+  {
+    "name": "Credit life or disability insurance",
+    "aliases": ["credit life", "credit disability", "payment protection"],
+    "feeLineType": "addon",
+    "classification": "negotiable",
+    "explanation": "These optional insurance products may cover certain loan payments after qualifying events. Review the exclusions, beneficiary, total premium, and financing cost before allowing them into the amount financed.",
+    "askThis": "Is this optional, and what is its total premium and finance charge?"
+  },
+  {
+    "name": "Reconditioning fee, used",
+    "aliases": ["reconditioning", "recon fee", "used car prep"],
+    "feeLineType": "other",
+    "classification": "negotiable",
+    "explanation": "A dealer may try to recover used-vehicle preparation costs as a separate line. Ask what work was completed and why it was not included in the advertised selling price.",
+    "askThis": "What work was performed, and why is it separate from the listed price?"
+  },
+  {
+    "name": "Certification fee, CPO",
+    "aliases": ["CPO fee", "certified fee", "certification charge"],
+    "feeLineType": "other",
+    "classification": "negotiable",
+    "explanation": "Manufacturer-backed certification can add inspection and warranty value, but buyers should confirm the program is genuine and whether certification cost was already reflected in the advertised price.",
+    "askThis": "Which manufacturer program applies, and was certification included in the advertised price?"
+  },
+  {
+    "name": "Finance-conditioned rebate",
+    "aliases": ["financing rebate", "captive finance discount", "dealer financing incentive"],
+    "feeLineType": "finance_condition",
+    "classification": "negotiable",
+    "explanation": "This discount applies only when financing through a specified lender or program. Compare the APR, term, amount financed, and total interest with and without the rebate.",
+    "askThis": "What are the complete financing terms with and without this rebate?"
+  },
+  {
+    "name": "Inter-store delivery fee",
+    "aliases": ["dealer trade fee", "store transfer", "vehicle transfer fee"],
+    "feeLineType": "other",
+    "classification": "negotiable",
+    "explanation": "Moving a vehicle from another store can create a real cost, but the amount and necessity vary. Ask for the source store, transport method, and removable alternatives.",
+    "askThis": "Where is the vehicle, what does transport cost, and can I avoid this fee?"
+  },
+  {
+    "name": "Processing fee",
+    "aliases": ["administrative processing", "paperwork processing"],
+    "feeLineType": "doc",
+    "classification": "red_flag",
+    "explanation": "A separate processing charge may duplicate the documentation fee already covering sales paperwork. Require a written explanation of distinct work before accepting both lines in the total.",
+    "askThis": "How is this different from the documentation fee?"
+  },
+  {
+    "name": "Dealer services fee",
+    "aliases": ["dealer service charge", "services package", "dealer admin"],
+    "feeLineType": "doc",
+    "classification": "red_flag",
+    "explanation": "A vague dealer services label can hide duplicate administrative work or bundled products. Ask for every included service and request removal of anything already covered elsewhere.",
+    "askThis": "What service does each charge cover, and does any overlap with another fee?"
+  },
+  {
+    "name": "Market adjustment or ADM",
+    "aliases": ["market adjustment", "ADM", "additional dealer markup", "dealer markup"],
+    "feeLineType": "addon",
+    "classification": "red_flag",
+    "explanation": "A market adjustment is dealer-added price above the vehicle's stated selling price. It is not a tax or government fee, so compare competing written OTD offers.",
+    "askThis": "Will you remove the dealer markup and quote the vehicle at the written selling price?"
+  },
+  {
+    "name": "Nitrogen-filled tires",
+    "aliases": ["nitrogen tires", "nitrogen service", "nitro fill"],
+    "feeLineType": "addon",
+    "classification": "red_flag",
+    "explanation": "Nitrogen tire service is a dealer-controlled product often priced far above its practical cost. Ask for the vehicle with ordinary tire inflation and no related package.",
+    "askThis": "What is the revised OTD total with the nitrogen product removed?"
+  },
+  {
+    "name": "VIN etching",
+    "aliases": ["VIN protection", "window etch", "theft etching"],
+    "feeLineType": "addon",
+    "classification": "red_flag",
+    "explanation": "VIN etching marks glass as a theft deterrent but is usually optional. The product should not appear as mandatory merely because the dealer applied it before sale.",
+    "askThis": "Is this optional, and will you remove the charge if I decline it?"
+  },
+  {
+    "name": "Paint and fabric protection",
+    "aliases": ["appearance protection", "fabric guard", "paint sealant"],
+    "feeLineType": "addon",
+    "classification": "red_flag",
+    "explanation": "Dealer appearance products can carry substantial markup and limited exclusions. Request the actual contract, application status, standalone price, and a revised quote without the product.",
+    "askThis": "What is the OTD price with this line removed, and may I see the product contract?"
+  },
+  {
+    "name": "Ceramic coating",
+    "aliases": ["ceramic protection", "nano coating", "exterior coating"],
+    "feeLineType": "addon",
+    "classification": "red_flag",
+    "explanation": "Ceramic coating is an optional appearance service whose value depends on preparation, product, installer, and warranty. It should remain a separate buyer choice, not a purchase condition.",
+    "askThis": "Can I decline the coating and buy the vehicle without this charge?"
+  },
+  {
+    "name": "Anti-theft or recovery device",
+    "aliases": ["GPS recovery", "theft device", "vehicle recovery system"],
+    "feeLineType": "addon",
+    "classification": "red_flag",
+    "explanation": "A dealer-installed recovery device may involve ongoing service terms, location data, and cancellation conditions. Review those terms and require a quote without it before agreeing.",
+    "askThis": "Is this optional, what data does it collect, and can it be removed?"
+  },
+  {
+    "name": "Key protection plan",
+    "aliases": ["key replacement", "key warranty", "fob protection"],
+    "feeLineType": "addon",
+    "classification": "red_flag",
+    "explanation": "Key protection is an optional service contract with claim limits and exclusions. Compare the premium against replacement costs and keep it outside the deal unless deliberately selected.",
+    "askThis": "What are the claim limits, exclusions, and standalone price?"
+  },
+  {
+    "name": "Rate markup, dealer participation or finance reserve",
+    "aliases": ["rate markup", "dealer participation", "finance reserve", "marked-up APR"],
+    "feeLineType": "finance_condition",
+    "classification": "red_flag",
+    "explanation": "A dealer may receive compensation when the offered APR exceeds the lender's buy rate. Compare preapproved financing and ask for the rate, term, and total finance charge.",
+    "askThis": "What lender rate was approved, and what dealer markup is included in my APR?"
+  }
+]

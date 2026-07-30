@@ -13,6 +13,13 @@ output/
 OTDZEN_logo_asset_pack/
 
 apps/web/.next/
+site/node_modules/
+site/.astro/
+site/.wrangler/
+site/dist/
+site/out/
+*.dump
+*.sql.gz
 
 brand-kit-page*.png
 business-plan-page*.png

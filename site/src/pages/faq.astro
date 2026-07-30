@@ -1,0 +1,44 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import PageHero from "../components/PageHero.astro";
+import { faqItems } from "../data/faq";
+
+const faqSchema = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqItems.map((item) => ({
+    "@type": "Question",
+    name: item.question,
+    acceptedAnswer: { "@type": "Answer", text: item.answer },
+  })),
+};
+---
+
+<BaseLayout
+  title="Frequently Asked Questions | OTDZEN"
+  description="Learn what the OTDZEN preview does, what its fictional worksheet tools cannot do, how it handles founding-access data, and where its advice stops."
+  path="/faq"
+  jsonLd={faqSchema}
+>
+  <PageHero
+    eyebrow="STRAIGHT ANSWERS · CLEAR BOUNDARIES"
+    title="Questions buyers ask before using OTDZEN."
+    lead="These answers explain the informational preview, fictional demonstration data, founding-access storage, and the line between organization and professional advice."
+  />
+
+  <section class="section-compact">
+    <div class="container faq-list">
+      {
+        faqItems.map((item, index) => (
+          <details class="faq-item" id={item.id} open={index < 3}>
+            <summary>{item.question}</summary>
+            <p>{item.answer}</p>
+          </details>
+        ))
+      }
+    </div>
+    <div class="container button-row">
+      <a class="button" href="/access">Join the list</a>
+    </div>
+  </section>
+</BaseLayout>

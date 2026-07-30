@@ -1,0 +1,36 @@
+---
+interface Props {
+  name: "arrow" | "calculator" | "check" | "copy" | "flag" | "menu" | "search" | "x";
+  size?: number;
+  label?: string;
+}
+
+const { name, size = 24, label } = Astro.props;
+const paths = {
+  arrow: ["M5 12h14", "m13 6 6 6-6 6"],
+  calculator: ["M6 3h12v18H6z", "M8 7h8", "M9 12h.01", "M13 12h.01", "M9 16h.01", "M13 16h2"],
+  check: ["m5 12 4 4L19 6"],
+  copy: ["M8 8h11v11H8z", "M5 16H4V5h11v1"],
+  flag: ["M5 21V4", "M5 5h11l-2 4 2 4H5"],
+  menu: ["M4 7h16", "M4 12h16", "M4 17h16"],
+  search: ["m21 21-4.4-4.4", "M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0"],
+  x: ["m6 6 12 12", "M18 6 6 18"],
+} as const;
+---
+
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden={label ? undefined : "true"}
+  role={label ? "img" : undefined}
+>
+  {label && <title>{label}</title>}
+  {paths[name].map((path) => <path d={path} />)}
+</svg>

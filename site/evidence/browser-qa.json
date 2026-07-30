@@ -1,0 +1,314 @@
+{
+  "baseUrl": "http://127.0.0.1:4322",
+  "generatedAt": "2026-07-30T00:25:26.272Z",
+  "routes": {
+    "/": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 31,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/how-it-works": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 27,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/teardown": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 26,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/calculator": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 26,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/dealer-fee-checker": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 26,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/articles": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 31,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/articles/finance-office-red-flags-rate-markups-and-add-ons": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 31,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/articles/first-time-car-buyer-playbook": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 31,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/articles/how-to-ask-for-an-out-the-door-price-by-email": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 31,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/articles/new-vs-used-car-how-to-decide-with-total-cost-in-mind": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 31,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/articles/used-car-inspection-checklist-before-you-buy": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 31,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/trust": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 27,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/access": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 26,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/faq": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 27,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/privacy-policy": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 28,
+      "brokenLinks": [],
+      "externalRequests": []
+    },
+    "/terms-and-conditions": {
+      "status": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "scrollWidth": 360,
+      "linksChecked": 27,
+      "brokenLinks": [],
+      "externalRequests": []
+    }
+  },
+  "screenshots": [
+    "screenshots/home-360.png",
+    "screenshots/home-768.png",
+    "screenshots/home-1024.png",
+    "screenshots/home-1280.png",
+    "screenshots/teardown-360.png",
+    "screenshots/teardown-768.png",
+    "screenshots/teardown-1024.png",
+    "screenshots/teardown-1280.png",
+    "screenshots/calculator-360.png",
+    "screenshots/calculator-768.png",
+    "screenshots/calculator-1024.png",
+    "screenshots/calculator-1280.png",
+    "screenshots/dealer-fee-checker-360.png",
+    "screenshots/dealer-fee-checker-768.png",
+    "screenshots/dealer-fee-checker-1024.png",
+    "screenshots/dealer-fee-checker-1280.png",
+    "screenshots/access-360.png",
+    "screenshots/access-768.png",
+    "screenshots/access-1024.png",
+    "screenshots/access-1280.png"
+  ],
+  "axe": {
+    "/": {
+      "critical": 0,
+      "serious": 0,
+      "violations": []
+    },
+    "/teardown": {
+      "critical": 0,
+      "serious": 0,
+      "violations": []
+    },
+    "/calculator": {
+      "critical": 0,
+      "serious": 0,
+      "violations": []
+    },
+    "/dealer-fee-checker": {
+      "critical": 0,
+      "serious": 0,
+      "violations": []
+    },
+    "/access": {
+      "critical": 0,
+      "serious": 0,
+      "violations": []
+    }
+  },
+  "reducedMotion": {
+    "/": {
+      "360": [],
+      "768": [],
+      "1024": [],
+      "1280": []
+    },
+    "/teardown": {
+      "360": [],
+      "768": [],
+      "1024": [],
+      "1280": []
+    },
+    "/calculator": {
+      "360": [],
+      "768": [],
+      "1024": [],
+      "1280": []
+    },
+    "/dealer-fee-checker": {
+      "360": [],
+      "768": [],
+      "1024": [],
+      "1280": []
+    },
+    "/access": {
+      "360": [],
+      "768": [],
+      "1024": [],
+      "1280": []
+    }
+  },
+  "keyboard": {
+    "selectedWorksheets": [
+      "Worksheet A Low monthly via 84-month stretch",
+      "Worksheet B Big advertised discount, offset by add-ons",
+      "Worksheet C Unclear, duplicative dealer fees",
+      "Worksheet D Comparatively clean quote"
+    ],
+    "groupEnterExpand": true,
+    "groupEscapeCollapse": true,
+    "flaggedToggle": true,
+    "comparisonOpenAndSort": true,
+    "messageCopy": true,
+    "footerReached": true,
+    "tabOrder": [
+      "Skip to content",
+      "OTDZEN home",
+      "How it works",
+      "Teardown",
+      "Calculator",
+      "Fee checker",
+      "Guides",
+      "Trust",
+      "Founding access",
+      "Worksheet A Low monthly via 84-month stretch",
+      "Show flagged only (0)",
+      "Expand all",
+      "Compare all four",
+      "Advertised",
+      "Dealer-controlled",
+      "OTD",
+      "Expand all",
+      "Skip to content",
+      "OTDZEN home",
+      "How it works",
+      "Teardown",
+      "Calculator",
+      "Fee checker",
+      "Guides",
+      "Trust",
+      "Founding access",
+      "Worksheet D Comparatively clean quote",
+      "Show flagged only (0)",
+      "Expand all",
+      "Compare all four",
+      "Advertised price 1 line $39,150",
+      "Discounts 1 line -$900",
+      "Add-ons 0 lines $0",
+      "Dealer fees 1 line $199",
+      "Taxes and government 3 lines $2,275",
+      "Trade and financing 3 lines $87,264",
+      "Copy message",
+      "Sample teardown"
+    ]
+  },
+  "form": {
+    "submitted": true,
+    "successEmailShown": true,
+    "syntheticEmail": "codex-qa@example.com"
+  },
+  "redirects": {
+    "/sample-teardown": {
+      "status": 301,
+      "location": "http://127.0.0.1:4322/teardown"
+    },
+    "/out-the-door-price-calculator": {
+      "status": 301,
+      "location": "http://127.0.0.1:4322/calculator"
+    },
+    "/audit": {
+      "status": 302,
+      "location": "http://127.0.0.1:4322/teardown"
+    }
+  },
+  "notFound": {
+    "status": 404,
+    "headers": {
+      "content-security-policy": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+      "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+      "x-content-type-options": "nosniff"
+    }
+  }
+}

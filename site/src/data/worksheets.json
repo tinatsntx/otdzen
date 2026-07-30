@@ -1,0 +1,323 @@
+[
+  {
+    "id": "a",
+    "label": "Worksheet A",
+    "dealerName": "Northgate Motor Group",
+    "tacticSummary": "Low monthly via 84-month stretch",
+    "vehicle": "2026 Meridian Vale SEL AWD",
+    "fictional": true,
+    "advertisedPrice": 38900,
+    "discounts": [
+      {
+        "name": "Advertised discount",
+        "amount": -400,
+        "feeLineType": "rebate",
+        "flag": "none",
+        "reason": "A written discount reduces the sale price."
+      }
+    ],
+    "addOns": [
+      {
+        "name": "Appearance protection",
+        "amount": 1295,
+        "feeLineType": "addon",
+        "flag": "red_flag",
+        "reason": "A dealer-installed protection product should be separately optional and removable."
+      },
+      {
+        "name": "Wheel and tire package",
+        "amount": 899,
+        "feeLineType": "addon",
+        "flag": "negotiable",
+        "reason": "Ask whether the package can be declined before delivery."
+      }
+    ],
+    "dealerFees": [
+      {
+        "name": "Documentation fee",
+        "amount": 699,
+        "feeLineType": "doc",
+        "flag": "none",
+        "reason": "Include the written doc fee in every OTD comparison."
+      },
+      {
+        "name": "Electronic filing fee",
+        "amount": 189,
+        "feeLineType": "registration",
+        "flag": "negotiable",
+        "reason": "Ask whether this is a government charge or dealer-controlled filing service."
+      }
+    ],
+    "taxes": 2438,
+    "titleRegistration": 391,
+    "rebates": [],
+    "tradeAssumptions": {
+      "allowance": 9000,
+      "payoff": 11400,
+      "netEquity": -2400,
+      "note": "$2,400 of negative equity is rolled into the loan."
+    },
+    "financingAssumptions": {
+      "cashDown": 2000,
+      "amountFinanced": 44811,
+      "aprPercent": 7.9,
+      "termMonths": 84,
+      "monthlyPayment": 696
+    },
+    "totalOfPayments": 58464,
+    "totalPaidOverLoanLife": 60464,
+    "financeCharge": 13653,
+    "outTheDoorPrice": 44411,
+    "dealerControlledSubtotal": 3082,
+    "questionsToAsk": [
+      "What is the payment for this same OTD amount at 60 months?",
+      "How much of the financed amount comes from negative trade equity?",
+      "Can the appearance protection be removed before delivery?",
+      "Is the electronic filing fee government-required or dealer-controlled?"
+    ],
+    "clarificationMessage": "Please revise this fictional quote using the same vehicle and out-the-door lines at a 60-month term. Show the APR, amount financed, monthly payment, total of payments, and finance charge. Also itemize exactly how the $2,400 of negative trade equity changes the amount financed. Please remove the appearance protection and show whether the wheel and tire package and electronic filing fee are optional."
+  },
+  {
+    "id": "b",
+    "label": "Worksheet B",
+    "dealerName": "Crestline Auto Center",
+    "tacticSummary": "Big advertised discount, offset by add-ons",
+    "vehicle": "2026 Meridian Vale SEL AWD",
+    "fictional": true,
+    "advertisedPrice": 41250,
+    "discounts": [
+      {
+        "name": "Advertised discount",
+        "amount": -3500,
+        "feeLineType": "rebate",
+        "flag": "none",
+        "reason": "The discount is written, but dealer products offset much of it."
+      }
+    ],
+    "addOns": [
+      {
+        "name": "Protection package",
+        "amount": 1495,
+        "feeLineType": "addon",
+        "flag": "red_flag",
+        "reason": "This dealer-installed product should be quoted separately and removable."
+      },
+      {
+        "name": "Nitrogen tire service",
+        "amount": 299,
+        "feeLineType": "addon",
+        "flag": "red_flag",
+        "reason": "A high-priced nitrogen service is a dealer-controlled product."
+      },
+      {
+        "name": "VIN etching",
+        "amount": 349,
+        "feeLineType": "addon",
+        "flag": "red_flag",
+        "reason": "VIN etching should not be bundled into the deal without clear buyer choice."
+      },
+      {
+        "name": "Ceramic coating",
+        "amount": 995,
+        "feeLineType": "addon",
+        "flag": "red_flag",
+        "reason": "Ask for the written price without this dealer-installed coating."
+      }
+    ],
+    "dealerFees": [
+      {
+        "name": "Documentation fee",
+        "amount": 799,
+        "feeLineType": "doc",
+        "flag": "none",
+        "reason": "Include the written doc fee in every OTD comparison."
+      }
+    ],
+    "taxes": 2566,
+    "titleRegistration": 391,
+    "rebates": [
+      {
+        "name": "Unconditional customer rebate",
+        "amount": -500,
+        "feeLineType": "rebate",
+        "flag": "none",
+        "reason": "The worksheet states no financing condition for this rebate."
+      }
+    ],
+    "tradeAssumptions": {
+      "allowance": 0,
+      "payoff": 0,
+      "netEquity": 0,
+      "note": "No trade is included."
+    },
+    "financingAssumptions": {
+      "cashDown": 5000,
+      "amountFinanced": 39144,
+      "aprPercent": 6.4,
+      "termMonths": 72,
+      "monthlyPayment": 656
+    },
+    "totalOfPayments": 47232,
+    "totalPaidOverLoanLife": 52232,
+    "financeCharge": 8088,
+    "outTheDoorPrice": 44144,
+    "dealerControlledSubtotal": 3937,
+    "questionsToAsk": [
+      "What is the OTD price with every dealer-installed product removed?",
+      "Is any add-on already installed and, if so, can it still be declined?",
+      "Does the $500 rebate require dealer financing or eligibility proof?",
+      "Can you confirm the doc fee is the only dealer-controlled fee?"
+    ],
+    "clarificationMessage": "Please send a revised fictional buyer's order for the same vehicle with the protection package, nitrogen tire service, VIN etching, and ceramic coating removed. Keep the advertised discount and show the sale price, doc fee, tax, title and registration, rebate, and final out-the-door total as separate lines. Please also confirm in writing that the $500 rebate has no dealer-financing or eligibility condition."
+  },
+  {
+    "id": "c",
+    "label": "Worksheet C",
+    "dealerName": "Vantage Point Auto",
+    "tacticSummary": "Unclear, duplicative dealer fees",
+    "vehicle": "2026 Meridian Vale SEL AWD",
+    "fictional": true,
+    "advertisedPrice": 39480,
+    "discounts": [
+      {
+        "name": "Dealer discount",
+        "amount": -250,
+        "feeLineType": "rebate",
+        "flag": "none",
+        "reason": "The written discount reduces the sale price."
+      }
+    ],
+    "addOns": [],
+    "dealerFees": [
+      {
+        "name": "Documentation fee",
+        "amount": 599,
+        "feeLineType": "doc",
+        "flag": "none",
+        "reason": "Include the written doc fee in every OTD comparison."
+      },
+      {
+        "name": "Processing fee",
+        "amount": 389,
+        "feeLineType": "doc",
+        "flag": "red_flag",
+        "reason": "This appears to duplicate the separate documentation fee."
+      },
+      {
+        "name": "Dealer services fee",
+        "amount": 495,
+        "feeLineType": "doc",
+        "flag": "red_flag",
+        "reason": "The broad label may duplicate other dealer administrative charges."
+      },
+      {
+        "name": "Electronic registration filing",
+        "amount": 225,
+        "feeLineType": "registration",
+        "flag": "negotiable",
+        "reason": "Ask which portion is government-required and which is dealer-controlled."
+      }
+    ],
+    "taxes": 2451,
+    "titleRegistration": 391,
+    "rebates": [
+      {
+        "name": "Dealer-financing rebate",
+        "amount": -1000,
+        "feeLineType": "finance_condition",
+        "flag": "red_flag",
+        "reason": "The discount requires dealer financing and may change the financing comparison."
+      }
+    ],
+    "tradeAssumptions": {
+      "allowance": 6500,
+      "payoff": 0,
+      "netEquity": 0,
+      "note": "A $6,500 allowance was quoted verbally but is not written on the worksheet, so it is excluded from the math."
+    },
+    "financingAssumptions": {
+      "cashDown": 3000,
+      "amountFinanced": 39780,
+      "aprPercent": 8.9,
+      "termMonths": 72,
+      "monthlyPayment": 715
+    },
+    "totalOfPayments": 51480,
+    "totalPaidOverLoanLife": 54480,
+    "financeCharge": 11700,
+    "outTheDoorPrice": 42780,
+    "dealerControlledSubtotal": 1708,
+    "questionsToAsk": [
+      "What specific work does each of the four dealer fees cover?",
+      "Which fee amounts are set by the state rather than the dealer?",
+      "Can the processing and dealer services fees be removed as duplicates?",
+      "What APR and price apply if the financing-conditioned rebate is declined?",
+      "Will you put the quoted $6,500 trade allowance in writing?"
+    ],
+    "clarificationMessage": "Please itemize what the documentation, processing, dealer services, and electronic registration filing fees each cover, and identify which amounts are required by the state. If the processing or dealer services lines duplicate the documentation fee, please remove them. Also show the out-the-door price and APR both with and without the dealer-financing rebate, and place the verbally quoted $6,500 trade allowance on the worksheet."
+  },
+  {
+    "id": "d",
+    "label": "Worksheet D",
+    "dealerName": "Harborline Automotive",
+    "tacticSummary": "Comparatively clean quote",
+    "vehicle": "2026 Meridian Vale SEL AWD",
+    "fictional": true,
+    "advertisedPrice": 39150,
+    "discounts": [
+      {
+        "name": "Dealer discount",
+        "amount": -900,
+        "feeLineType": "rebate",
+        "flag": "none",
+        "reason": "The written discount reduces the sale price."
+      }
+    ],
+    "addOns": [],
+    "dealerFees": [
+      {
+        "name": "Documentation fee",
+        "amount": 199,
+        "feeLineType": "doc",
+        "flag": "none",
+        "reason": "The worksheet shows this as the only dealer-controlled fee."
+      }
+    ],
+    "taxes": 2384,
+    "titleRegistration": 391,
+    "rebates": [
+      {
+        "name": "Customer rebate",
+        "amount": -500,
+        "feeLineType": "rebate",
+        "flag": "none",
+        "reason": "The worksheet states no financing condition for this rebate."
+      }
+    ],
+    "tradeAssumptions": {
+      "allowance": 0,
+      "payoff": 0,
+      "netEquity": 0,
+      "note": "No trade is included."
+    },
+    "financingAssumptions": {
+      "cashDown": 4000,
+      "amountFinanced": 36724,
+      "aprPercent": 5.9,
+      "termMonths": 60,
+      "monthlyPayment": 709
+    },
+    "totalOfPayments": 42540,
+    "totalPaidOverLoanLife": 46540,
+    "financeCharge": 5816,
+    "outTheDoorPrice": 40724,
+    "dealerControlledSubtotal": 199,
+    "questionsToAsk": [
+      "Is the documentation fee the only dealer-controlled fee?",
+      "Does the $500 rebate have any financing or eligibility condition?",
+      "Are tax, title, and registration final for the buyer's ZIP?",
+      "Will this itemization remain unchanged through signing?"
+    ],
+    "clarificationMessage": "Please confirm in writing that the $199 documentation fee is the only dealer-controlled fee on this fictional quote and that no dealer-installed products will be added before delivery. Please also confirm that the $500 rebate has no dealer-financing or eligibility condition, that tax and registration are calculated for the buyer's ZIP, and that the itemized out-the-door total will remain unchanged through signing."
+  }
+]

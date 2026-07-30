@@ -1,0 +1,172 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import PageHero from "../components/PageHero.astro";
+
+const consent =
+  "I agree to receive email about the OTDZEN launch. I can unsubscribe at any time.";
+---
+
+<BaseLayout
+  title="Request Founding Access | OTDZEN"
+  description="Join the OTDZEN founding-access list with five profile fields and explicit launch-email consent. No dealer documents, quote data, or hidden tracking."
+  path="/access"
+>
+  <PageHero
+    eyebrow="FOUNDING ACCESS · ONE LAUNCH EMAIL"
+    title="Get notified when OTDZEN opens"
+    lead="Request founding access for a launch notification. This preview does not accept dealer worksheets, contact dealers, or start a negotiation."
+  />
+
+  <section class="section-compact">
+    <div class="container form-grid" data-stateful="Founding-access form">
+      <form class="panel" data-access-form novalidate>
+        <div class="field-grid">
+          <label class="field" for="first-name">
+            <span>First name</span>
+            <input
+              id="first-name"
+              name="firstName"
+              type="text"
+              minlength="1"
+              maxlength="40"
+              autocomplete="given-name"
+              aria-describedby="first-name-error"
+              aria-invalid="false"
+              required
+            />
+            <small class="field-error" id="first-name-error"></small>
+          </label>
+          <label class="field" for="access-email">
+            <span>Email</span>
+            <input
+              id="access-email"
+              name="email"
+              type="email"
+              maxlength="254"
+              autocomplete="email"
+              aria-describedby="access-email-error"
+              aria-invalid="false"
+              required
+            />
+            <small class="field-error" id="access-email-error"></small>
+          </label>
+          <label class="field" for="zip">
+            <span>ZIP code</span>
+            <input
+              id="zip"
+              name="zip"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]{5}"
+              maxlength="5"
+              autocomplete="postal-code"
+              aria-describedby="zip-error"
+              aria-invalid="false"
+              required
+            />
+            <small class="field-error" id="zip-error"></small>
+          </label>
+          <label class="field" for="shopping-timeframe">
+            <span>Shopping timeframe</span>
+            <select
+              id="shopping-timeframe"
+              name="shoppingTimeframe"
+              aria-describedby="shopping-timeframe-error"
+              aria-invalid="false"
+              required
+            >
+              <option value="">Choose one</option>
+              <option value="Within 30 days">Within 30 days</option>
+              <option value="1–3 months">1–3 months</option>
+              <option value="3–6 months">3–6 months</option>
+              <option value="More than 6 months">More than 6 months</option>
+              <option value="Just researching">Just researching</option>
+            </select>
+            <small class="field-error" id="shopping-timeframe-error"></small>
+          </label>
+          <label class="field" for="referral-source">
+            <span>How did you hear about OTDZEN?</span>
+            <select
+              id="referral-source"
+              name="referralSource"
+              aria-describedby="referral-source-error"
+              aria-invalid="false"
+              required
+            >
+              <option value="">Choose one</option>
+              <option value="Search engine">Search engine</option>
+              <option value="Social media">Social media</option>
+              <option value="Friend or family">Friend or family</option>
+              <option value="Online forum or community">Online forum or community</option>
+              <option value="News article or newsletter">News article or newsletter</option>
+              <option value="Other">Other</option>
+            </select>
+            <small class="field-error" id="referral-source-error"></small>
+          </label>
+        </div>
+
+        <label class="honeypot" for="company-website" aria-hidden="true">
+          Company website
+          <input
+            id="company-website"
+            name="company_website"
+            type="text"
+            tabindex="-1"
+            autocomplete="off"
+          />
+        </label>
+
+        <div class="mt-24">
+          <label class="checkbox-field" for="consent">
+            <input
+              id="consent"
+              name="consent"
+              type="checkbox"
+              value="true"
+              aria-describedby="consent-copy consent-error"
+              aria-invalid="false"
+              required
+            />
+            <span id="consent-copy">{consent}</span>
+          </label>
+          <p class="field-error" id="consent-error"></p>
+        </div>
+
+        <div class="button-row">
+          <button class="button" type="submit" disabled aria-disabled="true">
+            Request founding access
+          </button>
+        </div>
+        <p class="small" data-submit-reason>Complete all fields to continue</p>
+      </form>
+
+      <aside>
+        <div class="panel">
+          <h2>What this form stores</h2>
+          <ul class="access-note">
+            <li>First name and email</li>
+            <li>Five-digit ZIP</li>
+            <li>Shopping timeframe and referral source</li>
+            <li>Consent text, acceptance time, and submission time</li>
+          </ul>
+          <p class="small mt-24">
+            It does not store IP address, user agent, referrer, dealer details, worksheets, or quote
+            documents.
+          </p>
+        </div>
+
+        <div class="success-panel mt-24" tabindex="-1" data-access-success hidden>
+          <h2>Request saved</h2>
+          <p>
+            We recorded <strong data-success-email></strong>. You will get one email when OTDZEN
+            opens. Nothing is shared with dealers.
+          </p>
+        </div>
+        <div class="error-panel mt-24" tabindex="-1" data-access-error hidden>
+          <h2>We could not save the request</h2>
+          <p>We could not save your request. Nothing was sent. Try again in a moment.</p>
+        </div>
+      </aside>
+    </div>
+  </section>
+</BaseLayout>

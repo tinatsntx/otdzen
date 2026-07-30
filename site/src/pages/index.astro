@@ -1,0 +1,112 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Icon from "../components/icons/Icon.astro";
+import { previewOrigin } from "../data/site";
+
+const title = "OTDZEN | See the real out-the-door price";
+const description =
+  "Compare fictional dealer worksheets, estimate out-the-door cost, check common fees, and learn which written questions make car offers easier to compare.";
+const organization = {
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: "OTDZEN",
+  url: previewOrigin,
+  logo: `${previewOrigin}/otdzen-icon-mark-light.svg`,
+};
+---
+
+<BaseLayout title={title} description={description} path="/" jsonLd={organization}>
+  <section class="hero">
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">BEFORE YOU VISIT THE DEALER · CLEAN OTD FIRST</p>
+        <h1 class="display">Let AI haggle. You drive.</h1>
+        <p class="lead">See exactly how a dealer worksheet becomes one comparable out-the-door number.</p>
+        <div class="button-row">
+          <a class="button" href="/teardown">
+            See a sample teardown
+            <Icon name="arrow" />
+          </a>
+          <a class="button button-quiet" href="/how-it-works">How it works</a>
+        </div>
+        <p class="trust-microcopy">Buyer-side only. Nothing is sent to a dealer from this site.</p>
+      </div>
+      <div class="mini-teardown">
+        <a href="/teardown?w=a" aria-label="Open Worksheet A in the full sample teardown">
+          <div class="mini-top">
+            <div>
+              <span class="badge">Worksheet A</span>
+              <h2>Northgate Motor Group</h2>
+              <p class="small muted">84-month payment stretch</p>
+            </div>
+            <span class="badge">Fictional demonstration data</span>
+          </div>
+          <div class="mini-lines">
+            <div class="mini-line">
+              <span>Advertised price</span><strong class="mono-num">$38,900</strong>
+            </div>
+            <div class="mini-line">
+              <span>Dealer-controlled fees</span><strong class="mono-num">$3,082</strong>
+            </div>
+            <div class="mini-line">
+              <span>Out-the-door total</span><strong class="mono-num">$44,411</strong>
+            </div>
+            <div class="mini-line flagged">
+              <span>Appearance protection <small class="badge badge-danger">Red flag</small></span>
+              <strong class="mono-num">$1,295</strong>
+            </div>
+            <div class="mini-line flagged">
+              <span>Wheel &amp; tire package <small class="badge badge-warning">Negotiable</small></span>
+              <strong class="mono-num">$899</strong>
+            </div>
+          </div>
+          <div class="mini-total">
+            <span>See full teardown</span>
+            <Icon name="arrow" />
+          </div>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <p class="eyebrow">THE CLEAN-NUMBER ADVANTAGE</p>
+      <h2>Stop guessing if it’s a good deal.</h2>
+      <p class="lead">
+        A discount, monthly payment, and out-the-door number answer different questions. OTDZEN
+        separates them so you can compare the complete written cost.
+      </p>
+      <div class="card-grid mt-32">
+        <article class="card">
+          <h3>Know the real number</h3>
+          <p>Compare dealers on the complete OTD price before evaluating loan terms and payment.</p>
+        </article>
+        <article class="card">
+          <h3>Catch buried add-ons</h3>
+          <p>Surface dealer products, duplicative fees, and financing-conditioned discounts.</p>
+        </article>
+        <article class="card">
+          <h3>Keep control</h3>
+          <p>This Site explains the questions. It does not upload documents or contact a dealer.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section-compact">
+    <div class="container panel">
+      <div class="trust-columns">
+        <div>
+          <p class="eyebrow">TRY THE BUYER TOOLS</p>
+          <h2>Start with the written lines.</h2>
+          <p class="lead">Use the fictional teardown, calculate an estimate, or look up a fee name.</p>
+        </div>
+        <div class="button-row">
+          <a class="button" href="/calculator">Open calculator</a>
+          <a class="button button-secondary" href="/dealer-fee-checker">Check a fee</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

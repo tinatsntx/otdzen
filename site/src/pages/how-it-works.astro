@@ -1,0 +1,65 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import PageHero from "../components/PageHero.astro";
+import { previewOrigin } from "../data/site";
+
+const path = "/how-it-works";
+const description =
+  "Learn the four buyer-side steps for turning a written dealer worksheet into an itemized, comparable out-the-door price before visiting the dealership.";
+const breadcrumb = {
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: [
+    { "@type": "ListItem", position: 1, name: "Home", item: previewOrigin },
+    { "@type": "ListItem", position: 2, name: "How it works", item: `${previewOrigin}${path}` },
+  ],
+};
+---
+
+<BaseLayout
+  title="How OTDZEN reads a dealer worksheet"
+  description={description}
+  path={path}
+  jsonLd={breadcrumb}
+>
+  <PageHero
+    eyebrow="HOW IT WORKS"
+    title="How OTDZEN reads a dealer worksheet"
+    lead="A useful comparison starts with written line items, not a monthly-payment promise."
+  >
+    <div class="button-row">
+      <a class="button" href="/teardown">Try a sample worksheet</a>
+    </div>
+  </PageHero>
+  <section class="section">
+    <div class="container steps">
+      <article class="step card">
+        <h2>Get it in writing</h2>
+        <p>Start with a worksheet, buyer’s order, or itemized offer for the exact vehicle.</p>
+      </article>
+      <article class="step card">
+        <h2>Itemize the lines</h2>
+        <p>Separate sale price, fees, add-ons, tax, registration, rebates, trade, and financing.</p>
+      </article>
+      <article class="step card">
+        <h2>Separate control</h2>
+        <p>Distinguish dealer-controlled products from government charges and written conditions.</p>
+      </article>
+      <article class="step card">
+        <h2>Compare on OTD</h2>
+        <p>Compare complete out-the-door cost first, then APR, term, payment, and total paid.</p>
+      </article>
+    </div>
+  </section>
+  <section class="section-compact">
+    <div class="container panel">
+      <p class="eyebrow">BOUNDARY</p>
+      <h2>The Site explains; it does not transact.</h2>
+      <p class="lead">
+        The unavailable OTDZEN application was designed for deeper buyer workflows. This Site does not
+        upload quotes, store documents, contact dealers, make financing decisions, or move money,
+        credit, identity, title, trade, contracts, or signatures.
+      </p>
+    </div>
+  </section>
+</BaseLayout>

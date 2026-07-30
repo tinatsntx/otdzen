@@ -1,0 +1,13 @@
+node_modules/
+.astro/
+.wrangler/
+dist/
+out/
+.env
+.env.local
+screenshots/
+!evidence/screenshots/
+!evidence/screenshots/*.png
+lighthouse/
+playwright-report/
+test-results/

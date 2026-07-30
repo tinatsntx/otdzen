@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="300" viewBox="0 0 1120 300" role="img" aria-label="OTDZEN logo">
+  <defs>
+    <style>
+      .wordmark { font-family: Inter, Avenir Next, Montserrat, Arial, sans-serif; font-weight: 800; letter-spacing: 2px; }
+      .tagline { font-family: Inter, Avenir Next, Arial, sans-serif; font-weight: 700; letter-spacing: 6px; }
+      .micro { font-family: Inter, Avenir Next, Arial, sans-serif; font-weight: 800; letter-spacing: 1px; }
+    </style>
+  </defs>
+
+
+  <g transform="translate(28 20) scale(1.02)">
+    <path d="M100 21 L182 54 V119 C182 177 145 215 100 236 C55 215 18 177 18 119 V54 Z"
+          fill="none" stroke="#0F172A" stroke-width="13" stroke-linejoin="round" stroke-linecap="round" opacity="0.98"/>
+    <path d="M107 30 L178 76 C187 82 192 92 192 103 V173 C192 191 178 205 160 205 H128 L104 231 C99 236 91 232 91 224 V205 H64 C46 205 32 191 32 173 V103 C32 92 37 82 46 76 L90 39 C95 34 101 31 107 30 Z"
+          fill="#FFFFFF" stroke="#12B5CB" stroke-width="14" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="127" cy="68" r="10" fill="#64748B"/>
+
+      <path d="M90 90 H166" stroke="#0F172A" stroke-width="8" stroke-linecap="round" fill="none"/>
+      <path d="M78 114 C83 95 96 82 112 80 H144 C160 82 173 95 178 114" stroke="#0F172A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <rect x="77" y="112" width="102" height="34" rx="8" fill="#0F172A"/>
+      <circle cx="98" cy="147" r="6" fill="#FFFFFF"/>
+      <circle cx="158" cy="147" r="6" fill="#FFFFFF"/>
+      <path d="M95 169 H161" stroke="#64748B" stroke-width="7" stroke-linecap="round"/>
+      <path d="M95 186 H144" stroke="#12B5CB" stroke-width="7" stroke-linecap="round"/>
+      <path d="M95 203 H130" stroke="#12B5CB" stroke-width="7" stroke-linecap="round"/>
+      <circle cx="163" cy="192" r="17" fill="#22C55E"/>
+      <path d="M153 191 L160 198 L174 181" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+
+  </g>
+
+  <text x="300" y="145" class="wordmark" font-size="104" fill="#0F172A">OTD</text>
+  <text x="542" y="145" class="wordmark" font-size="104" fill="#12B5CB">ZEN</text>
+  <text x="305" y="212" class="tagline" font-size="26" fill="#64748B">LET AI HAGGLE. YOU DRIVE.</text>
+</svg>

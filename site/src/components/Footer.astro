@@ -1,0 +1,32 @@
+---
+import { supportEmail } from "../data/site";
+---
+
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <img src="/otdzen-logo-horizontal-reverse.svg" width="180" height="46" alt="OTDZEN" />
+        <p>
+          Buyer-side education for turning a dealer worksheet into one comparable out-the-door number.
+          Nothing is sent to a dealer from this Site.
+        </p>
+      </div>
+      <nav class="footer-links" aria-label="Footer navigation">
+        <a href="/teardown">Sample teardown</a>
+        <a href="/calculator">OTD calculator</a>
+        <a href="/dealer-fee-checker">Fee checker</a>
+        <a href="/articles">Buyer guides</a>
+        <a href="/faq">FAQ</a>
+        <a href="/trust">Trust</a>
+        <a href="/privacy-policy">Privacy</a>
+        <a href="/terms-and-conditions">Terms</a>
+        <a href={`mailto:${supportEmail}`}>Contact</a>
+        <a href="/access">Founding access</a>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      © 2026 OTDZEN LLC. General education only; not legal, tax, credit, or financing advice.
+    </div>
+  </div>
+</footer>

@@ -1,0 +1,63 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import PageHero from "../components/PageHero.astro";
+import { previewOrigin } from "../data/site";
+
+const path = "/trust";
+const description =
+  "Review the boundary between OTDZEN’s buyer-side educational tools and the actions this informational Site never performs without a production application.";
+const breadcrumb = {
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: [
+    { "@type": "ListItem", position: 1, name: "Home", item: previewOrigin },
+    { "@type": "ListItem", position: 2, name: "Trust", item: `${previewOrigin}${path}` },
+  ],
+};
+---
+
+<BaseLayout title="What this site does and does not do" description={description} path={path} jsonLd={breadcrumb}>
+  <PageHero
+    eyebrow="TRUST"
+    title="What this site does and does not do"
+    lead="OTDZEN is buyer-side and dealer-independent. This informational Site keeps its boundaries visible."
+  >
+    <div class="button-row">
+      <a class="button" href="/privacy-policy">Read the privacy policy</a>
+    </div>
+  </PageHero>
+  <section class="section">
+    <div class="container trust-columns">
+      <article class="panel">
+        <h2>This Site can help with</h2>
+        <ul class="boundary-list">
+          <li>Explore four fictional, arithmetic-verified worksheets</li>
+          <li>Estimate an out-the-door price locally in your browser</li>
+          <li>Recognize common fee categories and questions</li>
+          <li>Read buyer education and copy a fictional clarification message</li>
+          <li>Request one launch notification through the access form</li>
+        </ul>
+      </article>
+      <article class="panel">
+        <h2>This Site will not do</h2>
+        <ul class="boundary-list blocked">
+          <li>Upload, read, or store a real quote or buyer document</li>
+          <li>Contact, email, text, call, or negotiate with a dealer</li>
+          <li>Release identity or direct contact information to a dealer</li>
+          <li>Make a credit, financing, tax, legal, or purchase decision</li>
+          <li>Move money, title, trade, contract, deposit, or signature steps</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+  <section class="section-compact">
+    <div class="container panel">
+      <h2>How the founding-access record is limited</h2>
+      <p class="lead">
+        It stores first name, email, ZIP, shopping timeframe, referral source, consent timestamp,
+        consent text version, and submission timestamp. It does not intentionally store IP address,
+        user agent, referrer, quote data, or dealer information.
+      </p>
+    </div>
+  </section>
+</BaseLayout>

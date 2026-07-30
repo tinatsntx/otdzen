@@ -1,0 +1,115 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import PageHero from "../components/PageHero.astro";
+import { supportEmail } from "../data/site";
+---
+
+<BaseLayout
+  title="Terms and Conditions | OTDZEN"
+  description="Read the terms for the OTDZEN informational Site, including fictional data, estimate limits, prohibited use, external links, and founding access."
+  path="/terms-and-conditions"
+>
+  <PageHero
+    eyebrow="LEGAL · INFORMATIONAL SITE"
+    title="OTDZEN LLC Terms and Conditions"
+    lead="These terms govern this informational Site, its fictional buyer tools, educational content, and founding-access form."
+  >
+    <p class="legal-meta">Effective July 29, 2026</p>
+  </PageHero>
+
+  <section class="section-compact">
+    <div class="container prose">
+      <div class="legal-callout">
+        <strong>Important boundary.</strong> Site estimates are not dealer offers. The Site does not
+        upload quotes, negotiate, contact dealers, submit credit, move money, or sign anything.
+      </div>
+
+      <h2>1. Agreement and eligibility</h2>
+      <p>
+        By accessing this Site, you agree to these Terms. Use the Site only if you can enter a
+        binding agreement and comply with applicable law. If you do not agree, do not use the Site.
+      </p>
+
+      <h2>2. Informational Site</h2>
+      <p>
+        OTDZEN provides buyer-side educational content, fictional worksheet demonstrations, a
+        client-side calculator, a general fee checker, and a founding-access list. OTDZEN is not a
+        dealership, lender, insurer, tax adviser, law firm, vehicle seller, or guarantor.
+      </p>
+
+      <h2>3. Fictional data and estimates</h2>
+      <p>
+        The teardown’s dealers, vehicles, numbers, charges, financing terms, and messages are
+        fictional. Calculator results are estimates based entirely on the values entered. Fee
+        classifications are general education. Neither an estimate nor classification confirms
+        legality, accuracy, availability, tax treatment, or a dealer’s final price.
+      </p>
+      <p>
+        Verify current official requirements and review every price, rebate, financing term,
+        contract, and disclosure before acting. The Site is not legal, tax, or financing advice.
+      </p>
+
+      <h2>4. Founding access</h2>
+      <p>
+        A founding-access request records the fields and consent shown on the form so OTDZEN can
+        provide the stated launch notification. It does not create a paid plan, vehicle request,
+        dealer outreach, buyer representation, or guarantee of future access.
+      </p>
+
+      <h2>5. No guarantees</h2>
+      <p>
+        OTDZEN does not guarantee savings, quote accuracy, inventory, financing approval, dealer
+        response, future feature availability, or transaction completion. Content and automated
+        calculations may contain errors or become outdated.
+      </p>
+
+      <h2>6. Acceptable use</h2>
+      <p>
+        You may not use the Site unlawfully, interfere with security or availability, attempt to
+        extract nonpublic systems or data, submit false or unauthorized information, impersonate
+        another person, or use the Site to harass or spam a dealer or other third party.
+      </p>
+
+      <h2>7. Intellectual property</h2>
+      <p>
+        OTDZEN and its licensors own the Site, brand, design, software, and original content. Subject
+        to these Terms, you may use the Site for its intended personal informational purpose. You
+        may not sell, sublicense, or create a competing copy from protected Site materials without
+        written permission.
+      </p>
+
+      <h2>8. Third-party services and links</h2>
+      <p>
+        Hosting providers, government sources, dealers, lenders, and other third parties operate
+        independently. Their services, content, prices, policies, and availability are outside
+        OTDZEN’s control and may have separate terms.
+      </p>
+
+      <h2>9. Disclaimers and liability</h2>
+      <p>
+        To the fullest extent allowed by law, the Site is provided “as is” and “as available,”
+        without warranties of accuracy, availability, merchantability, fitness for a particular
+        purpose, or non-infringement. OTDZEN is not liable for indirect, incidental, special,
+        consequential, exemplary, or punitive damages arising from use of the Site.
+      </p>
+      <p>
+        To the fullest extent permitted by law, OTDZEN’s total liability for claims relating to this
+        free informational Site will not exceed $100. Nothing limits liability that applicable law
+        does not allow to be limited.
+      </p>
+
+      <h2>10. Governing law and changes</h2>
+      <p>
+        Texas law governs these Terms, without regard to conflict-of-law rules, except where federal
+        law applies. Before filing a claim, contact OTDZEN and allow a reasonable opportunity for
+        informal resolution. We may update these Terms and will revise the effective date.
+      </p>
+
+      <h2>11. Contact</h2>
+      <p>
+        OTDZEN LLC<br />539 W. Commerce St #3769<br />Dallas, TX 75208<br />
+        <a href={`mailto:${supportEmail}`}>{supportEmail}</a>
+      </p>
+    </div>
+  </section>
+</BaseLayout>

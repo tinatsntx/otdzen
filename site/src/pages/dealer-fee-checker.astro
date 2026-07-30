@@ -1,0 +1,87 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import PageHero from "../components/PageHero.astro";
+import fees from "../data/fees.json";
+---
+
+<BaseLayout
+  title="Dealer Fee Checker: 30 Common Lines | OTDZEN"
+  description="Search 30 common dealer fee names, see whether each category is legitimate, negotiable, or a red flag, and get a focused written question."
+  path="/dealer-fee-checker"
+>
+  <PageHero
+    eyebrow="30 COMMON FEE NAMES · PRACTICAL QUESTIONS"
+    title="Dealer fee checker"
+    lead="Search a written fee label or common alias. The classification helps you decide what to verify, not whether a charge is lawful in your location."
+  >
+    <p class="small mt-24">Classifications are general education, not legal advice. State rules vary.</p>
+  </PageHero>
+
+  <section class="section-compact">
+    <div class="container" data-fee-checker data-stateful="Dealer fee checker">
+      <div class="fee-toolbar">
+        <label class="field" for="fee-search">
+          <span>Search a fee name</span>
+          <input
+            class="search-field"
+            id="fee-search"
+            type="search"
+            placeholder="Try: nitrogen, doc, etch, filing"
+            autocomplete="off"
+            data-fee-search
+          />
+        </label>
+        <div>
+          <span class="small">Classification key</span>
+          <div class="legend mt-16" aria-label="Fee classification key">
+            <span class="badge badge-danger">⚑ Red flag</span>
+            <span class="badge badge-warning">◇ Negotiable</span>
+            <span class="badge badge-success">✓ Legitimate category</span>
+          </div>
+        </div>
+      </div>
+      <p class="small" role="status" aria-live="polite" data-fee-count></p>
+
+      <div class="table-shell">
+        <table class="fee-table">
+          <caption>
+            Common written dealer lines, sorted with red flags first. A legitimate category does
+            not confirm that the amount is correct or required.
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Fee name</th>
+              <th scope="col">Classification</th>
+              <th scope="col">Line type</th>
+              <th scope="col">What it means</th>
+              <th scope="col">Ask this</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="fee-mobile" data-fee-mobile></div>
+
+      <div class="state-panel no-results" data-fee-no-results hidden>
+        <h2>No matching fee</h2>
+        <p data-fee-no-results-copy>Try a broader word or use one of these examples.</p>
+        <div class="button-row">
+          <button class="button button-secondary" type="button" data-fee-chip="doc fee">Doc fee</button>
+          <button class="button button-secondary" type="button" data-fee-chip="protection">
+            Protection
+          </button>
+          <button class="button button-secondary" type="button" data-fee-chip="market adjustment">
+            Market adjustment
+          </button>
+        </div>
+      </div>
+
+      <p class="callout callout-warning mt-32">
+        Fee rules and tax treatment vary by state and locality. Verify official requirements and
+        ask the dealer for the government schedule or written explanation behind each amount.
+      </p>
+    </div>
+  </section>
+
+  <script id="fees-data" type="application/json" set:html={JSON.stringify(fees)} />
+</BaseLayout>

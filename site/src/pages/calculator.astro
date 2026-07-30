@@ -1,0 +1,130 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import PageHero from "../components/PageHero.astro";
+
+const fields = [
+  {
+    id: "sale-price",
+    key: "salePrice",
+    label: "Sale price",
+    value: 38740,
+    helper: "The written selling price before taxes and fees.",
+  },
+  {
+    id: "dealer-addons",
+    key: "dealerAddons",
+    label: "Dealer add-ons",
+    value: 1294,
+    helper: "Protection package, accessories, tint, nitrogen, or similar products.",
+  },
+  {
+    id: "doc-fee",
+    key: "docFee",
+    label: "Doc fee",
+    value: 699,
+    helper: "Dealer documentation or processing fee.",
+  },
+  {
+    id: "taxes-estimate",
+    key: "taxesEstimate",
+    label: "Taxes estimate",
+    value: 2130,
+    helper: "Use the dealer quote or your best state/local estimate.",
+  },
+  {
+    id: "title-registration",
+    key: "titleRegistrationEstimate",
+    label: "Title/registration estimate",
+    value: 391,
+    helper: "Title, registration, plates, and government filing estimates.",
+  },
+  {
+    id: "rebates-incentives",
+    key: "rebatesIncentives",
+    label: "Rebates/incentives",
+    value: 750,
+    helper: "Enter rebates as a positive number; the calculator subtracts them.",
+  },
+  {
+    id: "other-fees",
+    key: "otherFees",
+    label: "Other fees",
+    value: 0,
+    helper: "Any other itemized fee on the written quote.",
+  },
+];
+---
+
+<BaseLayout
+  title="Out-the-Door Price Calculator | OTDZEN"
+  description="Estimate an out-the-door vehicle price from seven written cost lines, then separate dealer-controlled charges from taxes and government fees."
+  path="/calculator"
+>
+  <PageHero
+    eyebrow="SEVEN WRITTEN LINES · ONE ESTIMATE"
+    title="Out-the-door price calculator"
+    lead="Enter the values from a written quote. The calculator shows a complete estimate and keeps dealer-controlled charges visible."
+  />
+
+  <section class="section-compact">
+    <div class="container calculator-grid" data-stateful="Out-the-door calculator">
+      <form class="panel" data-calculator novalidate>
+        <div class="field-grid">
+          {
+            fields.map((field) => (
+              <label class="field" for={field.id}>
+                <span>{field.label}</span>
+                <input
+                  id={field.id}
+                  name={field.key}
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputmode="decimal"
+                  value={field.value}
+                  data-calc-key={field.key}
+                  data-helper={field.helper}
+                  aria-describedby={`${field.id}-hint`}
+                />
+                <small id={`${field.id}-hint`}>{field.helper}</small>
+              </label>
+            ))
+          }
+        </div>
+        <div class="button-row">
+          <button class="button" type="submit">Update estimate</button>
+          <button class="button button-secondary" type="button" data-calculator-reset>
+            Reset to example values
+          </button>
+          <span aria-live="polite" data-calculator-status></span>
+        </div>
+      </form>
+
+      <aside class="result-panel" aria-labelledby="estimate-title">
+        <p class="eyebrow">ESTIMATED OTD</p>
+        <h2 id="estimate-title" class="result-number" data-estimated-otd>$42,504</h2>
+        <p>Sale price + add-ons + fees + estimated taxes and registration − rebates.</p>
+        <div class="result-tiles">
+          <div class="result-tile">
+            <span class="small">Dealer-controlled fees subtotal</span>
+            <strong data-dealer-controlled>$1,993</strong>
+          </div>
+          <div class="result-tile">
+            <span class="small">Rebates subtracted</span>
+            <strong data-rebates>$750</strong>
+          </div>
+        </div>
+        <h3 class="mt-24">Conditions and clarifications checklist</h3>
+        <ul class="checklist">
+          <li>Ask whether every dealer-installed product is optional or required.</li>
+          <li>Confirm whether rebates require dealer financing, a specific lender, or eligibility proof.</li>
+          <li>Ask for tax, title, and registration to be itemized instead of bundled.</li>
+          <li>Request a written itemized OTD total for the exact vehicle before visiting.</li>
+        </ul>
+        <p class="small mt-24">
+          This is an estimate, not an offer. Tax and registration amounts vary by state and county.
+        </p>
+      </aside>
+    </div>
+  </section>
+</BaseLayout>

@@ -1,0 +1,47 @@
+---
+import Icon from "./icons/Icon.astro";
+import { navigation } from "../data/site";
+
+interface Props {
+  pathname: string;
+}
+
+const { pathname } = Astro.props;
+const isCurrent = (href: string) =>
+  href === "/articles" ? pathname.startsWith("/articles") : pathname === href;
+---
+
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="/" aria-label="OTDZEN home">
+      <img src="/otdzen-logo-horizontal-light.svg" width="156" height="40" alt="OTDZEN" />
+    </a>
+    <nav class="desktop-nav" aria-label="Primary navigation">
+      {
+        navigation.map((item) => (
+          <a href={item.href} aria-current={isCurrent(item.href) ? "page" : undefined}>
+            {item.label}
+          </a>
+        ))
+      }
+      <a class="button" href="/access">Founding access</a>
+    </nav>
+    <details class="mobile-menu">
+      <summary aria-label="Open navigation menu">
+        <Icon name="menu" />
+      </summary>
+      <nav class="mobile-nav" aria-label="Mobile navigation">
+        {
+          navigation.map((item) => (
+            <a href={item.href} aria-current={isCurrent(item.href) ? "page" : undefined}>
+              {item.label}
+            </a>
+          ))
+        }
+        <a href="/access" aria-current={pathname === "/access" ? "page" : undefined}>
+          Founding access
+        </a>
+      </nav>
+    </details>
+  </div>
+</header>
