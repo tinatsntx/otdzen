@@ -99,6 +99,102 @@ class Buyer(Base):
     last_login_at = Column(DateTime, nullable=True)
 
 
+class BuyerNotificationPreference(Base):
+    __tablename__ = "buyer_notification_preferences"
+    __table_args__ = (
+        UniqueConstraint(
+            "buyer_id",
+            name="uq_buyer_notification_preferences_buyer_id",
+        ),
+        CheckConstraint(
+            "unsubscribe_token_version > 0",
+            name="ck_buyer_notification_preferences_token_version",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(
+        Integer,
+        ForeignKey("buyers.id"),
+        nullable=False,
+        index=True,
+    )
+    email_enabled = Column(Boolean, nullable=False, default=True)
+    new_quote_enabled = Column(Boolean, nullable=False, default=True)
+    pending_approval_enabled = Column(Boolean, nullable=False, default=True)
+    run_completion_enabled = Column(Boolean, nullable=False, default=True)
+    unsubscribe_token_version = Column(Integer, nullable=False, default=1)
+    unsubscribed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(
+        DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+
+class BuyerNotificationDelivery(Base):
+    __tablename__ = "buyer_notification_deliveries"
+    __table_args__ = (
+        UniqueConstraint(
+            "buyer_id",
+            "notification_type",
+            "source_entity_type",
+            "source_entity_id",
+            name="uq_buyer_notification_deliveries_source",
+        ),
+        CheckConstraint(
+            "notification_type IN "
+            "('new_quote', 'pending_approval', 'run_completion')",
+            name="ck_buyer_notification_deliveries_type",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'sending', 'sent', 'skipped', 'failed')",
+            name="ck_buyer_notification_deliveries_status",
+        ),
+        CheckConstraint(
+            "attempt_count >= 0",
+            name="ck_buyer_notification_deliveries_attempt_count",
+        ),
+        Index(
+            "ix_buyer_notification_deliveries_due",
+            "status",
+            "next_attempt_at",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    buyer_id = Column(
+        Integer,
+        ForeignKey("buyers.id"),
+        nullable=False,
+        index=True,
+    )
+    notification_type = Column(String, nullable=False, index=True)
+    source_entity_type = Column(String, nullable=False, index=True)
+    source_entity_id = Column(String, nullable=False, index=True)
+    status = Column(String, nullable=False, default="pending", index=True)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    next_attempt_at = Column(DateTime, nullable=True, index=True)
+    claimed_at = Column(DateTime, nullable=True)
+    last_attempt_at = Column(DateTime, nullable=True)
+    sent_at = Column(DateTime, nullable=True)
+    skipped_at = Column(DateTime, nullable=True)
+    provider = Column(String, nullable=True)
+    provider_message_id_sha256 = Column(String(64), nullable=True)
+    template_name = Column(String, nullable=True)
+    template_version = Column(String, nullable=True)
+    failure_code = Column(String, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False, index=True)
+    updated_at = Column(
+        DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+
 class AuthIdentity(Base):
     __tablename__ = "auth_identities"
     __table_args__ = (

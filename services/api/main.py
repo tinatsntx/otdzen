@@ -3646,9 +3646,13 @@ async def require_buyer(request: Request, db: AsyncSession) -> Buyer:
 
 
 from services.api.zenguide import build_zenguide_router
+from services.api.buyer_notification_routes import (
+    build_buyer_notification_router,
+)
 
 
 app.include_router(build_zenguide_router(require_buyer))
+app.include_router(build_buyer_notification_router())
 
 
 async def ensure_request_access(

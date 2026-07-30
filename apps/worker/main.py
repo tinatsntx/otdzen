@@ -14,6 +14,10 @@ from apps.worker.jobs.autopilot_loop import (
     autopilot_loop_seconds,
     run_autopilot_worker_iteration,
 )
+from apps.worker.jobs.buyer_notifications import (
+    buyer_notification_loop_seconds,
+    run_buyer_notification_worker_iteration,
+)
 from services.api.audit import record_request_audit_event
 from services.api.main import (
     auto_send_bootstrapped_messages,
@@ -67,6 +71,13 @@ def worker_voice_escalation_enabled() -> bool:
 
 def worker_autopilot_loop_enabled() -> bool:
     return _env_flag("OTDZEN_WORKER_ENABLE_AUTOPILOT_LOOP", default=False)
+
+
+def worker_buyer_notifications_enabled() -> bool:
+    return _env_flag(
+        "OTDZEN_WORKER_ENABLE_BUYER_NOTIFICATIONS",
+        default=True,
+    )
 
 
 def configure_logging() -> None:
@@ -243,6 +254,46 @@ async def run_worker(*, once: bool = False, max_messages: int = 20) -> None:
             logger.warning(
                 "worker.loop_skipped %s",
                 json.dumps({"loop": "outbound_retry", "reason": "no_outbound_provider"}),
+            )
+
+    if worker_buyer_notifications_enabled():
+        if email_adapter.is_configured():
+            enabled_loops.append("buyer_notifications")
+            if once:
+                notification_result = (
+                    await run_buyer_notification_worker_iteration()
+                )
+                logger.info(
+                    "worker.run_once_result %s",
+                    json.dumps(
+                        {
+                            "loop": "buyer_notifications",
+                            "result": notification_result,
+                        },
+                        sort_keys=True,
+                        default=str,
+                    ),
+                )
+            else:
+                tasks.append(
+                    asyncio.create_task(
+                        _run_loop(
+                            loop_name="buyer_notifications",
+                            stop_event=stop_event,
+                            interval_seconds=buyer_notification_loop_seconds,
+                            iteration=run_buyer_notification_worker_iteration,
+                        )
+                    )
+                )
+        else:
+            logger.warning(
+                "worker.loop_skipped %s",
+                json.dumps(
+                    {
+                        "loop": "buyer_notifications",
+                        "reason": "email_not_configured",
+                    }
+                ),
             )
 
     if worker_contact_discovery_enabled():

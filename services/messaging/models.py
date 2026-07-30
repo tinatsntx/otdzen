@@ -176,8 +176,10 @@ class EmailTemplateContent:
     detail_title: str | None = None
     detail_items: tuple[str, ...] = ()
     action_text: str | None = None
+    action_url: str | None = None
     closing_lines: tuple[str, ...] = ()
     disclosure_text: str | None = None
+    preference_url: str | None = None
     signature_tagline: str | None = "Buyer-side quote and negotiation desk"
     chrome_variant: str = "initial"
 

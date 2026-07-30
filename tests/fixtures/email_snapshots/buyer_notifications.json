@@ -1,0 +1,20 @@
+{
+  "new_quote": {
+    "template_name": "buyer_new_quote",
+    "subject": "New quote received for 2026 Toyota RAV4 XLE",
+    "text_sha256": "3dd924dc245f9f744347e4e4f26582f53d9d56aa2b6979c815aef0a779ed28f1",
+    "html_sha256": "e5156270747e67ad57573ae772953a5256c2c383fae2b3a0db04a88ca00a7cae"
+  },
+  "pending_approval": {
+    "template_name": "buyer_pending_approval",
+    "subject": "Your approval is needed for 2026 Toyota RAV4 XLE",
+    "text_sha256": "6d8b68f67995387ae429755f2a5d1d15b7ac72b4d900e2167f10f77113cb741d",
+    "html_sha256": "5171d072a951cd143cefa52ac0e152a5a67b96abea0993fd92cd551775308621"
+  },
+  "run_completion": {
+    "template_name": "buyer_run_completion",
+    "subject": "Outreach sent: 2026 Toyota RAV4 XLE",
+    "text_sha256": "d5d82281187da2038892ac18dd7721b13436ac6167843817f7a264a086b4aac1",
+    "html_sha256": "d89ee4ba903f8d82e86ab3a1ac1b0bea61ee68879565216174eab006c66fd544"
+  }
+}

@@ -34,6 +34,7 @@ function isPublicPath(pathname: string): boolean {
     pathname === "/api/buyer-session" ||
     pathname === "/api/operator-session" ||
     pathname === "/api/launch-interest" ||
+    pathname === "/api/public/notification-unsubscribe" ||
     pathname === "/api/auth/apple/start" ||
     pathname === "/api/auth/apple/callback" ||
     pathname.startsWith("/_next/") ||

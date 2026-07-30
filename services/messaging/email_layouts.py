@@ -30,7 +30,10 @@ def render_text_layout(
         lines.extend(f"- {item}" for item in content.detail_items)
 
     if content.action_text:
-        lines.extend(["", content.action_text])
+        action_text = content.action_text
+        if content.action_url:
+            action_text = f"{action_text}: {content.action_url}"
+        lines.extend(["", action_text])
 
     if content.closing_lines:
         lines.append("")
@@ -40,6 +43,14 @@ def render_text_layout(
     disclosure = build_disclosure_text(content.disclosure_text)
     if disclosure:
         lines.extend(["", disclosure])
+    if content.preference_url:
+        lines.extend(
+            [
+                "",
+                "Manage email preferences or unsubscribe:",
+                content.preference_url,
+            ]
+        )
     return "\n".join(line.rstrip() for line in lines).strip()
 
 
@@ -58,12 +69,7 @@ def render_html_layout(
     )
     summary_html = _render_summary_html(content=content, branding=branding)
     detail_html = _render_detail_html(content=content, branding=branding)
-    action_html = (
-        f'<p style="margin:18px 0 0;color:{branding.primary_color};font-size:15px;line-height:24px;font-weight:600;">'
-        f"{_render_text_with_breaks(content.action_text)}</p>"
-        if content.action_text
-        else ""
-    )
+    action_html = _render_action_html(content=content, branding=branding)
     closing_html = "".join(
         f'<p style="margin:14px 0 0;color:{branding.primary_color};font-size:15px;line-height:24px;">{_render_text_with_breaks(line)}</p>'
         for line in content.closing_lines
@@ -71,6 +77,10 @@ def render_html_layout(
     preview = escape(content.preview)
     disclosure_html = build_disclosure_html(disclosure_text=content.disclosure_text, branding=branding)
     signature_html = build_signature_html(identity=identity, branding=branding, tagline=content.signature_tagline)
+    preference_html = _render_preference_html(
+        preference_url=content.preference_url,
+        branding=branding,
+    )
 
     return (
         "<!DOCTYPE html>"
@@ -94,6 +104,7 @@ def render_html_layout(
         f"{closing_html}"
         f"{signature_html}"
         f"{disclosure_html}"
+        f"{preference_html}"
         "</td></tr>"
         "</table>"
         "</td></tr>"
@@ -216,6 +227,43 @@ def _render_detail_html(
     return (
         f"{title_html}"
         f'<ul style="margin:0;padding-left:20px;color:{branding.primary_color};font-size:14px;line-height:22px;">{items_html}</ul>'
+    )
+
+
+def _render_action_html(
+    *,
+    content: EmailTemplateContent,
+    branding: EmailBranding,
+) -> str:
+    if not content.action_text:
+        return ""
+    if content.action_url:
+        return (
+            '<p style="margin:18px 0 0;">'
+            f'<a href="{escape(content.action_url, quote=True)}" '
+            f'style="display:inline-block;padding:11px 16px;background-color:{branding.accent_color};'
+            f'color:#FFFFFF;font-size:15px;line-height:20px;font-weight:700;text-decoration:none;">'
+            f"{escape(content.action_text)}</a></p>"
+        )
+    return (
+        f'<p style="margin:18px 0 0;color:{branding.primary_color};font-size:15px;line-height:24px;font-weight:600;">'
+        f"{_render_text_with_breaks(content.action_text)}</p>"
+    )
+
+
+def _render_preference_html(
+    *,
+    preference_url: str | None,
+    branding: EmailBranding,
+) -> str:
+    if not preference_url:
+        return ""
+    return (
+        '<p style="margin:20px 0 0;padding-top:14px;border-top:1px solid #D7E3E6;'
+        f'color:{branding.muted_color};font-size:12px;line-height:18px;">'
+        f'<a href="{escape(preference_url, quote=True)}" '
+        f'style="color:{branding.muted_color};text-decoration:underline;">'
+        "Manage email preferences or unsubscribe</a></p>"
     )
 
 
