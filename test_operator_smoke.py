@@ -319,6 +319,55 @@ def test_operator_smoke_requires_signed_delivery_and_inbound_canary_evidence() -
     assert canary.unsafe_flags == []
 
 
+def test_operator_smoke_can_require_signed_delivery_without_inbound() -> None:
+    canary_path = "/api/admin/autopilot-outreach-runs/11/evidence-pack"
+    transport = FakeTransport(
+        {
+            canary_path: OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "dispatch_execution_summary": {
+                        "live_dispatches": 1,
+                        "providers": ["sendgrid"],
+                    },
+                    "delivery_event_summary": {
+                        "event_types": {"delivered": 1},
+                        "signature_verified_count": 1,
+                    },
+                    "inbound_round_trip_summary": {
+                        "round_trip_complete": False,
+                        "providers": [],
+                    },
+                },
+            ),
+            **_founding_access_successes(),
+        }
+    )
+    report = run_operator_smoke(
+        OperatorSmokeConfig(
+            base_url="https://api.example.test",
+            internal_key="test-key",
+            operator_email="operator@example.test",
+            outreach_run_id=11,
+            require_canary_delivery=True,
+        ),
+        transport=transport,
+    )
+
+    assert report.status == "passed"
+    canary = next(
+        item for item in report.endpoints if item.name == "canary_evidence"
+    )
+    assert canary.passed is True
+    contextual_paths = {
+        urlparse(call[0]).path
+        + (f"?{urlparse(call[0]).query}" if urlparse(call[0]).query else "")
+        for call in transport.calls
+        if "pre-live" in call[0]
+    }
+    assert all("outreach_run_id" not in path for path in contextual_paths)
+
+
 def test_operator_smoke_fails_when_canary_round_trip_is_incomplete() -> None:
     transport = FakeTransport(
         {
@@ -430,7 +479,15 @@ def test_operator_smoke_fails_on_false_read_only_contract_flags() -> None:
                     "live_outbound_enabled": False,
                     "external_provider_enabled": False,
                     "creates_outbound_records": False,
-                    "packets": [],
+                    "packets": [
+                        {
+                            "manifest_entry": {
+                                "live_outbound_enabled": True,
+                                "external_provider_enabled": True,
+                                "creates_outbound_records": True,
+                            }
+                        }
+                    ],
                 },
             ),
             **_founding_access_successes(),

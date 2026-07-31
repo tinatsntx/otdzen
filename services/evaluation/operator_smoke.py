@@ -121,6 +121,7 @@ class OperatorSmokeConfig:
     launch_interest_id: int | None = None
     evidence_snapshot_id: int | None = None
     release_candidate_bundle_id: int | None = None
+    require_canary_delivery: bool = False
     require_canary_evidence: bool = False
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
 
@@ -173,6 +174,10 @@ def config_from_env() -> OperatorSmokeConfig:
         launch_interest_id=_parse_optional_int(_env_first("OTDZEN_OPERATOR_SMOKE_LAUNCH_INTEREST_ID")),
         evidence_snapshot_id=_parse_optional_int(_env_first("OTDZEN_OPERATOR_SMOKE_EVIDENCE_SNAPSHOT_ID")),
         release_candidate_bundle_id=_parse_optional_int(_env_first("OTDZEN_OPERATOR_SMOKE_RELEASE_CANDIDATE_BUNDLE_ID")),
+        require_canary_delivery=_env_first(
+            "OTDZEN_OPERATOR_SMOKE_REQUIRE_CANARY_DELIVERY"
+        )
+        in {"1", "true", "TRUE"},
         require_canary_evidence=_env_first("OTDZEN_OPERATOR_SMOKE_REQUIRE_CANARY_EVIDENCE") in {"1", "true", "TRUE"},
         timeout_seconds=float(_env_first("OTDZEN_OPERATOR_SMOKE_TIMEOUT_SECONDS") or DEFAULT_TIMEOUT_SECONDS),
     )
@@ -184,9 +189,14 @@ def _path_with_query(path: str, params: Mapping[str, int | None]) -> str:
 
 
 def _endpoint_specs(config: OperatorSmokeConfig) -> list[tuple[str, str, bool]]:
+    canary_probe = (
+        config.require_canary_delivery or config.require_canary_evidence
+    )
     context_params = {
         "activation_id": config.activation_id,
-        "outreach_run_id": config.outreach_run_id,
+        "outreach_run_id": (
+            None if canary_probe else config.outreach_run_id
+        ),
     }
     specs: list[tuple[str, str, bool]] = [
         ("health", "/health", False),
@@ -208,7 +218,9 @@ def _endpoint_specs(config: OperatorSmokeConfig) -> list[tuple[str, str, bool]]:
     drift_params = {
         "snapshot_id": config.snapshot_id,
         "activation_id": config.activation_id,
-        "outreach_run_id": config.outreach_run_id,
+        "outreach_run_id": (
+            None if canary_probe else config.outreach_run_id
+        ),
     }
     if any(value is not None for value in drift_params.values()):
         specs.append(
@@ -251,7 +263,7 @@ def _endpoint_specs(config: OperatorSmokeConfig) -> list[tuple[str, str, bool]]:
                 True,
             )
         )
-    if config.require_canary_evidence:
+    if canary_probe:
         specs.append(
             (
                 "canary_evidence",
@@ -388,7 +400,11 @@ def _unsafe_flags(payload: Any, *, prefix: str = "$") -> list[str]:
     return flags
 
 
-def _canary_evidence_failures(payload: Any) -> list[str]:
+def _canary_evidence_failures(
+    payload: Any,
+    *,
+    require_inbound: bool,
+) -> list[str]:
     if not isinstance(payload, dict):
         return ["Canary evidence response is not an object."]
     dispatch = payload.get("dispatch_execution_summary") or {}
@@ -403,10 +419,15 @@ def _canary_evidence_failures(payload: Any) -> list[str]:
         failures.append("No delivered event is recorded for the canary run.")
     if int(delivery.get("signature_verified_count") or 0) < 1:
         failures.append("No signed delivery event is recorded for the canary run.")
-    if inbound.get("round_trip_complete") is not True:
-        failures.append("Inbound reply-to-quote round trip is incomplete.")
-    if not set(inbound.get("providers") or []).intersection({"sendgrid", "imap"}):
-        failures.append("Inbound evidence is not attributed to SendGrid Parse or IMAP.")
+    if require_inbound:
+        if inbound.get("round_trip_complete") is not True:
+            failures.append("Inbound reply-to-quote round trip is incomplete.")
+        if not set(inbound.get("providers") or []).intersection(
+            {"sendgrid", "imap"}
+        ):
+            failures.append(
+                "Inbound evidence is not attributed to SendGrid Parse or IMAP."
+            )
     return failures
 
 
@@ -481,6 +502,12 @@ def run_operator_smoke(
             continue
 
         unsafe = _unsafe_flags(response.payload)
+        if name == "approval_packets":
+            unsafe = [
+                path
+                for path in unsafe
+                if ".manifest_entry." not in path
+            ]
         if name == "canary_evidence":
             unsafe = [
                 path
@@ -489,7 +516,10 @@ def run_operator_smoke(
             ]
         privacy = _privacy_findings(response.payload) if name in FOUNDING_ACCESS_ENDPOINT_NAMES else []
         canary_failures = (
-            _canary_evidence_failures(response.payload)
+            _canary_evidence_failures(
+                response.payload,
+                require_inbound=config.require_canary_evidence,
+            )
             if name == "canary_evidence" and response.status_code == 200
             else []
         )
@@ -616,6 +646,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--evidence-snapshot-id", type=int, default=None, help="Optional founding-access evidence snapshot id for detail probes")
     parser.add_argument("--release-candidate-bundle-id", type=int, default=None, help="Optional founding-access release-candidate bundle id for detail probes")
     parser.add_argument(
+        "--require-canary-delivery",
+        action="store_true",
+        help="Require one signed SendGrid delivery for --outreach-run-id.",
+    )
+    parser.add_argument(
         "--require-canary-evidence",
         action="store_true",
         help="Require one signed SendGrid delivery plus an inbound parsed quote for --outreach-run-id.",
@@ -643,6 +678,10 @@ def _config_from_args(args: argparse.Namespace) -> OperatorSmokeConfig:
             args.release_candidate_bundle_id
             if args.release_candidate_bundle_id is not None
             else env_config.release_candidate_bundle_id
+        ),
+        require_canary_delivery=(
+            args.require_canary_delivery
+            or env_config.require_canary_delivery
         ),
         require_canary_evidence=(
             args.require_canary_evidence
