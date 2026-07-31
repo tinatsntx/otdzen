@@ -126,6 +126,38 @@ def test_internal_canary_plan_is_admin_only(monkeypatch) -> None:
     asyncio.run(_run_with_db(monkeypatch, seed, scenario))
 
 
+def test_internal_canary_evidence_is_admin_only_and_remains_redacted(
+    monkeypatch,
+) -> None:
+    async def seed(session) -> None:
+        await _seed_canary_context(session)
+
+    async def scenario(_session_factory) -> None:
+        _configure_safe_canary(monkeypatch)
+        await _issue_comp()
+        plan = _client().post(
+            PLAN_PATH,
+            headers=_admin_headers(),
+            json={"recipient": CANARY_RECIPIENT},
+        )
+        assert plan.status_code == 200, plan.text
+        run_id = plan.json()["outreach_run_id"]
+        path = f"/api/admin/autopilot-outreach-runs/{run_id}/evidence-pack"
+
+        operator_response = _client().get(path, headers=_operator_headers())
+        admin_response = _client().get(path, headers=_admin_headers())
+
+        assert operator_response.status_code == 404
+        assert admin_response.status_code == 200, admin_response.text
+        payload = admin_response.json()
+        serialized = str(payload)
+        assert payload["staged_run_id"] == run_id
+        assert payload["dispatch_execution_summary"]["live_dispatches"] == 0
+        assert CANARY_RECIPIENT not in serialized
+
+    asyncio.run(_run_with_db(monkeypatch, seed, scenario))
+
+
 def test_internal_canary_plan_requires_paid_comp_and_safe_exact_allowlist(
     monkeypatch,
 ) -> None:

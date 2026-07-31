@@ -313,6 +313,7 @@ from services.api.google_auth import (
 )
 from services.api.internal_records import (
     is_internal_buyer_record,
+    is_internal_comp_buyer_record,
     is_internal_dealer_record,
 )
 from services.api.oidc import (
@@ -351,6 +352,7 @@ from services.billing.autopilot_activation import (
     create_autopilot_activation_checkout,
     ensure_autopilot_activation_payment,
     get_autopilot_activation_payment,
+    is_internal_comp_activation_payment,
     issue_internal_comp_autopilot_activation,
     payment_event_payload,
     payment_gate_summary,
@@ -21247,6 +21249,62 @@ async def ensure_visible_operator_autopilot_outreach_run(
     return run, activation
 
 
+async def ensure_operator_autopilot_outreach_run_evidence_access(
+    db: AsyncSession,
+    run_id: int,
+    *,
+    operator_role: str,
+) -> tuple[AutopilotOutreachRun, AutopilotActivationRequest]:
+    """Allow admins to inspect a redacted internal-comp canary evidence pack."""
+
+    run = await db.get(AutopilotOutreachRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+
+    visible_runs = await filter_visible_operator_autopilot_outreach_runs(db, [run])
+    if visible_runs:
+        activation = await ensure_visible_operator_autopilot_activation(
+            db, run.activation_request_id
+        )
+        return run, activation
+
+    if operator_role != "admin":
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+
+    activation = await db.get(
+        AutopilotActivationRequest, run.activation_request_id
+    )
+    buyer = await db.get(Buyer, run.buyer_id)
+    vehicle_request = await db.get(VehicleRequest, run.vehicle_request_id)
+    payment = (
+        (
+            await db.execute(
+                select(AutopilotActivationPayment)
+                .where(
+                    AutopilotActivationPayment.activation_request_id
+                    == run.activation_request_id
+                )
+                .order_by(AutopilotActivationPayment.id.desc())
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if (
+        activation is None
+        or buyer is None
+        or vehicle_request is None
+        or activation.buyer_id != run.buyer_id
+        or activation.vehicle_request_id != run.vehicle_request_id
+        or vehicle_request.buyer_id != run.buyer_id
+        or not is_internal_comp_buyer_record(buyer)
+        or not is_internal_comp_activation_payment(payment)
+    ):
+        raise HTTPException(status_code=404, detail="Autopilot outreach run not found")
+    return run, activation
+
+
 async def ensure_visible_operator_autopilot_dealer_target_set(
     db: AsyncSession,
     target_set_id: int,
@@ -22472,8 +22530,12 @@ async def get_admin_autopilot_outreach_run_evidence_pack(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> AutopilotEvidencePackOut:
-    operator_email, _, _ = require_operator(request)
-    run, activation = await ensure_visible_operator_autopilot_outreach_run(db, run_id)
+    operator_email, _, operator_role = require_operator(request)
+    run, activation = await ensure_operator_autopilot_outreach_run_evidence_access(
+        db,
+        run_id,
+        operator_role=operator_role,
+    )
     pack = await build_autopilot_evidence_pack(
         db, activation=activation, staged_run=run
     )
