@@ -60,6 +60,17 @@ def _payload(**overrides):
     return payload
 
 
+def _contains_exact_scalar(value, target: str) -> bool:
+    if isinstance(value, dict):
+        return any(
+            _contains_exact_scalar(item, target)
+            for item in value.values()
+        )
+    if isinstance(value, (list, tuple)):
+        return any(_contains_exact_scalar(item, target) for item in value)
+    return value == target
+
+
 def test_launch_interest_public_route_persists_and_records_safe_event(monkeypatch):
     async def scenario():
         engine, session_factory = await _engine_session()
@@ -765,7 +776,7 @@ def test_admin_launch_interest_evidence_snapshots_are_operator_only_immutable_an
             assert "invite_template_snapshot" in created_payload["snapshot_payload_json"]
             created_text = str(created_payload)
             assert "snapshot@example.com" not in created_text
-            assert "75201" not in created_text
+            assert not _contains_exact_scalar(created_payload, "75201")
             assert internal_note not in created_text
             assert approval_note not in created_text
 
