@@ -1460,7 +1460,7 @@ def _check_founding_interest_evidence_snapshot(repo_root: Path) -> PublicLaunchC
         "stale_payload[\"state_fingerprint_match\"] is False",
         "refreshed_payload[\"id\"] != created_payload[\"id\"]",
         "\"snapshot@example.com\" not in created_text",
-        "\"75201\" not in created_text",
+        "not _contains_exact_scalar(created_payload, \"75201\")",
         "internal_note not in created_text",
         "approval_note not in created_text",
         "LaunchInterestEvidenceSnapshot",
