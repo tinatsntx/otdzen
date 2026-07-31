@@ -31,6 +31,9 @@ from test_autopilot_activation_queue import (
     _run_with_db,
 )
 from test_autopilot_comp_activation import _seed_comp_context
+from services.policy.launch_eligibility import (
+    AUTOPILOT_LIVE_DISCLOSURE_VERSION,
+)
 
 
 CANARY_RECIPIENT = "qa-owned-inbox@otdzen.com"
@@ -76,6 +79,7 @@ async def _seed_canary_context(session, *, comp_eligible: bool = True) -> None:
         )
     ).scalar_one()
     email_rule.status = "eligible"
+    email_rule.disclosure_version = AUTOPILOT_LIVE_DISCLOSURE_VERSION
     email_rule.reason = "Internal canary email is eligible in this fixture."
 
 
@@ -261,6 +265,15 @@ def test_internal_canary_plan_is_single_target_idempotent_and_zero_outbound(
                     select(func.count(AutopilotDealerTarget.id))
                 )
             ) == 1
+            canary_target = (
+                await session.execute(select(AutopilotDealerTarget))
+            ).scalar_one()
+            assert (
+                canary_target.metadata_json["launch_eligibility"][
+                    "disclosure_version"
+                ]
+                == AUTOPILOT_LIVE_DISCLOSURE_VERSION
+            )
             assert (
                 await session.scalar(
                     select(func.count(AutopilotTargetEnvelopeSet.id))

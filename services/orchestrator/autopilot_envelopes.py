@@ -283,6 +283,7 @@ async def build_autopilot_target_envelope_set(
     created_by_operator_id: int | None,
     allow_unapproved_target_set: bool = False,
     require_execution_readiness: bool = True,
+    launch_disclosure_version: str = AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
 ) -> tuple[AutopilotTargetEnvelopeSet, bool]:
     run = await db.get(AutopilotOutreachRun, target_set.outreach_run_id)
     if run is None:
@@ -358,7 +359,7 @@ async def build_autopilot_target_envelope_set(
             db,
             state_code=purchase_state,
             channel=target.channel,
-            disclosure_version=AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
+            disclosure_version=launch_disclosure_version,
         )
         policy = await policy_service.evaluate_outbound_message(
             subject=subject,

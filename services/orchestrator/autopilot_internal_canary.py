@@ -44,7 +44,7 @@ from services.orchestrator.autopilot_targeting import (
     load_autopilot_dealer_targets,
 )
 from services.policy.launch_eligibility import (
-    AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
+    AUTOPILOT_LIVE_DISCLOSURE_VERSION,
     evaluate_autopilot_launch_eligibility,
 )
 
@@ -361,7 +361,7 @@ async def prepare_internal_canary_target_plan(
             db,
             state_code=vehicle_request.purchase_state or buyer.home_state,
             channel="email",
-            disclosure_version=AUTOPILOT_DRAFT_REVIEW_DISCLOSURE_VERSION,
+            disclosure_version=AUTOPILOT_LIVE_DISCLOSURE_VERSION,
         )
         if launch.allowed is not True or launch.status != "eligible":
             raise AutopilotInternalCanaryError(
@@ -457,6 +457,7 @@ async def prepare_internal_canary_target_plan(
                     created_by_operator_id=created_by_operator_id,
                     allow_unapproved_target_set=True,
                     require_execution_readiness=False,
+                    launch_disclosure_version=AUTOPILOT_LIVE_DISCLOSURE_VERSION,
                 )
             )
         except AutopilotEnvelopeError as exc:
