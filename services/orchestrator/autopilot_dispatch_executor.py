@@ -775,9 +775,7 @@ async def execute_autopilot_dispatch(
         or body_override is not None
     ):
         _blocked("invalid_kickoff_touch")
-    kill_switch = kill_switch_enabled or (
-        lambda: autopilot_stripe_config().global_kill_switch
-    )
+    kill_switch = kill_switch_enabled
 
     async with db.begin():
         run = await _locked_by_id(
@@ -1036,7 +1034,7 @@ async def execute_autopilot_dispatch(
                 + ",".join(fresh_policy.reasons or ["policy_blocked"])
             )
 
-        await _locked_by_id(
+        vehicle_request = await _locked_by_id(
             db,
             VehicleRequest,
             run.vehicle_request_id,
@@ -1245,20 +1243,63 @@ async def execute_autopilot_dispatch(
                 _blocked("invalid_business_hours_callback")
             if final_business_hours_value is not True:
                 _blocked("outside_autopilot_business_hours")
-        kill_switch_value = kill_switch()
+        final_config = autopilot_stripe_config()
+        kill_switch_value = (
+            final_config.global_kill_switch
+            if transport.network_delivery or kill_switch is None
+            else kill_switch()
+        )
         if inspect.isawaitable(kill_switch_value):
             _blocked("invalid_kill_switch_callback")
         if kill_switch_value is not False:
             _blocked("autopilot_global_kill_switch_enabled")
-        canary_config = autopilot_stripe_config()
-        if canary_config.internal_canary_enabled:
+        if transport.network_delivery:
+            if final_config.live_outreach_enabled is not True:
+                _blocked("autopilot_live_outreach_disabled")
+            if final_config.channel_live_flags.get(channel) is not True:
+                _blocked(f"autopilot_{channel}_live_disabled")
+            if (
+                final_config.gate_enabled is not True
+                and final_config.internal_canary_enabled is not True
+            ):
+                _blocked("autopilot_internal_canary_required")
+
+        if (
+            transport.network_delivery
+            or final_config.internal_canary_enabled
+        ):
+            purchase_state = str(
+                vehicle_request.purchase_state or ""
+            ).strip().upper()
+            allowed_states = {
+                str(state).strip().upper()
+                for state in final_config.allowed_states
+                if str(state).strip()
+            }
+            allowed_channels = {
+                _canonical_channel(allowed_channel)
+                for allowed_channel in final_config.allowed_channels
+                if _canonical_channel(allowed_channel)
+            }
+            if (
+                not allowed_states
+                or purchase_state not in allowed_states
+            ):
+                _blocked("dispatch_state_not_allowlisted")
+            if (
+                not allowed_channels
+                or channel not in allowed_channels
+            ):
+                _blocked("dispatch_channel_not_allowlisted")
+
+        if final_config.internal_canary_enabled:
             normalized_recipient = _normalized_destination(
                 recipient,
                 channel=channel,
             )
             allowed_recipients = {
                 normalized
-                for target in canary_config.internal_canary_targets
+                for target in final_config.internal_canary_targets
                 if (
                     normalized := _normalized_destination(
                         target,
@@ -1271,6 +1312,16 @@ async def execute_autopilot_dispatch(
                 or normalized_recipient not in allowed_recipients
             ):
                 _blocked("dispatch_recipient_not_allowlisted")
+
+        if await _suppression_exists(
+            db,
+            buyer_id=run.buyer_id,
+            dealer_id=dealer.id,
+            recipient_hash=recipient_hash,
+            channel=channel,
+            now=utc_now(),
+        ):
+            _blocked("dealer_or_contact_suppressed")
 
         try:
             receipt = await transport.deliver(

@@ -53,6 +53,7 @@ from services.orchestrator.autopilot_dispatch_executor import (
     AUTOPILOT_DEALER_DAILY_CAP,
     AutopilotDispatchBlocked,
     StubEmailTransport,
+    execute_autopilot_dispatch,
     execute_autopilot_run,
     execute_autopilot_stub_dispatch,
     execute_autopilot_stub_run,
@@ -395,6 +396,37 @@ async def _counts(session) -> dict[str, int]:
     return counts
 
 
+def _set_live_dispatch_runtime(monkeypatch, *, channel: str) -> None:
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED",
+        "true",
+    )
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH",
+        "false",
+    )
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED",
+        "false",
+    )
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_ALLOWED_STATES",
+        json.dumps([" tx "]),
+    )
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_ALLOWED_CHANNELS",
+        json.dumps([f" {channel.upper()} "]),
+    )
+    monkeypatch.setenv(
+        {
+            "email": "OTDZEN_AUTOPILOT_EMAIL_LIVE",
+            "webform": "OTDZEN_AUTOPILOT_WEBFORM_LIVE",
+        }[channel],
+        "true",
+    )
+
+
 def test_stub_run_sends_once_with_exact_side_effects_and_replays() -> None:
     async def scenario() -> None:
         engine, factory = await _session_factory()
@@ -475,7 +507,10 @@ def test_stub_run_sends_once_with_exact_side_effects_and_replays() -> None:
 def test_paid_approved_run_sends_once_through_live_adapter(
     provider_name: str,
     channel: str,
+    monkeypatch,
 ) -> None:
+    _set_live_dispatch_runtime(monkeypatch, channel=channel)
+
     async def scenario() -> None:
         engine, factory = await _session_factory()
         provider_calls: list[dict] = []
@@ -647,7 +682,11 @@ def recipient_reference_for(channel: str) -> str:
     return WEBFORM_URL if channel == "webform" else RECIPIENT
 
 
-def test_ambiguous_live_delivery_is_persisted_and_never_retried() -> None:
+def test_ambiguous_live_delivery_is_persisted_and_never_retried(
+    monkeypatch,
+) -> None:
+    _set_live_dispatch_runtime(monkeypatch, channel="email")
+
     async def scenario() -> None:
         engine, factory = await _session_factory()
         calls = 0
@@ -919,6 +958,14 @@ def test_final_dispatch_boundary_blocks_non_allowlisted_canary_recipient(
         "OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON",
         json.dumps(["owned-canary@otdzen.com"]),
     )
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_ALLOWED_STATES",
+        json.dumps(["TX"]),
+    )
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_ALLOWED_CHANNELS",
+        json.dumps(["email"]),
+    )
 
     async def scenario() -> None:
         engine, factory = await _session_factory()
@@ -959,6 +1006,14 @@ def test_final_dispatch_boundary_matches_canary_recipient_exactly_after_normaliz
         "OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON",
         json.dumps([f"  {RECIPIENT.upper()}  "]),
     )
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_ALLOWED_STATES",
+        json.dumps([" tx "]),
+    )
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_ALLOWED_CHANNELS",
+        json.dumps([" EMAIL_DRAFT_REVIEW "]),
+    )
 
     async def scenario() -> None:
         engine, factory = await _session_factory()
@@ -979,6 +1034,133 @@ def test_final_dispatch_boundary_matches_canary_recipient_exactly_after_normaliz
                 assert result.status == "sent"
                 assert len(transport.sent_requests) == 1
                 assert transport.sent_requests[0].to_address == RECIPIENT
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("allowed_states", "allowed_channels", "reason"),
+    [
+        ([], ["email"], "dispatch_state_not_allowlisted"),
+        (["CA"], ["email"], "dispatch_state_not_allowlisted"),
+        (["TX"], [], "dispatch_channel_not_allowlisted"),
+        (["TX"], ["webform"], "dispatch_channel_not_allowlisted"),
+    ],
+)
+def test_final_dispatch_boundary_requires_exact_state_and_channel_allowlists(
+    monkeypatch,
+    allowed_states: list[str],
+    allowed_channels: list[str],
+    reason: str,
+) -> None:
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED", "true")
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON",
+        json.dumps([RECIPIENT]),
+    )
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_ALLOWED_STATES",
+        json.dumps(allowed_states),
+    )
+    monkeypatch.setenv(
+        "OTDZEN_AUTOPILOT_ALLOWED_CHANNELS",
+        json.dumps(allowed_channels),
+    )
+
+    async def scenario() -> None:
+        engine, factory = await _session_factory()
+        try:
+            async with factory() as session:
+                ids = await _seed_approved_run(session)
+                before = await _counts(session)
+                await session.rollback()
+                transport = StubEmailTransport()
+
+                with pytest.raises(AutopilotDispatchBlocked) as caught:
+                    await execute_autopilot_stub_dispatch(
+                        session,
+                        outreach_run_id=ids["run_id"],
+                        target_envelope_id=ids["envelope_id"],
+                        transport=transport,
+                        kill_switch_enabled=lambda: False,
+                    )
+
+                assert caught.value.reason_code == reason
+                assert await _counts(session) == before
+                assert transport.sent_requests == []
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("mutation", "reason"),
+    [
+        ("kill_switch", "autopilot_global_kill_switch_enabled"),
+        ("live_outreach", "autopilot_live_outreach_disabled"),
+        ("channel_live", "autopilot_email_live_disabled"),
+        ("public_gate", "autopilot_internal_canary_required"),
+    ],
+)
+def test_final_dispatch_boundary_rechecks_live_runtime_without_resolver(
+    monkeypatch,
+    mutation: str,
+    reason: str,
+) -> None:
+    _set_live_dispatch_runtime(monkeypatch, channel="email")
+    if mutation == "kill_switch":
+        monkeypatch.setenv(
+            "OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH",
+            "true",
+        )
+    elif mutation == "live_outreach":
+        monkeypatch.setenv(
+            "OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED",
+            "false",
+        )
+    elif mutation == "channel_live":
+        monkeypatch.setenv("OTDZEN_AUTOPILOT_EMAIL_LIVE", "false")
+    else:
+        monkeypatch.setenv(
+            "OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED",
+            "false",
+        )
+
+    async def scenario() -> None:
+        engine, factory = await _session_factory()
+        provider_calls: list[dict] = []
+
+        class NeverCalledEmailProvider:
+            async def send_outbound(self, **kwargs):
+                provider_calls.append(kwargs)
+                raise AssertionError("provider must not be called")
+
+        try:
+            async with factory() as session:
+                ids = await _seed_approved_run(session)
+                before = await _counts(session)
+                await session.rollback()
+                transport = SendGridExecutionTransport(
+                    NeverCalledEmailProvider()
+                )
+
+                with pytest.raises(AutopilotDispatchBlocked) as caught:
+                    await execute_autopilot_dispatch(
+                        session,
+                        outreach_run_id=ids["run_id"],
+                        target_envelope_id=ids["envelope_id"],
+                        transport=transport,
+                        # A caller-provided override may not bypass the
+                        # environment kill switch for network transports.
+                        kill_switch_enabled=lambda: False,
+                    )
+
+                assert caught.value.reason_code == reason
+                assert await _counts(session) == before
+                assert provider_calls == []
         finally:
             await engine.dispose()
 
