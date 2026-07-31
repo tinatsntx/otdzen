@@ -644,6 +644,12 @@ class AutopilotCompActivationRequest(BaseModel):
     reason_code: Literal["provider_canary"] = "provider_canary"
 
 
+class AutopilotInternalCanaryPlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recipient: str = Field(min_length=6, max_length=254)
+
+
 class AutopilotActivationCheckoutOut(BaseModel):
     payment_gate: AutopilotActivationPaymentGateOut
     checkout_url: str | None = None
@@ -1655,6 +1661,9 @@ class AutopilotEvidencePackOut(BaseModel):
     final_preflight_summary: Dict[str, Any] = Field(default_factory=dict)
     staged_run_summary: Dict[str, Any] = Field(default_factory=dict)
     launch_eligibility_summary: Dict[str, Any] = Field(default_factory=dict)
+    dispatch_execution_summary: Dict[str, Any] = Field(default_factory=dict)
+    delivery_event_summary: Dict[str, Any] = Field(default_factory=dict)
+    inbound_round_trip_summary: Dict[str, Any] = Field(default_factory=dict)
     no_outbound_side_effect_summary: Dict[str, Any] = Field(default_factory=dict)
     audit_event_summary: Dict[str, Any] = Field(default_factory=dict)
     product_event_summary: Dict[str, Any] = Field(default_factory=dict)

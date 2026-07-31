@@ -5,14 +5,16 @@ from hashlib import sha256
 import re
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from packages.core.enums import MessageDirection
 from packages.core.time import utc_now
 from packages.db.models import (
     ApprovalGate,
     AuditEvent,
     AutopilotActivationRequest,
+    AutopilotDispatch,
     AutopilotOutreachRun,
     AutopilotPreflightReport,
     Buyer,
@@ -22,6 +24,7 @@ from packages.db.models import (
     MaskedNumberBinding,
     Message,
     ProductEvent,
+    Quote,
     SmsBridgeState,
     VehicleRequest,
     VoiceCallAttempt,
@@ -585,6 +588,19 @@ async def no_outbound_side_effect_summary(
     tracker: RedactionTracker,
 ) -> dict[str, Any]:
     current_counts = await outbound_record_counts(db)
+    live_dispatch_count = 0
+    if run is not None:
+        live_dispatch_count = int(
+            (
+                await db.execute(
+                    select(func.count(AutopilotDispatch.id)).where(
+                        AutopilotDispatch.outreach_run_id == run.id,
+                        AutopilotDispatch.provider_name.is_not(None),
+                        AutopilotDispatch.provider_name.notin_(("stub", "noop")),
+                    )
+                )
+            ).scalar_one()
+        )
     latest_recorded = {}
     source = None
     if run is not None and isinstance(run.side_effect_counts_json, dict) and run.side_effect_counts_json:
@@ -600,7 +616,140 @@ async def no_outbound_side_effect_summary(
         latest_recorded_source=source,
         latest_recorded=sanitize_payload(latest_recorded, tracker),
         current_total=sum(current_counts.values()),
-        no_live_outreach_performed=True,
+        scoped_live_dispatch_count=live_dispatch_count,
+        no_live_outreach_performed=live_dispatch_count == 0,
+    )
+
+
+async def dispatch_execution_summary(
+    db: AsyncSession,
+    *,
+    run: AutopilotOutreachRun | None,
+    tracker: RedactionTracker,
+) -> dict[str, Any]:
+    if run is None:
+        return section("missing", reason="No outreach run is staged.")
+    result = await db.execute(
+        select(AutopilotDispatch)
+        .where(AutopilotDispatch.outreach_run_id == run.id)
+        .order_by(AutopilotDispatch.created_at.asc(), AutopilotDispatch.id.asc())
+    )
+    dispatches = result.scalars().all()
+    providers = sorted({str(item.provider_name or "unknown") for item in dispatches})
+    statuses: dict[str, int] = {}
+    for item in dispatches:
+        statuses[item.status] = statuses.get(item.status, 0) + 1
+    return section(
+        "available",
+        total_dispatches=len(dispatches),
+        live_dispatches=sum(
+            1 for item in dispatches if item.provider_name not in {None, "stub", "noop"}
+        ),
+        providers=providers,
+        statuses=statuses,
+        dispatches=[
+            {
+                "id": item.id,
+                "status": item.status,
+                "provider": item.provider_name,
+                "channel": item.channel,
+                "touch_kind": item.touch_kind,
+                "touch_sequence": item.touch_sequence,
+                "approval_digest_id": item.approval_digest_id,
+                "approval_gate_id": item.approval_gate_id,
+                "payment_source_type": item.payment_source_type,
+                "payment_link_present": bool(item.activation_payment_id or item.purchase_id),
+                "disclosure_version": item.disclosure_version,
+                "attempt_count": item.attempt_count,
+                "sent_at": iso_or_none(item.sent_at),
+                "blocked_reason_code": item.blocked_reason_code,
+                "receipt": sanitize_payload(
+                    item.redacted_provider_receipt_json or {},
+                    tracker,
+                ),
+            }
+            for item in dispatches
+        ],
+    )
+
+
+async def delivery_event_summary(
+    db: AsyncSession,
+    *,
+    run: AutopilotOutreachRun | None,
+) -> dict[str, Any]:
+    if run is None:
+        return section("missing", reason="No outreach run is staged.")
+    result = await db.execute(
+        select(EmailDeliveryEvent)
+        .join(Message, EmailDeliveryEvent.message_id == Message.id)
+        .where(Message.autopilot_outreach_run_id == run.id)
+        .order_by(EmailDeliveryEvent.occurred_at.asc(), EmailDeliveryEvent.id.asc())
+    )
+    events = result.scalars().all()
+    event_types: dict[str, int] = {}
+    providers: set[str] = set()
+    signature_verified_count = 0
+    for event in events:
+        event_types[event.event_type] = event_types.get(event.event_type, 0) + 1
+        providers.add(event.provider)
+        if bool((event.payload_json or {}).get("signature_verified")):
+            signature_verified_count += 1
+    return section(
+        "available",
+        total_events=len(events),
+        providers=sorted(providers),
+        event_types=event_types,
+        signature_verified_count=signature_verified_count,
+        first_event_at=iso_or_none(events[0].occurred_at) if events else None,
+        last_event_at=iso_or_none(events[-1].occurred_at) if events else None,
+        raw_provider_payloads_excluded=True,
+    )
+
+
+async def inbound_round_trip_summary(
+    db: AsyncSession,
+    *,
+    run: AutopilotOutreachRun | None,
+) -> dict[str, Any]:
+    if run is None:
+        return section("missing", reason="No outreach run is staged.")
+    inbound_messages = (
+        (
+            await db.execute(
+                select(Message).where(
+                    Message.autopilot_outreach_run_id == run.id,
+                    Message.direction == MessageDirection.INBOUND,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    quote_count = int(
+        (
+            await db.execute(
+                select(func.count(Quote.id)).where(
+                    Quote.autopilot_outreach_run_id == run.id
+                )
+            )
+        ).scalar_one()
+    )
+    parse_statuses: dict[str, int] = {}
+    providers: set[str] = set()
+    for message in inbound_messages:
+        parse_status = str(message.parse_status or "unknown")
+        parse_statuses[parse_status] = parse_statuses.get(parse_status, 0) + 1
+        providers.add(str(message.provider or "unknown"))
+    return section(
+        "available",
+        inbound_message_count=len(inbound_messages),
+        parsed_quote_count=quote_count,
+        providers=sorted(providers),
+        parse_statuses=parse_statuses,
+        round_trip_complete=bool(inbound_messages and quote_count),
+        raw_messages_excluded=True,
+        contact_addresses_excluded=True,
     )
 
 
@@ -621,6 +770,10 @@ def markdown_summary(pack: dict[str, Any]) -> str:
     activation = pack.get("activation_summary") if isinstance(pack.get("activation_summary"), dict) else {}
     preflight = pack.get("final_preflight_summary") if isinstance(pack.get("final_preflight_summary"), dict) else {}
     side_effects = pack.get("no_outbound_side_effect_summary") if isinstance(pack.get("no_outbound_side_effect_summary"), dict) else {}
+    dispatches = pack.get("dispatch_execution_summary") if isinstance(pack.get("dispatch_execution_summary"), dict) else {}
+    deliveries = pack.get("delivery_event_summary") if isinstance(pack.get("delivery_event_summary"), dict) else {}
+    inbound = pack.get("inbound_round_trip_summary") if isinstance(pack.get("inbound_round_trip_summary"), dict) else {}
+    live_performed = not bool(side_effects.get("no_live_outreach_performed", True))
     return "\n".join(
         [
             "# Autopilot Compliance Evidence Pack",
@@ -628,8 +781,14 @@ def markdown_summary(pack: dict[str, Any]) -> str:
             f"- Evidence pack: {pack.get('evidence_pack_id')}",
             f"- Activation status: {activation.get('activation_status', 'unknown')}",
             f"- Final preflight: {preflight.get('preflight_status', 'missing')}",
-            f"- No-outbound proof: {side_effects.get('current_total', 'unknown')} current tracked outbound records",
-            "- Evidence pack only; no outbound action performed.",
+            f"- Run-scoped dispatches: {dispatches.get('total_dispatches', 'unknown')}",
+            f"- Delivery events: {deliveries.get('total_events', 'unknown')}",
+            f"- Inbound messages: {inbound.get('inbound_message_count', 'unknown')}",
+            (
+                "- Live dispatch evidence is present; provider receipts and message content are redacted."
+                if live_performed
+                else "- Evidence pack only; no live outbound action is recorded for this run."
+            ),
         ]
     )
 
@@ -668,6 +827,9 @@ async def build_autopilot_evidence_pack(
         "final_preflight_summary": final_preflight_summary(preflight, tracker),
         "staged_run_summary": staged_run_summary(run, tracker),
         "launch_eligibility_summary": launch_eligibility_summary(preflight, run, tracker),
+        "dispatch_execution_summary": await dispatch_execution_summary(db, run=run, tracker=tracker),
+        "delivery_event_summary": await delivery_event_summary(db, run=run),
+        "inbound_round_trip_summary": await inbound_round_trip_summary(db, run=run),
         "no_outbound_side_effect_summary": await no_outbound_side_effect_summary(db, report=preflight, run=run, tracker=tracker),
         "audit_event_summary": await audit_event_summary(db, activation=activation, report=preflight, run=run, tracker=tracker),
         "product_event_summary": await product_event_summary(db, activation=activation, report=preflight, run=run, tracker=tracker),

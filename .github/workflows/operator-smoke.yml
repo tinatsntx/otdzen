@@ -24,6 +24,11 @@ on:
         description: Optional Autopilot outreach run id for contextual probes.
         required: false
         type: string
+      require_canary_evidence:
+        description: Require signed SendGrid delivery plus inbound parsed-quote evidence for the outreach run.
+        required: false
+        default: false
+        type: boolean
       snapshot_id:
         description: Optional pre-live release-candidate snapshot id for drift probes.
         required: false
@@ -56,6 +61,7 @@ jobs:
       OTDZEN_OPERATOR_SMOKE_ROLE: admin
       OTDZEN_OPERATOR_SMOKE_ACTIVATION_ID: ${{ inputs.activation_id }}
       OTDZEN_OPERATOR_SMOKE_OUTREACH_RUN_ID: ${{ inputs.outreach_run_id }}
+      OTDZEN_OPERATOR_SMOKE_REQUIRE_CANARY_EVIDENCE: ${{ inputs.require_canary_evidence }}
       OTDZEN_OPERATOR_SMOKE_SNAPSHOT_ID: ${{ inputs.snapshot_id }}
       OTDZEN_OPERATOR_SMOKE_LAUNCH_INTEREST_ID: ${{ inputs.launch_interest_id }}
       OTDZEN_OPERATOR_SMOKE_EVIDENCE_SNAPSHOT_ID: ${{ inputs.evidence_snapshot_id }}

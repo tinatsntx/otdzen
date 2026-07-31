@@ -1,10 +1,32 @@
 import asyncio
+from datetime import timedelta
 import json
 
 from sqlalchemy import select
 
-from packages.core.enums import ActorType
-from packages.db.models import AuditEvent, AutopilotActivationRequest, ProductEvent
+from packages.core.enums import (
+    ActorType,
+    ConversationChannel,
+    ConversationState,
+    MessageDirection,
+    QuoteStatus,
+)
+from packages.core.time import utc_now
+from packages.db.models import (
+    AuditEvent,
+    AutopilotActivationPayment,
+    AutopilotActivationRequest,
+    AutopilotApprovalDigest,
+    AutopilotDispatch,
+    AutopilotOutreachRun,
+    AutopilotTargetEnvelope,
+    AutopilotTargetEnvelopeSet,
+    Conversation,
+    EmailDeliveryEvent,
+    Message,
+    ProductEvent,
+    Quote,
+)
 from services.messaging.template_registry import AUTOPILOT_KICKOFF_TEMPLATE_ID, AUTOPILOT_KICKOFF_TEMPLATE_VERSION
 from test_autopilot_activation_queue import (
     _admin_headers,
@@ -115,6 +137,177 @@ def test_evidence_pack_legacy_draft_metadata_degrades_gracefully(monkeypatch):
         assert summary["template_metadata_status"] == "missing"
         assert summary["template_metadata_reason"] == "legacy_packet_without_template_metadata"
         assert summary["policy_alignment_status"] == "legacy_packet_without_template_metadata"
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_evidence_pack_records_live_delivery_and_inbound_round_trip_without_content(monkeypatch):
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED", "false")
+
+    async def scenario(session_factory):
+        client = _client()
+        activation_id, run_id = _stage_ready_run(client)
+
+        async with session_factory() as session:
+            run = await session.get(AutopilotOutreachRun, run_id)
+            assert run is not None
+            envelope = (
+                await session.execute(
+                    select(AutopilotTargetEnvelope)
+                    .join(
+                        AutopilotTargetEnvelopeSet,
+                        AutopilotTargetEnvelope.envelope_set_id
+                        == AutopilotTargetEnvelopeSet.id,
+                    )
+                    .where(AutopilotTargetEnvelopeSet.outreach_run_id == run_id)
+                )
+            ).scalars().first()
+            digest = (
+                await session.execute(
+                    select(AutopilotApprovalDigest).where(
+                        AutopilotApprovalDigest.outreach_run_id == run_id
+                    )
+                )
+            ).scalar_one()
+            payment = (
+                await session.execute(
+                    select(AutopilotActivationPayment).where(
+                        AutopilotActivationPayment.activation_request_id == activation_id
+                    )
+                )
+            ).scalar_one()
+            assert envelope is not None
+            conversation = Conversation(
+                buyer_id=run.buyer_id,
+                dealer_id=envelope.dealer_id,
+                vehicle_request_id=run.vehicle_request_id,
+                channel=ConversationChannel.EMAIL,
+                state=ConversationState.AWAITING_DEALER,
+                subject_line="Sensitive dealer subject",
+                dealer_email="private-dealer@example.test",
+                disclosure_version="otdzen-dealer-disclosure-v1",
+                policy_snapshot_json={"allowed": True},
+            )
+            session.add(conversation)
+            await session.flush()
+            outbound = Message(
+                conversation_id=conversation.id,
+                autopilot_outreach_run_id=run_id,
+                buyer_id=run.buyer_id,
+                provider="sendgrid",
+                provider_message_id="sensitive-provider-id",
+                direction=MessageDirection.OUTBOUND,
+                channel=ConversationChannel.EMAIL,
+                subject="Sensitive dealer subject",
+                body_text="Sensitive kickoff body",
+                from_address="quotes@otdzen.com",
+                to_address="private-dealer@example.test",
+                delivery_status="sent",
+                parse_status="not_applicable",
+                sent_at=utc_now(),
+            )
+            session.add(outbound)
+            await session.flush()
+            dispatch = AutopilotDispatch(
+                buyer_id=run.buyer_id,
+                vehicle_request_id=run.vehicle_request_id,
+                outreach_run_id=run_id,
+                target_envelope_id=envelope.id,
+                approval_digest_id=digest.id,
+                approval_gate_id=digest.approval_gate_id,
+                dealer_id=envelope.dealer_id,
+                conversation_id=conversation.id,
+                message_id=outbound.id,
+                payment_source_type="autopilot_activation_payment",
+                activation_payment_id=payment.id,
+                channel="email",
+                status="sent",
+                idempotency_key=f"evidence-live-{run_id}",
+                attempt_count=1,
+                touch_kind="kickoff",
+                touch_sequence=0,
+                disclosure_version="otdzen-dealer-disclosure-v1",
+                provider_name="sendgrid",
+                provider_message_id_hash="a" * 64,
+                redacted_provider_receipt_json={
+                    "provider": "sendgrid",
+                    "status": "sent",
+                    "provider_message_id_sha256": "a" * 64,
+                    "raw_provider_receipt_included": False,
+                    "external_provider_called": True,
+                },
+                sent_at=utc_now(),
+            )
+            session.add(dispatch)
+            await session.flush()
+            session.add(
+                EmailDeliveryEvent(
+                    message_id=outbound.id,
+                    provider="sendgrid",
+                    event_type="delivered",
+                    provider_event_id="redacted-test-event",
+                    occurred_at=utc_now(),
+                    payload_json={
+                        "signature_verified": True,
+                        "signature_scheme": "ecdsa_sha256",
+                        "raw_payload_included": False,
+                    },
+                )
+            )
+            inbound = Message(
+                conversation_id=conversation.id,
+                autopilot_outreach_run_id=run_id,
+                buyer_id=dispatch.buyer_id,
+                provider="sendgrid",
+                direction=MessageDirection.INBOUND,
+                channel=ConversationChannel.EMAIL,
+                subject="Sensitive dealer subject",
+                body_text="Sensitive quote body 31,250 OTD",
+                from_address="private-dealer@example.test",
+                to_address="quotes@otdzen.com",
+                delivery_status="received",
+                parse_status="parsed",
+                received_at=utc_now() + timedelta(seconds=1),
+            )
+            session.add(inbound)
+            await session.flush()
+            session.add(
+                Quote(
+                    conversation_id=conversation.id,
+                    autopilot_outreach_run_id=run_id,
+                    buyer_id=dispatch.buyer_id,
+                    vehicle_request_id=dispatch.vehicle_request_id,
+                    dealer_id=dispatch.dealer_id,
+                    source_message_id=inbound.id,
+                    source_type="sendgrid_inbound_parse",
+                    out_the_door_total=31_250.0,
+                    parse_confidence=0.99,
+                    status=QuoteStatus.PARSED,
+                )
+            )
+            await session.commit()
+
+        response = client.get(
+            f"/api/admin/autopilot-outreach-runs/{run_id}/evidence-pack",
+            headers=_admin_headers(),
+        )
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        serialized = json.dumps(payload)
+        assert payload["dispatch_execution_summary"]["live_dispatches"] == 1
+        assert payload["dispatch_execution_summary"]["providers"] == ["sendgrid"]
+        assert payload["delivery_event_summary"]["event_types"]["delivered"] == 1
+        assert payload["delivery_event_summary"]["signature_verified_count"] == 1
+        assert payload["inbound_round_trip_summary"]["inbound_message_count"] == 1
+        assert payload["inbound_round_trip_summary"]["parsed_quote_count"] == 1
+        assert payload["inbound_round_trip_summary"]["round_trip_complete"] is True
+        assert payload["no_outbound_side_effect_summary"]["no_live_outreach_performed"] is False
+        assert "Live dispatch evidence is present" in payload["markdown_summary"]
+        assert "Sensitive dealer subject" not in serialized
+        assert "Sensitive quote body" not in serialized
+        assert "private-dealer@example.test" not in serialized
+        assert "quotes@otdzen.com" not in serialized
+        assert "redacted-test-event" not in serialized
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 

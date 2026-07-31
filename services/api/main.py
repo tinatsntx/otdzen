@@ -164,6 +164,7 @@ from packages.schemas.core import (
     AutopilotReadinessOut,
     AutopilotStripeWebhookOut,
     AutopilotIdentityGateOut,
+    AutopilotInternalCanaryPlanRequest,
     AutopilotTargetEnvelopeOut,
     AutopilotTargetEnvelopeReviewOut,
     AutopilotTargetEnvelopeSetOut,
@@ -252,6 +253,11 @@ from services.orchestrator.autopilot_approval_digest import (
 from services.orchestrator.autopilot_dispatch_executor import (
     AutopilotDispatchBlocked,
     execute_autopilot_run,
+)
+from services.orchestrator.autopilot_internal_canary import (
+    AutopilotInternalCanaryError,
+    prepare_internal_canary_contact_and_draft,
+    prepare_internal_canary_target_plan,
 )
 from services.orchestrator.live_execution_providers import (
     AUTOPILOT_STUB_PROVIDER_NAMES,
@@ -16169,7 +16175,11 @@ async def process_sendgrid_events_webhook(
         event_type="webhook.received",
         entity_type="sendgrid_event_webhook",
         entity_id="sendgrid",
-        payload={"payload_bytes": len(raw_body)},
+        payload={
+            "payload_bytes": len(raw_body),
+            "signature_verified": True,
+            "signature_scheme": "ecdsa_sha256",
+        },
     )
     try:
         payload = json.loads(raw_body.decode("utf-8"))
@@ -16191,6 +16201,11 @@ async def process_sendgrid_inbound(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    if not email_adapter.parse_enabled:
+        raise HTTPException(
+            status_code=503, detail="SendGrid inbound parse is disabled"
+        )
+
     raw_body = await request.body()
     if not email_adapter.verify_parse_signature(
         signature=request.headers.get("x-twilio-email-event-webhook-signature"),
@@ -16216,13 +16231,34 @@ async def process_sendgrid_inbound(
         else:
             payload[key] = str(value)
 
+    body_text = payload.get("text", "") or ""
+    body_html = payload.get("html") or None
+    raw_email = payload.get("email")
+    if raw_email:
+        (
+            raw_email_headers,
+            body_text,
+            body_html,
+            raw_email_attachments,
+        ) = extract_rfc822_parts(raw_email.encode("utf-8", errors="replace"))
+        for key, value in raw_email_headers.items():
+            if value:
+                payload[key] = value
+        attachments.extend(raw_email_attachments)
+
     await record_request_audit_event(
         db,
         None,
         event_type="webhook.received",
         entity_type="sendgrid_inbound_webhook",
         entity_id="sendgrid",
-        payload={"payload_bytes": len(raw_body), "attachment_count": len(attachments)},
+        payload={
+            "payload_bytes": len(raw_body),
+            "attachment_count": len(attachments),
+            "signature_verified": True,
+            "signature_scheme": "ecdsa_sha256",
+            "raw_mime_parsed": bool(raw_email),
+        },
     )
     conversation = await match_conversation_for_inbound(db, payload)
     if conversation is None:
@@ -16240,8 +16276,8 @@ async def process_sendgrid_inbound(
         raw_payload_content_type=request.headers.get(
             "content-type", "multipart/form-data"
         ),
-        body_text=payload.get("text", "") or "",
-        body_html=payload.get("html") or None,
+        body_text=body_text,
+        body_html=body_html,
         attachments=attachments,
     )
 
@@ -18188,6 +18224,178 @@ async def issue_admin_autopilot_internal_comp(
     await db.refresh(payment)
     return AutopilotActivationPaymentGateOut.model_validate(
         payment_gate_summary(payment)
+    )
+
+
+@app.post(
+    "/api/admin/autopilot-activations/{activation_id}/internal-canary-plan",
+    response_model=AutopilotOutreachPlanOut,
+)
+async def prepare_admin_autopilot_internal_canary_plan(
+    activation_id: int,
+    payload: AutopilotInternalCanaryPlanRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AutopilotOutreachPlanOut:
+    operator_email, _, _ = require_admin_operator(request)
+    activation = await db.get(AutopilotActivationRequest, activation_id)
+    if activation is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Autopilot activation not found",
+        )
+    buyer = await db.get(Buyer, activation.buyer_id)
+    vehicle_request = await db.get(
+        VehicleRequest,
+        activation.vehicle_request_id,
+    )
+    payment = await get_autopilot_activation_payment(
+        db,
+        activation_request_id=activation.id,
+    )
+    if buyer is None or vehicle_request is None:
+        raise HTTPException(
+            status_code=409,
+            detail="internal_canary_activation_scope_mismatch",
+        )
+
+    try:
+        contact = await prepare_internal_canary_contact_and_draft(
+            db,
+            activation=activation,
+            payment=payment,
+            buyer=buyer,
+            vehicle_request=vehicle_request,
+            recipient=payload.recipient,
+        )
+        await run_autopilot_automated_policy_review(
+            db,
+            activation=activation,
+            vehicle_request=vehicle_request,
+            route=request.url.path,
+        )
+        run, _run_created = await _create_system_autopilot_outreach_run(
+            db,
+            activation=activation,
+            vehicle_request=vehicle_request,
+        )
+        plan_records = await prepare_internal_canary_target_plan(
+            db,
+            activation=activation,
+            payment=payment,
+            buyer=buyer,
+            vehicle_request=vehicle_request,
+            run=run,
+            contact=contact,
+            created_by_operator_id=await operator_user_id_for_email(
+                db,
+                operator_email,
+            ),
+        )
+        context = await ensure_paid_autopilot_outreach_plan(
+            db,
+            activation=activation,
+            vehicle_request=vehicle_request,
+            request=request,
+        )
+    except AutopilotInternalCanaryError as exc:
+        await db.rollback()
+        status_code = (
+            400
+            if exc.reason_code
+            == "internal_canary_recipient_not_otdzen_owned"
+            else 409
+        )
+        raise HTTPException(
+            status_code=status_code,
+            detail=exc.reason_code,
+        ) from exc
+
+    context_run, context_target_set, context_envelope_set, approval_gate = (
+        context
+    )
+    if (
+        context_run.id != run.id
+        or context_target_set.id != plan_records.target_set.id
+        or context_envelope_set.id != plan_records.envelope_set.id
+        or approval_gate.status != GateStatus.PENDING
+    ):
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="internal_canary_review_plan_context_mismatch",
+        )
+
+    event_payload = {
+        "buyer_id": buyer.id,
+        "vehicle_request_id": vehicle_request.id,
+        "activation_request_id": activation.id,
+        "activation_payment_id": payment.id if payment is not None else None,
+        "outreach_run_id": run.id,
+        "target_set_id": plan_records.target_set.id,
+        "envelope_set_id": plan_records.envelope_set.id,
+        "target_envelope_id": plan_records.envelope.id,
+        "approval_gate_id": approval_gate.id,
+        "recipient_sha256": plan_records.contact.recipient_sha256,
+        "internal_canary": True,
+        "otdzen_owned_recipient": True,
+        "recipient_count": 1,
+        "approval_required": True,
+        "approval_digest_created": False,
+        "outbound_records_created": False,
+        "external_provider_called": False,
+        "raw_recipient_included": False,
+        "created": plan_records.created,
+        "outbound_side_effect_delta": plan_records.outbound_side_effect_delta,
+    }
+    await record_audit_event(
+        db,
+        actor_type="operator",
+        actor_id=operator_email,
+        event_type=(
+            "autopilot.internal_canary_plan_prepared"
+            if plan_records.created
+            else "autopilot.internal_canary_plan_reused"
+        ),
+        entity_type="autopilot_outreach_run",
+        entity_id=str(run.id),
+        payload=event_payload,
+    )
+    await record_product_event(
+        db,
+        event_name=(
+            "autopilot_internal_canary_plan_prepared"
+            if plan_records.created
+            else "autopilot_internal_canary_plan_reused"
+        ),
+        actor_type="operator",
+        buyer_id=buyer.id,
+        vehicle_request_id=vehicle_request.id,
+        entity_type="autopilot_outreach_run",
+        entity_id=run.id,
+        source="operator_autopilot_canary",
+        route=request.url.path,
+        properties=event_payload,
+        suppress_errors=False,
+    )
+    await db.commit()
+
+    refreshed_context = (
+        await db.get(AutopilotOutreachRun, context_run.id),
+        await db.get(AutopilotDealerTargetSet, context_target_set.id),
+        await db.get(AutopilotTargetEnvelopeSet, context_envelope_set.id),
+        await db.get(ApprovalGate, approval_gate.id),
+    )
+    if any(item is None for item in refreshed_context):
+        raise HTTPException(
+            status_code=409,
+            detail="internal_canary_review_plan_context_changed",
+        )
+    return await serialize_autopilot_outreach_plan(
+        db,
+        vehicle_request=vehicle_request,
+        activation=activation,
+        context=refreshed_context,  # type: ignore[arg-type]
     )
 
 
@@ -24804,6 +25012,15 @@ async def get_messaging_health(
         "twilio_voice_outbound_configured": twilio_voice_outbound_configured(),
         "twilio_conversation_relay_enabled": conversation_relay_enabled(),
         "sendgrid_parse_enabled": email_adapter.parse_enabled,
+        "sendgrid_event_signing_key_configured": bool(
+            email_adapter.event_webhook_public_key
+        ),
+        "sendgrid_parse_signing_key_configured": bool(
+            email_adapter.parse_webhook_public_key
+        ),
+        "sendgrid_parse_hostname_configured": bool(email_adapter.parse_hostname),
+        "sendgrid_event_allow_unsigned": email_adapter.event_allow_unsigned,
+        "sendgrid_parse_allow_unsigned": email_adapter.parse_allow_unsigned,
         "imap_ingest_enabled": email_adapter.imap_enabled,
         "openai_configured": llm_parser_has_api_key(),
         "llm_parser_requested": llm_parser_requested(),

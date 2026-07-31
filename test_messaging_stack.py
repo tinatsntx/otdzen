@@ -1,7 +1,11 @@
 import asyncio
+import base64
 import json
 from datetime import datetime
+from email.message import EmailMessage
 
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -17,6 +21,7 @@ from packages.core.enums import (
 from packages.db.database import Base, get_db
 from packages.db.models import (
     Artifact,
+    AuditEvent,
     Buyer,
     Conversation,
     Dealer,
@@ -29,7 +34,13 @@ from packages.db.models import (
 )
 from packages.schemas.core import QuoteParseResult
 from services.api.main import app, email_adapter, poll_imap_inbox
-from services.messaging.adapter import ImapEnvelope, MessagingAdapter, OutboundSendResult, PrivateEmailProvider
+from services.messaging.adapter import (
+    ImapEnvelope,
+    MessagingAdapter,
+    OutboundSendResult,
+    PrivateEmailProvider,
+    SendGridProvider,
+)
 from services.messaging.threading import build_conversation_reply_alias, match_conversation_for_inbound
 
 
@@ -48,6 +59,52 @@ def _buyer_headers() -> dict[str, str]:
 
 def _legacy_webhook_headers() -> dict[str, str]:
     return {"x-otdzen-webhook-secret": "webhooksecret"}
+
+
+def _sendgrid_signing_material() -> tuple[ec.EllipticCurvePrivateKey, str]:
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    public_der = private_key.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return private_key, base64.b64encode(public_der).decode("ascii")
+
+
+def _signed_sendgrid_headers(
+    private_key: ec.EllipticCurvePrivateKey,
+    *,
+    timestamp: str,
+    payload: bytes,
+    content_type: str,
+) -> dict[str, str]:
+    signature = private_key.sign(
+        timestamp.encode("utf-8") + payload,
+        ec.ECDSA(hashes.SHA256()),
+    )
+    return {
+        "content-type": content_type,
+        "x-twilio-email-event-webhook-signature": base64.b64encode(signature).decode("ascii"),
+        "x-twilio-email-event-webhook-timestamp": timestamp,
+    }
+
+
+def _multipart_form_body(
+    fields: dict[str, str | bytes],
+    *,
+    boundary: str,
+) -> bytes:
+    chunks: list[bytes] = []
+    for name, value in fields.items():
+        chunks.extend(
+            [
+                f"--{boundary}\r\n".encode("ascii"),
+                f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode("ascii"),
+                value.encode("utf-8") if isinstance(value, str) else value,
+                b"\r\n",
+            ]
+        )
+    chunks.append(f"--{boundary}--\r\n".encode("ascii"))
+    return b"".join(chunks)
 
 
 def _tiny_pdf_bytes(text: str) -> bytes:
@@ -416,6 +473,145 @@ def test_email_adapter_prefers_private_email_when_configured(monkeypatch):
     assert adapter.reply_to_address(5) == "quotes@otdzen.com"
 
 
+def test_sendgrid_signature_verifier_rejects_wrong_public_key_type(monkeypatch):
+    wrong_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    wrong_public_der = wrong_key.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    monkeypatch.setenv(
+        "SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY",
+        base64.b64encode(wrong_public_der).decode("ascii"),
+    )
+    monkeypatch.setenv("SENDGRID_EVENT_WEBHOOK_ALLOW_UNSIGNED", "false")
+
+    assert (
+        SendGridProvider().verify_event_signature(
+            signature=base64.b64encode(b"not-an-ecdsa-signature").decode("ascii"),
+            timestamp="1710806400",
+            payload=b"[]",
+        )
+        is False
+    )
+
+
+def test_signed_sendgrid_event_webhook_accepts_valid_and_rejects_invalid_without_side_effects(
+    monkeypatch,
+):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                session.add(
+                    Message(
+                        id=1,
+                        conversation_id=1,
+                        provider="sendgrid",
+                        direction=MessageDirection.OUTBOUND,
+                        channel=ConversationChannel.EMAIL,
+                        subject="Dealer quote request",
+                        body_text="Please send your best itemized out-the-door quote.",
+                        provider_message_id="provider-1",
+                        delivery_status="queued",
+                    )
+                )
+                await session.commit()
+
+            private_key, public_key = _sendgrid_signing_material()
+            monkeypatch.setenv("SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY", public_key)
+            monkeypatch.setenv("SENDGRID_EVENT_WEBHOOK_ALLOW_UNSIGNED", "false")
+            payload = json.dumps(
+                [
+                    {
+                        "event": "delivered",
+                        "timestamp": 1710806400,
+                        "message_id": "1",
+                        "sg_event_id": "evt-signed-1",
+                        "sg_message_id": "provider-1",
+                    }
+                ],
+                separators=(",", ":"),
+            ).encode("utf-8")
+            timestamp = "1710806400"
+            valid_headers = _signed_sendgrid_headers(
+                private_key,
+                timestamp=timestamp,
+                payload=payload,
+                content_type="application/json",
+            )
+            invalid_headers = {
+                **valid_headers,
+                "x-twilio-email-event-webhook-signature": base64.b64encode(
+                    b"invalid-signature"
+                ).decode("ascii"),
+            }
+
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+            invalid_response = client.post(
+                "/api/webhooks/sendgrid/events",
+                headers=invalid_headers,
+                content=payload,
+            )
+            assert invalid_response.status_code == 403
+
+            async with session_factory() as session:
+                message = await session.get(Message, 1)
+                assert message is not None
+                assert message.delivery_status == "queued"
+                assert (await session.execute(select(EmailDeliveryEvent))).scalars().all() == []
+                assert (await session.execute(select(AuditEvent))).scalars().all() == []
+
+            valid_response = client.post(
+                "/api/webhooks/sendgrid/events",
+                headers=valid_headers,
+                content=payload,
+            )
+            assert valid_response.status_code == 200
+            assert valid_response.json()["processed"] == 1
+
+            async with session_factory() as session:
+                message = await session.get(Message, 1)
+                assert message is not None
+                assert message.delivery_status == "delivered"
+                events = (
+                    await session.execute(select(EmailDeliveryEvent))
+                ).scalars().all()
+                assert len(events) == 1
+
+                audits = (
+                    await session.execute(
+                        select(AuditEvent).where(
+                            AuditEvent.entity_type == "sendgrid_event_webhook"
+                        )
+                    )
+                ).scalars().all()
+                assert len(audits) == 1
+                assert audits[0].payload_json["signature_verified"] is True
+                assert audits[0].payload_json["signature_scheme"] == "ecdsa_sha256"
+                assert "signature" not in audits[0].payload_json
+                assert "public_key" not in audits[0].payload_json
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_event_webhook_updates_message_status(monkeypatch):
     async def scenario():
         engine = create_async_engine(
@@ -486,6 +682,223 @@ def test_event_webhook_updates_message_status(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_sendgrid_inbound_parse_fails_closed_when_disabled(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_COMMS_PROVIDER", "sendgrid")
+            monkeypatch.setenv("SENDGRID_PARSE_ENABLED", "false")
+            monkeypatch.setenv("SENDGRID_PARSE_ALLOW_UNSIGNED", "true")
+            response = _client().post(
+                "/api/webhooks/sendgrid/inbound",
+                data={
+                    "to": "dealer+1@reply.otdzen.com",
+                    "from": "sales@citytoyota.com",
+                    "text": "OTD $40,500.",
+                },
+            )
+
+            assert response.status_code == 503
+            async with session_factory() as session:
+                assert (
+                    await session.execute(
+                        select(Message).where(
+                            Message.direction == MessageDirection.INBOUND
+                        )
+                    )
+                ).scalars().all() == []
+                assert (await session.execute(select(Artifact))).scalars().all() == []
+                assert (await session.execute(select(AuditEvent))).scalars().all() == []
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_signed_sendgrid_raw_inbound_parse_ingests_reply_and_rejects_invalid_without_side_effects(
+    monkeypatch,
+):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await _seed_basic_thread(session)
+                session.add(
+                    Message(
+                        id=1,
+                        conversation_id=1,
+                        provider="sendgrid",
+                        direction=MessageDirection.OUTBOUND,
+                        channel=ConversationChannel.EMAIL,
+                        subject="Dealer quote request",
+                        body_text="Please send your best itemized out-the-door quote.",
+                        internet_message_id="<provider-1@otdzen.com>",
+                        external_message_id="<provider-1@otdzen.com>",
+                        provider_message_id="provider-1",
+                        delivery_status="sent",
+                    )
+                )
+                await session.commit()
+
+            private_key, public_key = _sendgrid_signing_material()
+            monkeypatch.setenv("OTDZEN_COMMS_PROVIDER", "sendgrid")
+            monkeypatch.setenv("SENDGRID_PARSE_ENABLED", "true")
+            monkeypatch.setenv("SENDGRID_PARSE_ALLOW_UNSIGNED", "false")
+            monkeypatch.setenv("SENDGRID_PARSE_WEBHOOK_PUBLIC_KEY", public_key)
+            monkeypatch.setenv("SENDGRID_PARSE_HOSTNAME", "reply.otdzen.com")
+            monkeypatch.setenv("OTDZEN_REPLY_ALIAS_SECRET", "test-reply-alias-secret")
+            reply_alias = build_conversation_reply_alias(1, "reply.otdzen.com")
+            assert reply_alias is not None
+
+            raw_message = EmailMessage()
+            raw_message["From"] = "Jane Sales <sales@citytoyota.com>"
+            raw_message["To"] = f"OTDZEN Buying Desk <{reply_alias}>"
+            raw_message["Subject"] = "Re: OTD request"
+            raw_message["Message-ID"] = "<signed-reply@citytoyota.com>"
+            raw_message["In-Reply-To"] = "<provider-1@otdzen.com>"
+            raw_message["References"] = "<provider-1@otdzen.com>"
+            raw_message.set_content(
+                "Vehicle price $38,000. Tax $2,000. Doc fee $150. OTD $40,500."
+            )
+            raw_message.add_attachment(
+                b"Vehicle price $38,000. Tax $2,000. Doc fee $150. OTD $40,500.",
+                maintype="text",
+                subtype="plain",
+                filename="quote.txt",
+            )
+
+            boundary = "otdzen-signed-raw-boundary"
+            payload = _multipart_form_body(
+                {"email": raw_message.as_bytes()},
+                boundary=boundary,
+            )
+            timestamp = "1710806401"
+            content_type = f"multipart/form-data; boundary={boundary}"
+            valid_headers = _signed_sendgrid_headers(
+                private_key,
+                timestamp=timestamp,
+                payload=payload,
+                content_type=content_type,
+            )
+            invalid_headers = {
+                **valid_headers,
+                "x-twilio-email-event-webhook-signature": base64.b64encode(
+                    b"invalid-signature"
+                ).decode("ascii"),
+            }
+
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+            invalid_response = client.post(
+                "/api/webhooks/sendgrid/inbound",
+                headers=invalid_headers,
+                content=payload,
+            )
+            assert invalid_response.status_code == 403
+
+            async with session_factory() as session:
+                assert (
+                    await session.execute(
+                        select(Message).where(
+                            Message.direction == MessageDirection.INBOUND
+                        )
+                    )
+                ).scalars().all() == []
+                assert (await session.execute(select(Artifact))).scalars().all() == []
+                assert (
+                    await session.execute(select(MessageAttachment))
+                ).scalars().all() == []
+                assert (await session.execute(select(Quote))).scalars().all() == []
+                assert (await session.execute(select(AuditEvent))).scalars().all() == []
+
+            valid_response = client.post(
+                "/api/webhooks/sendgrid/inbound",
+                headers=valid_headers,
+                content=payload,
+            )
+            assert valid_response.status_code == 200
+            assert valid_response.json()["status"] in {
+                "processed",
+                "needs_clarification",
+            }
+
+            async with session_factory() as session:
+                inbound = (
+                    await session.execute(
+                        select(Message).where(
+                            Message.direction == MessageDirection.INBOUND
+                        )
+                    )
+                ).scalar_one()
+                assert inbound.conversation_id == 1
+                assert inbound.from_address == "sales@citytoyota.com"
+                assert inbound.to_address == reply_alias
+                assert inbound.internet_message_id == "<signed-reply@citytoyota.com>"
+                assert inbound.in_reply_to == "<provider-1@otdzen.com>"
+                assert "Vehicle price $38,000" in (inbound.body_text or "")
+
+                attachment = (
+                    await session.execute(select(MessageAttachment))
+                ).scalar_one()
+                assert attachment.message_id == inbound.id
+                assert attachment.filename == "quote.txt"
+                assert attachment.content_type == "text/plain"
+
+                quote = (await session.execute(select(Quote))).scalar_one()
+                assert quote.source_message_id == inbound.id
+                assert quote.out_the_door_total == 40500
+
+                audit = (
+                    await session.execute(
+                        select(AuditEvent).where(
+                            AuditEvent.entity_type == "sendgrid_inbound_webhook"
+                        )
+                    )
+                ).scalar_one()
+                assert audit.payload_json["signature_verified"] is True
+                assert audit.payload_json["signature_scheme"] == "ecdsa_sha256"
+                assert audit.payload_json["raw_mime_parsed"] is True
+                assert "signature" not in audit.payload_json
+                assert "public_key" not in audit.payload_json
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_inbound_parse_webhook_creates_message_and_attachment_records(monkeypatch):
     async def scenario():
         engine = create_async_engine(
@@ -512,6 +925,8 @@ def test_inbound_parse_webhook_creates_message_and_attachment_records(monkeypatc
 
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("OTDZEN_COMMS_PROVIDER", "sendgrid")
+            monkeypatch.setenv("SENDGRID_PARSE_ENABLED", "true")
             monkeypatch.setenv("SENDGRID_PARSE_ALLOW_UNSIGNED", "true")
             client = _client()
             response = client.post(
@@ -572,6 +987,8 @@ def test_direct_quotes_mailbox_pdf_from_dealer_domain_matches_thread(monkeypatch
 
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("OTDZEN_COMMS_PROVIDER", "sendgrid")
+            monkeypatch.setenv("SENDGRID_PARSE_ENABLED", "true")
             monkeypatch.setenv("SENDGRID_PARSE_ALLOW_UNSIGNED", "true")
             client = _client()
             response = client.post(
@@ -640,6 +1057,8 @@ def test_direct_quotes_mailbox_dealer_question_drafts_follow_up(monkeypatch):
 
             app.dependency_overrides[get_db] = override_db
             monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setenv("OTDZEN_COMMS_PROVIDER", "sendgrid")
+            monkeypatch.setenv("SENDGRID_PARSE_ENABLED", "true")
             monkeypatch.setenv("SENDGRID_PARSE_ALLOW_UNSIGNED", "true")
             client = _client()
             response = client.post(

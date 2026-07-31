@@ -773,7 +773,8 @@ class SendGridProvider(CommsProviderBase):
 
         try:
             key = serialization.load_pem_public_key(_wrap_public_key(public_key).encode("utf-8"))
-            assert isinstance(key, ec.EllipticCurvePublicKey)
+            if not isinstance(key, ec.EllipticCurvePublicKey):
+                return False
             key.verify(
                 base64.b64decode(signature),
                 timestamp.encode("utf-8") + payload,
@@ -1140,6 +1141,26 @@ class MessagingAdapter:
     @property
     def parse_enabled(self) -> bool:
         return self._active_provider().parse_enabled
+
+    @property
+    def event_webhook_public_key(self) -> str:
+        return self._sendgrid_provider.event_public_key
+
+    @property
+    def parse_webhook_public_key(self) -> str:
+        return self._sendgrid_provider.parse_public_key
+
+    @property
+    def parse_hostname(self) -> str:
+        return self._sendgrid_provider.parse_hostname
+
+    @property
+    def event_allow_unsigned(self) -> bool:
+        return self._sendgrid_provider.event_allow_unsigned
+
+    @property
+    def parse_allow_unsigned(self) -> bool:
+        return self._sendgrid_provider.parse_allow_unsigned
 
     @property
     def imap_enabled(self) -> bool:

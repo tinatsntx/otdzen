@@ -268,6 +268,96 @@ def test_operator_smoke_probes_read_only_operator_endpoints_with_context() -> No
     assert all(call[1]["x-otdzen-operator-role"] == "admin" for call in protected_calls)
 
 
+def test_operator_smoke_requires_signed_delivery_and_inbound_canary_evidence() -> None:
+    canary_path = "/api/admin/autopilot-outreach-runs/11/evidence-pack"
+    transport = FakeTransport(
+        {
+            canary_path: OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "dispatch_execution_summary": {
+                        "live_dispatches": 1,
+                        "providers": ["sendgrid"],
+                        "dispatches": [
+                            {
+                                "receipt": {
+                                    "external_provider_called": True,
+                                    "raw_provider_receipt_included": False,
+                                }
+                            }
+                        ],
+                    },
+                    "delivery_event_summary": {
+                        "event_types": {"delivered": 1},
+                        "signature_verified_count": 1,
+                    },
+                    "inbound_round_trip_summary": {
+                        "round_trip_complete": True,
+                        "providers": ["sendgrid"],
+                        "inbound_message_count": 1,
+                        "parsed_quote_count": 1,
+                    },
+                },
+            ),
+            **_founding_access_successes(),
+        }
+    )
+    report = run_operator_smoke(
+        OperatorSmokeConfig(
+            base_url="https://api.example.test",
+            internal_key="test-key",
+            operator_email="operator@example.test",
+            outreach_run_id=11,
+            require_canary_evidence=True,
+        ),
+        transport=transport,
+    )
+
+    assert report.status == "passed"
+    canary = next(item for item in report.endpoints if item.name == "canary_evidence")
+    assert canary.passed is True
+    assert canary.unsafe_flags == []
+
+
+def test_operator_smoke_fails_when_canary_round_trip_is_incomplete() -> None:
+    transport = FakeTransport(
+        {
+            "/api/admin/autopilot-outreach-runs/11/evidence-pack": OperatorSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "dispatch_execution_summary": {
+                        "live_dispatches": 1,
+                        "providers": ["sendgrid"],
+                    },
+                    "delivery_event_summary": {
+                        "event_types": {"delivered": 1},
+                        "signature_verified_count": 0,
+                    },
+                    "inbound_round_trip_summary": {
+                        "round_trip_complete": False,
+                        "providers": [],
+                    },
+                },
+            ),
+            **_founding_access_successes(),
+        }
+    )
+    report = run_operator_smoke(
+        OperatorSmokeConfig(
+            base_url="https://api.example.test",
+            internal_key="test-key",
+            operator_email="operator@example.test",
+            outreach_run_id=11,
+            require_canary_evidence=True,
+        ),
+        transport=transport,
+    )
+
+    assert report.status == "failed"
+    assert any("signed delivery event" in failure for failure in report.failures)
+    assert any("round trip is incomplete" in failure for failure in report.failures)
+
+
 def test_operator_smoke_fails_on_non_200_response() -> None:
     transport = FakeTransport(
         {
