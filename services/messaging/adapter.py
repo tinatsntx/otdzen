@@ -1163,6 +1163,18 @@ class MessagingAdapter:
         return self._sendgrid_provider.parse_allow_unsigned
 
     @property
+    def parse_public_key(self) -> str:
+        return self._sendgrid_provider.parse_public_key
+
+    @property
+    def event_allow_unsigned(self) -> bool:
+        return self._sendgrid_provider.event_allow_unsigned
+
+    @property
+    def event_public_key(self) -> str:
+        return self._sendgrid_provider.event_public_key
+
+    @property
     def imap_enabled(self) -> bool:
         return self._active_provider().imap_enabled
 

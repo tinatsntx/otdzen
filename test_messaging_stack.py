@@ -592,6 +592,12 @@ def test_signed_sendgrid_event_webhook_accepts_valid_and_rejects_invalid_without
                     await session.execute(select(EmailDeliveryEvent))
                 ).scalars().all()
                 assert len(events) == 1
+                assert events[0].payload_json["signature_verified"] is True
+                assert (
+                    events[0].payload_json["signature_scheme"]
+                    == "ecdsa_sha256"
+                )
+                assert events[0].payload_json["raw_payload_included"] is False
 
                 audits = (
                     await session.execute(
@@ -675,6 +681,8 @@ def test_event_webhook_updates_message_status(monkeypatch):
                 events = event_result.scalars().all()
                 assert len(events) == 1
                 assert events[0].provider_event_id == "evt-1"
+                assert events[0].payload_json["signature_verified"] is False
+                assert events[0].payload_json["signature_scheme"] is None
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

@@ -16162,14 +16162,23 @@ async def process_sendgrid_events_webhook(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     raw_body = await request.body()
+    signature = request.headers.get(
+        "x-twilio-email-event-webhook-signature"
+    )
+    timestamp = request.headers.get(
+        "x-twilio-email-event-webhook-timestamp"
+    )
     if not email_adapter.verify_event_signature(
-        signature=request.headers.get("x-twilio-email-event-webhook-signature"),
-        timestamp=request.headers.get("x-twilio-email-event-webhook-timestamp"),
+        signature=signature,
+        timestamp=timestamp,
         payload=raw_body,
     ):
         raise HTTPException(
             status_code=403, detail="Invalid SendGrid event webhook signature"
         )
+    signature_verified = bool(
+        signature and timestamp and email_adapter.event_public_key
+    )
 
     await record_request_audit_event(
         db,
@@ -16179,8 +16188,11 @@ async def process_sendgrid_events_webhook(
         entity_id="sendgrid",
         payload={
             "payload_bytes": len(raw_body),
-            "signature_verified": True,
-            "signature_scheme": "ecdsa_sha256",
+            "signature_verified": signature_verified,
+            "signature_scheme": (
+                "ecdsa_sha256" if signature_verified else None
+            ),
+            "unsigned_override_used": not signature_verified,
         },
     )
     try:
@@ -16190,10 +16202,22 @@ async def process_sendgrid_events_webhook(
         return {"status": "ignored", "processed": 0, "duplicates": 0, "unmatched": 0}
 
     events = payload if isinstance(payload, list) else []
+    verified_events = [
+        {
+            **event,
+            "signature_verified": signature_verified,
+            "signature_scheme": (
+                "ecdsa_sha256" if signature_verified else None
+            ),
+            "raw_payload_included": False,
+        }
+        for event in events
+        if isinstance(event, dict)
+    ]
     result = await process_delivery_events(
         db,
         request=None,
-        events=[event for event in events if isinstance(event, dict)],
+        events=verified_events,
     )
     return {"status": "processed", **result}
 
@@ -16209,14 +16233,23 @@ async def process_sendgrid_inbound(
         )
 
     raw_body = await request.body()
+    signature = request.headers.get(
+        "x-twilio-email-event-webhook-signature"
+    )
+    timestamp = request.headers.get(
+        "x-twilio-email-event-webhook-timestamp"
+    )
     if not email_adapter.verify_parse_signature(
-        signature=request.headers.get("x-twilio-email-event-webhook-signature"),
-        timestamp=request.headers.get("x-twilio-email-event-webhook-timestamp"),
+        signature=signature,
+        timestamp=timestamp,
         payload=raw_body,
     ):
         raise HTTPException(
             status_code=403, detail="Invalid SendGrid inbound webhook signature"
         )
+    signature_verified = bool(
+        signature and timestamp and email_adapter.parse_public_key
+    )
 
     form = await request.form()
     payload: dict[str, Any] = {}
@@ -16257,8 +16290,11 @@ async def process_sendgrid_inbound(
         payload={
             "payload_bytes": len(raw_body),
             "attachment_count": len(attachments),
-            "signature_verified": True,
-            "signature_scheme": "ecdsa_sha256",
+            "signature_verified": signature_verified,
+            "signature_scheme": (
+                "ecdsa_sha256" if signature_verified else None
+            ),
+            "unsigned_override_used": not signature_verified,
             "raw_mime_parsed": bool(raw_email),
         },
     )
