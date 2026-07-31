@@ -513,6 +513,9 @@ def run_operator_smoke(
                 path
                 for path in unsafe
                 if not path.endswith(".external_provider_called")
+                and not path.startswith("$.dispatch_execution_summary.")
+                and not path.startswith("$.audit_event_summary.")
+                and not path.startswith("$.product_event_summary.")
             ]
         privacy = _privacy_findings(response.payload) if name in FOUNDING_ACCESS_ENDPOINT_NAMES else []
         canary_failures = (

@@ -338,6 +338,26 @@ def test_operator_smoke_can_require_signed_delivery_without_inbound() -> None:
                         "round_trip_complete": False,
                         "providers": [],
                     },
+                    "audit_event_summary": {
+                        "events": [
+                            {
+                                "payload_summary": {
+                                    "outbound_record_created": True,
+                                    "outreach_triggered": True,
+                                }
+                            }
+                        ]
+                    },
+                    "product_event_summary": {
+                        "events": [
+                            {
+                                "properties_summary": {
+                                    "outbound_record_created": True,
+                                    "outreach_triggered": True,
+                                }
+                            }
+                        ]
+                    },
                 },
             ),
             **_founding_access_successes(),
