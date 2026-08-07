@@ -9,6 +9,10 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -19,6 +23,7 @@ jobs:
   backend-and-evaluations:
     name: Backend tests and evaluation harnesses
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       DATABASE_URL: sqlite+aiosqlite:///./otdzen_ci.db
       OTDZEN_API_INTERNAL_KEY: ci-internal-key
@@ -81,6 +86,7 @@ jobs:
   web:
     name: Web lint and build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       NEXT_PUBLIC_OTDZEN_API_URL: http://127.0.0.1:8000
       NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
