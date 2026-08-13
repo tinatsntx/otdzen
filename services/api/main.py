@@ -62,6 +62,7 @@ from packages.db.database import AsyncSessionLocal, get_db
 from packages.db.models import (
     ApprovalGate,
     Artifact,
+    AuthenticatedWebhookReceipt,
     AutopilotActivationPayment,
     AutopilotActivationRequest,
     AutopilotApprovalDigest,
@@ -111,6 +112,7 @@ from packages.db.models import (
     SourcingJob,
     VehicleRequest,
     VoiceCallAttempt,
+    VoiceRelayNonce,
     WebchatTranscript,
     WebformAttempt,
     WebformRecipe,
@@ -175,7 +177,6 @@ from packages.schemas.core import (
     BuyerLoginRequest,
     BuyerPhoneContactMethodOut,
     BuyerPhoneContactMethodRequest,
-    BuyerPasswordResetRequest,
     BuyerRegisterRequest,
     BuyerSmsConsentOut,
     BuyerSmsConsentRequest,
@@ -283,7 +284,6 @@ from services.api.buyer_accounts import (
     normalize_buyer_email,
     password_auth_allowed,
     password_signup_allowed,
-    reset_buyer_password,
     serialize_buyer,
 )
 from services.api.apple_auth import (
@@ -711,9 +711,11 @@ app.add_middleware(
         "X-OTDZEN-Buyer-Id",
         "X-OTDZEN-Buyer-Email",
         "X-OTDZEN-Buyer-Name",
+        "X-OTDZEN-Buyer-Session-Version",
         "X-OTDZEN-Operator-Email",
         "X-OTDZEN-Operator-Name",
         "X-OTDZEN-Operator-Role",
+        "X-OTDZEN-Operator-Session-Version",
     ],
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=get_allowed_hosts())
@@ -725,9 +727,11 @@ app.add_middleware(ApiAccessMiddleware)
 BUYER_ID_HEADER = "x-otdzen-buyer-id"
 BUYER_EMAIL_HEADER = "x-otdzen-buyer-email"
 BUYER_NAME_HEADER = "x-otdzen-buyer-name"
+BUYER_SESSION_VERSION_HEADER = "x-otdzen-buyer-session-version"
 OPERATOR_EMAIL_HEADER = "x-otdzen-operator-email"
 OPERATOR_NAME_HEADER = "x-otdzen-operator-name"
 OPERATOR_ROLE_HEADER = "x-otdzen-operator-role"
+OPERATOR_SESSION_VERSION_HEADER = "x-otdzen-operator-session-version"
 LAUNCH_PRICING_PATH = (
     Path(__file__).resolve().parents[2] / "packages" / "core" / "launch_pricing.json"
 )
@@ -3599,7 +3603,14 @@ def require_admin_operator(request: Request) -> tuple[str, str, str]:
     role = request.headers.get(OPERATOR_ROLE_HEADER, "").strip().lower()
     email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
     name = request.headers.get(OPERATOR_NAME_HEADER, "").strip() or email or "operator"
-    if role != "admin" or not email:
+    if (
+        role != "admin"
+        or not email
+        or (
+            request.headers.get(OPERATOR_SESSION_VERSION_HEADER)
+            and not getattr(request.state, "operator_identity_authorized", False)
+        )
+    ):
         raise HTTPException(status_code=403, detail="Admin operator access required")
     return email, name, role
 
@@ -3610,7 +3621,14 @@ def require_operator(request: Request) -> tuple[str, str, str]:
     role = request.headers.get(OPERATOR_ROLE_HEADER, "").strip().lower()
     email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
     name = request.headers.get(OPERATOR_NAME_HEADER, "").strip() or email or "operator"
-    if role not in {"admin", "operator"} or not email:
+    if (
+        role not in {"admin", "operator"}
+        or not email
+        or (
+            request.headers.get(OPERATOR_SESSION_VERSION_HEADER)
+            and not getattr(request.state, "operator_identity_authorized", False)
+        )
+    ):
         raise HTTPException(status_code=403, detail="Operator access required")
     return email, name, role
 
@@ -3643,9 +3661,32 @@ async def current_buyer(request: Request, db: AsyncSession) -> Buyer | None:
     raw_id = request.headers.get(BUYER_ID_HEADER, "").strip()
     if raw_id.isdigit():
         buyer = await db.get(Buyer, int(raw_id))
-        if buyer is not None:
+        buyer_email = normalize_buyer_email(
+            request.headers.get(BUYER_EMAIL_HEADER, "")
+        )
+        raw_session_version = request.headers.get(
+            BUYER_SESSION_VERSION_HEADER, ""
+        ).strip()
+        try:
+            session_version = int(raw_session_version) if raw_session_version else None
+        except ValueError:
+            return None
+        if (
+            buyer is not None
+            and buyer.active
+            and (
+                session_version is None
+                or not buyer_email
+                or normalize_buyer_email(buyer.email or "") == buyer_email
+            )
+            and (
+                session_version is None
+                or int(buyer.session_version or 1) == session_version
+            )
+        ):
             remember_authenticated_buyer(request, buyer)
             return buyer
+        return None
 
     buyer_email = normalize_buyer_email(request.headers.get(BUYER_EMAIL_HEADER, ""))
     if not buyer_email:
@@ -3653,9 +3694,22 @@ async def current_buyer(request: Request, db: AsyncSession) -> Buyer | None:
 
     result = await db.execute(select(Buyer).where(Buyer.email == buyer_email))
     buyer = result.scalar_one_or_none()
-    if buyer is not None:
+    if buyer is not None and buyer.active:
+        raw_session_version = request.headers.get(
+            BUYER_SESSION_VERSION_HEADER, ""
+        ).strip()
+        try:
+            session_version = int(raw_session_version) if raw_session_version else None
+        except ValueError:
+            return None
+        if (
+            session_version is not None
+            and int(buyer.session_version or 1) != session_version
+        ):
+            return None
         remember_authenticated_buyer(request, buyer)
-    return buyer
+        return buyer
+    return None
 
 
 async def require_buyer(request: Request, db: AsyncSession) -> Buyer:
@@ -6676,6 +6730,61 @@ async def voice_attempt_for_call(
     return None
 
 
+VOICE_RELAY_NONCE_TTL_SECONDS = 5 * 60
+
+
+def voice_relay_nonce_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+async def issue_voice_relay_nonce(
+    db: AsyncSession,
+    *,
+    attempt_id: int | None,
+    call_sid: str | None,
+) -> str:
+    token = secrets.token_urlsafe(32)
+    db.add(
+        VoiceRelayNonce(
+            token_hash=voice_relay_nonce_hash(token),
+            attempt_id=attempt_id,
+            call_sid=call_sid,
+            expires_at=utc_now() + timedelta(seconds=VOICE_RELAY_NONCE_TTL_SECONDS),
+        )
+    )
+    await db.flush()
+    return token
+
+
+async def consume_voice_relay_nonce(
+    db: AsyncSession,
+    *,
+    token: str,
+    attempt_id: int | None,
+    call_sid: str | None,
+) -> VoiceRelayNonce | None:
+    if not token:
+        return None
+    result = await db.execute(
+        select(VoiceRelayNonce)
+        .where(VoiceRelayNonce.token_hash == voice_relay_nonce_hash(token))
+        .with_for_update()
+    )
+    nonce = result.scalar_one_or_none()
+    now = utc_now()
+    if (
+        nonce is None
+        or nonce.consumed_at is not None
+        or nonce.expires_at <= now
+        or nonce.attempt_id != attempt_id
+        or (nonce.call_sid or None) != (call_sid or None)
+    ):
+        return None
+    nonce.consumed_at = now
+    await db.flush()
+    return nonce
+
+
 async def next_voice_attempt_number(
     db: AsyncSession,
     *,
@@ -6710,6 +6819,37 @@ def _voice_result_from_status(call_status: str) -> str | None:
     if normalized == "completed":
         return None
     return None
+
+
+VOICE_TERMINAL_STATUSES = {
+    "completed",
+    "busy",
+    "no-answer",
+    "failed",
+    "canceled",
+}
+VOICE_STATUS_ORDER = {
+    "created": 0,
+    "queued": 1,
+    "initiated": 2,
+    "ringing": 3,
+    "answered": 4,
+    "in-progress": 5,
+}
+
+
+def voice_status_transition_allowed(current_status: str | None, new_status: str) -> bool:
+    current = (current_status or "").strip().lower()
+    candidate = new_status.strip().lower()
+    if not candidate or candidate == current:
+        return True
+    if current in VOICE_TERMINAL_STATUSES:
+        return False
+    if candidate in VOICE_TERMINAL_STATUSES:
+        return True
+    if current in VOICE_STATUS_ORDER and candidate in VOICE_STATUS_ORDER:
+        return VOICE_STATUS_ORDER[candidate] >= VOICE_STATUS_ORDER[current]
+    return True
 
 
 async def persist_voice_contact_result(
@@ -8772,6 +8912,7 @@ async def logout_buyer(
 ) -> dict[str, Any]:
     buyer = await current_buyer(request, db)
     if buyer is not None:
+        buyer.session_version = int(buyer.session_version or 1) + 1
         await record_audit_event(
             db,
             actor_type="buyer",
@@ -8787,37 +8928,18 @@ async def logout_buyer(
 
 
 @app.post("/api/auth/reset-password")
-async def reset_buyer_password_route(
-    req: BuyerPasswordResetRequest,
-    db: AsyncSession = Depends(get_db),
-) -> dict[str, Any]:
+async def reset_buyer_password_route() -> dict[str, Any]:
     if not password_auth_allowed():
         raise HTTPException(
             status_code=403, detail="Password authentication is disabled"
         )
-    buyer = await reset_buyer_password(
-        db,
-        email=req.email,
-        legal_name=req.legal_name,
-        home_state=req.home_state,
-        password=req.password,
-        phone=req.phone,
+    raise HTTPException(
+        status_code=410,
+        detail=(
+            "Knowledge-based password recovery is disabled. "
+            "Use a linked identity provider or contact support."
+        ),
     )
-    if buyer is None:
-        raise HTTPException(status_code=401, detail="Could not verify buyer account")
-
-    await record_audit_event(
-        db,
-        actor_type="buyer",
-        actor_id=str(buyer.id),
-        event_type="buyer.password_reset",
-        entity_type="buyer",
-        entity_id=str(buyer.id),
-        payload={"actor_name": buyer.legal_name, "actor_email": buyer.email},
-    )
-    await db.commit()
-    await db.refresh(buyer)
-    return serialize_buyer(buyer)
 
 
 @app.post("/api/auth/oidc/authorize-url")
@@ -15449,12 +15571,15 @@ async def operator_login(
         "email": operator.email,
         "name": operator.name,
         "role": operator.role,
+        "sessionVersion": int(operator.session_version or 1),
     }
 
 
 @app.post("/api/operator-auth/logout")
 async def operator_logout(
-    req: OperatorLogoutRequest, db: AsyncSession = Depends(get_db)
+    req: OperatorLogoutRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     normalized_email = normalize_operator_email(req.email)
     if not normalized_email:
@@ -15464,6 +15589,11 @@ async def operator_logout(
         select(OperatorUser).where(OperatorUser.email == normalized_email)
     )
     operator = result.scalar_one_or_none()
+    asserted_email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
+    if asserted_email and asserted_email != normalized_email:
+        raise HTTPException(status_code=403, detail="Operator session mismatch")
+    if operator is not None:
+        operator.session_version = int(operator.session_version or 1) + 1
     await record_audit_event(
         db,
         actor_type="operator",
@@ -15550,6 +15680,7 @@ async def update_operator_user_status(
         raise HTTPException(status_code=404, detail="Operator not found")
 
     operator.active = req.active
+    operator.session_version = int(operator.session_version or 1) + 1
     await record_request_audit_event(
         db,
         request,
@@ -15576,6 +15707,7 @@ async def rotate_operator_user_password(
         raise HTTPException(status_code=404, detail="Operator not found")
 
     operator.password_hash = hash_operator_password(req.password)
+    operator.session_version = int(operator.session_version or 1) + 1
     await record_request_audit_event(
         db,
         request,
@@ -16156,6 +16288,46 @@ async def prepare_webform_attempt_record(
     return attempt, contact_point, recipe
 
 
+def authenticated_webhook_request_digest(
+    *,
+    provider: str,
+    timestamp: str | None,
+    payload: bytes,
+) -> str:
+    digest = hashlib.sha256()
+    digest.update(provider.encode("utf-8"))
+    digest.update(b"\0")
+    digest.update((timestamp or "").encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(payload)
+    return digest.hexdigest()
+
+
+async def claim_authenticated_webhook_request(
+    db: AsyncSession,
+    *,
+    provider: str,
+    timestamp: str | None,
+    payload: bytes,
+) -> bool:
+    receipt = AuthenticatedWebhookReceipt(
+        provider=provider,
+        request_digest=authenticated_webhook_request_digest(
+            provider=provider,
+            timestamp=timestamp,
+            payload=payload,
+        ),
+        provider_timestamp=timestamp,
+    )
+    try:
+        async with db.begin_nested():
+            db.add(receipt)
+            await db.flush()
+    except IntegrityError:
+        return False
+    return True
+
+
 @app.post("/api/webhooks/sendgrid/events")
 async def process_sendgrid_events_webhook(
     request: Request,
@@ -16176,6 +16348,13 @@ async def process_sendgrid_events_webhook(
         raise HTTPException(
             status_code=403, detail="Invalid SendGrid event webhook signature"
         )
+    if not await claim_authenticated_webhook_request(
+        db,
+        provider="sendgrid_events",
+        timestamp=timestamp,
+        payload=raw_body,
+    ):
+        return {"status": "duplicate", "processed": 0, "duplicates": 1, "unmatched": 0}
     signature_verified = bool(
         signature and timestamp and email_adapter.event_public_key
     )
@@ -16247,6 +16426,13 @@ async def process_sendgrid_inbound(
         raise HTTPException(
             status_code=403, detail="Invalid SendGrid inbound webhook signature"
         )
+    if not await claim_authenticated_webhook_request(
+        db,
+        provider="sendgrid_inbound",
+        timestamp=timestamp,
+        payload=raw_body,
+    ):
+        return {"status": "duplicate"}
     signature_verified = bool(
         signature and timestamp and email_adapter.parse_public_key
     )
@@ -17027,6 +17213,11 @@ async def process_twilio_voice_ai(
     payload = await request_payload_from_form_or_json(request)
     await validate_twilio_request_or_403(request, payload)
     call_sid = str(payload.get("CallSid") or "").strip() or None
+    relay_token = (
+        await issue_voice_relay_nonce(db, attempt_id=None, call_sid=call_sid)
+        if twilio_validate_signature()
+        else None
+    )
     await record_request_audit_event(
         db,
         request,
@@ -17040,7 +17231,8 @@ async def process_twilio_voice_ai(
     )
     await db.commit()
     return twiml_xml_response(
-        voice_ai_response_xml(call_sid=call_sid), media_type="text/xml"
+        voice_ai_response_xml(call_sid=call_sid, relay_token=relay_token),
+        media_type="text/xml",
     )
 
 
@@ -17144,6 +17336,15 @@ async def process_twilio_voice_outbound_twiml(
             **(attempt.raw_event_json or {}),
             "outbound_twiml": payload,
         }
+    relay_token = (
+        await issue_voice_relay_nonce(
+            db,
+            attempt_id=attempt.id,
+            call_sid=call_sid,
+        )
+        if attempt is not None and twilio_validate_signature()
+        else None
+    )
     await record_twilio_voice_event(
         db,
         request=request,
@@ -17156,7 +17357,11 @@ async def process_twilio_voice_outbound_twiml(
             voice_outbound_fallback_response_xml("The call attempt was not found.")
         )
     return twiml_xml_response(
-        voice_outbound_relay_response_xml(attempt_id=attempt.id, call_sid=call_sid)
+        voice_outbound_relay_response_xml(
+            attempt_id=attempt.id,
+            call_sid=call_sid,
+            relay_token=relay_token,
+        )
     )
 
 
@@ -17305,9 +17510,15 @@ async def process_twilio_voice_status(
         event_type=f"twilio_voice.status.{call_status or 'unknown'}",
         payload=payload,
     )
+    if duplicate:
+        return {
+            "status": "duplicate",
+            "call_sid": call_sid or None,
+            "call_status": call_status or None,
+        }
     attempt = await voice_attempt_for_call(db, call_sid=call_sid)
     if attempt is not None:
-        if call_status:
+        if call_status and voice_status_transition_allowed(attempt.status, call_status):
             attempt.status = call_status
         attempt.raw_event_json = {
             **(attempt.raw_event_json or {}),
@@ -17336,12 +17547,6 @@ async def process_twilio_voice_status(
                     request=request,
                 )
     await db.commit()
-    if duplicate:
-        return {
-            "status": "duplicate",
-            "call_sid": call_sid or None,
-            "call_status": call_status or None,
-        }
     return {
         "status": "processed",
         "call_sid": call_sid or None,
@@ -17351,17 +17556,40 @@ async def process_twilio_voice_status(
 
 @app.websocket("/ws/twilio/conversation-relay")
 @app.websocket("/twilio/voice/relay")
-async def process_twilio_voice_relay(websocket: WebSocket) -> None:
+async def process_twilio_voice_relay(
+    websocket: WebSocket,
+    db: AsyncSession = Depends(get_db),
+) -> None:
     raw_attempt_id = str(websocket.query_params.get("attempt_id") or "").strip()
     attempt_id = int(raw_attempt_id) if raw_attempt_id.isdigit() else None
+    call_sid = str(websocket.query_params.get("call_sid") or "").strip() or None
+    relay_token = str(websocket.query_params.get("relay_token") or "").strip()
     validation_urls = [str(websocket.url)]
-    if attempt_id is not None:
-        validation_urls.append(conversation_relay_ws_url(attempt_id=attempt_id))
+    canonical_url = conversation_relay_ws_url(
+        attempt_id=attempt_id,
+        call_sid=call_sid,
+        relay_token=relay_token or None,
+    )
+    if canonical_url not in validation_urls:
+        validation_urls.append(canonical_url)
     if not any(
         validate_websocket_request(url, websocket.headers) for url in validation_urls
     ):
         await websocket.close(code=1008)
         return
+
+    if twilio_validate_signature():
+        nonce = await consume_voice_relay_nonce(
+            db,
+            token=relay_token,
+            attempt_id=attempt_id,
+            call_sid=call_sid,
+        )
+        if nonce is None:
+            await db.rollback()
+            await websocket.close(code=1008)
+            return
+        await db.commit()
 
     await websocket.accept()
     session = VoiceRelaySession(attempt_id=attempt_id)
@@ -17513,7 +17741,22 @@ async def process_twilio_voice_relay(websocket: WebSocket) -> None:
                 raw_custom_attempt_id = str(
                     custom_parameters.get("attempt_id") or ""
                 ).strip()
-                if session.attempt_id is None and raw_custom_attempt_id.isdigit():
+                setup_call_sid = str(message.get("callSid") or "").strip() or None
+                if twilio_validate_signature() and (
+                    setup_call_sid != call_sid
+                    or (
+                        attempt_id is not None
+                        and raw_custom_attempt_id != str(attempt_id)
+                    )
+                    or (attempt_id is None and bool(raw_custom_attempt_id))
+                ):
+                    await websocket.close(code=1008)
+                    return
+                if (
+                    not twilio_validate_signature()
+                    and session.attempt_id is None
+                    and raw_custom_attempt_id.isdigit()
+                ):
                     session.attempt_id = int(raw_custom_attempt_id)
                 session.append_setup(message)
                 session_key = voice_call_attempt_key(

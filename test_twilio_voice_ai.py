@@ -2,11 +2,13 @@ import asyncio
 import json
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 from twilio.request_validator import RequestValidator
+from starlette.websockets import WebSocketDisconnect
 
 from services.messaging import twilio_gateway, voice_agent
 from packages.core.time import utc_now
@@ -22,7 +24,12 @@ from packages.db.models import (
     VoiceCallAttempt,
 )
 from packages.schemas.core import RequestCoverageOut
-from services.api.main import app, apply_voice_structured_result, serialize_conversation
+from services.api.main import (
+    app,
+    apply_voice_structured_result,
+    issue_voice_relay_nonce,
+    serialize_conversation,
+)
 from services.messaging.voice_agent import (
     VoiceRelaySession,
     extract_voice_structured_result,
@@ -254,6 +261,66 @@ def test_conversation_relay_websocket_signature_validation(monkeypatch):
     assert twilio_gateway.validate_websocket_request(url, {}) is False
     assert twilio_gateway.validate_websocket_request(url, {"x-twilio-signature": "invalid"}) is False
     assert twilio_gateway.validate_websocket_request(url, {"x-twilio-signature": signature}) is True
+
+
+def test_conversation_relay_nonce_is_single_use(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                relay_token = await issue_voice_relay_nonce(
+                    session,
+                    attempt_id=None,
+                    call_sid="CA-NONCE-1",
+                )
+                await session.commit()
+
+            _configure_google_voice_env(monkeypatch)
+            monkeypatch.setenv("TWILIO_VALIDATE_SIGNATURE", "true")
+            twilio_gateway._request_validator.cache_clear()
+            relay_url = twilio_gateway.conversation_relay_ws_url(
+                call_sid="CA-NONCE-1",
+                relay_token=relay_token,
+            )
+            signature = RequestValidator("twilio-auth-token").compute_signature(
+                relay_url, {}
+            )
+            headers = {"x-twilio-signature": signature}
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+
+            with client.websocket_connect(relay_url, headers=headers) as websocket:
+                websocket.send_json(
+                    {
+                        "type": "setup",
+                        "sessionId": "VX-NONCE-1",
+                        "callSid": "CA-NONCE-1",
+                        "customParameters": {"source": "voice-ai"},
+                    }
+                )
+                websocket.send_json({"type": "dtmf", "digit": "0"})
+                assert websocket.receive_json()["type"] == "end"
+
+            with pytest.raises(WebSocketDisconnect):
+                with client.websocket_connect(relay_url, headers=headers) as replay:
+                    replay.receive_json()
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
 
 
 def test_voice_relay_dtmf_zero_triggers_live_handoff(monkeypatch):
@@ -570,7 +637,7 @@ def test_outbound_twiml_returns_conversationrelay(monkeypatch):
             )
             assert response.status_code == 200
             assert "<ConversationRelay" in response.text
-            assert 'url="wss://api.otdzen.app/twilio/voice/relay?attempt_id=1&amp;call_sid=CA-TWIML-1"' in response.text
+            assert 'url="wss://api.otdzen.app/twilio/voice/relay?attempt_id=1&amp;call_sid=CA-TWIML-1&amp;relay_token=' in response.text
             assert 'ttsProvider="ElevenLabs"' in response.text
             assert 'voice="elevenlabs-test-voice"' in response.text
             assert 'transcriptionProvider="Google"' in response.text
@@ -1386,10 +1453,21 @@ def test_voice_amd_voicemail_and_status_dedupe(monkeypatch):
             )
             assert first.json()["status"] == "processed"
             assert second.json()["status"] == "duplicate"
+            stale_payload = {
+                **status_payload,
+                "CallStatus": "ringing",
+            }
+            stale = client.post(
+                "/twilio/voice/status",
+                headers=_twilio_headers("/twilio/voice/status", stale_payload),
+                data=stale_payload,
+            )
+            assert stale.json()["status"] == "processed"
 
             async with session_factory() as session:
                 attempt = await session.get(VoiceCallAttempt, 1)
                 assert attempt is not None
+                assert attempt.status == "completed"
                 assert attempt.call_result == "voicemail"
                 assert attempt.duration_seconds == 37
         finally:

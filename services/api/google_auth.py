@@ -184,6 +184,7 @@ def create_buyer_session_token(buyer: Buyer) -> str:
             "email": normalize_buyer_email(buyer.email or ""),
             "legalName": buyer.legal_name or "OTDZEN Buyer",
             "homeState": buyer.home_state,
+            "sessionVersion": int(buyer.session_version or 1),
             "iat": now,
             "exp": now + BUYER_SESSION_MAX_AGE_SECONDS,
         }
@@ -199,9 +200,10 @@ def buyer_session_payload_from_token(token: str | None) -> dict[str, Any] | None
     try:
         buyer_id = int(payload.get("id"))
         expires_at = int(payload.get("exp"))
+        session_version = int(payload.get("sessionVersion"))
     except (TypeError, ValueError):
         return None
-    if buyer_id <= 0 or expires_at <= int(time.time()):
+    if buyer_id <= 0 or session_version <= 0 or expires_at <= int(time.time()):
         return None
     return payload
 
@@ -211,7 +213,11 @@ async def buyer_from_session_cookie(request: Request, db: AsyncSession) -> Buyer
     if payload is None:
         return None
     buyer = await db.get(Buyer, int(payload["id"]))
-    if buyer is None or not buyer.active:
+    if (
+        buyer is None
+        or not buyer.active
+        or int(buyer.session_version or 1) != int(payload["sessionVersion"])
+    ):
         return None
     return buyer
 

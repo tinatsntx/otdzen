@@ -175,6 +175,7 @@ def serialize_operator_user(operator: OperatorUser) -> dict[str, str | bool | in
         "name": operator.name,
         "role": operator.role,
         "active": operator.active,
+        "session_version": int(operator.session_version or 1),
         "created_at": operator.created_at.isoformat() if operator.created_at else None,
         "updated_at": operator.updated_at.isoformat() if operator.updated_at else None,
         "last_login_at": operator.last_login_at.isoformat() if operator.last_login_at else None,

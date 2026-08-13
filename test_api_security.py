@@ -9,7 +9,7 @@ from packages.db.models import Buyer
 from packages.db.database import Base, get_db
 from services.api.google_auth import BUYER_SESSION_COOKIE, create_buyer_session_token
 from services.api.main import app
-from services.api.security import _authorize_request, _client_ip
+from services.api.security import _authorize_request, _client_ip, _rate_limit_for_request
 
 
 class _DummyResult:
@@ -93,6 +93,136 @@ def test_buyer_session_cannot_forge_operator_headers(monkeypatch):
     assert response.json()["detail"] == "Operator access required"
 
 
+def test_internal_buyer_headers_reject_inactive_and_stale_sessions(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                session.add(
+                    Buyer(
+                        id=1,
+                        email="buyer@example.com",
+                        legal_name="Buyer",
+                        active=False,
+                        session_version=2,
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            response = _client().get(
+                "/api/vehicle-requests",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-buyer-id": "1",
+                    "x-otdzen-buyer-email": "buyer@example.com",
+                    "x-otdzen-buyer-session-version": "1",
+                },
+            )
+            assert response.status_code == 401
+            assert response.json()["detail"] == "Buyer authentication required"
+
+            async with session_factory() as session:
+                buyer = await session.get(Buyer, 1)
+                assert buyer is not None
+                buyer.active = True
+                await session.commit()
+
+            stale_response = _client().get(
+                "/api/vehicle-requests",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-buyer-id": "1",
+                    "x-otdzen-buyer-email": "buyer@example.com",
+                    "x-otdzen-buyer-session-version": "1",
+                },
+            )
+            assert stale_response.status_code == 401
+            assert stale_response.json()["detail"] == "Buyer authentication required"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    import asyncio
+
+    asyncio.run(scenario())
+
+
+def test_buyer_logout_revokes_a_copied_session_cookie(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                buyer = Buyer(
+                    id=1,
+                    email="buyer@example.com",
+                    legal_name="Buyer",
+                    active=True,
+                    session_version=1,
+                )
+                session.add(buyer)
+                await session.commit()
+                copied_token = create_buyer_session_token(buyer)
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_BUYER_SESSION_SECRET", "buyer-session-secret")
+            client = _client()
+            client.cookies.set(
+                BUYER_SESSION_COOKIE,
+                copied_token,
+                domain="api.otdzen.app",
+            )
+            logout = client.post("/api/auth/logout")
+            assert logout.status_code == 200
+
+            replay = _client()
+            replay.cookies.set(
+                BUYER_SESSION_COOKIE,
+                copied_token,
+                domain="api.otdzen.app",
+            )
+            replay_response = replay.get("/api/auth/me")
+            assert replay_response.status_code == 401
+
+            async with session_factory() as session:
+                buyer = await session.get(Buyer, 1)
+                assert buyer is not None
+                assert buyer.session_version == 2
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    import asyncio
+
+    monkeypatch.setenv("OTDZEN_BUYER_SESSION_SECRET", "buyer-session-secret")
+    asyncio.run(scenario())
+
+
 def test_api_routes_reject_unkeyed_nonlocal_fallback(monkeypatch):
     monkeypatch.delenv("OTDZEN_API_INTERNAL_KEY", raising=False)
 
@@ -143,6 +273,13 @@ def test_client_ip_uses_forwarded_for_from_trusted_proxy():
     )
 
     assert _client_ip(request) == "198.51.100.20"
+
+
+def test_operator_login_uses_authentication_rate_limit(monkeypatch):
+    monkeypatch.setenv("OTDZEN_AUTH_WRITE_RATE_LIMIT", "7")
+    monkeypatch.setenv("OTDZEN_WRITE_RATE_LIMIT", "31")
+
+    assert _rate_limit_for_request("/api/operator-auth/login", "POST") == 7
 
 
 def test_public_quote_audit_route_is_public(monkeypatch):

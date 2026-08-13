@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   OPERATOR_SESSION_COOKIE,
   type OperatorSession,
-  authenticateOperatorUser,
   createLegacyOperatorSession,
   createOperatorSessionToken,
   getOperatorSession,
@@ -35,7 +34,12 @@ function getUpstreamBaseUrl(): string {
   return process.env.OTDZEN_API_URL ?? process.env.NEXT_PUBLIC_OTDZEN_API_URL ?? "http://127.0.0.1:8000";
 }
 
-function getUpstreamHeaders(initHeaders?: HeadersInit): Headers {
+function getClientIp(request: NextRequest): string | null {
+  const forwarded = request.headers.get("x-forwarded-for");
+  return forwarded?.split(",")[0]?.trim() || request.headers.get("x-real-ip")?.trim() || null;
+}
+
+function getUpstreamHeaders(request: NextRequest, initHeaders?: HeadersInit): Headers {
   const headers = new Headers(initHeaders);
   const internalKey = process.env.OTDZEN_API_INTERNAL_KEY;
 
@@ -43,13 +47,31 @@ function getUpstreamHeaders(initHeaders?: HeadersInit): Headers {
     headers.set("x-otdzen-internal-key", internalKey);
   }
 
+  const clientIp = getClientIp(request);
+  if (clientIp) {
+    headers.set("x-forwarded-for", clientIp);
+  }
+
   return headers;
 }
 
-async function loginAgainstBackend(email: string, password: string): Promise<OperatorSession | null> {
+class OperatorLoginBackendError extends Error {
+  constructor(
+    readonly status: number,
+    readonly retryAfter: string | null,
+  ) {
+    super(`Backend operator login failed with status ${status}`);
+  }
+}
+
+async function loginAgainstBackend(
+  request: NextRequest,
+  email: string,
+  password: string,
+): Promise<OperatorSession | null> {
   const response = await fetch(new URL("/api/operator-auth/login", getUpstreamBaseUrl()), {
     method: "POST",
-    headers: getUpstreamHeaders({ "content-type": "application/json", accept: "application/json" }),
+    headers: getUpstreamHeaders(request, { "content-type": "application/json", accept: "application/json" }),
     body: JSON.stringify({ email, password }),
     cache: "no-store",
   });
@@ -59,11 +81,11 @@ async function loginAgainstBackend(email: string, password: string): Promise<Ope
   }
 
   if (!response.ok) {
-    throw new Error(`Backend operator login failed with status ${response.status}`);
+    throw new OperatorLoginBackendError(response.status, response.headers.get("retry-after"));
   }
 
   const session = (await response.json()) as Partial<OperatorSession>;
-  if (!session.email || !session.name || !session.role) {
+  if (!session.email || !session.name || !session.role || !session.sessionVersion) {
     return null;
   }
 
@@ -72,15 +94,22 @@ async function loginAgainstBackend(email: string, password: string): Promise<Ope
     email: session.email,
     name: session.name,
     role: session.role,
+    sessionVersion: session.sessionVersion,
     iat: now,
     exp: now + COOKIE_MAX_AGE_SECONDS,
   };
 }
 
-async function auditLogout(session: OperatorSession): Promise<void> {
-  await fetch(new URL("/api/operator-auth/logout", getUpstreamBaseUrl()), {
+async function auditLogout(request: NextRequest, session: OperatorSession): Promise<void> {
+  const headers = getUpstreamHeaders(request, { "content-type": "application/json", accept: "application/json" });
+  if (session.sessionVersion > 0) {
+    headers.set("x-otdzen-operator-email", session.email);
+    headers.set("x-otdzen-operator-role", session.role);
+    headers.set("x-otdzen-operator-session-version", String(session.sessionVersion));
+  }
+  const response = await fetch(new URL("/api/operator-auth/logout", getUpstreamBaseUrl()), {
     method: "POST",
-    headers: getUpstreamHeaders({ "content-type": "application/json", accept: "application/json" }),
+    headers,
     body: JSON.stringify({
       email: session.email,
       name: session.name,
@@ -88,6 +117,9 @@ async function auditLogout(session: OperatorSession): Promise<void> {
     }),
     cache: "no-store",
   });
+  if (!response.ok) {
+    throw new Error(`Backend operator logout failed with status ${response.status}`);
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -95,7 +127,7 @@ export async function POST(request: NextRequest) {
   const nextPath = sanitizeNextPath(`${formData.get("next") ?? "/app"}`);
 
   if (!isOperatorAuthEnabled()) {
-    return buildRedirectResponse(nextPath);
+    return buildRedirectResponse(buildAccessRedirectPath(nextPath, true));
   }
 
   if (usesPasswordOperatorLogin()) {
@@ -104,13 +136,18 @@ export async function POST(request: NextRequest) {
     let session: OperatorSession | null = null;
 
     try {
-      session = await loginAgainstBackend(email, password);
+      session = await loginAgainstBackend(request, email, password);
       if (!session) {
         return buildRedirectResponse(buildAccessRedirectPath(nextPath, true));
       }
     } catch (error) {
-      console.error("Backend operator login failed, falling back to local verification:", error);
-      session = await authenticateOperatorUser(email, password);
+      console.error("Backend operator login failed closed:", error);
+      const status = error instanceof OperatorLoginBackendError ? error.status : 503;
+      const headers = new Headers();
+      if (error instanceof OperatorLoginBackendError && error.retryAfter) {
+        headers.set("Retry-After", error.retryAfter);
+      }
+      return NextResponse.json({ detail: "Operator authentication is temporarily unavailable" }, { status, headers });
     }
 
     if (!session) {
@@ -153,9 +190,10 @@ export async function DELETE(request: NextRequest) {
   const session = await getOperatorSession(request.cookies.get(OPERATOR_SESSION_COOKIE)?.value);
   if (session) {
     try {
-      await auditLogout(session);
+      await auditLogout(request, session);
     } catch (error) {
-      console.error("Failed to audit operator logout:", error);
+      console.error("Failed to revoke operator session:", error);
+      return NextResponse.json({ status: "revocation_failed" }, { status: 503 });
     }
   }
 

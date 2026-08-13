@@ -219,7 +219,12 @@ def twilio_voice_twiml_url(*, attempt_id: int | None = None) -> str:
     return _append_query(f"{base}/twilio/voice/outbound/twiml", {"attempt_id": attempt_id})
 
 
-def conversation_relay_ws_url(*, attempt_id: int | None = None, call_sid: str | None = None) -> str:
+def conversation_relay_ws_url(
+    *,
+    attempt_id: int | None = None,
+    call_sid: str | None = None,
+    relay_token: str | None = None,
+) -> str:
     configured = _env_first("CONVERSATION_RELAY_WSS_URL", "TWILIO_CONVERSATION_RELAY_WS_URL")
     if configured:
         base_url = configured
@@ -228,7 +233,14 @@ def conversation_relay_ws_url(*, attempt_id: int | None = None, call_sid: str | 
         split = urlsplit(webhook_base)
         scheme = "wss" if split.scheme == "https" else "ws"
         base_url = urlunsplit((scheme, split.netloc, "/ws/twilio/conversation-relay", "", ""))
-    return _append_query(base_url, {"attempt_id": attempt_id, "call_sid": call_sid})
+    return _append_query(
+        base_url,
+        {
+            "attempt_id": attempt_id,
+            "call_sid": call_sid,
+            "relay_token": relay_token,
+        },
+    )
 
 
 def _header_value(request: Request, header_name: str) -> str:
@@ -321,11 +333,19 @@ def voice_inbound_response_xml() -> str:
     return str(response)
 
 
-def voice_ai_response_xml(*, call_sid: str | None = None, source: str = "voice-ai") -> str:
+def voice_ai_response_xml(
+    *,
+    call_sid: str | None = None,
+    source: str = "voice-ai",
+    relay_token: str | None = None,
+) -> str:
     if not conversation_relay_enabled():
         return voice_outbound_fallback_response_xml("The voice assistant is disabled.")
 
-    websocket_url = conversation_relay_ws_url(call_sid=call_sid)
+    websocket_url = conversation_relay_ws_url(
+        call_sid=call_sid,
+        relay_token=relay_token,
+    )
     if not websocket_url.lower().startswith("wss://"):
         return voice_outbound_fallback_response_xml("The voice relay is not configured for a secure websocket.")
 
@@ -383,11 +403,20 @@ def voice_hangup_response_xml() -> str:
     return str(response)
 
 
-def voice_outbound_relay_response_xml(*, attempt_id: int | None = None, call_sid: str | None = None) -> str:
+def voice_outbound_relay_response_xml(
+    *,
+    attempt_id: int | None = None,
+    call_sid: str | None = None,
+    relay_token: str | None = None,
+) -> str:
     if not conversation_relay_enabled():
         return voice_outbound_fallback_response_xml()
 
-    websocket_url = conversation_relay_ws_url(attempt_id=attempt_id, call_sid=call_sid)
+    websocket_url = conversation_relay_ws_url(
+        attempt_id=attempt_id,
+        call_sid=call_sid,
+        relay_token=relay_token,
+    )
     if not websocket_url.lower().startswith("wss://"):
         return voice_outbound_fallback_response_xml("The voice relay is not configured for a secure websocket.")
 

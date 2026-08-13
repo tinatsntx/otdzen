@@ -11,6 +11,7 @@ import shlex
 import smtplib
 import ssl
 import textwrap
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -772,6 +773,13 @@ class SendGridProvider(CommsProviderBase):
             return allow_unsigned
 
         try:
+            signed_at = int(timestamp)
+            max_age_seconds = max(
+                int(os.getenv("SENDGRID_WEBHOOK_MAX_AGE_SECONDS", "300")),
+                1,
+            )
+            if abs(int(time.time()) - signed_at) > max_age_seconds:
+                return False
             key = serialization.load_pem_public_key(_wrap_public_key(public_key).encode("utf-8"))
             if not isinstance(key, ec.EllipticCurvePublicKey):
                 return False

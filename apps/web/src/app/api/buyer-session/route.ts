@@ -103,13 +103,16 @@ function toBuyerSession(payload: {
   legalName?: string;
   home_state?: string | null;
   homeState?: string | null;
+  session_version?: number;
+  sessionVersion?: number;
 }): BuyerSession | null {
   if (!payload.id || !payload.email) {
     return null;
   }
 
   const legalName = payload.legal_name ?? payload.legalName;
-  if (!legalName) {
+  const sessionVersion = payload.session_version ?? payload.sessionVersion;
+  if (!legalName || !sessionVersion || sessionVersion <= 0) {
     return null;
   }
 
@@ -119,6 +122,7 @@ function toBuyerSession(payload: {
     email: payload.email.trim().toLowerCase(),
     legalName,
     homeState: payload.home_state ?? payload.homeState ?? null,
+    sessionVersion,
     iat: now,
     exp: now + COOKIE_MAX_AGE_SECONDS,
   };
@@ -151,6 +155,7 @@ async function loginAgainstBackend(
     email: string;
     legal_name: string;
     home_state: string | null;
+    session_version: number;
   });
 }
 
@@ -193,6 +198,7 @@ async function registerAgainstBackend(
     email: string;
     legal_name: string;
     home_state: string | null;
+    session_version: number;
   });
 }
 
@@ -226,6 +232,22 @@ async function resetPasswordAgainstBackend(
   }
 
   return RESET_COMPLETE;
+}
+
+async function revokeBuyerSessionAgainstBackend(
+  request: NextRequest,
+  token: string,
+): Promise<void> {
+  const headers = getUpstreamHeaders(request, { accept: "application/json" });
+  headers.set("cookie", `${BUYER_SESSION_COOKIE}=${token}`);
+  const response = await fetch(new URL("/api/auth/logout", getUpstreamBaseUrl()), {
+    method: "POST",
+    headers,
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Buyer logout failed with status ${response.status}`);
+  }
 }
 
 function sanitizeSmsConsentSourcePath(value: string | null): string | null {
@@ -329,7 +351,16 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const session = await getBuyerSession(request.cookies.get(BUYER_SESSION_COOKIE)?.value);
+  const token = request.cookies.get(BUYER_SESSION_COOKIE)?.value;
+  const session = await getBuyerSession(token);
+  if (session && token) {
+    try {
+      await revokeBuyerSessionAgainstBackend(request, token);
+    } catch (error) {
+      console.error("Buyer logout revocation failed:", error);
+      return NextResponse.json({ status: "revocation_failed" }, { status: 503 });
+    }
+  }
   const response = NextResponse.json({ status: "signed_out", buyerId: session?.id ?? null });
   response.cookies.set({
     name: BUYER_SESSION_COOKIE,

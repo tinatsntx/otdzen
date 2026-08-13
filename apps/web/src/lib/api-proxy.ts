@@ -47,6 +47,9 @@ export async function buildUpstreamHeaders(request: NextRequest): Promise<Header
     headers.set("x-otdzen-operator-email", operatorSession.email);
     headers.set("x-otdzen-operator-name", operatorSession.name);
     headers.set("x-otdzen-operator-role", operatorSession.role);
+    if (operatorSession.sessionVersion > 0) {
+      headers.set("x-otdzen-operator-session-version", String(operatorSession.sessionVersion));
+    }
     return headers;
   }
 
@@ -56,6 +59,7 @@ export async function buildUpstreamHeaders(request: NextRequest): Promise<Header
     headers.set("x-otdzen-buyer-id", String(buyerSession.id));
     headers.set("x-otdzen-buyer-email", buyerSession.email);
     headers.set("x-otdzen-buyer-name", buyerSession.legalName);
+    headers.set("x-otdzen-buyer-session-version", String(buyerSession.sessionVersion));
   }
 
   return headers;

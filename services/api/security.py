@@ -7,6 +7,7 @@ from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_add
 from threading import Lock
 
 from fastapi import Request
+from sqlalchemy import select
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
@@ -17,6 +18,8 @@ from services.api.oidc import (
     validate_oidc_access_token,
 )
 from services.api.google_auth import BUYER_SESSION_COOKIE, auth_allowed_origins, buyer_session_payload_from_token
+from packages.db.database import AsyncSessionLocal
+from packages.db.models import OperatorUser
 
 
 PUBLIC_PATHS = {"/health"}
@@ -46,8 +49,12 @@ AUTH_API_PATHS = {
     "/api/auth/reset-password",
     "/api/auth/oidc/authorize-url",
     "/api/auth/oidc/callback",
+    "/api/operator-auth/login",
 }
 CATALOG_API_PREFIX = "/api/vehicle-catalog/"
+OPERATOR_EMAIL_HEADER = "x-otdzen-operator-email"
+OPERATOR_ROLE_HEADER = "x-otdzen-operator-role"
+OPERATOR_SESSION_VERSION_HEADER = "x-otdzen-operator-session-version"
 
 DEFAULT_ALLOWED_ORIGINS = [
     "https://otdzen.app",
@@ -255,6 +262,45 @@ def _authorize_buyer_session_request(request: Request) -> bool:
         return False
 
 
+async def _authorize_operator_identity(request: Request) -> bool:
+    email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
+    role = request.headers.get(OPERATOR_ROLE_HEADER, "").strip().lower()
+    raw_version = request.headers.get(OPERATOR_SESSION_VERSION_HEADER, "").strip()
+    if not email and not role and not raw_version:
+        return True
+    if not email or role not in {"admin", "operator"}:
+        return False
+
+    # Internal service assertions predate browser session versions. They remain
+    # inside the internal-key boundary; every browser-issued session is versioned.
+    if not raw_version:
+        request.state.operator_identity_authorized = True
+        return True
+
+    try:
+        session_version = int(raw_version)
+    except ValueError:
+        return False
+    if session_version <= 0:
+        return False
+
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(
+            select(OperatorUser).where(OperatorUser.email == email).limit(1)
+        )
+        operator = result.scalar_one_or_none()
+    if (
+        operator is None
+        or not operator.active
+        or operator.role.strip().lower() != role
+        or int(operator.session_version or 1) != session_version
+    ):
+        return False
+
+    request.state.operator_identity_authorized = True
+    return True
+
+
 def _is_local_request(request: Request) -> bool:
     client_host = request.client.host if request.client else None
     if _is_loopback_host(client_host):
@@ -301,6 +347,11 @@ class ApiAccessMiddleware(BaseHTTPMiddleware):
         api_key_authorized = _authorize_request(request)
         if api_key_authorized:
             request.state.api_access_authorized = True
+            if not await _authorize_operator_identity(request):
+                return JSONResponse(
+                    {"detail": "Invalid or revoked operator session"},
+                    status_code=403,
+                )
 
         if not api_key_authorized:
             if _authorize_buyer_session_request(request):

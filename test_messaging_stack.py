@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import time
 from datetime import datetime
 from email.message import EmailMessage
 
@@ -495,6 +496,30 @@ def test_sendgrid_signature_verifier_rejects_wrong_public_key_type(monkeypatch):
     )
 
 
+def test_sendgrid_signature_verifier_rejects_stale_signed_timestamp(monkeypatch):
+    private_key, public_key = _sendgrid_signing_material()
+    monkeypatch.setenv("SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY", public_key)
+    monkeypatch.setenv("SENDGRID_EVENT_WEBHOOK_ALLOW_UNSIGNED", "false")
+    monkeypatch.setenv("SENDGRID_WEBHOOK_MAX_AGE_SECONDS", "300")
+    payload = b"[]"
+    timestamp = str(int(time.time()) - 301)
+    headers = _signed_sendgrid_headers(
+        private_key,
+        timestamp=timestamp,
+        payload=payload,
+        content_type="application/json",
+    )
+
+    assert (
+        SendGridProvider().verify_event_signature(
+            signature=headers["x-twilio-email-event-webhook-signature"],
+            timestamp=timestamp,
+            payload=payload,
+        )
+        is False
+    )
+
+
 def test_signed_sendgrid_event_webhook_accepts_valid_and_rejects_invalid_without_side_effects(
     monkeypatch,
 ):
@@ -546,7 +571,7 @@ def test_signed_sendgrid_event_webhook_accepts_valid_and_rejects_invalid_without
                 ],
                 separators=(",", ":"),
             ).encode("utf-8")
-            timestamp = "1710806400"
+            timestamp = str(int(time.time()))
             valid_headers = _signed_sendgrid_headers(
                 private_key,
                 timestamp=timestamp,
@@ -583,6 +608,19 @@ def test_signed_sendgrid_event_webhook_accepts_valid_and_rejects_invalid_without
             )
             assert valid_response.status_code == 200
             assert valid_response.json()["processed"] == 1
+
+            replay_response = client.post(
+                "/api/webhooks/sendgrid/events",
+                headers=valid_headers,
+                content=payload,
+            )
+            assert replay_response.status_code == 200
+            assert replay_response.json() == {
+                "status": "duplicate",
+                "processed": 0,
+                "duplicates": 1,
+                "unmatched": 0,
+            }
 
             async with session_factory() as session:
                 message = await session.get(Message, 1)
@@ -812,7 +850,7 @@ def test_signed_sendgrid_raw_inbound_parse_ingests_reply_and_rejects_invalid_wit
                 {"email": raw_message.as_bytes()},
                 boundary=boundary,
             )
-            timestamp = "1710806401"
+            timestamp = str(int(time.time()))
             content_type = f"multipart/form-data; boundary={boundary}"
             valid_headers = _signed_sendgrid_headers(
                 private_key,
@@ -861,6 +899,14 @@ def test_signed_sendgrid_raw_inbound_parse_ingests_reply_and_rejects_invalid_wit
                 "processed",
                 "needs_clarification",
             }
+
+            replay_response = client.post(
+                "/api/webhooks/sendgrid/inbound",
+                headers=valid_headers,
+                content=payload,
+            )
+            assert replay_response.status_code == 200
+            assert replay_response.json() == {"status": "duplicate"}
 
             async with session_factory() as session:
                 inbound = (

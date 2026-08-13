@@ -16,18 +16,6 @@ def normalize_buyer_email(value: str) -> str:
     return value.strip().lower()
 
 
-def normalize_buyer_name(value: str) -> str:
-    return " ".join(value.strip().lower().split())
-
-
-def normalize_buyer_phone(value: str | None) -> str | None:
-    if not value:
-        return None
-
-    digits = "".join(char for char in value if char.isdigit())
-    return digits or None
-
-
 def _truthy_env(name: str, default: bool) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -115,43 +103,6 @@ async def create_buyer_account(
     return buyer
 
 
-async def reset_buyer_password(
-    db: AsyncSession,
-    *,
-    email: str,
-    legal_name: str,
-    home_state: str,
-    password: str,
-    phone: str | None = None,
-) -> Buyer | None:
-    normalized_email = normalize_buyer_email(email)
-    normalized_name = normalize_buyer_name(legal_name)
-    normalized_state = home_state.strip().upper()
-    normalized_phone = normalize_buyer_phone(phone)
-    if not normalized_email or not normalized_name or len(normalized_state) != 2:
-        return None
-
-    result = await db.execute(select(Buyer).where(Buyer.email == normalized_email))
-    buyer = result.scalar_one_or_none()
-    if buyer is None or not buyer.active:
-        return None
-
-    if normalize_buyer_name(buyer.legal_name) != normalized_name:
-        return None
-
-    if (buyer.home_state or "").strip().upper() != normalized_state:
-        return None
-
-    stored_phone = normalize_buyer_phone(buyer.phone)
-    if stored_phone and stored_phone != normalized_phone:
-        return None
-
-    buyer.password_hash = hash_operator_password(password)
-    buyer.last_login_at = None
-    await db.flush()
-    return buyer
-
-
 def serialize_buyer(buyer: Buyer) -> dict[str, str | int | None]:
     membership_plan = get_buyer_membership_plan(buyer)
     return {
@@ -163,6 +114,7 @@ def serialize_buyer(buyer: Buyer) -> dict[str, str | int | None]:
         "sms_opt_in": bool(buyer.sms_opt_in),
         "sms_opt_in_text_version": buyer.sms_opt_in_text_version,
         "sms_opt_in_timestamp": buyer.sms_opt_in_timestamp.isoformat() if buyer.sms_opt_in_timestamp else None,
+        "session_version": int(buyer.session_version or 1),
         "subscription_tier": membership_plan.tier,
         "plan_label": membership_plan.label,
         "plan_limits": {

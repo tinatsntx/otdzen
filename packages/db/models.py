@@ -94,6 +94,7 @@ class Buyer(Base):
     legal_name = Column(String)
     password_hash = Column(String, nullable=True)
     active = Column(Boolean, default=True)
+    session_version = Column(Integer, nullable=False, default=1)
     approvals_json = Column(JSON, default=dict)
     created_at = Column(DateTime, default=utc_now)
     last_login_at = Column(DateTime, nullable=True)
@@ -339,6 +340,7 @@ class OperatorUser(Base):
     role = Column(String, nullable=False, default="admin")
     password_hash = Column(String, nullable=False)
     active = Column(Boolean, default=True)
+    session_version = Column(Integer, nullable=False, default=1)
     created_at = Column(DateTime, default=utc_now)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
     last_login_at = Column(DateTime, nullable=True)
@@ -1654,6 +1656,38 @@ class VoiceCallAttempt(Base):
     raw_event_json = Column(JSON, default=dict)
     created_at = Column(DateTime, default=utc_now)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class VoiceRelayNonce(Base):
+    __tablename__ = "voice_relay_nonces"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_voice_relay_nonces_token_hash"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    token_hash = Column(String(64), nullable=False, index=True)
+    attempt_id = Column(Integer, ForeignKey("voice_call_attempts.id"), nullable=True, index=True)
+    call_sid = Column(String, nullable=True, index=True)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    consumed_at = Column(DateTime, nullable=True, index=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+
+
+class AuthenticatedWebhookReceipt(Base):
+    __tablename__ = "authenticated_webhook_receipts"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "request_digest",
+            name="uq_authenticated_webhook_receipts_provider_digest",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    provider = Column(String, nullable=False, index=True)
+    request_digest = Column(String(64), nullable=False)
+    provider_timestamp = Column(String, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False, index=True)
 
 
 class WebchatTranscript(Base):

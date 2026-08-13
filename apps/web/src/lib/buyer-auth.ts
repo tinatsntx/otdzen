@@ -11,6 +11,7 @@ export interface BuyerSession {
   email: string;
   legalName: string;
   homeState: string | null;
+  sessionVersion: number;
   iat: number;
   exp: number;
 }
@@ -86,6 +87,8 @@ async function readSignedBuyerSession(token: string): Promise<BuyerSession | nul
       typeof parsed.id !== "number" ||
       typeof parsed.email !== "string" ||
       typeof parsed.legalName !== "string" ||
+      typeof parsed.sessionVersion !== "number" ||
+      parsed.sessionVersion <= 0 ||
       typeof parsed.iat !== "number" ||
       typeof parsed.exp !== "number"
     ) {
@@ -102,6 +105,7 @@ async function readSignedBuyerSession(token: string): Promise<BuyerSession | nul
       email: parsed.email.trim().toLowerCase(),
       legalName: parsed.legalName,
       homeState: parsed.homeState ?? null,
+      sessionVersion: parsed.sessionVersion,
       iat: parsed.iat,
       exp: parsed.exp,
     };

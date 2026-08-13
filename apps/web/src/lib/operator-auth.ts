@@ -11,6 +11,7 @@ export interface OperatorSession {
   email: string;
   name: string;
   role: string;
+  sessionVersion: number;
   iat: number;
   exp: number;
 }
@@ -98,10 +99,6 @@ function getSessionSigningSecret(): string {
   return firstUser?.passwordHash ?? "";
 }
 
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) {
@@ -143,82 +140,6 @@ async function signValue(value: string): Promise<string> {
   return bytesToBase64Url(new Uint8Array(signature));
 }
 
-async function derivePasswordHash(
-  password: string,
-  salt: string,
-  iterations: number,
-): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, [
-    "deriveBits",
-  ]);
-  const derived = await crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt: encoder.encode(salt),
-      iterations,
-      hash: "SHA-256",
-    },
-    key,
-    256,
-  );
-
-  return bytesToHex(new Uint8Array(derived));
-}
-
-function parseStoredPasswordHash(storedHash: string): {
-  algorithm: string;
-  iterations: number;
-  salt: string;
-  digest: string;
-} | null {
-  const [algorithm, iterationsRaw, salt, digest] = storedHash.split("$");
-  const iterations = Number.parseInt(iterationsRaw ?? "", 10);
-
-  if (!algorithm || !salt || !digest || !Number.isFinite(iterations) || iterations <= 0) {
-    return null;
-  }
-
-  return { algorithm, iterations, salt, digest };
-}
-
-export async function verifyOperatorPasswordHash(
-  password: string,
-  storedHash: string,
-): Promise<boolean> {
-  const parsed = parseStoredPasswordHash(storedHash);
-  if (!parsed || parsed.algorithm !== "pbkdf2_sha256") {
-    return false;
-  }
-
-  const derivedDigest = await derivePasswordHash(password, parsed.salt, parsed.iterations);
-  return derivedDigest === parsed.digest;
-}
-
-export async function authenticateOperatorUser(
-  email: string,
-  password: string,
-): Promise<OperatorSession | null> {
-  const normalizedEmail = normalizeEmail(email);
-  const candidate = getOperatorUsers().find((user) => user.email === normalizedEmail && user.active);
-
-  if (!candidate) {
-    return null;
-  }
-
-  if (!(await verifyOperatorPasswordHash(password, candidate.passwordHash))) {
-    return null;
-  }
-
-  const now = Math.floor(Date.now() / 1000);
-  return {
-    email: candidate.email,
-    name: candidate.name,
-    role: candidate.role,
-    iat: now,
-    exp: now + 60 * 60 * 12,
-  };
-}
-
 export async function createOperatorSessionToken(session: OperatorSession): Promise<string> {
   const payload = stringToBase64Url(JSON.stringify(session));
   const signature = await signValue(payload);
@@ -235,6 +156,7 @@ export function createLegacyOperatorSession(now = Math.floor(Date.now() / 1000))
     email: "legacy-operator@local",
     name: DEFAULT_OPERATOR_NAME,
     role: DEFAULT_OPERATOR_ROLE,
+    sessionVersion: 0,
     iat: now,
     exp: now + 60 * 60 * 12,
   };
@@ -257,6 +179,8 @@ async function readSignedOperatorSession(token: string): Promise<OperatorSession
       typeof parsed.email !== "string" ||
       typeof parsed.name !== "string" ||
       typeof parsed.role !== "string" ||
+      typeof parsed.sessionVersion !== "number" ||
+      parsed.sessionVersion < 0 ||
       typeof parsed.iat !== "number" ||
       typeof parsed.exp !== "number"
     ) {
@@ -272,6 +196,7 @@ async function readSignedOperatorSession(token: string): Promise<OperatorSession
       email: normalizeEmail(parsed.email),
       name: parsed.name,
       role: parsed.role,
+      sessionVersion: parsed.sessionVersion,
       iat: parsed.iat,
       exp: parsed.exp,
     };
@@ -299,7 +224,7 @@ export async function getOperatorSession(token?: string | null): Promise<Operato
 
 export async function isValidOperatorSession(token?: string | null): Promise<boolean> {
   if (!isOperatorAuthEnabled()) {
-    return true;
+    return false;
   }
 
   return Boolean(await getOperatorSession(token));
