@@ -339,6 +339,13 @@ class ApiAccessMiddleware(BaseHTTPMiddleware):
                     status_code=401,
                     headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
                 )
+            if _authorize_request(request):
+                request.state.api_access_authorized = True
+                if not await _authorize_operator_identity(request):
+                    return JSONResponse(
+                        {"detail": "Invalid or revoked operator session"},
+                        status_code=403,
+                    )
             return await call_next(request)
 
         if path in AUTH_API_PATHS:

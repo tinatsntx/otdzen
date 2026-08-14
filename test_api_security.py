@@ -161,6 +161,104 @@ def test_internal_buyer_headers_reject_inactive_and_stale_sessions(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_internal_buyer_headers_authorize_auth_me_and_reject_invalid_assertions(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with session_factory() as session:
+                session.add(
+                    Buyer(
+                        id=1,
+                        email="buyer@example.com",
+                        legal_name="Buyer",
+                        active=True,
+                        session_version=3,
+                    )
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            response = _client().get(
+                "/api/auth/me",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-buyer-id": "1",
+                    "x-otdzen-buyer-email": "buyer@example.com",
+                    "x-otdzen-buyer-session-version": "3",
+                },
+            )
+
+            assert response.status_code == 200
+            assert response.json()["id"] == 1
+            assert response.json()["email"] == "buyer@example.com"
+
+            mismatched_email_response = _client().get(
+                "/api/auth/me",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-buyer-id": "1",
+                    "x-otdzen-buyer-email": "attacker@example.com",
+                    "x-otdzen-buyer-session-version": "3",
+                },
+            )
+            assert mismatched_email_response.status_code == 401
+
+            async with session_factory() as session:
+                buyer = await session.get(Buyer, 1)
+                assert buyer is not None
+                buyer.session_version = 4
+                await session.commit()
+
+            stale_response = _client().get(
+                "/api/auth/me",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-buyer-id": "1",
+                    "x-otdzen-buyer-email": "buyer@example.com",
+                    "x-otdzen-buyer-session-version": "3",
+                },
+            )
+            assert stale_response.status_code == 401
+
+            async with session_factory() as session:
+                buyer = await session.get(Buyer, 1)
+                assert buyer is not None
+                buyer.active = False
+                buyer.session_version = 3
+                await session.commit()
+
+            inactive_response = _client().get(
+                "/api/auth/me",
+                headers={
+                    "x-otdzen-internal-key": "topsecret",
+                    "x-otdzen-buyer-id": "1",
+                    "x-otdzen-buyer-email": "buyer@example.com",
+                    "x-otdzen-buyer-session-version": "3",
+                },
+            )
+            assert inactive_response.status_code == 401
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    import asyncio
+
+    asyncio.run(scenario())
+
+
 def test_buyer_logout_revokes_a_copied_session_cookie(monkeypatch):
     async def scenario():
         engine = create_async_engine(
