@@ -427,9 +427,8 @@ def test_fixture_refusal_and_silence_terminal_states_and_touch_cap() -> None:
                         )
                     )
                 ).scalar_one()
-                start = datetime(2026, 8, 3, 15, 0, tzinfo=timezone.utc)
-                kickoff.sent_at = start
-                await session.commit()
+                assert kickoff.sent_at is not None
+                start = kickoff.sent_at
                 baseline = await _counts(session)
                 expected_transport = 1
                 for hours in FIXTURE["cases"]["silence"]["advance_hours"]:
