@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from packages.db.database import get_db
+from packages.db.models import Artifact, AutopilotActivationPayment, PilotAction, PilotEngagement, PilotRefund, PilotReport, PilotUsage, VehicleRequest
+from services.pilot.contract import contract, digest
+from services.pilot.lifecycle import PilotBlocked, accept_contract, cancel, eligibility, launch_blockers, locked_engagement
+from services.pilot.reports import report_lines
+
+
+class Intake(BaseModel):
+    purchase_within_days: int = Field(default=30, ge=1, le=90)
+    new_vehicle: bool
+    contract_sha256: str = Field(min_length=64, max_length=64)
+
+
+class UsageInput(BaseModel):
+    idempotency_key: str = Field(min_length=16, max_length=160)
+    source_reference: str = Field(min_length=3, max_length=160)
+    action_id: int | None = None
+    cost_cents: int = Field(default=0, ge=0, le=100000)
+    owner_minutes: int = Field(default=0, ge=0, le=1440)
+
+
+async def progress(db, row):
+    payment = await db.get(AutopilotActivationPayment, row.payment_id) if row.payment_id else None
+    refunds = (await db.execute(select(PilotRefund).where(PilotRefund.engagement_id == row.id).order_by(PilotRefund.id))).scalars().all()
+    report = (await db.execute(select(PilotReport).where(PilotReport.engagement_id == row.id))).scalar_one_or_none()
+    actions = (await db.execute(select(PilotAction).where(PilotAction.engagement_id == row.id).order_by(PilotAction.id))).scalars().all()
+    return {"id": row.id, "vehicle_request_id": row.vehicle_request_id, "status": row.status,
+            "scope": row.scope_snapshot, "contract": row.contract_snapshot,
+            "collection_due_at": row.collection_due_at, "delivery_due_at": row.delivery_due_at,
+            "completion_reason": row.completion_reason, "exception_code": row.exception_code,
+            "payment_status": payment.status if payment else "not_paid",
+            "refund_status": ", ".join(sorted({refund.status for refund in refunds})) if refunds else "not_requested",
+            "refunds": [{"reason": refund.reason, "status": refund.status, "amount_cents": refund.amount_cents} for refund in refunds],
+            "provider_cost_cents": row.actual_cost_cents, "reserved_cost_cents": row.reserved_cost_cents,
+            "owner_minutes": row.owner_minutes, "report_available": bool(report),
+            "actions": [{"dealer_id": a.dealer_id, "kind": a.kind, "status": a.status,
+                         "attempts": a.attempts, "failure_code": a.failure_code} for a in actions]}
+
+
+def build_pilot_router(require_buyer, require_operator):
+    router = APIRouter(prefix="/api/pilot", tags=["pilot"])
+
+    async def owned_request(db, request, request_id):
+        buyer = await require_buyer(request, db)
+        vehicle = (await db.execute(select(VehicleRequest).where(VehicleRequest.id == request_id, VehicleRequest.buyer_id == buyer.id))).scalar_one_or_none()
+        if not vehicle:
+            raise HTTPException(404, "Request not found")
+        return buyer, vehicle
+
+    async def owned_engagement(db, request, engagement_id):
+        buyer = await require_buyer(request, db)
+        row = (await db.execute(select(PilotEngagement).where(PilotEngagement.id == engagement_id, PilotEngagement.buyer_id == buyer.id))).scalar_one_or_none()
+        if not row:
+            raise HTTPException(404, "Engagement not found")
+        return row
+
+    @router.get("/requests/{request_id}")
+    async def request_progress(request_id: int, request: Request, db=Depends(get_db)):
+        buyer, vehicle = await owned_request(db, request, request_id)
+        row = (await db.execute(select(PilotEngagement).where(PilotEngagement.vehicle_request_id == vehicle.id, PilotEngagement.buyer_id == buyer.id))).scalar_one_or_none()
+        return {"engagement": await progress(db, row) if row else None, "contract": contract(), "contract_sha256": digest(contract()), "launch_blockers": await launch_blockers(db)}
+
+    @router.post("/requests/{request_id}/eligibility")
+    async def check_eligibility(request_id: int, payload: Intake, request: Request, db=Depends(get_db)):
+        buyer, vehicle = await owned_request(db, request, request_id)
+        return await eligibility(db, buyer, vehicle, purchase_within_days=payload.purchase_within_days, new_vehicle=payload.new_vehicle)
+
+    @router.post("/requests/{request_id}/accept")
+    async def accept(request_id: int, payload: Intake, request: Request, db=Depends(get_db)):
+        buyer, vehicle = await owned_request(db, request, request_id)
+        try:
+            row = await accept_contract(db, buyer, vehicle, **payload.model_dump())
+            await db.commit()
+            return await progress(db, row)
+        except PilotBlocked as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @router.get("/engagements/{engagement_id}")
+    async def get_progress(engagement_id: int, request: Request, db=Depends(get_db)):
+        return await progress(db, await owned_engagement(db, request, engagement_id))
+
+    @router.post("/engagements/{engagement_id}/cancel")
+    async def cancel_engagement(engagement_id: int, request: Request, db=Depends(get_db)):
+        buyer = await require_buyer(request, db)
+        try:
+            row = await locked_engagement(db, engagement_id, buyer.id)
+            await cancel(db, row)
+            await db.commit()
+            return await progress(db, row)
+        except PilotBlocked as exc:
+            raise HTTPException(404, "Engagement not found") from exc
+
+    async def owned_report(db, request, engagement_id):
+        row = await owned_engagement(db, request, engagement_id)
+        report = (await db.execute(select(PilotReport).where(PilotReport.engagement_id == row.id, PilotReport.buyer_id == row.buyer_id))).scalar_one_or_none()
+        if not report:
+            raise HTTPException(404, "Report not available")
+        return report
+
+    @router.get("/engagements/{engagement_id}/report")
+    async def get_report(engagement_id: int, request: Request, db=Depends(get_db)):
+        report = await owned_report(db, request, engagement_id)
+        return {"snapshot": report.snapshot, "sha256": report.snapshot_sha256, "lines": report_lines(report.snapshot)}
+
+    @router.get("/engagements/{engagement_id}/report.pdf")
+    async def get_pdf(engagement_id: int, request: Request, db=Depends(get_db)):
+        report = await owned_report(db, request, engagement_id)
+        artifact = await db.get(Artifact, report.artifact_id)
+        if not artifact or artifact.buyer_id != report.buyer_id:
+            raise HTTPException(404, "Report not available")
+        return Response(artifact.blob_bytes, media_type="application/pdf", headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="otdzen-pilot-{engagement_id}.pdf"'})
+
+    @router.get("/operator/exceptions")
+    async def exceptions(request: Request, db=Depends(get_db)):
+        require_operator(request)
+        from services.pilot.readiness import worker_readiness
+        rows = (await db.execute(select(PilotEngagement).order_by(PilotEngagement.id.desc()).limit(100))).scalars().all()
+        return {"launch_blockers": await launch_blockers(db), "configuration_readiness": worker_readiness(), "engagements": [await progress(db, row) for row in rows]}
+
+    @router.post("/operator/engagements/{engagement_id}/usage")
+    async def record_usage(engagement_id: int, payload: UsageInput, request: Request, db=Depends(get_db)):
+        require_operator(request)
+        row = await locked_engagement(db, engagement_id)
+        existing = (await db.execute(select(PilotUsage).where(PilotUsage.idempotency_key == payload.idempotency_key))).scalar_one_or_none()
+        if existing:
+            if existing.engagement_id != row.id or any(getattr(existing, key) != value for key, value in payload.model_dump().items()):
+                raise HTTPException(409, "Idempotency key reused with different usage")
+            return {"usage_id": existing.id, "replayed": True}
+        if payload.action_id:
+            reconciled = (await db.execute(select(PilotUsage.id).where(PilotUsage.action_id == payload.action_id))).first()
+            if reconciled:
+                raise HTTPException(409, "Action cost already reconciled")
+            action = await db.get(PilotAction, payload.action_id)
+            if not action or action.engagement_id != row.id:
+                raise HTTPException(404, "Action not found")
+            row.reserved_cost_cents -= action.reserved_cost_cents
+            action.reserved_cost_cents = 0
+            action.actual_cost_cents = payload.cost_cents
+        row.actual_cost_cents += payload.cost_cents
+        row.owner_minutes += payload.owner_minutes
+        if row.actual_cost_cents + row.reserved_cost_cents >= row.contract_snapshot["provider_budget_cents"] and not row.completed_at:
+            row.status, row.exception_code = "paused", "provider_budget_exhausted"
+        record = PilotUsage(engagement_id=row.id, **payload.model_dump())
+        db.add(record)
+        await db.commit()
+        return {"usage_id": record.id, "replayed": False}
+
+    return router

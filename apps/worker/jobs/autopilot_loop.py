@@ -7,6 +7,7 @@ from services.orchestrator.autopilot_dispatch_executor import (
     StubEmailTransport,
 )
 from services.orchestrator.autopilot_loop import run_autopilot_loop_iteration
+from services.orchestrator.live_execution_providers import resolve_autopilot_execution_transport
 
 
 _STUB_TRANSPORT = StubEmailTransport()
@@ -22,9 +23,14 @@ def autopilot_loop_seconds() -> float:
 
 async def run_autopilot_worker_iteration() -> dict[str, int]:
     async with AsyncSessionLocal() as db:
+        from services.pilot.worker import run_pilot_delivery_iteration
+        await run_pilot_delivery_iteration(db)
+        transport = resolve_autopilot_execution_transport()
+        from services.pilot.worker import run_pilot_kickoffs
+        await run_pilot_kickoffs(db, transport)
         result = await run_autopilot_loop_iteration(
             db,
-            transport=_STUB_TRANSPORT,
+            transport=transport,
         )
         return {
             "runs_seen": result.runs_seen,
@@ -36,7 +42,7 @@ async def run_autopilot_worker_iteration() -> dict[str, int]:
                 result.deferred_outside_business_hours
             ),
             "blocked": result.blocked,
-            "external_provider_calls": 0,
+            "external_provider_calls": result.touches_sent if transport.network_delivery else 0,
         }
 
 

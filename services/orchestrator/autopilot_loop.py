@@ -52,6 +52,8 @@ from services.orchestrator.autopilot_dispatch_executor import (
 )
 from services.orchestrator.counter import build_counter_reply_plan
 from services.policy.middleware import policy_service
+from services.orchestrator.live_execution_providers import AutopilotExecutionTransport
+from services.orchestrator.autopilot_dispatch_executor import execute_autopilot_dispatch
 
 
 AUTOPILOT_FOLLOW_UP_AFTER = timedelta(hours=48)
@@ -297,9 +299,19 @@ async def _latest_unhandled_inbound(
         )
         .order_by(Message.received_at.asc(), Message.id.asc())
         .with_for_update()
-        .limit(1)
     )
-    return result.scalar_one_or_none()
+    messages = list(result.scalars())
+    # A deferred quote must never hide a later opt-out or approval request.
+    for message in messages:
+        if _OPT_OUT_PATTERN.search(message.body_text or ""):
+            return message
+    for message in messages:
+        decision = await policy_service.evaluate_outbound_message(
+            subject=message.subject or "Dealer-requested next step", body=message.body_text or "", channel="email"
+        )
+        if decision.gate_required:
+            return message
+    return messages[0] if messages else None
 
 
 async def _quote_for_message(
@@ -503,6 +515,9 @@ async def _prepare_target_work(
 ) -> tuple[_SendWork | None, int, int, int]:
     """Return send work plus scheduled/gate/terminal deltas."""
 
+    from services.pilot.worker import pilot_target_may_progress
+    pilot_send_allowed = await pilot_target_may_progress(db, run, target, now)
+
     if target.outcome_status in AUTOPILOT_TERMINAL_TARGET_OUTCOMES:
         return None, 0, 0, 0
     if run.cancelled_at is not None:
@@ -632,7 +647,7 @@ async def _prepare_target_work(
                 AutopilotDispatch.target_envelope_id == envelope.id,
                 AutopilotDispatch.touch_kind == "counter",
                 AutopilotDispatch.status == "sent",
-            )
+            ).limit(1)
         )
         prior_counter = prior_counter_result.scalar_one_or_none() is not None
         if gate_type_raw or (
@@ -654,12 +669,30 @@ async def _prepare_target_work(
             )
             return None, int(scheduled), 1, 0
 
+        if not pilot_send_allowed:
+            # Still process opt-outs and sensitive requests immediately, but
+            # leave routine quote work available for the coordinated round.
+            touch.source_message_id = None
+            return None, int(scheduled), 0, 0
+
         quote = await _quote_for_message(
             db,
             message=inbound,
             run_id=run.id,
             target_id=target.id,
         )
+        from packages.db.models import PilotEngagement
+        pilot = (await db.execute(select(PilotEngagement).where(
+            PilotEngagement.activation_request_id == run.activation_request_id
+        ))).scalar_one_or_none()
+        if pilot:
+            from services.pilot.evidence import quote_evidence, usable_offers
+            offers = usable_offers(await quote_evidence(db, pilot, now=now))
+            best = next((offer for offer in offers if offer["dealer_id"] == target.dealer_id), None)
+            quote = await db.get(Quote, best["quote_id"]) if best else None
+            if pilot.status == "countering" and quote is None:
+                touch.source_message_id = None
+                return None, int(scheduled), 0, 0
         request = await db.get(VehicleRequest, run.vehicle_request_id)
         if request is None:
             raise AutopilotDispatchBlocked("vehicle_request_missing")
@@ -667,11 +700,7 @@ async def _prepare_target_work(
             target.first_quote_id = target.first_quote_id or quote.id
             target.first_quote_at = target.first_quote_at or quote.created_at
             approved_target = float(request.target_otd)
-            evaluated = float(
-                quote.clean_out_the_door_total
-                or quote.out_the_door_total
-                or 0
-            )
+            evaluated = float(quote.out_the_door_total or 0)
             if evaluated <= approved_target:
                 touch.source_quote_id = quote.id
                 await _terminalize(
@@ -778,7 +807,7 @@ async def _prepare_target_work(
         run.negotiation_status = "awaiting_buyer"
         return None, int(scheduled), 0, 0
 
-    if now < touch.due_at:
+    if not pilot_send_allowed or now < touch.due_at:
         return None, int(scheduled), 0, 0
     if sent_count >= AUTOPILOT_MAX_TOTAL_TOUCHES_PER_DEALER:
         await _terminalize(
@@ -832,16 +861,16 @@ async def _prepare_target_work(
 async def run_autopilot_loop_iteration(
     db: AsyncSession,
     *,
-    transport: StubEmailTransport,
+    transport: AutopilotExecutionTransport,
     now: datetime | None = None,
     kill_switch_enabled=None,
     business_hours_open=None,
     max_runs: int = 25,
 ) -> AutopilotLoopIterationResult:
-    """Advance paid, approved Autopilot runs using stub transport only."""
+    """Advance approved runs through the guarded execution transport."""
 
-    if type(transport) is not StubEmailTransport:
-        raise AutopilotDispatchBlocked("stub_transport_required")
+    if not isinstance(transport, AutopilotExecutionTransport):
+        raise AutopilotDispatchBlocked("autopilot_execution_transport_invalid")
     effective_now = now or utc_now()
     if effective_now.tzinfo is not None:
         effective_now = (
@@ -945,7 +974,7 @@ async def run_autopilot_loop_iteration(
                 deferred_delta += 1
                 continue
             try:
-                dispatch_result = await execute_autopilot_stub_dispatch(
+                dispatch_result = await execute_autopilot_dispatch(
                     db,
                     outreach_run_id=work.run_id,
                     target_envelope_id=work.envelope_id,
@@ -1000,6 +1029,13 @@ async def run_autopilot_loop_iteration(
                                 run=run,
                                 now=effective_now,
                             )
+                    elif exc.reason_code.startswith("execution_provider_failed:"):
+                        if touch is not None:
+                            touch.status = "scheduled"
+                            touch.claimed_at = None
+                            touch.due_at = effective_now + timedelta(minutes=1)
+                        if run is not None:
+                            run.negotiation_status = "active"
                     elif (
                         touch is not None
                         and exc.reason_code
@@ -1038,6 +1074,13 @@ async def run_autopilot_loop_iteration(
                     raise AutopilotDispatchBlocked(
                         "negotiation_touch_missing_after_send"
                     )
+                if dispatch_result.status != "sent":
+                    touch.status = "blocked"
+                    touch.last_error_code = "uncertain_send_requires_reconciliation"
+                    touch.blocked_at = effective_now
+                    run.negotiation_status = "failed"
+                    blocked_delta += 1
+                    continue
                 touch.status = "sent"
                 touch.sent_at = effective_now
                 touch.message_id = dispatch_result.message_id

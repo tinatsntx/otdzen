@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -20,6 +21,7 @@ from packages.core.enums import (
     QuoteStatus,
     RequestStatus,
 )
+from packages.core.time import utc_now
 from packages.db.database import Base, get_db
 from packages.db.models import (
     ApprovalGate,
@@ -255,7 +257,7 @@ def test_verified_quote_persistence_enqueues_once_and_ambiguous_parse_does_not()
                 )
             )
         ).scalars().all()
-        assert verified_quote.status == QuoteStatus.SUPERSEDED
+        assert verified_quote.status == QuoteStatus.VERIFIED
         assert ambiguous_quote.status == QuoteStatus.DRAFT
         assert len(deliveries) == 1
         assert deliveries[0].notification_type == "new_quote"
@@ -468,7 +470,7 @@ def test_notification_type_preferences_are_buyer_scoped(monkeypatch):
     asyncio.run(_with_session(scenario))
 
 
-def test_provider_failures_are_redacted_and_retryable(monkeypatch):
+def test_uncertain_provider_failures_are_redacted_and_not_retried(monkeypatch):
     _configure_email(monkeypatch)
 
     async def scenario(session, _session_factory):
@@ -484,11 +486,55 @@ def test_provider_failures_are_redacted_and_retryable(monkeypatch):
             await session.execute(select(BuyerNotificationDelivery))
         ).scalar_one()
 
-        assert result.retried == 1
-        assert delivery.status == "pending"
+        assert result.failed == 1
+        assert result.retried == 0
+        assert delivery.status == "failed"
         assert delivery.attempt_count == 1
-        assert delivery.failure_code == "provider_send_failed"
+        assert delivery.failure_code == "uncertain_send_requires_reconciliation"
         assert "provider response" not in str(delivery.__dict__)
+        retry = await run_buyer_notification_iteration(session, adapter=FailingAdapter())
+        assert retry.claimed == 0
+
+    asyncio.run(_with_session(scenario))
+
+
+def test_configuration_failure_does_not_claim_notifications(monkeypatch):
+    import pytest
+    monkeypatch.setenv("RENDER", "true")
+
+    async def scenario(session, _session_factory):
+        _buyer, quote, _gate, _run = await _seed_sources(session)
+        delivery, _ = await enqueue_new_quote_notification(session, quote=quote)
+        await session.commit()
+        with pytest.raises(RuntimeError, match="UNSUBSCRIBE_SECRET"):
+            await run_buyer_notification_iteration(session, adapter=CapturingAdapter())
+        await session.refresh(delivery)
+        assert delivery.status == "pending"
+        assert delivery.attempt_count == 0
+
+    asyncio.run(_with_session(scenario))
+
+
+def test_old_pending_and_uncertain_claims_are_held(monkeypatch):
+    _configure_email(monkeypatch)
+
+    async def scenario(session, _session_factory):
+        _buyer, quote, gate, _run = await _seed_sources(session)
+        stale, _ = await enqueue_new_quote_notification(session, quote=quote)
+        stale.created_at = utc_now() - timedelta(days=2)
+        uncertain, _ = await enqueue_pending_approval_notification(session, approval_gate=gate)
+        uncertain.status = "sending"
+        uncertain.claimed_at = utc_now() - timedelta(hours=1)
+        await session.commit()
+        adapter = CapturingAdapter()
+        result = await run_buyer_notification_iteration(session, adapter=adapter)
+        assert result.claimed == 0
+        assert not adapter.calls
+        await session.refresh(stale)
+        await session.refresh(uncertain)
+        assert stale.status == uncertain.status == "failed"
+        assert stale.failure_code == "stale_notification_requires_review"
+        assert uncertain.failure_code == "uncertain_send_requires_reconciliation"
 
     asyncio.run(_with_session(scenario))
 

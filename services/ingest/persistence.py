@@ -24,9 +24,13 @@ async def persist_quote_parse(
         if source_message_id is not None
         else None
     )
+    # Serialize revisions to a conversation and retain usable evidence when a
+    # dealer sends an incomplete follow-up rather than a replacement offer.
+    await db.execute(select(Conversation).where(Conversation.id == conversation.id).with_for_update())
     existing_result = await db.execute(select(Quote).where(Quote.conversation_id == conversation.id))
     for existing_quote in existing_result.scalars().all():
-        existing_quote.status = QuoteStatus.SUPERSEDED
+        if not parsed.is_ambiguous or existing_quote.status != QuoteStatus.VERIFIED:
+            existing_quote.status = QuoteStatus.SUPERSEDED
 
     totals = summarize_quote_components(parsed)
     financials = compute_clean_otd(quoted_otd=parsed.out_the_door_total, fees=parsed.fees)

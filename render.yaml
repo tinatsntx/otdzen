@@ -20,6 +20,12 @@ services:
     startCommand: alembic upgrade head && uvicorn services.api.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
+      - key: OTDZEN_PILOT_ENABLED
+        value: "false"
+      - key: OTDZEN_PILOT_REFUNDS_ENABLED
+        value: "false"
+      - key: OTDZEN_NOTIFICATION_UNSUBSCRIBE_SECRET
+        sync: false
       - key: PYTHON_VERSION
         value: 3.12.0
       - key: DATABASE_URL
@@ -272,7 +278,7 @@ services:
       - key: MAIL_REPLY_TO_NAME
         value: OTDZEN Buying Desk
       - key: EMAIL_BASE_URL
-        value: https://otdzen.com
+        value: https://otdzen.app
       - key: EMAIL_LOGO_URL
         sync: false
       - key: EMAIL_ICON_URL
@@ -406,6 +412,12 @@ services:
     buildCommand: pip install -r requirements.txt && python -m playwright install chromium
     startCommand: python -m apps.worker.main
     envVars:
+      - key: OTDZEN_PILOT_ENABLED
+        value: "false"
+      - key: OTDZEN_PILOT_REFUNDS_ENABLED
+        value: "false"
+      - key: OTDZEN_NOTIFICATION_UNSUBSCRIBE_SECRET
+        sync: false
       - key: PYTHON_VERSION
         value: 3.12.0
       - key: DATABASE_URL
@@ -608,7 +620,7 @@ services:
       - key: MAIL_REPLY_TO_NAME
         value: OTDZEN Buying Desk
       - key: EMAIL_BASE_URL
-        value: https://otdzen.com
+        value: https://otdzen.app
       - key: EMAIL_LOGO_URL
         sync: false
       - key: EMAIL_ICON_URL

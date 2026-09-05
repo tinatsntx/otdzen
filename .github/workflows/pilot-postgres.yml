@@ -1,0 +1,53 @@
+name: Pilot PostgreSQL Proof
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  concurrency-and-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: pilot
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: pilot_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pilot -d pilot_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PYTHON_DOTENV_DISABLED: "1"
+      PILOT_TEST_POSTGRES_URL: postgresql+asyncpg://pilot:synthetic-ci-only@127.0.0.1:5432/pilot_test
+      DATABASE_URL: postgresql+asyncpg://pilot:synthetic-ci-only@127.0.0.1:5432/pilot_test
+      OTDZEN_DISABLE_BACKGROUND_WORKERS: "true"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install --require-hashes -r requirements.txt
+      - name: Verify PostgreSQL migrations
+        run: python -m alembic upgrade head
+      - name: Verify concurrent reservations
+        run: python -m pytest test_pilot_postgres.py -q
+      - name: Restore isolated synthetic database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$POSTGRES_CONTAINER" psql -U pilot -d pilot_test -v ON_ERROR_STOP=1 -c "CREATE TABLE restore_probe (id integer PRIMARY KEY, value text NOT NULL); INSERT INTO restore_probe VALUES (1, 'synthetic-only');"
+          docker exec "$POSTGRES_CONTAINER" pg_dump -U pilot -Fc -d pilot_test -f /tmp/pilot-ci.dump
+          docker exec "$POSTGRES_CONTAINER" createdb -U pilot pilot_restore
+          docker exec "$POSTGRES_CONTAINER" pg_restore -U pilot --exit-on-error --no-owner -d pilot_restore /tmp/pilot-ci.dump
+          test "$(docker exec "$POSTGRES_CONTAINER" psql -U pilot -d pilot_restore -Atc "SELECT count(*) FROM restore_probe WHERE id=1 AND value='synthetic-only'")" = "1"
+          docker exec "$POSTGRES_CONTAINER" psql -U pilot -d pilot_restore -Atc "SELECT version_num FROM alembic_version"

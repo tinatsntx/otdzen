@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import os
+import httpx
+from sqlalchemy import select
+from packages.db.models import AutopilotActivationPayment, PilotRefund
+from services.billing.autopilot_activation import autopilot_stripe_config, update_autopilot_activation_payment_status
+
+
+class StripeRefundClient:
+    def __init__(self, config):
+        self.config = config
+
+    async def create(self, *, payment_intent: str, amount_cents: int, idempotency_key: str, reason: str) -> dict:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
+            response = await client.post("https://api.stripe.com/v1/refunds", headers={
+                "Authorization": f"Bearer {self.config.secret_key}", "Stripe-Version": self.config.api_version,
+                "Idempotency-Key": idempotency_key,
+            }, data={"payment_intent": payment_intent, "amount": str(amount_cents),
+                     "reason": "duplicate" if reason == "confirmed_duplicate_charge" else "requested_by_customer"})
+            response.raise_for_status()
+            return response.json()
+
+    async def retrieve(self, refund_id: str) -> dict:
+        if not refund_id.startswith("re_") or not refund_id.replace("_", "").isalnum():
+            raise ValueError("invalid_refund_reference")
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
+            response = await client.get(f"https://api.stripe.com/v1/refunds/{refund_id}", headers={
+                "Authorization": f"Bearer {self.config.secret_key}", "Stripe-Version": self.config.api_version})
+            response.raise_for_status()
+            return response.json()
+
+
+async def process_refund(db, refund_id: int, *, client=None) -> str:
+    config = autopilot_stripe_config()
+    if client is None:
+        if os.getenv("OTDZEN_PILOT_REFUNDS_ENABLED", "false").lower() != "true" or config.mode not in {"test", "live"} or not config.secret_key:
+            return "disabled"
+        client = StripeRefundClient(config)
+    async with db.begin():
+        refund = (await db.execute(select(PilotRefund).where(PilotRefund.id == refund_id).with_for_update())).scalar_one()
+        if refund.status not in {"pending", "processing"}:
+            return refund.status
+        payment = await db.get(AutopilotActivationPayment, refund.payment_id)
+        if not payment or payment.mode != config.mode or not refund.provider_payment_intent_id or payment.amount_cents != refund.amount_cents:
+            refund.status, refund.failure_code = "review_required", "payment_refund_scope_mismatch"
+            return refund.status
+        duplicate = refund.reason == "confirmed_duplicate_charge"
+        if payment.status == "refunded" and not duplicate:
+            refund.status = "succeeded"
+            return refund.status
+        if payment.status not in ({"paid", "refunded"} if duplicate else {"paid"}):
+            refund.status, refund.failure_code = "review_required", "payment_not_paid"
+            return refund.status
+        if refund.status == "pending" and refund.attempts >= 3:
+            refund.status, refund.failure_code = "review_required", "refund_attempt_limit"
+            return refund.status
+        payment_intent, amount, key, reason = refund.provider_payment_intent_id, refund.amount_cents, refund.idempotency_key, refund.reason
+        reference = refund.provider_refund_id
+        refund.status = "reconciling" if reference else "sending"
+        refund.attempts += int(not reference)
+    # A crash here leaves durable sending state. It is never blindly POSTed again.
+    try:
+        result = await client.retrieve(reference) if reference else await client.create(
+            payment_intent=payment_intent, amount_cents=amount, idempotency_key=key, reason=reason)
+        if (result.get("object") != "refund" or result.get("payment_intent") != payment_intent
+                or result.get("amount") != amount or result.get("currency") != "usd"
+                or not str(result.get("id", "")).startswith("re_")):
+            raise ValueError("refund_receipt_mismatch")
+    except Exception:
+        async with db.begin():
+            refund = await db.get(PilotRefund, refund_id)
+            refund.status, refund.failure_code = "review_required", "refund_outcome_requires_reconciliation"
+        return "review_required"
+    async with db.begin():
+        refund = (await db.execute(select(PilotRefund).where(PilotRefund.id == refund_id).with_for_update())).scalar_one()
+        refund.provider_refund_id = result["id"]
+        refund.status = {"succeeded": "succeeded", "pending": "processing"}.get(result.get("status"), "review_required")
+        if refund.status == "succeeded" and not duplicate:
+            payment = await db.get(AutopilotActivationPayment, refund.payment_id)
+            update_autopilot_activation_payment_status(payment, status="refunded", reason="pilot_automatic_refund_confirmed",
+                                                       provider_summary={"refund_id": result["id"], "amount": amount, "status": "succeeded"})
+    return refund.status
+
+
+async def queue_confirmed_duplicate(db, payment, *, event, obj, config) -> bool:
+    """Called only behind the existing authenticated Stripe webhook boundary.
+
+    Match the entire purchased scope and a second successful, fully received
+    PaymentIntent. Refunding it must not revoke the original paid entitlement.
+    """
+    from types import SimpleNamespace
+    from packages.db.models import PilotEngagement
+    from services.billing.autopilot_activation import _validate_stripe_event_scope
+    candidate = str(obj.get("id") or "")
+    if (event.get("type") != "payment_intent.succeeded" or obj.get("status") != "succeeded"
+            or payment.status not in {"paid", "refunded"} or not payment.payment_intent_id
+            or candidate == payment.payment_intent_id or not candidate.startswith("pi_")
+            or type(obj.get("amount_received")) is not int or obj["amount_received"] != payment.amount_cents):
+        return False
+    shadow = SimpleNamespace(**{key: getattr(payment, key) for key in (
+        "id", "activation_request_id", "vehicle_request_id", "buyer_id", "beta_policy_version",
+        "mode", "currency", "amount_cents", "checkout_session_id")}, payment_intent_id=candidate)
+    if _validate_stripe_event_scope(shadow, event=event, event_type=event["type"], obj=obj, config=config):
+        return False
+    row = (await db.execute(select(PilotEngagement).where(PilotEngagement.activation_request_id == payment.activation_request_id))).scalar_one_or_none()
+    if not row or row.buyer_id != payment.buyer_id or row.vehicle_request_id != payment.vehicle_request_id:
+        return False
+    existing = (await db.execute(select(PilotRefund).where(PilotRefund.provider_payment_intent_id == candidate))).scalar_one_or_none()
+    if existing:
+        return existing.payment_id == payment.id
+    db.add(PilotRefund(engagement_id=row.id, payment_id=payment.id, provider_payment_intent_id=candidate,
+        reason="confirmed_duplicate_charge", amount_cents=payment.amount_cents, idempotency_key=f"pilot-duplicate:{payment.id}:{candidate}"))
+    await db.flush()
+    return True

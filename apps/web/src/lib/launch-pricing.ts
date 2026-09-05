@@ -45,4 +45,4 @@ export const launchPricingPackages = launchPricing.packages;
 
 export const publicLaunchPricingPackages = launchPricingPackages.filter(
   (pricingPackage) => pricingPackage.availability !== "later",
-);
+).sort((left, right) => Number(right.is_primary) - Number(left.is_primary));

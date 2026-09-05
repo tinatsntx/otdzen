@@ -201,6 +201,8 @@ def _install_signal_handlers(stop_event: asyncio.Event) -> None:
 
 
 async def run_worker(*, once: bool = False, max_messages: int = 20) -> None:
+    from services.pilot.readiness import worker_readiness
+    logger.info("worker.pilot_readiness %s", json.dumps(worker_readiness(), sort_keys=True))
     stop_event = asyncio.Event()
     _install_signal_handlers(stop_event)
 

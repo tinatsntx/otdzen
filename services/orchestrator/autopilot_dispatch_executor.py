@@ -733,7 +733,13 @@ def _result_from_dispatch(
     )
 
 
-async def execute_autopilot_dispatch(
+async def execute_autopilot_dispatch(db: AsyncSession, *, outreach_run_id: int, target_envelope_id: int, transport: AutopilotExecutionTransport, **kwargs) -> AutopilotDispatchResult:
+    from services.pilot.dispatch import dispatch_with_reservation
+    return await dispatch_with_reservation(db, executor=_execute_autopilot_dispatch,
+        outreach_run_id=outreach_run_id, target_envelope_id=target_envelope_id, transport=transport, **kwargs)
+
+
+async def _execute_autopilot_dispatch(
     db: AsyncSession,
     *,
     outreach_run_id: int,

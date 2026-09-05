@@ -2490,3 +2490,8 @@ class IncentiveRuleVersion(Base):
     effective_from = Column(String, nullable=True)
     effective_to = Column(String, nullable=True)
     created_at = Column(DateTime, default=utc_now)
+
+
+from packages.db.pilot_models import (  # noqa: E402,F401
+    PilotAction, PilotEngagement, PilotLaunchReview, PilotRefund, PilotReport, PilotUsage,
+)

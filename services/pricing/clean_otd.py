@@ -64,8 +64,10 @@ def compute_clean_otd(
 
         if is_suspicious or (line_type == FeeLineType.ADDON and not is_mandatory):
             suspicious_fees_cents += amount_cents
-            if line_type == FeeLineType.ADDON or not is_mandatory:
+            if not is_mandatory:
                 optional_addons_cents += amount_cents
+            else:
+                mandatory_fee_cents += amount_cents
             continue
 
         if line_type != FeeLineType.REBATE:

@@ -9,8 +9,8 @@ export const homePageCopy = {
       href: "/audit",
     },
     secondaryCta: {
-      label: "Start Autopilot Buy",
-      href: "/auth?mode=create&next=/app/requests/new",
+      label: "Join the $99 pilot waitlist",
+      href: "/#founding-access",
     },
     tertiaryCta: {
       label: "Browse buyer guides",
@@ -130,7 +130,7 @@ export const homePageCopy = {
     comparison: {
       heading: "Clean OTD comparison",
       requestLabel: "Camry XSE AWD request",
-      badge: "BEST CLEAN OFFER",
+      badge: "BEST CLEAN OFFER | Synthetic example, not dealer offers",
       offers: [
         {
           dealer: "North City Toyota",
@@ -220,8 +220,8 @@ export const homePageCopy = {
       href: "/audit",
     },
     secondaryCta: {
-      label: "Start Autopilot Buy",
-      href: "/auth?mode=create&next=/app/requests/new",
+      label: "Join the $99 pilot waitlist",
+      href: "/#founding-access",
     },
     trustMicrocopy:
       "OTDZEN is buyer-paid and dealer-independent. Sensitive actions stay gated until you approve them.",

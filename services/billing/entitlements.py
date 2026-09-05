@@ -121,6 +121,9 @@ async def resolve_entitlement(
 
     exhausted: EntitlementResolution | None = None
     for purchase in purchases:
+        from services.pilot.benefits import grant_is_paid
+        if not await grant_is_paid(db, purchase):
+            continue
         package = _purchase_package(purchase)
         if package is None or not package.entitlements.capability_enabled(capability):
             continue
@@ -346,6 +349,9 @@ async def consume_entitlement(
         )
 
     purchase = await _lock_purchase(db, purchase_id=resolution.purchase.id)
+    from services.pilot.benefits import grant_is_paid
+    if purchase is not None and not await grant_is_paid(db, purchase):
+        raise EntitlementDeniedError("The linked Autopilot payment is no longer paid")
     if (
         purchase is None
         or purchase.buyer_id != buyer_id

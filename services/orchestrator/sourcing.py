@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -277,9 +277,25 @@ async def _load_matching_dealers(request: VehicleRequest, db: AsyncSession) -> l
         .order_by(Dealer.response_score.desc(), Dealer.id.asc())
     )
     dealer_result = await db.execute(dealer_query)
-    return [
+    dealers = [
         dealer for dealer in dealer_result.scalars().all() if brand_matches_make(dealer.franchise_brand, request.make)
     ]
+    from packages.db.pilot_models import PilotEngagement
+    pilot = (await db.execute(select(PilotEngagement).where(PilotEngagement.vehicle_request_id == request.id))).scalar_one_or_none()
+    if pilot:
+        from services.pilot.lifecycle import eligibility
+        buyer = await db.get(Buyer, pilot.buyer_id)
+        result = await eligibility(db, buyer, request, purchase_within_days=pilot.scope_snapshot["purchase_within_days"])
+        allowed = {item["dealer_id"] for item in result["dealers"]}
+        dealers = [dealer for dealer in dealers if dealer.id in allowed]
+    return dealers
+
+
+async def _request_membership_plan(db, buyer, request):
+    from packages.db.pilot_models import PilotEngagement
+    plan = get_buyer_membership_plan(buyer)
+    pilot = (await db.execute(select(PilotEngagement).where(PilotEngagement.vehicle_request_id == request.id, PilotEngagement.buyer_id == buyer.id))).scalar_one_or_none()
+    return replace(plan, max_dealer_outreach=pilot.contract_snapshot["maximum_dealers"]) if pilot else plan
 
 
 async def summarize_request_dealer_coverage(request: VehicleRequest, db: AsyncSession) -> DealerCoverageSummary:
@@ -711,7 +727,7 @@ async def load_pending_contact_discovery_candidates(
         if buyer is None:
             continue
 
-        membership_plan = get_buyer_membership_plan(buyer)
+        membership_plan = await _request_membership_plan(db, buyer, vehicle_request)
         coverage_snapshot = await build_request_dealer_coverage(vehicle_request, db, refresh_inventory=False)
         ranked_entries = coverage_snapshot.entries
         if not ranked_entries:
@@ -991,7 +1007,7 @@ async def source_dealers_for_request(request: VehicleRequest, db: AsyncSession):
         return 0
 
     buyer = await db.get(Buyer, request.buyer_id) if request.buyer_id else None
-    membership_plan = get_buyer_membership_plan(buyer)
+    membership_plan = await _request_membership_plan(db, buyer, request)
     coverage_snapshot = await build_request_dealer_coverage(request, db, refresh_inventory=False)
     coverage = coverage_snapshot.summary
     ranked_entries = coverage_snapshot.entries

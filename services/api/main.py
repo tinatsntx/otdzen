@@ -3727,6 +3727,10 @@ from services.api.buyer_notification_routes import (
 
 app.include_router(build_zenguide_router(require_buyer))
 app.include_router(build_buyer_notification_router())
+from services.api.pilot import build_pilot_router
+from packages.db.pilot_models import PilotEngagement
+from services.pilot.contract import business_deadline as pilot_business_deadline
+app.include_router(build_pilot_router(require_buyer, require_operator))
 
 
 async def ensure_request_access(
@@ -5293,9 +5297,9 @@ async def build_leaderboard_rows(
     for quote in quotes:
         fees = fees_by_quote.get(quote.id, [])
         financials = quote_financials_from_models(quote, fees)
-        clean_otd = quote.clean_out_the_door_total or cents_to_float(
-            financials.clean_otd_cents
-        )
+        # Rank written offers, not unaccepted hypothetical fee reductions or
+        # stale persisted "clean" totals computed by earlier parser versions.
+        clean_otd = cents_to_float(financials.quoted_otd_cents)
         dealer = dealers_by_conversation.get(quote.conversation_id)
         suspicious_count = sum(1 for fee in fees if fee.is_suspicious)
         status = normalized_quote_status(quote)
@@ -5343,7 +5347,7 @@ async def build_leaderboard_rows(
     )
     for index, row in enumerate(rows, start=1):
         row["rank"] = index
-        row["best_current_offer"] = index == 1
+        row["best_current_offer"] = index == 1 and row["status"] == QuoteStatus.VERIFIED.value
         row.pop("_sort_created_at", None)
         row.pop("_sort_created_at_ts", None)
     return rows
@@ -6209,6 +6213,8 @@ async def send_message_via_policy(
     conversation: Conversation,
     dealer: Dealer,
 ) -> dict[str, Any]:
+    if (await db.execute(select(PilotEngagement.id).where(PilotEngagement.vehicle_request_id == conversation.vehicle_request_id))).first():
+        raise HTTPException(409, "Pilot dealer messages must use the engagement's reserved, approved email dispatcher")
     channel_name = (
         message.channel.value
         if hasattr(message.channel, "value")
@@ -10098,6 +10104,7 @@ async def build_autopilot_readiness_response(
         db, vehicle_request_id=request_id
     )
     signals = AutopilotReadinessSignals(
+        new_vehicle_pilot=bool((await db.execute(select(PilotEngagement.id).where(PilotEngagement.vehicle_request_id == request_id, PilotEngagement.buyer_id == buyer.id))).first()),
         quote_count=quote_count,
         artifact_count=artifact_count,
         public_audit_imported=public_audit_imported,
@@ -11442,6 +11449,15 @@ async def stripe_autopilot_activation_webhook(
     )
     payment = result.get("payment")
     if isinstance(payment, AutopilotActivationPayment):
+        pilot = (await db.execute(select(PilotEngagement).where(PilotEngagement.activation_request_id == payment.activation_request_id).with_for_update())).scalar_one_or_none()
+        if pilot is not None:
+            from services.pilot.lifecycle import synchronize_payment, queue_refund
+            await synchronize_payment(db, pilot)
+            if pilot.cancelled_at and not pilot.first_outreach_at:
+                from packages.db.pilot_models import PilotAction
+                uncertain = (await db.execute(select(PilotAction.id).where(PilotAction.engagement_id == pilot.id, PilotAction.status.in_(["sending", "unknown"])))).first()
+                if not uncertain:
+                    await queue_refund(db, pilot, "cancelled_before_outreach")
         event_payload = payment_event_payload(
             payment, previous_status=result.get("previous_status")
         )
@@ -20771,7 +20787,11 @@ async def _create_system_autopilot_outreach_run(
         side_effect_counts_json={"all_zero": True, "delta": {}},
         staged_by_operator_id=None,
         staged_at=utc_now(),
-        expires_at=utc_now() + timedelta(hours=24),
+        expires_at=(
+            pilot_business_deadline(utc_now(), 5)
+            if (await db.execute(select(PilotEngagement.id).where(PilotEngagement.activation_request_id == activation.id))).first()
+            else utc_now() + timedelta(hours=24)
+        ),
     )
     db.add(run)
     await db.flush()
@@ -24061,6 +24081,14 @@ async def decide_vehicle_request_autopilot_outreach_plan(
             },
         }
         activation.updated_at = now
+        pilot = (await db.execute(select(PilotEngagement).where(PilotEngagement.activation_request_id == activation.id).with_for_update())).scalar_one_or_none()
+        if pilot is not None and action == "approve":
+            from services.pilot.lifecycle import bind_authorization, PilotBlocked
+            pilot_envelopes = (await db.execute(select(AutopilotTargetEnvelope).where(AutopilotTargetEnvelope.envelope_set_id == envelope_set.id))).scalars().all()
+            try:
+                await bind_authorization(db, pilot, gate.id, [e.dealer_id for e in pilot_envelopes])
+            except PilotBlocked as exc:
+                raise HTTPException(409, str(exc)) from exc
         await _record_autopilot_outreach_plan_buyer_event(
             db,
             request,

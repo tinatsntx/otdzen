@@ -63,6 +63,13 @@ export default async function LandingPage() {
       <MarketingHeader activeSection="home" />
 
       <main>
+        <section className="mx-auto max-w-[80rem] px-4 pt-6 sm:px-6 lg:px-8" aria-label="Pilot availability">
+          <div className="rounded-2xl border border-[var(--brand-teal)]/30 bg-[var(--brand-teal)]/5 p-5 text-[var(--brand-navy)]">
+            <p className="text-lg font-semibold">Planned $99 Texas new-car pilot. Closing Shield included.</p>
+            <p className="mt-2 text-sm leading-6">Up to ten dealers in your approved radius, one coordinated counteroffer round, and a report in five business days. Paid negotiation is not yet available: qualified Texas legal review and operational acceptance are required. Free audit, $19 Deal Check, and $29 Closing Shield remain available.</p>
+            <Link href="/#founding-access" className="mt-3 inline-block text-sm font-semibold underline">Join the pilot waitlist, without paying</Link>
+          </div>
+        </section>
         <section className="mx-auto grid max-w-[80rem] gap-10 px-4 pb-10 pt-10 sm:px-6 lg:grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] lg:px-8 lg:pb-14 lg:pt-14">
           <div className="space-y-7">
             <StatusChip tone="info">{homePageCopy.hero.eyebrow}</StatusChip>
@@ -133,7 +140,8 @@ export default async function LandingPage() {
                     {homePageCopy.productMock.comparison.heading}
                   </h2>
                 </div>
-                <StatusChip tone="success">{homePageCopy.productMock.comparison.badge}</StatusChip>
+                <StatusChip tone="info">{homePageCopy.productMock.comparison.badge}</StatusChip>
+                <p className="mt-3 text-sm text-[var(--color-text-muted)]">Illustrative reductions are hypothetical until confirmed in a revised dealer-written offer.</p>
               </div>
 
               <div className="mt-6 rounded-[1.4rem] bg-[var(--brand-navy)] p-5 text-white shadow-[0_24px_60px_rgba(12,21,48,0.18)]">

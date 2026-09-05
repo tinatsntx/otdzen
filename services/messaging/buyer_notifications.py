@@ -11,7 +11,7 @@ from datetime import timedelta
 from typing import Any
 from urllib.parse import urlencode
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -352,6 +352,10 @@ async def run_buyer_notification_iteration(
     adapter: MessagingAdapter = email_adapter,
     max_deliveries: int = 20,
 ) -> BuyerNotificationIterationResult:
+    # Fail before claiming any work. Deployment repairs must not consume retries.
+    _notification_secret()
+    if os.getenv("OTDZEN_BUYER_NOTIFICATIONS_PAUSED", "false").lower() == "true":
+        return BuyerNotificationIterationResult()
     now = utc_now()
     stale_claim = now - timedelta(minutes=15)
     stale_result = await db.execute(
@@ -361,10 +365,23 @@ async def run_buyer_notification_iteration(
         )
     )
     for stale in stale_result.scalars().all():
-        stale.status = "pending"
-        stale.next_attempt_at = now
-        stale.failure_code = "stale_claim_recovered"
+        # A crash after provider acceptance is indistinguishable from a lost send.
+        stale.status = "failed"
+        stale.next_attempt_at = None
+        stale.failure_code = "uncertain_send_requires_reconciliation"
     await db.flush()
+
+    # Old queue entries must not suddenly escape after a configuration repair.
+    await db.execute(
+        update(BuyerNotificationDelivery)
+        .where(
+            BuyerNotificationDelivery.status == "pending",
+            BuyerNotificationDelivery.created_at < now - timedelta(hours=24),
+        )
+        .values(status="failed", next_attempt_at=None,
+                failure_code="stale_notification_requires_review")
+    )
+    await db.commit()
 
     due_result = await db.execute(
         select(BuyerNotificationDelivery)
@@ -385,7 +402,14 @@ async def run_buyer_notification_iteration(
     due_ids = [delivery.id for delivery in due_result.scalars().all()]
     result = BuyerNotificationIterationResult()
     for delivery_id in due_ids:
-        delivery = await db.get(BuyerNotificationDelivery, delivery_id)
+        # Re-lock every claim: committing a preceding send releases batch locks.
+        delivery = (await db.execute(
+            select(BuyerNotificationDelivery)
+            .where(BuyerNotificationDelivery.id == delivery_id,
+                   BuyerNotificationDelivery.status == "pending")
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )).scalar_one_or_none()
         if delivery is None or delivery.status != "pending":
             continue
         delivery.status = "sending"
@@ -456,7 +480,14 @@ async def _deliver_claimed_notification(
             },
         )
     except Exception:
-        return await _retry_or_fail_delivery(db, delivery)
+        # Adapters do not yet distinguish rejected sends from accepted/timeouts.
+        # Never retry an ambiguous result automatically.
+        delivery.status = "failed"
+        delivery.claimed_at = None
+        delivery.next_attempt_at = None
+        delivery.failure_code = "uncertain_send_requires_reconciliation"
+        await db.commit()
+        return "failed"
 
     delivery.status = "sent"
     delivery.sent_at = utc_now()
@@ -525,6 +556,20 @@ async def _render_delivery(
             preference_url=preference_url,
         )
     if delivery.notification_type == NOTIFICATION_RUN_COMPLETION:
+        if delivery.source_entity_type == "pilot_report":
+            from packages.db.pilot_models import PilotReport, PilotEngagement
+            report = await db.get(PilotReport, source_id)
+            if not report or report.buyer_id != buyer.id:
+                raise LookupError("report unavailable")
+            engagement = await db.get(PilotEngagement, report.engagement_id)
+            if not engagement or engagement.buyer_id != buyer.id:
+                raise LookupError("engagement unavailable")
+            vehicle_request = await db.get(VehicleRequest, engagement.vehicle_request_id)
+            return render_run_completion_notification(
+                buyer_name=buyer_name, vehicle_label=request_vehicle_label(vehicle_request),
+                run_status="sent", sent_count=sum(a["status"] == "sent" and a["kind"] == "kickoff" for a in report.snapshot["actions"]),
+                request_url=f"{notification_public_base_url()}/app/pilot/{engagement.id}", preference_url=preference_url,
+            )
         run = await db.get(AutopilotOutreachRun, source_id)
         if run is None or run.buyer_id != buyer.id:
             raise LookupError("run unavailable")

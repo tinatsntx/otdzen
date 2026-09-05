@@ -9,6 +9,7 @@ from packages.db.models import Buyer, VehicleRequest
 
 @dataclass(frozen=True)
 class AutopilotReadinessSignals:
+    new_vehicle_pilot: bool = False
     quote_count: int = 0
     artifact_count: int = 0
     public_audit_imported: bool = False
@@ -115,12 +116,12 @@ def evaluate_autopilot_readiness(
         )
     )
 
-    quote_context_ready = signals.quote_count > 0 or signals.artifact_count > 0 or signals.public_audit_imported
+    quote_context_ready = signals.new_vehicle_pilot or signals.quote_count > 0 or signals.artifact_count > 0 or signals.public_audit_imported
     checklist.append(
         _complete(
             "quote_or_public_audit_context",
             "Quote context",
-            "A quote, upload, or imported public audit is attached.",
+            "Pilot intake can start without an existing dealer quote." if signals.new_vehicle_pilot else "A quote, upload, or imported public audit is attached.",
         )
         if quote_context_ready
         else _missing(

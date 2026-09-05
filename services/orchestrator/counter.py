@@ -33,7 +33,7 @@ def _flagged_fee_items(fees: list[FeeLine]) -> tuple[str, ...]:
             continue
         label = (fee.label or "dealer add-on").strip()
         amount = float(fee.amount or 0)
-        reason = "flagged as a removable dealer add-on, not a tax/title/registration fee"
+        reason = "disputed charge; removal requires the dealer's written agreement" if fee.is_mandatory else "optional item; confirm removal in a revised written quote"
         items.append(f"{label} (${amount:,.2f}) - {reason}")
     return tuple(items[:4])
 
@@ -115,9 +115,7 @@ async def build_counter_reply_plan(
         quoted_otd=quote.out_the_door_total,
         fees=fees,
     )
-    evaluated_otd = quote.clean_out_the_door_total or cents_to_float(
-        financials.clean_otd_cents
-    )
+    evaluated_otd = cents_to_float(financials.quoted_otd_cents)
     flagged_items = _flagged_fee_items(fees)
     approved_counter = (
         float(counter_otd)

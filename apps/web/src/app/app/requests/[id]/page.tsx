@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import { ArrowLeft, BadgeDollarSign, CarFront, ChevronDown, FileStack, Fingerprint, MessagesSquare, PhoneCall, Scale, ShieldCheck } from "lucide-react";
 import ArchiveRequestAction from "@/components/ArchiveRequestAction";
 import AutopilotReadinessPanel from "@/components/AutopilotReadinessPanel";
+import PilotProgressPanel from "@/components/PilotProgressPanel";
 import ArtifactUploadPanel from "@/components/ArtifactUploadPanel";
 import ClosingAuditPanel from "@/components/ClosingAuditPanel";
 import ContactDiscoveryAction from "@/components/ContactDiscoveryAction";
@@ -442,6 +443,8 @@ export default async function RequestDetailPage({
         initialWalkAwayOtd={request.walk_away_otd}
         initialTargetOtd={request.target_otd}
       />
+
+      <PilotProgressPanel requestId={request.id} />
 
       {strategy ? (
         <section id="strategy" className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">

@@ -76,6 +76,9 @@ export async function proxyToUpstream(request: NextRequest, upstreamUrl: URL): P
 
   const responseHeaders = new Headers();
   const contentType = upstreamRes.headers.get("content-type");
+  responseHeaders.set("cache-control", "no-store");
+  const disposition = upstreamRes.headers.get("content-disposition");
+  if (disposition) responseHeaders.set("content-disposition", disposition);
 
   if (contentType) {
     responseHeaders.set("content-type", contentType);

@@ -25,6 +25,8 @@ OTDZEN LLC ("OTDZEN," "we," "us," or "our") operates a buyer-side, dealer-indepe
 
 Please read this Privacy Policy carefully. By using OTDZEN, you acknowledge that you have read and understood this Privacy Policy.
 
+Pilot availability notice (September 5, 2026): the proposed $99 Texas new-car negotiation pilot is not available for paid outreach until qualified legal review and operational acceptance are recorded. Its proposed data sharing is limited to the buyer-approved vehicle configuration, search area, written offer request and masked reply channel with the approved dealers. Identity documents, credit data and other buyers' records are not part of that dealer outreach. Proposed pilot scope does not automatically change an existing purchase or authorization.
+
 1. Who We Are
 
 OTDZEN LLC provides buyer-side software and workflow tools designed to help vehicle purchasers organize and negotiate new-car deals through digital channels. OTDZEN is not the dealer selling the vehicle, and OTDZEN is not your lender or insurer. OTDZEN's role is to provide software, automation, analysis, communication tooling, and approval-gated workflows that help you evaluate and manage vehicle quote activity.
@@ -242,6 +244,8 @@ export const termsAndConditions: LegalPageContent = {
   markdown: String.raw`OTDZEN LLC Terms and Conditions
 
 Effective Date: April 22, 2026
+
+Pilot availability notice (September 5, 2026): the proposed $99 Texas new-car pilot remains unavailable for paid outreach pending qualified legal review and operational acceptance. The proposed one-engagement scope includes up to ten approved dealers, a single coordinated counteroffer round and Closing Shield. Five Central Time business days begin after payment and outreach authorization; weekends and federal holidays are excluded. Zero usable quotes, cancellation before first outreach and confirmed duplicate charges qualify for the proposed automatic refunds; one or two usable quotes receive best-effort delivery and disputes require review. These proposed terms do not amend historical purchases or authorize outreach. The complete reviewed contract must be accepted separately before purchase.
 
 These Terms and Conditions ("Terms") are a binding agreement between you and OTDZEN LLC ("OTDZEN," "we," "us," or "our") governing your access to and use of the OTDZEN website, buyer workspace, quote-analysis tools, communications tools, Trust Center, support channels, and related products and services available through https://otdzen.app and related OTDZEN properties.
 

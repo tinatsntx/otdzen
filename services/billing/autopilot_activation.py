@@ -843,6 +843,9 @@ async def create_autopilot_activation_checkout(
     external_provider_called = False
     blocked_reasons: list[str] = []
 
+    from services.pilot.lifecycle import checkout_blockers
+    blocked_reasons.extend(await checkout_blockers(db, activation.id, payment))
+
     if payment.status in PAYMENT_LIVE_ELIGIBLE_STATUSES:
         return {
             "payment": payment,
@@ -1153,6 +1156,10 @@ async def apply_stripe_autopilot_activation_webhook_event(
         config=config,
     )
     if validation_failure is not None:
+        from services.pilot.refunds import queue_confirmed_duplicate
+        if await queue_confirmed_duplicate(db, payment, event=event, obj=obj, config=config):
+            _remember_processed_event(payment, event_id)
+            return {"processed": True, "reason": "duplicate_charge_refund_queued", "payment": payment, "previous_status": payment.status}
         return {
             "processed": False,
             "reason": validation_failure,
