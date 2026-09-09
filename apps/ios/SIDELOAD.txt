@@ -1,0 +1,31 @@
+OTDZen — unsigned iPhone test build
+
+1. Download the artifact from the successful "iPhone unsigned IPA" GitHub Actions run.
+2. In Files on your iPhone, extract the artifact ZIP.
+3. Open Signulous and choose its upload option.
+4. Select OTDZen-unsigned.ipa (not the outer artifact ZIP), sign it, then install.
+
+Requires iOS 17 or newer and a device registered with Signulous.
+The app is intentionally unsigned; Signulous supplies the signing identity.
+No Apple password, developer certificate, or signing secret is included.
+
+Testing:
+- The Release app connects to https://api.otdzen.app, not the laptop's localhost.
+- Start with Quote audit to review a pasted quote or an attached document.
+- Quotes you submit are uploaded to the live OTDZen service for processing.
+- Saved audit results stay on the device. Sharing a draft is an explicit action.
+- Buyer workspace and ZenGuide need account sign-in. The new native sign-in
+  bridge must be deployed to the API before Apple/Google sign-in works in this app.
+  This IPA build workflow does not deploy that backend change.
+- This Release build does not include the Simulator's seeded-buyer shortcut.
+- Face ID: connect your account once with Apple or Google, then choose "Log in
+  with Face ID" on later visits. Your device passcode is the recovery option.
+  Saved sessions are protected by the iPhone Keychain and require device
+  authentication. The app locks the account when it moves to the background.
+  Face ID unlocks an existing account session; it does not create an OTDZen account.
+
+Keep the OTDZen URL scheme (app.otdzen.ios) when customizing the app in Signulous,
+as the future browser sign-in callback returns through that scheme.
+
+Rebuild: GitHub repository > Actions > iPhone unsigned IPA > Run workflow.
+Artifacts are retained for 14 days. Store your downloaded IPA if you need it longer.

@@ -1,0 +1,85 @@
+name: iPhone unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - apps/ios/**
+      - .github/workflows/ios-unsigned.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build iPhone IPA for Signulous
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Test session protection and native model logic
+        run: |
+          mkdir -p output
+          xcodebuild test -project apps/ios/OTDZen.xcodeproj -scheme OTDZen \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+            -derivedDataPath output/ios-test-derived \
+            -parallel-testing-enabled NO \
+            -only-testing:OTDZenTests \
+            -skip-testing:OTDZenTests/OTDZenTests/testLocalAPIContractsAndQuoteAudit \
+            CODE_SIGNING_ALLOWED=NO > output/ios-security-tests.log 2>&1
+
+      - name: Build and validate unsigned device IPA
+        run: bash apps/ios/scripts/build_unsigned_ipa.sh
+
+      - name: Upload IPA and installation notes
+        id: ipa
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: OTDZen-unsigned-iphone-${{ github.run_number }}
+          path: |
+            output/ios-artifacts/OTDZen-unsigned.ipa
+            output/ios-artifacts/OTDZen-unsigned.ipa.sha256
+            output/ios-artifacts/build-info.json
+            output/ios-artifacts/INSTALL.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Publish build summary
+        env:
+          ARTIFACT_URL: ${{ steps.ipa.outputs.artifact-url }}
+        run: |
+          {
+            echo '## OTDZen unsigned iPhone IPA'
+            echo
+            echo "[Download the IPA artifact]($ARTIFACT_URL)"
+            echo
+            echo 'Unzip the download, then upload OTDZen-unsigned.ipa to Signulous.'
+            echo 'This is a Release build for physical iPhones (arm64), with no signing certificate or provisioning profile.'
+            echo 'Minimum iOS: 17.0. API: https://api.otdzen.app.'
+            echo 'Native account sign-in requires the separately deployed mobile authentication bridge. See INSTALL.txt.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build log if the build fails
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: OTDZen-iphone-build-log-${{ github.run_number }}
+          path: |
+            output/ios-unsigned-build.log
+            output/ios-security-tests.log
+          retention-days: 7
+          if-no-files-found: ignore
