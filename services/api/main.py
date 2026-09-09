@@ -3726,6 +3726,8 @@ from services.api.buyer_notification_routes import (
 
 
 app.include_router(build_zenguide_router(require_buyer))
+from services.api.mobile_auth import native_login_response, router as mobile_auth_router
+app.include_router(mobile_auth_router)
 app.include_router(build_buyer_notification_router())
 from services.api.pilot import build_pilot_router
 from packages.db.pilot_models import PilotEngagement
@@ -8745,6 +8747,10 @@ async def google_oauth_callback(
 
     redirect_path = frontend_redirect_path(authenticated.created_buyer)
     response = RedirectResponse(f"{frontend_url()}{redirect_path}", status_code=303)
+    native_response = await native_login_response(request, buyer, db, provider="google")
+    if native_response is not None:
+        clear_google_oauth_state_cookie(native_response)
+        return native_response
     clear_google_oauth_state_cookie(response)
     set_buyer_session_cookie(response, buyer)
     return response
@@ -8880,6 +8886,10 @@ async def apple_oauth_callback(
     redirect_path = frontend_redirect_path(authenticated.created_buyer)
     response = RedirectResponse(f"{frontend_url()}{redirect_path}", status_code=303)
     clear_apple_oauth_state_cookie(response)
+    native_response = await native_login_response(request, buyer, db, provider="apple")
+    if native_response is not None:
+        clear_apple_oauth_state_cookie(native_response)
+        return native_response
     set_buyer_session_cookie(response, buyer)
     return response
 

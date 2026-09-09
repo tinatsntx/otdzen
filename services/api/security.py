@@ -39,6 +39,8 @@ WEBHOOK_PATHS = {
     "/api/webhooks/twilio/sms/status",
 }
 AUTH_API_PATHS = {
+    "/api/auth/mobile/start",
+    "/api/auth/mobile/exchange",
     "/api/auth/google/start",
     "/api/auth/google/callback",
     "/api/auth/apple/start",

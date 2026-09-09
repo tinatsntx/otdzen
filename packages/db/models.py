@@ -2495,3 +2495,5 @@ class IncentiveRuleVersion(Base):
 from packages.db.pilot_models import (  # noqa: E402,F401
     PilotAction, PilotEngagement, PilotLaunchReview, PilotRefund, PilotReport, PilotUsage,
 )
+
+from packages.db.mobile_models import MobileLoginGrant  # noqa: E402,F401
