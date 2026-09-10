@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from openai import AsyncOpenAI
+from services.ai_runtime import responses_parse
 from openai.types.responses.parsed_response import ParsedResponse
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
@@ -259,11 +260,10 @@ class IntakePricingGuidanceService:
             return VehiclePricingGuidanceOut(source="manual_only")
 
         state_name = us_state_name(purchase_state) or purchase_state
-        client = AsyncOpenAI(api_key=api_key)
+        client = AsyncOpenAI(api_key=api_key, max_retries=0)
 
         try:
-            response = await client.responses.parse(
-                model=os.getenv("OTDZEN_PRICING_GUIDANCE_MODEL", "gpt-5-mini"),
+            response = await responses_parse(client, "pricing_guidance",
                 include=["web_search_call.action.sources"],
                 tools=[
                     {
@@ -324,7 +324,7 @@ class IntakePricingGuidanceService:
         except Exception:
             return VehiclePricingGuidanceOut(source="manual_only")
 
-        parsed = response.output_parsed
+        parsed = response.output_parsed if response is not None else None
         if parsed is None:
             return VehiclePricingGuidanceOut(source="manual_only")
 

@@ -12,6 +12,7 @@ from xml.etree import ElementTree
 import httpx
 from pydantic import BaseModel, Field
 
+from services.ai_runtime import responses_parse
 from packages.core.time import utc_now
 from packages.schemas.core import VehicleCatalogOptionsOut
 
@@ -595,147 +596,102 @@ class VehicleCatalogService:
     async def _generate_trim_suggestions(self, *, make: str, model: str, year: str) -> list[str]:
         if not _truthy_env("OTDZEN_ENABLE_AI_CATALOG_TRIMS", True):
             return []
-
         api_key = os.getenv("OPENAI_API_KEY", "").strip()
         if not api_key:
             return []
-
         try:
-            import instructor
             from openai import AsyncOpenAI
         except ImportError:
             return []
-
-        client = instructor.from_openai(AsyncOpenAI(api_key=api_key))
-        for attempt in range(2):
-            try:
-                result = await asyncio.wait_for(
-                    client.chat.completions.create(
-                        model=os.getenv("OTDZEN_CATALOG_MODEL", "gpt-5-mini"),
-                        temperature=0,
-                        response_model=TrimSuggestionResult,
-                        messages=[
-                            {
-                                "role": "system",
-                                "content": (
-                                    "You maintain a US-market new-vehicle shopping catalog. "
-                                    "Return only official trim names for the exact year, make, and model. "
-                                    "If you are not confident, return an empty list. "
-                                    "Do not include colors, drivetrain labels, packages, or dealer add-ons unless they are part of the trim name."
-                                ),
-                            },
-                            {
-                                "role": "user",
-                                "content": f"Year: {year}\nMake: {make}\nModel: {model}\nReturn up to 12 trim names.",
-                            },
-                        ],
-                    ),
-                    timeout=float(os.getenv("OTDZEN_CATALOG_LLM_TIMEOUT_SECONDS", "20")),
-                )
-                return _normalize_trim_options(result.trims[:12])
-            except Exception:
-                if attempt == 1:
-                    return []
-                await asyncio.sleep(0.5)
-
-        return []
+        async with AsyncOpenAI(api_key=api_key, max_retries=0) as client:
+            response = await responses_parse(
+                client, "catalog", text_format=TrimSuggestionResult,
+                input=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "You maintain a US-market new-vehicle shopping catalog. "
+                            "Return only official trim names for the exact year, make, and model. "
+                            "If you are not confident, return an empty list. "
+                            "Do not include colors, drivetrain labels, packages, or dealer add-ons unless they are part of the trim name."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": f"Year: {year}\nMake: {make}\nModel: {model}\nReturn up to 12 trim names.",
+                    },
+                ],
+            )
+        if response is None:
+            return []
+        return _normalize_trim_options(response.output_parsed.trims[:12])
 
     async def _generate_model_suggestions(self, *, make: str, year: str) -> list[str]:
         if not _truthy_env("OTDZEN_ENABLE_AI_CATALOG_MODELS", True):
             return []
-
         api_key = os.getenv("OPENAI_API_KEY", "").strip()
         if not api_key:
             return []
-
         try:
-            import instructor
             from openai import AsyncOpenAI
         except ImportError:
             return []
-
-        client = instructor.from_openai(AsyncOpenAI(api_key=api_key))
-        for attempt in range(2):
-            try:
-                result = await asyncio.wait_for(
-                    client.chat.completions.create(
-                        model=os.getenv("OTDZEN_CATALOG_MODEL", "gpt-5-mini"),
-                        temperature=0,
-                        response_model=ModelSuggestionResult,
-                        messages=[
-                            {
-                                "role": "system",
-                                "content": (
-                                    "You maintain a US-market new-vehicle shopping catalog. "
-                                    "Return only official model names for the exact year and make. "
-                                    "Do not include trims, body styles, option packages, dealer labels, or duplicate aliases. "
-                                    "If you are not confident, return an empty list."
-                                ),
-                            },
-                            {
-                                "role": "user",
-                                "content": f"Year: {year}\nMake: {make}\nReturn up to 20 model names.",
-                            },
-                        ],
-                    ),
-                    timeout=float(os.getenv("OTDZEN_CATALOG_LLM_TIMEOUT_SECONDS", "20")),
-                )
-                return _normalize_options(result.models[:20])
-            except Exception:
-                if attempt == 1:
-                    return []
-                await asyncio.sleep(0.5)
-
-        return []
+        async with AsyncOpenAI(api_key=api_key, max_retries=0) as client:
+            response = await responses_parse(
+                client, "catalog", text_format=ModelSuggestionResult,
+                input=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "You maintain a US-market new-vehicle shopping catalog. "
+                            "Return only official model names for the exact year and make. "
+                            "Do not include trims, body styles, option packages, dealer labels, or duplicate aliases. "
+                            "If you are not confident, return an empty list."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": f"Year: {year}\nMake: {make}\nReturn up to 20 model names.",
+                    },
+                ],
+            )
+        if response is None:
+            return []
+        return _normalize_options(response.output_parsed.models[:20])
 
     async def _generate_exterior_color_suggestions(self, *, make: str, model: str, year: str) -> list[str]:
         if not _truthy_env("OTDZEN_ENABLE_AI_CATALOG_COLORS", True):
             return []
-
         api_key = os.getenv("OPENAI_API_KEY", "").strip()
         if not api_key:
             return []
-
         try:
-            import instructor
             from openai import AsyncOpenAI
         except ImportError:
             return []
-
-        client = instructor.from_openai(AsyncOpenAI(api_key=api_key))
-        for attempt in range(2):
-            try:
-                result = await asyncio.wait_for(
-                    client.chat.completions.create(
-                        model=os.getenv("OTDZEN_CATALOG_MODEL", "gpt-5-mini"),
-                        temperature=0,
-                        response_model=ExteriorColorSuggestionResult,
-                        messages=[
-                            {
-                                "role": "system",
-                                "content": (
-                                    "You maintain a US-market new-vehicle shopping catalog. "
-                                    "Return only official exterior paint color names for the exact year, make, and model. "
-                                    "Include two-tone paint names when they are official factory choices. "
-                                    "Do not include interior colors, packages, upholstery, wheels, or dealer add-ons. "
-                                    "If you are not confident, return an empty list."
-                                ),
-                            },
-                            {
-                                "role": "user",
-                                "content": f"Year: {year}\nMake: {make}\nModel: {model}\nReturn up to 16 exterior paint color names.",
-                            },
-                        ],
-                    ),
-                    timeout=float(os.getenv("OTDZEN_CATALOG_LLM_TIMEOUT_SECONDS", "20")),
-                )
-                return _normalize_ordered_options(result.colors[:16])
-            except Exception:
-                if attempt == 1:
-                    return []
-                await asyncio.sleep(0.5)
-
-        return []
+        async with AsyncOpenAI(api_key=api_key, max_retries=0) as client:
+            response = await responses_parse(
+                client, "catalog", text_format=ExteriorColorSuggestionResult,
+                input=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "You maintain a US-market new-vehicle shopping catalog. "
+                            "Return only official exterior paint color names for the exact year, make, and model. "
+                            "Include two-tone paint names when they are official factory choices. "
+                            "Do not include interior colors, packages, upholstery, wheels, or dealer add-ons. "
+                            "If you are not confident, return an empty list."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": f"Year: {year}\nMake: {make}\nModel: {model}\nReturn up to 16 exterior paint color names.",
+                    },
+                ],
+            )
+        if response is None:
+            return []
+        return _normalize_ordered_options(response.output_parsed.colors[:16])
 
 
 vehicle_catalog_service = VehicleCatalogService()

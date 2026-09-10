@@ -32,22 +32,92 @@ services:
         fromDatabase:
           name: otdzen-postgres
           property: connectionString
+      # Astra cutover held: API generation reports credit_balance_exhausted.
+      # Explicit pins prevent parser changes from switching voice or ZenGuide.
+      - key: OTDZEN_PARSER_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_VISION_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_CATALOG_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_ZENGUIDE_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_PRICING_GUIDANCE_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_DEALER_DISCOVERY_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_DEALER_INVENTORY_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_VOICE_AGENT_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_PARSER_REASONING_EFFORT
+        value: "low"
+      - key: OTDZEN_PARSER_MAX_OUTPUT_TOKENS
+        value: "8192"
+      - key: OTDZEN_PARSER_TIMEOUT_SECONDS
+        value: "20"
+      - key: OTDZEN_VISION_REASONING_EFFORT
+        value: "low"
+      - key: OTDZEN_VISION_MAX_OUTPUT_TOKENS
+        value: "8192"
+      - key: OTDZEN_VISION_TIMEOUT_SECONDS
+        value: "30"
+      - key: OTDZEN_CATALOG_REASONING_EFFORT
+        value: "low"
+      - key: OTDZEN_CATALOG_MAX_OUTPUT_TOKENS
+        value: "4096"
+      - key: OTDZEN_CATALOG_TIMEOUT_SECONDS
+        value: "40"
+      - key: OTDZEN_ZENGUIDE_ANSWER_REASONING_EFFORT
+        value: "low"
+      - key: OTDZEN_ZENGUIDE_ANSWER_MAX_OUTPUT_TOKENS
+        value: "8192"
+      - key: OTDZEN_ZENGUIDE_ANSWER_TIMEOUT_SECONDS
+        value: "30"
+      - key: OTDZEN_ZENGUIDE_STRUCTURED_REASONING_EFFORT
+        value: "medium"
+      - key: OTDZEN_ZENGUIDE_STRUCTURED_MAX_OUTPUT_TOKENS
+        value: "25000"
+      - key: OTDZEN_ZENGUIDE_STRUCTURED_TIMEOUT_SECONDS
+        value: "60"
+      - key: OTDZEN_PRICING_GUIDANCE_REASONING_EFFORT
+        value: "medium"
+      - key: OTDZEN_PRICING_GUIDANCE_MAX_OUTPUT_TOKENS
+        value: "25000"
+      - key: OTDZEN_PRICING_GUIDANCE_TIMEOUT_SECONDS
+        value: "60"
+      - key: OTDZEN_DEALER_DISCOVERY_REASONING_EFFORT
+        value: "medium"
+      - key: OTDZEN_DEALER_DISCOVERY_MAX_OUTPUT_TOKENS
+        value: "25000"
+      - key: OTDZEN_DEALER_DISCOVERY_TIMEOUT_SECONDS
+        value: "60"
+      - key: OTDZEN_DEALER_INVENTORY_REASONING_EFFORT
+        value: "medium"
+      - key: OTDZEN_DEALER_INVENTORY_MAX_OUTPUT_TOKENS
+        value: "25000"
+      - key: OTDZEN_DEALER_INVENTORY_TIMEOUT_SECONDS
+        value: "60"
+      - key: OTDZEN_CATALOG_LLM_TIMEOUT_SECONDS
+        value: "20"
+      - key: OTDZEN_VOICE_REASONING_EFFORT
+        value: "low"
+      - key: VOICE_FIRST_TOKEN_TIMEOUT_MS
+        value: "3000"
+      - key: VOICE_TOTAL_REPLY_TIMEOUT_MS
+        value: "15000"
+      - key: VOICE_AGENT_MAX_COMPLETION_TOKENS
+        value: "384"
+      - key: VOICE_AGENT_REPLY_TIMEOUT_MS
+        value: "2500"
       - key: OTDZEN_ENABLE_LLM_PARSER
         value: "true"
-      - key: OTDZEN_PARSER_MODEL
-        value: gpt-5-mini
-      - key: OTDZEN_VISION_MODEL
-        value: gpt-5-mini
       - key: OTDZEN_ZENGUIDE_PROVIDER
         value: openai
-      - key: OTDZEN_ZENGUIDE_MODEL
-        value: gpt-5-mini
       - key: OTDZEN_ENABLE_AI_CATALOG_MODELS
         value: "true"
       - key: OTDZEN_ENABLE_AI_CATALOG_TRIMS
         value: "true"
-      - key: OTDZEN_CATALOG_MODEL
-        value: gpt-5-mini
       - key: INVENTORY_PROVIDER
         value: mock
       - key: MARKETCHECK_API_KEY
@@ -363,14 +433,6 @@ services:
         value: agent,human,representative
       - key: VOICE_MAX_REPLY_CHARS
         value: "1200"
-      - key: VOICE_FIRST_TOKEN_TIMEOUT_MS
-        value: "3000"
-      - key: VOICE_TOTAL_REPLY_TIMEOUT_MS
-        value: "15000"
-      - key: VOICE_AGENT_MAX_COMPLETION_TOKENS
-        value: "384"
-      - key: VOICE_AGENT_REPLY_TIMEOUT_MS
-        value: "2500"
       - key: VOICE_SAY_PREVIEW_VOICE
         value: Google.en-US-Chirp3-HD-Aoede
       - key: OTDZEN_AI_VOICE_ASSISTANT_NAME
@@ -426,22 +488,92 @@ services:
           property: connectionString
       - key: OTDZEN_BOOTSTRAP_DB
         value: managed-postgres-verified
+      # Astra cutover held: API generation reports credit_balance_exhausted.
+      # Explicit pins prevent parser changes from switching voice or ZenGuide.
+      - key: OTDZEN_PARSER_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_VISION_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_CATALOG_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_ZENGUIDE_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_PRICING_GUIDANCE_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_DEALER_DISCOVERY_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_DEALER_INVENTORY_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_VOICE_AGENT_MODEL
+        value: "gpt-5-mini"
+      - key: OTDZEN_PARSER_REASONING_EFFORT
+        value: "low"
+      - key: OTDZEN_PARSER_MAX_OUTPUT_TOKENS
+        value: "8192"
+      - key: OTDZEN_PARSER_TIMEOUT_SECONDS
+        value: "20"
+      - key: OTDZEN_VISION_REASONING_EFFORT
+        value: "low"
+      - key: OTDZEN_VISION_MAX_OUTPUT_TOKENS
+        value: "8192"
+      - key: OTDZEN_VISION_TIMEOUT_SECONDS
+        value: "30"
+      - key: OTDZEN_CATALOG_REASONING_EFFORT
+        value: "low"
+      - key: OTDZEN_CATALOG_MAX_OUTPUT_TOKENS
+        value: "4096"
+      - key: OTDZEN_CATALOG_TIMEOUT_SECONDS
+        value: "40"
+      - key: OTDZEN_ZENGUIDE_ANSWER_REASONING_EFFORT
+        value: "low"
+      - key: OTDZEN_ZENGUIDE_ANSWER_MAX_OUTPUT_TOKENS
+        value: "8192"
+      - key: OTDZEN_ZENGUIDE_ANSWER_TIMEOUT_SECONDS
+        value: "30"
+      - key: OTDZEN_ZENGUIDE_STRUCTURED_REASONING_EFFORT
+        value: "medium"
+      - key: OTDZEN_ZENGUIDE_STRUCTURED_MAX_OUTPUT_TOKENS
+        value: "25000"
+      - key: OTDZEN_ZENGUIDE_STRUCTURED_TIMEOUT_SECONDS
+        value: "60"
+      - key: OTDZEN_PRICING_GUIDANCE_REASONING_EFFORT
+        value: "medium"
+      - key: OTDZEN_PRICING_GUIDANCE_MAX_OUTPUT_TOKENS
+        value: "25000"
+      - key: OTDZEN_PRICING_GUIDANCE_TIMEOUT_SECONDS
+        value: "60"
+      - key: OTDZEN_DEALER_DISCOVERY_REASONING_EFFORT
+        value: "medium"
+      - key: OTDZEN_DEALER_DISCOVERY_MAX_OUTPUT_TOKENS
+        value: "25000"
+      - key: OTDZEN_DEALER_DISCOVERY_TIMEOUT_SECONDS
+        value: "60"
+      - key: OTDZEN_DEALER_INVENTORY_REASONING_EFFORT
+        value: "medium"
+      - key: OTDZEN_DEALER_INVENTORY_MAX_OUTPUT_TOKENS
+        value: "25000"
+      - key: OTDZEN_DEALER_INVENTORY_TIMEOUT_SECONDS
+        value: "60"
+      - key: OTDZEN_CATALOG_LLM_TIMEOUT_SECONDS
+        value: "20"
+      - key: OTDZEN_VOICE_REASONING_EFFORT
+        value: "low"
+      - key: VOICE_FIRST_TOKEN_TIMEOUT_MS
+        value: "3000"
+      - key: VOICE_TOTAL_REPLY_TIMEOUT_MS
+        value: "15000"
+      - key: VOICE_AGENT_MAX_COMPLETION_TOKENS
+        value: "384"
+      - key: VOICE_AGENT_REPLY_TIMEOUT_MS
+        value: "2500"
       - key: OTDZEN_ENABLE_LLM_PARSER
         value: "true"
-      - key: OTDZEN_PARSER_MODEL
-        value: gpt-5-mini
-      - key: OTDZEN_VISION_MODEL
-        value: gpt-5-mini
       - key: OTDZEN_ZENGUIDE_PROVIDER
         value: openai
-      - key: OTDZEN_ZENGUIDE_MODEL
-        value: gpt-5-mini
       - key: OTDZEN_ENABLE_AI_CATALOG_MODELS
         value: "true"
       - key: OTDZEN_ENABLE_AI_CATALOG_TRIMS
         value: "true"
-      - key: OTDZEN_CATALOG_MODEL
-        value: gpt-5-mini
       - key: INVENTORY_PROVIDER
         value: mock
       - key: MARKETCHECK_API_KEY

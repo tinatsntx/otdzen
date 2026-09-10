@@ -493,6 +493,7 @@ from services.messaging.voice_agent import (
     normalize_voice_contact_email,
     normalize_voice_phone,
     stream_inbound_voice_reply,
+    run_voice_response_with_deadline,
     stream_voice_reply,
     voice_business_hours_open,
     voice_cooldown_seconds,
@@ -17819,7 +17820,7 @@ async def process_twilio_voice_relay(
                     await persist_session()
                     continue
                 active_response_task = asyncio.create_task(
-                    send_text_stream(caller_text)
+                    run_voice_response_with_deadline(session, send_text_stream, caller_text)
                 )
             elif message_type == "interrupt":
                 session.append_interrupt(message)

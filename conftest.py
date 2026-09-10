@@ -7,7 +7,7 @@ import pytest
 
 # Tests must opt into individual integrations using monkeypatch, never host credentials.
 for key in tuple(os.environ):
-    if key.startswith(("OTDZEN_", "STRIPE_", "SENDGRID_", "TWILIO_", "OPENAI_", "MAIL_", "EMAIL_", "IMAP_", "SMTP_")):
+    if key.startswith(("OTDZEN_", "STRIPE_", "SENDGRID_", "TWILIO_", "OPENAI_", "VOICE_", "MAIL_", "EMAIL_", "IMAP_", "SMTP_")):
         os.environ.pop(key, None)
 for key in ("RENDER", "ENVIRONMENT", "SESSION_COOKIE_SECRET"):
     os.environ.pop(key, None)

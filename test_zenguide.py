@@ -63,7 +63,7 @@ def test_zenguide_provider_uses_openai_model_convention_but_falls_back_without_k
     provider = get_zenguide_provider()
 
     assert isinstance(provider, FakeZenGuideProvider)
-    assert zenguide_model() == "gpt-shared-mini"
+    assert zenguide_model() != "gpt-shared-mini"
 
 
 def test_zenguide_provider_can_select_openai_and_honor_model_override(monkeypatch):

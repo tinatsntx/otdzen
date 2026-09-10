@@ -7,9 +7,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, time
 from typing import Any, AsyncIterator, Protocol
 from zoneinfo import ZoneInfo
+from time import monotonic
 
 from packages.core.time import utc_now
 from services.messaging.sms_bridge import normalize_sms_phone
+from services.ai_runtime import ASTRA_MODEL, chat_create, model_for, record
 
 try:
     from openai import AsyncOpenAI
@@ -215,11 +217,7 @@ def voicemail_drop_enabled() -> bool:
 
 
 def voice_agent_model() -> str:
-    return (
-        os.getenv("OTDZEN_VOICE_AGENT_MODEL", "").strip()
-        or os.getenv("OTDZEN_PARSER_MODEL", "").strip()
-        or "gpt-5-mini"
-    )
+    return model_for("voice")
 
 
 def voice_max_reply_chars() -> int:
@@ -227,7 +225,27 @@ def voice_max_reply_chars() -> int:
 
 
 def voice_agent_max_completion_tokens() -> int:
-    return _env_int("VOICE_AGENT_MAX_COMPLETION_TOKENS", default=384, minimum=256)
+    default = 1024 if voice_agent_model() == ASTRA_MODEL else 384
+    return _env_int("VOICE_AGENT_MAX_COMPLETION_TOKENS", default=default, minimum=256)
+
+
+def voice_first_reply_timeout_seconds() -> float:
+    return _env_int("VOICE_FIRST_TOKEN_TIMEOUT_MS", default=3000, minimum=250) / 1000
+
+
+def voice_total_reply_timeout_seconds() -> float:
+    return _env_int("VOICE_TOTAL_REPLY_TIMEOUT_MS", default=15000, minimum=250) / 1000
+
+
+async def run_voice_response_with_deadline(session, send_response, caller_text: str) -> None:
+    """Bound the inbound consumer, including waits while sending speech chunks."""
+    started = monotonic()
+    try:
+        async with asyncio.timeout(voice_total_reply_timeout_seconds() if session.is_general_voice_agent else None):
+            await send_response(caller_text)
+    except TimeoutError as exc:
+        session.error_text = "voice_reply_timeout"
+        record("voice", voice_agent_model(), started, error=exc)
 
 
 def voice_agent_reply_timeout_seconds() -> float:
@@ -979,17 +997,16 @@ async def _openai_reply(session: VoiceRelaySession, caller_text: str) -> str | N
     if session.latest_result.do_not_call or session.latest_result.contact_email or session.pending_contact_email:
         return None
     try:
-        client = AsyncOpenAI()
+        client = AsyncOpenAI(max_retries=0)
         messages = [
             {"role": "system", "content": _voice_policy_prompt()},
             {"role": "user", "content": f"Transcript so far:\n{session.transcript_text}\nLatest caller turn: {caller_text}"},
         ]
-        response = await client.chat.completions.create(
+        content = await chat_create(client, "voice",
             model=voice_agent_model(),
             messages=messages,
-            max_completion_tokens=voice_agent_max_completion_tokens(),
+            timeout=voice_agent_reply_timeout_seconds(),
         )
-        content = response.choices[0].message.content if response.choices else None
     except Exception:
         return None
     if not content:
@@ -1019,18 +1036,17 @@ async def _openai_inbound_reply(session: VoiceRelaySession, caller_text: str) ->
     if AsyncOpenAI is None or not os.getenv("OPENAI_API_KEY", "").strip():
         return None
     try:
-        client = AsyncOpenAI()
+        client = AsyncOpenAI(max_retries=0)
         messages: list[dict[str, str]] = [{"role": "system", "content": _inbound_voice_policy_prompt()}]
         for entry in session.conversation_history[-8:]:
             role = "assistant" if entry.get("role") == "assistant" else "user"
             messages.append({"role": role, "content": entry.get("content", "")})
         messages.append({"role": "user", "content": caller_text})
-        response = await client.chat.completions.create(
+        content = await chat_create(client, "voice",
             model=voice_agent_model(),
             messages=messages,
-            max_completion_tokens=voice_agent_max_completion_tokens(),
+            timeout=min(voice_first_reply_timeout_seconds(), voice_total_reply_timeout_seconds()),
         )
-        content = response.choices[0].message.content if response.choices else None
     except Exception:
         return None
     if not content:
@@ -1050,7 +1066,15 @@ async def stream_inbound_voice_reply(session: VoiceRelaySession, caller_text: st
         session.request_handoff("keyword")
         reply = "I can help route you to a person. Please hold while I end this automated session."
     else:
-        reply = await _openai_inbound_reply(session, caller_text)
+        started = monotonic()
+        try:
+            reply = await asyncio.wait_for(
+                _openai_inbound_reply(session, caller_text),
+                timeout=min(voice_first_reply_timeout_seconds(), voice_total_reply_timeout_seconds()),
+            )
+        except TimeoutError as exc:
+            record("voice", voice_agent_model(), started, error=exc)
+            reply = None
         if not reply:
             reply = (
                 f"This is {voice_agent_name()}. I can help with car-buying questions and quote coordination. "

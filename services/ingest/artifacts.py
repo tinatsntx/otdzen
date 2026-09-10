@@ -12,6 +12,7 @@ from html import unescape
 from io import BytesIO
 
 from pypdf import PdfReader
+from services.ai_runtime import chat_create_sync, model_for
 
 
 DEFAULT_MAX_ARTIFACT_SIZE_BYTES = 10 * 1024 * 1024
@@ -188,7 +189,7 @@ def _decode_text_bytes(blob_bytes: bytes, *, allow_binary_fallback: bool = True)
 
 
 def image_ocr_model() -> str:
-    return os.getenv("OTDZEN_VISION_MODEL", "gpt-5-mini").strip() or "gpt-5-mini"
+    return model_for("vision")
 
 
 def image_ocr_available() -> bool:
@@ -205,8 +206,8 @@ def _extract_image_text(blob_bytes: bytes, *, content_type: str) -> str | None:
         return None
 
     encoded = b64encode(blob_bytes).decode("ascii")
-    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "").strip())
-    response = client.chat.completions.create(
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "").strip(), max_retries=0)
+    message = chat_create_sync(client, "vision",
         model=image_ocr_model(),
         messages=[
             {
@@ -231,7 +232,6 @@ def _extract_image_text(blob_bytes: bytes, *, content_type: str) -> str | None:
             },
         ],
     )
-    message = response.choices[0].message.content if response.choices else None
     if not message or message.strip().upper() == "UNREADABLE":
         return None
     return message

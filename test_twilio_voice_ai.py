@@ -175,15 +175,18 @@ def test_inbound_voice_openai_prompt_does_not_duplicate_current_user_turn(monkey
     class FakeCompletions:
         async def create(self, **kwargs):
             captured_messages.extend(kwargs["messages"])
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Sure, how can I help?"))])
+            return SimpleNamespace(choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content="Sure, how can I help?"))])
 
     class FakeChat:
         def __init__(self):
             self.completions = FakeCompletions()
 
     class FakeClient:
-        def __init__(self):
+        def __init__(self, **kwargs):
             self.chat = FakeChat()
+
+        def with_options(self, **kwargs):
+            return self
 
     async def scenario():
         monkeypatch.setenv("OPENAI_API_KEY", "test-key")

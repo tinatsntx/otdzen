@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from urllib.parse import urlparse
 
 from openai import AsyncOpenAI
+from services.ai_runtime import responses_parse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -519,7 +520,7 @@ class DealerDiscoveryService:
         api_key: str,
         max_dealers: int,
     ) -> list[DiscoveredDealerCandidate]:
-        client = AsyncOpenAI(api_key=api_key)
+        client = AsyncOpenAI(api_key=api_key, max_retries=0)
         preferred_city = _normalize_text(getattr(request, "search_city", None))
         local_market_instruction = ""
         if preferred_city:
@@ -529,8 +530,7 @@ class DealerDiscoveryService:
             )
 
         try:
-            response = await client.responses.parse(
-                model=os.getenv("OTDZEN_DEALER_DISCOVERY_MODEL", "gpt-5-mini"),
+            response = await responses_parse(client, "dealer_discovery",
                 tools=[
                     {
                         "type": "web_search",
@@ -572,10 +572,10 @@ class DealerDiscoveryService:
                 ],
             )
         except Exception:
-            logger.exception("AI dealer discovery failed for request %s", request.id)
+            logger.warning("AI dealer discovery unavailable; using fallback")
             return []
 
-        parsed = response.output_parsed
+        parsed = response.output_parsed if response is not None else None
         if parsed is None:
             return []
         return parsed.dealers[:max_dealers]

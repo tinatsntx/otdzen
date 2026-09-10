@@ -7,6 +7,7 @@ from datetime import timedelta, datetime
 from typing import Iterable, Literal
 
 from openai import AsyncOpenAI
+from services.ai_runtime import responses_parse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -180,7 +181,7 @@ class DealerInventoryResearchService:
         if not dealers_to_research:
             return matches
 
-        client = AsyncOpenAI(api_key=api_key)
+        client = AsyncOpenAI(api_key=api_key, max_retries=0)
         for dealer in dealers_to_research:
             listings = await self._research_dealer_inventory(
                 client=client, dealer=dealer, request=request
@@ -235,8 +236,7 @@ class DealerInventoryResearchService:
         state_name = us_state_name(dealer.state) or dealer.state
 
         try:
-            response = await client.responses.parse(
-                model=os.getenv("OTDZEN_DEALER_INVENTORY_MODEL", "gpt-5-mini"),
+            response = await responses_parse(client, "dealer_inventory",
                 tools=[
                     {
                         "type": "web_search",
@@ -277,7 +277,7 @@ class DealerInventoryResearchService:
         except Exception:
             return []
 
-        parsed = response.output_parsed
+        parsed = response.output_parsed if response is not None else None
         if parsed is None:
             return []
         return parsed.matches[:3]

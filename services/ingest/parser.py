@@ -5,6 +5,7 @@ from typing import Iterable
 
 from packages.core.enums import FeeLineType
 from packages.schemas.core import FeeLineOut, QuoteParseResult
+from services.ai_runtime import model_for, responses_parse
 
 MONEY_PATTERN = re.compile(r"\$?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.\d{1,2})?|[0-9]+(?:\.\d{1,2})?)")
 MONEY_WITH_DOLLAR_PATTERN = re.compile(r"\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)")
@@ -395,25 +396,24 @@ async def _llm_parse_quote(raw_text: str) -> QuoteParseResult | None:
     if not api_key or not llm_parser_enabled():
         return None
 
-    import instructor
     from openai import AsyncOpenAI
 
-    client = instructor.from_openai(AsyncOpenAI(api_key=api_key))
-
-    return await client.chat.completions.create(
-        model=llm_parser_model(),
-        response_model=QuoteParseResult,
-        messages=[
-            {
-                "role": "system",
-                "content": (
-                    "You extract clean out-the-door quote structures from dealer messages. "
-                    "Return normalized fee lines, total OTD, confidence, vehicle price, discounts, and incentives."
-                ),
-            },
-            {"role": "user", "content": raw_text},
-        ],
-    )
+    async with AsyncOpenAI(api_key=api_key, max_retries=0) as client:
+        response = await responses_parse(
+            client, "parser", model=llm_parser_model(),
+            text_format=QuoteParseResult,
+            input=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You extract clean out-the-door quote structures from dealer messages. "
+                        "Return normalized fee lines, total OTD, confidence, vehicle price, discounts, and incentives."
+                    ),
+                },
+                {"role": "user", "content": raw_text},
+            ],
+        )
+    return response.output_parsed if response is not None else None
 
 
 def _explicit_total_override(parsed: QuoteParseResult, raw_text: str) -> float | None:
@@ -471,4 +471,4 @@ def llm_parser_enabled() -> bool:
 
 
 def llm_parser_model() -> str:
-    return os.getenv("OTDZEN_PARSER_MODEL", "gpt-5-mini").strip() or "gpt-5-mini"
+    return model_for("parser")

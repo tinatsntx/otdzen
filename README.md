@@ -243,11 +243,12 @@ OTDZEN_ZENGUIDE_PROVIDER=openai
 OTDZEN_ZENGUIDE_MODEL=gpt-5-mini
 ```
 
-Use the API model identifier here. `gpt-5-mini` matches the current OTDZEN
-parser, catalog, dealer-discovery, and pricing-guidance defaults. If production
-is approved for a different OpenAI model such as `gpt-5.5`, set
-`OTDZEN_ZENGUIDE_MODEL` to that model ID in the environment rather than changing
-code.
+Use the API model identifier here. ZenGuide and voice have independent model
+settings and do not inherit the parser model. All eight workloads currently remain
+pinned to `gpt-5-mini`; Astra-compatible provider code is implemented, but live
+`gpt-6-astra` validation is held by `credit_balance_exhausted`. See the
+[Astra migration runbook](docs/astra-migration.md) for workload budgets, required
+contract tests, synthetic benchmark receipts, activation gates, and rollback.
 
 Run the migration and seed data to populate the legacy buyer fixture plus a
 `demo@otdzen.test` RAV4 Hybrid buyer, three request-scoped dealer quotes, a

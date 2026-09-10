@@ -10,15 +10,18 @@ def test_inbound_voice_openai_uses_enough_completion_budget_for_reasoning_models
     class FakeCompletions:
         async def create(self, **kwargs):
             captured.update(kwargs)
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Yes, I can hear you."))])
+            return SimpleNamespace(choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content="Yes, I can hear you."))])
 
     class FakeChat:
         def __init__(self):
             self.completions = FakeCompletions()
 
     class FakeClient:
-        def __init__(self):
+        def __init__(self, **kwargs):
             self.chat = FakeChat()
+
+        def with_options(self, **kwargs):
+            return self
 
     async def scenario() -> str | None:
         monkeypatch.setenv("OPENAI_API_KEY", "test-key")

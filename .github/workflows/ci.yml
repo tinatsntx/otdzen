@@ -53,6 +53,9 @@ jobs:
       - name: Apply Alembic migrations to disposable SQLite DB
         run: python -m alembic upgrade head
 
+      - name: Run OpenAI provider contract gate (no network)
+        run: python -m pytest test_astra_contracts.py -q
+
       - name: Run backend tests
         run: python -m pytest -q
 

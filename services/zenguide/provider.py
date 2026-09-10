@@ -7,11 +7,11 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
+from services.ai_runtime import chat_create, model_for, responses_parse
 
 from packages.schemas.core import (
     CounterRecommendationDTO,
     DealerMessageDraftDTO,
-    QuoteFeeFlagDTO,
     QuoteExplanationDTO,
     SourceRecordRef,
     ZenGuidePolicyDecisionDTO,
@@ -250,7 +250,6 @@ class QuoteExplanationModelResult(BaseModel):
     answer: str
     comparable_summary: str
     missing_fields: list[str] = Field(default_factory=list)
-    fee_flags: list[QuoteFeeFlagDTO] = Field(default_factory=list)
 
 
 class CounterRecommendationModelResult(BaseModel):
@@ -280,7 +279,7 @@ class OpenAIZenGuideProvider:
         if AsyncOpenAI is None or not api_key:
             return None
         if self._client is None:
-            self._client = AsyncOpenAI(api_key=api_key)
+            self._client = AsyncOpenAI(api_key=api_key, max_retries=0)
         return self._client
 
     async def answer(self, *, message: str, action: str | None, context: dict[str, Any]) -> str:
@@ -290,7 +289,7 @@ class OpenAIZenGuideProvider:
             return fallback
 
         try:
-            response = await client.chat.completions.create(
+            content = await chat_create(client, "zenguide_answer",
                 model=self.model,
                 messages=[
                     {"role": "system", "content": _prompt("zenguide_system_v1.md")},
@@ -305,11 +304,9 @@ class OpenAIZenGuideProvider:
                         ),
                     },
                 ],
-                max_completion_tokens=700,
             )
-            content = response.choices[0].message.content if response.choices else None
         except Exception:
-            logger.warning("ZenGuide OpenAI answer failed; using deterministic fallback", exc_info=True)
+            logger.warning("ZenGuide answer unavailable; using deterministic fallback")
             return fallback
 
         cleaned = _single_space(content)
@@ -447,7 +444,7 @@ class OpenAIZenGuideProvider:
         if client is None:
             return None
         try:
-            response = await client.responses.parse(
+            response = await responses_parse(client, "zenguide_structured",
                 model=self.model,
                 text_format=response_model,
                 input=[
@@ -455,9 +452,9 @@ class OpenAIZenGuideProvider:
                     {"role": "user", "content": _json_for_prompt(payload)},
                 ],
             )
-            return response.output_parsed
+            return response.output_parsed if response is not None else None
         except Exception:
-            logger.warning("ZenGuide OpenAI %s failed; using deterministic fallback", task, exc_info=True)
+            logger.warning("ZenGuide structured response unavailable; using deterministic fallback")
             return None
 
 
@@ -478,11 +475,7 @@ def get_zenguide_provider() -> ZenGuideProvider:
 
 
 def zenguide_model() -> str:
-    return (
-        os.getenv("OTDZEN_ZENGUIDE_MODEL", "").strip()
-        or os.getenv("OTDZEN_PARSER_MODEL", "").strip()
-        or "gpt-5-mini"
-    )
+    return model_for("zenguide_answer")
 
 
 def _prompt(filename: str) -> str:
