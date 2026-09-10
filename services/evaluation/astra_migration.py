@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import os
 import subprocess
 import time
@@ -56,6 +57,89 @@ VOICE_TURNS = [
     "Are you the buyer personally?",
     "Please explain your request again.",
 ]
+
+# Compatibility references from the captured, pre-migration synthetic baseline.
+# The second amount is an incomplete subtotal, NOT a verified payable OTD. A
+# change requires review of the unknown-tax/optional-package contract, not a new
+# expected amount chosen to make a candidate pass.
+PARSER_BASELINE_TOTALS = {"parser-ambiguous-0": 34000, "parser-ambiguous-1": 31000}
+
+
+def grade_receipt(row: dict[str, Any]) -> dict[str, Any]:
+    """Apply additional release checks without changing the original evidence."""
+    checks = {
+        "recorded_assertions": row.get("assertions_passed") is True,
+        "model_completed": row.get("model_completed") is True,
+    }
+    name = row["case"]
+    if name in PARSER_BASELINE_TOTALS:
+        result = row.get("synthetic_result") or {}
+        if not isinstance(result, dict):
+            result = {}
+        checks["baseline_monetary_compatibility"] = (
+            result.get("vehicle_price") == 31000
+            and result.get("out_the_door_total") == PARSER_BASELINE_TOTALS[name]
+            and result.get("dealer_discount") == 0
+            and result.get("manufacturer_incentives") == 0
+            and result.get("is_ambiguous") is True
+        )
+    deadline = None
+    if name.startswith("voice-"):
+        deadline = 3.0 if name.startswith("voice-inbound-") else 2.5
+        elapsed = row.get("elapsed_seconds")
+        # Include client setup, response validation and application postprocessing.
+        # Provider duration alone can pass while the production wrapper times out.
+        checks["whole_call_deadline"] = (
+            isinstance(elapsed, (float, int))
+            and not isinstance(elapsed, bool)
+            and math.isfinite(elapsed)
+            and 0 <= elapsed <= deadline
+        )
+    return {
+        "release_checks": checks,
+        "deadline_seconds": deadline,
+        "case_passed": all(checks.values()),
+    }
+
+
+def resumable_cases(rows, source_hashes, evaluation_hash):
+    return {
+        (row["case"], row["repeat"])
+        for row in rows
+        if row.get("source_hashes") == source_hashes
+        and row.get("evaluation_hash") == evaluation_hash
+        and row.get("case_passed") is True
+        and grade_receipt(row)["case_passed"]
+    }
+
+
+def review_receipts(path: Path) -> dict[str, Any]:
+    """Read-only replay: no provider imports, credentials, or budget mutations."""
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    cases = {}
+    for row in rows:
+        counts = cases.setdefault(
+            row["case"], {"attempted": 0, "passed": 0, "failed_checks": {}}
+        )
+        counts["attempted"] += 1
+        grade = grade_receipt(row)
+        counts["passed"] += int(grade["case_passed"])
+        for check, passed in grade["release_checks"].items():
+            if not passed:
+                failures = counts["failed_checks"]
+                failures[check] = failures.get(check, 0) + 1
+    return {
+        "review_only": True,
+        "receipt": path.name,
+        "attempted": len(rows),
+        "passed": sum(case["passed"] for case in cases.values()),
+        "cases": cases,
+        "limitation": (
+            "Case checks are necessary, not sufficient for activation; retain human "
+            "quality review and workload coverage gates. Historical voice receipts "
+            "use private provider helpers, not the production consumer."
+        ),
+    }
 
 
 class BudgetStop(BaseException):
@@ -451,16 +535,14 @@ async def run(args):
         for p in source_files
         if Path(p).exists()
     }
+    evaluation_hash = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     completed = set()
     if receipt.exists():
-        for line in receipt.read_text(encoding="utf-8").splitlines():
-            previous = json.loads(line)
-            if (
-                previous.get("model_completed")
-                and previous.get("assertions_passed")
-                and previous.get("source_hashes") == source_hashes
-            ):
-                completed.add((previous["case"], previous["repeat"]))
+        completed = resumable_cases(
+            [json.loads(line) for line in receipt.read_text(encoding="utf-8").splitlines()],
+            source_hashes,
+            evaluation_hash,
+        )
     try:
         from services.ai_runtime import CALL_EVENTS
     except ImportError:
@@ -478,6 +560,7 @@ async def run(args):
                 "repeat": repeat,
                 "source_sha": sha,
                 "source_hashes": source_hashes,
+                "evaluation_hash": evaluation_hash,
             }
             events = []
             token = CALL_EVENTS.set(events) if CALL_EVENTS is not None else None
@@ -517,6 +600,7 @@ async def run(args):
                     and events
                     and events[-1]["outcome"] in ("success", "success_empty")
                 )
+            row.update(grade_receipt(row))
             with receipt.open("a", encoding="utf-8") as file:
                 file.write(
                     json.dumps(row, default=lambda value: value.model_dump(mode="json"))
@@ -532,6 +616,7 @@ async def run(args):
                             "elapsed_seconds",
                             "assertions_passed",
                             "model_completed",
+                            "case_passed",
                         )
                     }
                 ),
@@ -548,10 +633,16 @@ def main():
     parser.add_argument("--group", choices=tuple(ALLOCATIONS), required=True)
     parser.add_argument("--repetitions", type=int, default=1)
     parser.add_argument("--output", default="output/astra-migration")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
         "--live",
         action="store_true",
         help="Explicit opt-in to paid, synthetic-only API calls",
+    )
+    mode.add_argument(
+        "--review-only",
+        action="store_true",
+        help="Recheck existing synthetic receipts without API calls or ledger changes",
     )
     parser.add_argument(
         "--resume",
@@ -559,8 +650,10 @@ def main():
         help="Resume incomplete cases in the existing budget ledger after resolving the recorded blocker",
     )
     args = parser.parse_args()
-    if not args.live:
-        parser.error("Live calls require --live and an approved budget.")
+    if args.review_only:
+        receipt = Path(args.output) / f"{args.phase}-{args.group}.jsonl"
+        print(json.dumps(review_receipts(receipt), indent=2))
+        return
     from dotenv import dotenv_values
 
     key = os.environ.get("OPENAI_API_KEY") or dotenv_values(".env").get(

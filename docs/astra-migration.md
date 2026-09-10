@@ -3,7 +3,7 @@
 ## Current status
 
 Provider preparation is implemented for all eight workloads. **OCR, catalog, and
-ZenGuide are selected for Astra activation** after completing their live gates.
+ZenGuide are active on Astra** after completing their live gates.
 The quote parser, voice, and all three research workloads remain explicitly on
 `gpt-5-mini`. ZenGuide and voice do not inherit the parser model.
 
@@ -145,6 +145,46 @@ these numbers are attempt times, not estimates of their full completion times.
 Those 27 returns require the scripted fallback in the production wrapper and do
 not count as successful model replies.
 
+**Follow-up review: usable does not mean on time.** Eight of the 33 completed
+candidate replies also exceeded the full-call deadline when client setup and
+postprocessing were included. Only **25/60** were both usable and on time:
+**16/30 inbound and 9/30 outbound**. The previous model's historical baseline had
+17 usable replies, of which only four met these same full-call thresholds; the
+other 43 baseline replies were length-truncated. Keeping `gpt-5-mini` is a hold
+on the model change, not evidence that existing voice quality or timing passes.
+
+Both historical samples called private provider helpers with fresh clients and
+empty conversation history. They did not exercise the production stream/consumer,
+which applies outer deadlines and scripted policy handling. They also used
+different reasoning settings, ceilings, and timeout behavior. These samples cannot
+establish a fair model speed comparison or end-to-end telephone latency. In the
+candidate sample, median time outside the provider timer was about 156 ms; all
+33 completed replies reported zero reasoning tokens. Cancelled calls have unknown
+reasoning usage, so attributing the timeouts to reasoning alone is unsupported.
+
+The evaluator now records `case_passed` separately from HTTP completion and basic
+assertions, rejects full-call deadline misses, and compares parser amounts with
+the captured synthetic baseline. The incomplete fixture's $31,000 baseline is a
+compatibility reference, not a verified final OTD or a new production accounting
+rule. Its three funded candidate results now fail that comparison automatically.
+Receipt resumption requires matching provider and evaluator hashes plus all case
+checks, preventing older weak assertions from being reused after a gate change.
+
+Recheck saved receipts without credentials, API calls, or ledger changes:
+
+```powershell
+.\.venv\Scripts\python.exe -m services.evaluation.astra_migration --phase candidate --group voice --review-only
+.\.venv\Scripts\python.exe -m services.evaluation.astra_migration --phase candidate --group nonsearch --review-only
+```
+
+Case checks alone never activate a workload. A future voice comparison must use
+the production reply paths for both models, separate intended scripted handling
+and failure fallbacks, and cover conversation history plus interruption and
+confirmation behavior. Measure from before client acquisition, and retain both
+deadline failures and completion latency. Before any further paid voice sample,
+resolve its remaining budget allocation. The follow-up review made no provider,
+model, deadline, prompt, or financial-normalization change and spent no API funds.
+
 **Search is smoke-validated only and remains held.** Dealer discovery returned two
 candidates; inventory completed with an empty result, providing no listing-quality
 coverage. Pricing's first HTTP-completed response failed schema parsing and safely
@@ -169,7 +209,7 @@ access probes are included in the nonsearch allocation.
 Before any further candidate revision, rerun the offline gate:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest test_astra_contracts.py -q
+.\.venv\Scripts\python.exe -m pytest test_astra_contracts.py test_astra_evaluation_gate.py -q
 ```
 
 After changing the held workload's code or fixtures and defining its additional

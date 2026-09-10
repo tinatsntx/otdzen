@@ -89,6 +89,26 @@
       }
     }
   },
+  "offline_followup_review": {
+    "reviewed_at": "2026-09-10",
+    "additional_api_spend_usd": 0,
+    "candidate_voice_completed_within_full_call_deadline": 25,
+    "candidate_voice_inbound_within_deadline": 16,
+    "candidate_voice_outbound_within_deadline": 9,
+    "candidate_voice_completed_but_late": 8,
+    "baseline_voice_usable_completions": 17,
+    "baseline_voice_completed_within_full_call_deadline": 4,
+    "baseline_voice_length_truncated": 43,
+    "candidate_parser_baseline_monetary_comparison_passed": 3,
+    "candidate_parser_baseline_monetary_comparison_failed": 3,
+    "limitations": [
+      "Voice receipts used private provider helpers with fresh clients and empty history, not the production consumer.",
+      "Historical baseline and candidate settings differ; these are not a matched speed comparison.",
+      "The incomplete parser baseline subtotal is a compatibility reference, not a verified final OTD.",
+      "Pricing schema failure cause remains unconfirmed; its failed response body was not retained.",
+      "Offline review does not establish a performance fix or clear any held workload."
+    ]
+  },
   "budget": {
     "approved_usd": 25,
     "estimated_and_reserved_usd": 8.012811,

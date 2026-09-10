@@ -54,7 +54,7 @@ jobs:
         run: python -m alembic upgrade head
 
       - name: Run OpenAI provider contract gate (no network)
-        run: python -m pytest test_astra_contracts.py -q
+        run: python -m pytest test_astra_contracts.py test_astra_evaluation_gate.py -q
 
       - name: Run backend tests
         run: python -m pytest -q
