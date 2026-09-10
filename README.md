@@ -240,13 +240,14 @@ want to force deterministic offline responses.
 
 ```bash
 OTDZEN_ZENGUIDE_PROVIDER=openai
-OTDZEN_ZENGUIDE_MODEL=gpt-5-mini
+OTDZEN_ZENGUIDE_MODEL=gpt-6-astra
 ```
 
 Use the API model identifier here. ZenGuide and voice have independent model
-settings and do not inherit the parser model. All eight workloads currently remain
-pinned to `gpt-5-mini`; Astra-compatible provider code is implemented, but live
-`gpt-6-astra` validation is held by `credit_balance_exhausted`. See the
+settings and do not inherit the parser model. OCR, catalog, and ZenGuide use
+`gpt-6-astra` after passing their live validation cases. The quote parser remains
+held for monetary consistency, voice for latency, and research for representative
+quality validation; those workloads remain on `gpt-5-mini`. See the
 [Astra migration runbook](docs/astra-migration.md) for workload budgets, required
 contract tests, synthetic benchmark receipts, activation gates, and rollback.
 
@@ -310,7 +311,7 @@ public audit import itself.
 
 Image uploads can use OpenAI OCR when `OPENAI_API_KEY` is present. Override the OCR model with:
 
-- `OTDZEN_VISION_MODEL=gpt-5-mini`
+- `OTDZEN_VISION_MODEL=gpt-6-astra`
 
 Local smoke test:
 

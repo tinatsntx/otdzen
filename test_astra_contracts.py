@@ -733,16 +733,22 @@ def test_benchmark_budget_and_usage_are_conservative(tmp_path):
     ) == pytest.approx(0.0725)
 
 
-def test_render_and_env_example_keep_all_cutovers_explicitly_held():
+def test_render_and_env_example_activate_only_validated_workloads():
     from pathlib import Path
     import re
     from services.evaluation.astra_migration import MODEL_KEYS
 
+    # September 10 live gates: parser monetary variance, voice deadline misses,
+    # and search smoke-only coverage keep those five workloads held.
+    activated = {"OTDZEN_VISION_MODEL", "OTDZEN_CATALOG_MODEL", "OTDZEN_ZENGUIDE_MODEL"}
+    expected = {
+        key: "gpt-6-astra" if key in activated else "gpt-5-mini" for key in MODEL_KEYS
+    }
     render = Path("render.yaml").read_text()
     parts = re.split(r"(?=  - type: )", render)
     for service in ("otdzen-api", "otdzen-worker"):
         part = next(p for p in parts if f"name: {service}\n" in p)
-        for key in MODEL_KEYS:
-            assert len(re.findall(rf"key: {key}\n\s+value: \"gpt-5-mini\"", part)) == 1
+        for key, model in expected.items():
+            assert len(re.findall(rf"key: {key}\n\s+value: \"{model}\"", part)) == 1
     example = Path(".env.example").read_text()
-    assert all(f"{key}=gpt-5-mini\n" in example for key in MODEL_KEYS)
+    assert all(f"{key}={model}\n" in example for key, model in expected.items())

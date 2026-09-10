@@ -32,16 +32,16 @@ services:
         fromDatabase:
           name: otdzen-postgres
           property: connectionString
-      # Astra cutover held: API generation reports credit_balance_exhausted.
+      # Live-validated Astra: OCR, catalog, and ZenGuide; all other workloads held.
       # Explicit pins prevent parser changes from switching voice or ZenGuide.
       - key: OTDZEN_PARSER_MODEL
         value: "gpt-5-mini"
       - key: OTDZEN_VISION_MODEL
-        value: "gpt-5-mini"
+        value: "gpt-6-astra"
       - key: OTDZEN_CATALOG_MODEL
-        value: "gpt-5-mini"
+        value: "gpt-6-astra"
       - key: OTDZEN_ZENGUIDE_MODEL
-        value: "gpt-5-mini"
+        value: "gpt-6-astra"
       - key: OTDZEN_PRICING_GUIDANCE_MODEL
         value: "gpt-5-mini"
       - key: OTDZEN_DEALER_DISCOVERY_MODEL
@@ -488,16 +488,16 @@ services:
           property: connectionString
       - key: OTDZEN_BOOTSTRAP_DB
         value: managed-postgres-verified
-      # Astra cutover held: API generation reports credit_balance_exhausted.
+      # Live-validated Astra: OCR, catalog, and ZenGuide; all other workloads held.
       # Explicit pins prevent parser changes from switching voice or ZenGuide.
       - key: OTDZEN_PARSER_MODEL
         value: "gpt-5-mini"
       - key: OTDZEN_VISION_MODEL
-        value: "gpt-5-mini"
+        value: "gpt-6-astra"
       - key: OTDZEN_CATALOG_MODEL
-        value: "gpt-5-mini"
+        value: "gpt-6-astra"
       - key: OTDZEN_ZENGUIDE_MODEL
-        value: "gpt-5-mini"
+        value: "gpt-6-astra"
       - key: OTDZEN_PRICING_GUIDANCE_MODEL
         value: "gpt-5-mini"
       - key: OTDZEN_DEALER_DISCOVERY_MODEL

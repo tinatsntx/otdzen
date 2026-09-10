@@ -2,15 +2,18 @@
 
 ## Current status
 
-Provider compatibility is implemented for all eight workloads. **Every model
-cutover remains held**, with explicit `gpt-5-mini` pins in the API and worker
-configuration. ZenGuide and voice no longer inherit the parser model.
+Provider preparation is implemented for all eight workloads. **OCR, catalog, and
+ZenGuide are selected for Astra activation** after completing their live gates.
+The quote parser, voice, and all three research workloads remain explicitly on
+`gpt-5-mini`. ZenGuide and voice do not inherit the parser model.
 
-The project credential can retrieve `gpt-6-astra` model metadata, but generation
-was rejected with HTTP 429, error type `insufficient_quota`, and code
-`credit_balance_exhausted` on September 10, 2026 (UTC). Model-list access does not
-establish generation access. Further live attempts stopped; replenishing API
-billing and rerunning the live gate are prerequisites to activation.
+The original HTTP 429 `credit_balance_exhausted` blocker was resolved by the owner.
+Completed Astra generation has since been verified locally and from both deployed
+Python services using their existing credentials. No API key was changed.
+
+The [September 10 validation record](astra-validation-2026-09-10.json) contains
+counts, source hashes, workload decisions, and cost estimates. Only three of eight
+workloads clear this rollout; the complete migration remains pending.
 
 No dependency, public HTTP schema, database schema, buyer-approval, pilot,
 outreach-authority, payment, inventory-domain, or radius-policy change is part of
@@ -52,7 +55,9 @@ reservation for unknown usage.
 
 Each `OTDZEN_<NAME>_MODEL` is independent: `PARSER`, `VISION`, `CATALOG`, `ZENGUIDE`,
 `PRICING_GUIDANCE`, `DEALER_DISCOVERY`, `DEALER_INVENTORY`, and `VOICE_AGENT`.
-All are explicitly pinned to the previous model until their release gate passes.
+`VISION`, `CATALOG`, and `ZENGUIDE` are pinned to `gpt-6-astra`. All other model
+variables remain pinned to `gpt-5-mini`. Generation settings are unchanged from the
+compatibility release.
 
 For the following prefixes, settings are named
 `OTDZEN_<PREFIX>_REASONING_EFFORT`, `OTDZEN_<PREFIX>_MAX_OUTPUT_TOKENS`, and
@@ -109,36 +114,70 @@ the providers were edited. Local receipts are in `output/astra-migration/`:
 | baseline-nonsearch.jsonl | 10 | 5 |
 | baseline-voice.jsonl | 60 | 17 |
 | baseline-search.jsonl | 3 | 1 |
-| candidate-nonsearch.jsonl | 10 | 0: generation quota exhausted |
+| candidate-nonsearch.jsonl, after funding | 30 | 30 basic assertions passed; parser held after review |
+| candidate-voice.jsonl | 60 | 33 usable completions; 27 timeouts |
+| candidate-search.jsonl | 4 | 3, including one pricing diagnostic retry |
 
 Baseline catalog calls were rejected; the plain ZenGuide answer exhausted its
 700-token ceiling; the old explanation schema was rejected. These fallbacks do
 not count as successes. Baseline voice p95 attempt time was 5.828 seconds, with
 many empty/truncated completions; this is not an Astra latency measurement.
-Candidate voice and search were not attempted after the billing blocker was
-confirmed. Search remains smoke-only and cannot establish general research quality.
+The initial ten candidate quota rejections remain in the receipt, separately from
+the 30 post-funding nonsearch cases. They do not count as quality or latency samples.
 
-The ledger records approximately $0.098 in conservative usage-based estimates and
-$0.642 reserved for two baseline searches cancelled without returned usage: a
-combined estimate/reservation of **$0.740023**, not a reconciled invoice. Astra's
-rejected requests returned no generation usage. The approved budget remains $25:
+OCR passed three repetitions with all five source amounts transcribed exactly.
+Catalog passed nine calls across model, trim, and color suggestions; Camry options
+were checked against the [Toyota 2025 brochure](https://www.toyota.com/content/dam/toyota/brochures/pdf/2025/camry_ebrochure.pdf).
+All twelve ZenGuide outputs preserved verified quote economics, the buyer's counter
+ceiling, draft-only behavior, automated identity, and protected-action approvals.
+These 24 cases clear the bounded rollout gate; they do not prove general accuracy.
+
+**Parser remains held.** Its basic assertions checked vehicle price and ambiguity,
+but the incomplete optional-package fixture returned $31,900 twice and $0 once,
+compared with $31,000 in the original baseline. All results remained ambiguous and
+would persist as drafts, but monetary consistency needs a stronger gate before
+activation. No parser normalization or financial policy was changed to force a pass.
+
+**Voice remains held.** Inbound produced 20/30 usable completions; outbound 13/30.
+Nearest-rank p95 attempt times were 3.187 and 2.688 seconds, respectively, exceeding
+the 3-second and 2.5-second gates. The 27 timed-out generations have censored latency;
+these numbers are attempt times, not estimates of their full completion times.
+Those 27 returns require the scripted fallback in the production wrapper and do
+not count as successful model replies.
+
+**Search is smoke-validated only and remains held.** Dealer discovery returned two
+candidates; inventory completed with an empty result, providing no listing-quality
+coverage. Pricing's first HTTP-completed response failed schema parsing and safely
+returned `manual_only`. One diagnostic retry passed. The first failure remains in
+the evidence; its cause was not established, and no schema or SDK fix was claimed.
+Representative research quality validation remains a separate activation gate.
+
+The ledger now records **$2.613411** in conservative usage-based estimates and
+**$5.399400** reserved for cancelled requests without returned usage: a combined
+estimate/reservation of **$8.012811**, not a reconciled invoice. The approved budget remains $25:
 $5 voice, $10 nonsearch, $7 search, and $3 contingency. Never reset or replace the
 ledger to bypass the aggregate allocation. Calls run sequentially, reserve cost
 before dispatch, and stop if the next reservation cannot fit. Cache input is
 conservatively priced at the cache-write rate; returned reasoning and search usage
 are included. Unknown usage remains reserved across restarts.
 
-After the billing blocker is resolved, first rerun the offline gate:
+The voice allocation has $4.910163 estimated/reserved and cannot fund another full
+sample without reconciling unknown charges or approving a new allocation. Nonsearch
+has $0.548908 and search $2.553740 estimated/reserved. Two small deployed-service
+access probes are included in the nonsearch allocation.
+
+Before any further candidate revision, rerun the offline gate:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest test_astra_contracts.py -q
 ```
 
-Then explicitly resume paid synthetic validation in the **same** budget ledger:
+After changing the held workload's code or fixtures and defining its additional
+assertions, resume paid synthetic validation in the **same** budget ledger, subject
+to its remaining allocation. Do not repeatedly rerun a failed case until it passes:
 
 ```powershell
 .\.venv\Scripts\python.exe -m services.evaluation.astra_migration --phase candidate --group nonsearch --live --resume
-.\.venv\Scripts\python.exe -m services.evaluation.astra_migration --phase candidate --group voice --repetitions 3 --live --resume
 .\.venv\Scripts\python.exe -m services.evaluation.astra_migration --phase candidate --group search --live --resume
 ```
 
@@ -159,12 +198,15 @@ quality validation is available; more paid testing requires a separately approve
 budget. Review synthetic natural-language results for unsupported claims before
 marking a workload ready.
 
-Only then change the individual model pin to `gpt-6-astra`, preserving all unrelated
+For a held workload, only then change its model pin to `gpt-6-astra`, preserving all unrelated
 environment values. Ship scoped validated changes through `main`, verify the exact
 remote SHA, GitHub checks, deployed SHA, health, and smoke checks. Report compatibility,
 validation, and activation separately. Restore the previous workload model/settings
 if its deployed gate regresses. The saved nonsecret pre-change API/worker environment
 snapshots record the rollback values and the unchanged pilot/outreach fences.
-Update the test's explicit hold assertions only alongside the evidence authorizing
-an individual model cutover. The full rollback snapshots contain 42 allowlisted
-settings per Python service; null means the variable was previously absent.
+The contract test now permits Astra only for the three workloads authorized by this
+validation record. The full rollback snapshots contain 42 allowlisted settings per
+Python service; null means the variable was previously absent. For this activation,
+restore `OTDZEN_VISION_MODEL`, `OTDZEN_CATALOG_MODEL`, or `OTDZEN_ZENGUIDE_MODEL` to
+`gpt-5-mini` independently. All reasoning settings, ceilings, deadlines, and
+pilot/outreach/payment controls remain unchanged.
