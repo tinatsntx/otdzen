@@ -11,6 +11,7 @@ struct OTDZenApp: App {
                 .task { await store.refresh() }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .background { store.lockForBackground() }
+                    if phase == .active { store.becameActive() }
                 }
                 .overlay {
                     if scenePhase != .active && store.buyer != nil {

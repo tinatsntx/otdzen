@@ -13,10 +13,17 @@ final class AppStore {
     var isLocked = false
     var isUnlocking = false
     var viewIdentity = UUID()
-    private let authentication = BrowserAuthentication()
+    private let authentication: any BrowserAuthenticating
+    private let saveSession: (String, String) throws -> Void
+    private var signInAttempt: UUID?
+    private var isInBackground = false
+    var isSigningIn: Bool { signInAttempt != nil }
     private var workspaceVersion = 0
 
-    init(api: APIClient? = nil) {
+    init(api: APIClient? = nil, authentication: (any BrowserAuthenticating)? = nil,
+         saveSession: @escaping (String, String) throws -> Void = SessionVault.save) {
+        self.authentication = authentication ?? BrowserAuthentication()
+        self.saveSession = saveSession
         if let api {
             self.api = api
             isLocked = SessionVault.contains(api.configuration.baseURL.absoluteString)
@@ -35,7 +42,7 @@ final class AppStore {
     var hasSavedSession: Bool { SessionVault.contains(api.configuration.baseURL.absoluteString) }
 
     func unlockWithFaceID() async {
-        guard !isUnlocking else { return }
+        guard !isUnlocking, !isSigningIn, !isInBackground else { return }
         isUnlocking = true; error = nil
         let version = workspaceVersion
         let client = api
@@ -49,7 +56,10 @@ final class AppStore {
         } catch { self.error = error.localizedDescription }
     }
 
+    func becameActive() { isInBackground = false }
+
     func lockForBackground() {
+        isInBackground = true
         workspaceVersion += 1
         guard api.hasSession || hasSavedSession || buyer != nil else { return }
         api.lockSession()
@@ -60,7 +70,7 @@ final class AppStore {
     }
 
     func refresh() async {
-        guard !loading, !isLocked else { return }
+        guard !loading, !isLocked, !isSigningIn, !isInBackground else { return }
         let version = workspaceVersion
         let api = api
         loading = true
@@ -91,34 +101,56 @@ final class AppStore {
     }
 
     func signIn(_ provider: String) async {
+        guard !isSigningIn, !isUnlocking else { return }
         error = nil
-        let version = workspaceVersion
+        clearWorkspace() // Ignore an earlier signed-out refresh that finishes during login.
+        let attempt = UUID()
+        signInAttempt = attempt
         let client = api
+        defer { if signInAttempt == attempt { signInAttempt = nil } }
         do {
-            try await authentication.signIn(provider: provider, api: client)
-            guard version == workspaceVersion else {
+            let token = try await authentication.signIn(provider: provider, api: client)
+            // App switches may happen during Google verification. Explicit sign-out or
+            // server changes invalidate the attempt; going to the background does not.
+            guard signInAttempt == attempt else { return }
+            try saveSession(token, client.configuration.baseURL.absoluteString)
+            signInAttempt = nil
+            if isInBackground {
                 client.lockSession()
-                isLocked = hasSavedSession
+                isLocked = true
                 return
             }
+            client.setSessionToken(token)
             isLocked = false
             await refresh()
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            if signInAttempt == attempt, !(error is CancellationError) {
+                self.error = error.localizedDescription
+            }
+        }
     }
 
     func signOut() async {
-        // The backend revokes the signed session version when reachable.
-        do { let _: [String: JSONValue] = try await api.send("api/auth/logout", method: "POST") }
-        catch { self.error = "Signed out on this iPhone. Server revocation could not be confirmed while offline." }
-        SessionVault.clear(api.configuration.baseURL.absoluteString)
-        api.lockSession()
+        let client = api
+        let request = client.request("api/auth/logout", method: "POST")
+        signInAttempt = nil
+        SessionVault.clear(client.configuration.baseURL.absoluteString)
+        client.lockSession()
         isLocked = false
         #if DEBUG
         UserDefaults.standard.removeObject(forKey: "demoBuyerID")
-        api = APIClient(configuration: .init(baseURL: api.configuration.baseURL, demoBuyerID: nil))
+        api = APIClient(configuration: .init(baseURL: client.configuration.baseURL, demoBuyerID: nil))
         #endif
         clearWorkspace()
         viewIdentity = UUID()
+        let version = workspaceVersion
+        // Revoke the captured session after local sign-out; a late callback cannot restore it.
+        do { _ = try await client.execute(request) }
+        catch {
+            if version == workspaceVersion {
+                self.error = "Signed out on this iPhone. Server revocation could not be confirmed while offline."
+            }
+        }
     }
 
     func clearWorkspace() { workspaceVersion += 1; loading = false; buyer = nil; requests = []; approvals = []; stats = nil }
@@ -126,6 +158,7 @@ final class AppStore {
     #if DEBUG
     func configure(address: String, demoBuyerID: Int?) async throws {
         let configuration = try APIConfiguration.validated(address, demoBuyerID: demoBuyerID)
+        signInAttempt = nil
         clearWorkspace()
         api.lockSession()
         api = APIClient(configuration: configuration)

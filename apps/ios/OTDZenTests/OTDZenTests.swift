@@ -18,6 +18,16 @@ final class OTDZenTests: XCTestCase {
         }
     }
 
+    func testCallbackAcceptsEmptyBrowserFragment() throws {
+        let code = String(repeating: "a", count: 43)
+        for suffix in ["", "#"] {
+            let callback = URL(string: "app.otdzen.ios://auth?code=\(code)&state=expected\(suffix)")!
+            XCTAssertEqual(try PKCE.verifiedCode(callback, state: "expected"), code)
+        }
+        let tampered = URL(string: "app.otdzen.ios://auth?code=\(code)&state=wrong#")!
+        XCTAssertThrowsError(try PKCE.verifiedCode(tampered, state: "expected"))
+    }
+
     func testDevelopmentHeadersCannotEscapeLoopback() throws {
         for address in ["http://localhost:8000", "http://127.0.0.1:8000"] {
             let client = APIClient(configuration: try .validated(address, demoBuyerID: 3))
@@ -80,4 +90,171 @@ final class OTDZenTests: XCTestCase {
         XCTAssertFalse(store.loading)
         XCTAssertNil(client.request("api/auth/me").value(forHTTPHeaderField: "Cookie"))
     }
+
+    @MainActor func testSignInSurvivesBackgroundAndReturnToApp() async throws {
+        let client = try authClient()
+        let authentication = PendingAuthentication()
+        var saved: [String] = []
+        let store = AppStore(api: client, authentication: authentication, saveSession: { token, _ in saved.append(token) })
+        let started = expectation(description: "Browser opened")
+        authentication.started = { started.fulfill() }
+        let login = Task { await store.signIn("google") }
+        await fulfillment(of: [started], timeout: 3)
+        store.lockForBackground()
+        XCTAssertTrue(store.isSigningIn)
+        store.becameActive()
+        authentication.complete(.success("test-session"))
+        await login.value
+        XCTAssertEqual(saved, ["test-session"])
+        XCTAssertEqual(store.buyer?.id, 7)
+        XCTAssertTrue(client.hasSession)
+        XCTAssertFalse(store.isSigningIn)
+        XCTAssertNil(store.error)
+    }
+
+    @MainActor func testSignInCompletingInBackgroundKeepsWorkspaceLocked() async throws {
+        let client = try authClient()
+        let authentication = PendingAuthentication()
+        var saved = false
+        let store = AppStore(api: client, authentication: authentication, saveSession: { _, _ in saved = true })
+        let started = expectation(description: "Browser opened")
+        authentication.started = { started.fulfill() }
+        let login = Task { await store.signIn("google") }
+        await fulfillment(of: [started], timeout: 3)
+        store.lockForBackground()
+        authentication.complete(.success("test-session"))
+        await login.value
+        XCTAssertTrue(saved)
+        XCTAssertTrue(store.isLocked)
+        XCTAssertFalse(client.hasSession)
+        XCTAssertNil(store.buyer)
+        store.becameActive()
+        await store.refresh()
+        XCTAssertNil(store.buyer) // A saved background session still requires Face ID.
+    }
+
+    @MainActor func testSignOutRejectsLateBrowserResultBeforeSavingSession() async throws {
+        let client = try authClient()
+        let authentication = PendingAuthentication()
+        var saved = false
+        let store = AppStore(api: client, authentication: authentication, saveSession: { _, _ in saved = true })
+        let started = expectation(description: "Browser opened")
+        authentication.started = { started.fulfill() }
+        let login = Task { await store.signIn("google") }
+        await fulfillment(of: [started], timeout: 3)
+        await store.signOut()
+        authentication.complete(.success("stale-session"))
+        await login.value
+        XCTAssertFalse(saved)
+        XCTAssertFalse(client.hasSession)
+        XCTAssertFalse(store.api.hasSession)
+        XCTAssertNil(store.buyer)
+        XCTAssertFalse(store.isSigningIn)
+    }
+
+    @MainActor func testLateSignedOutRefreshCannotInvalidateSignIn() async throws {
+        let client = try authClient()
+        let requestStarted = expectation(description: "Initial signed-out request")
+        var initialRequest: AuthTestURLProtocol?
+        AuthTestURLProtocol.holdSignedOutRequest = { request in
+            initialRequest = request
+            requestStarted.fulfill()
+        }
+        defer { AuthTestURLProtocol.holdSignedOutRequest = nil }
+        let authentication = PendingAuthentication()
+        let store = AppStore(api: client, authentication: authentication, saveSession: { _, _ in })
+        let initialRefresh = Task { await store.refresh() }
+        await fulfillment(of: [requestStarted], timeout: 3)
+        let loginStarted = expectation(description: "Browser opened")
+        authentication.started = { loginStarted.fulfill() }
+        let login = Task { await store.signIn("google") }
+        await fulfillment(of: [loginStarted], timeout: 3)
+        try XCTUnwrap(initialRequest).respond(status: 401, body: "{}")
+        await initialRefresh.value
+        await store.refresh() // Pull-to-refresh during browser login must also be ignored.
+        XCTAssertTrue(store.isSigningIn)
+        authentication.complete(.success("test-session"))
+        await login.value
+        XCTAssertEqual(store.buyer?.id, 7)
+        XCTAssertTrue(client.hasSession)
+        XCTAssertNil(store.error)
+    }
+
+    @MainActor func testCancelledBrowserSignInCanBeRetriedWithoutAnError() async throws {
+        let client = try authClient()
+        let authentication = PendingAuthentication()
+        let store = AppStore(api: client, authentication: authentication, saveSession: { _, _ in })
+        for _ in 0..<2 {
+            let started = expectation(description: "Browser opened")
+            authentication.started = { started.fulfill() }
+            let login = Task { await store.signIn("google") }
+            await fulfillment(of: [started], timeout: 3)
+            authentication.complete(.failure(CancellationError()))
+            await login.value
+            XCTAssertNil(store.error)
+            XCTAssertFalse(store.isSigningIn)
+            XCTAssertFalse(client.hasSession)
+        }
+    }
+
+    func testCodeExchangeDoesNotActivateSessionBeforeStoreAcceptsIt() async throws {
+        let client = try authClient()
+        let token = try await client.exchange(code: String(repeating: "a", count: 43), verifier: String(repeating: "b", count: 43))
+        XCTAssertEqual(token, "exchanged-session")
+        XCTAssertFalse(client.hasSession)
+        XCTAssertNil(client.request("api/auth/me").value(forHTTPHeaderField: "Cookie"))
+    }
+
+    private func authClient() throws -> APIClient {
+        let client = APIClient(configuration: try .validated("https://native-auth-tests.invalid"))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AuthTestURLProtocol.self]
+        client.session = URLSession(configuration: configuration)
+        addTeardownBlock { client.session.invalidateAndCancel() }
+        return client
+    }
+}
+
+@MainActor private final class PendingAuthentication: BrowserAuthenticating {
+    var started: (() -> Void)?
+    private var continuation: CheckedContinuation<String, Error>?
+    func signIn(provider: String, api: APIClient) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+            started?()
+        }
+    }
+    func complete(_ result: Result<String, Error>) {
+        continuation?.resume(with: result)
+        continuation = nil
+    }
+}
+
+private final class AuthTestURLProtocol: URLProtocol {
+    static var holdSignedOutRequest: ((AuthTestURLProtocol) -> Void)?
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "native-auth-tests.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        switch request.url!.path {
+        case "/api/auth/me":
+            if request.value(forHTTPHeaderField: "Cookie") == nil, let hold = Self.holdSignedOutRequest {
+                hold(self)
+            } else {
+                respond(body: #"{"id":7,"email":"test@example.invalid","legal_name":"Test","home_state":"TX"}"#)
+            }
+        case "/api/dashboard/stats":
+            respond(body: #"{"active_requests":0,"pending_approvals":0,"quotes_received":0}"#)
+        case "/api/auth/mobile/exchange":
+            respond(body: "{}", headers: ["Set-Cookie": "otdzen_buyer_session=exchanged-session; Path=/; Secure; HttpOnly"])
+        case "/api/auth/logout": respond(body: "{}")
+        case "/api/vehicle-requests", "/api/approvals": respond(body: "[]")
+        default: respond(status: 404, body: "{}")
+        }
+    }
+    func respond(status: Int = 200, body: String, headers: [String: String] = [:]) {
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

@@ -61,7 +61,7 @@ struct DashboardView: View {
 
 struct WelcomeView: View {
     @Environment(AppStore.self) private var store
-    @State private var signingIn = false
+    @Environment(\.colorScheme) private var colorScheme
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             Image(systemName: "car.side.hill.up.fill").font(.system(size: 70)).foregroundStyle(ZenTheme.teal).padding(.vertical, 20).accessibilityHidden(true)
@@ -72,24 +72,27 @@ struct WelcomeView: View {
             if store.hasSavedSession {
                 Button { Task { await store.unlockWithFaceID() } } label: {
                     Label(store.isUnlocking ? "Unlocking…" : "Log in with Face ID", systemImage: "faceid")
-                }.buttonStyle(PrimaryButton()).disabled(store.isUnlocking || signingIn).accessibilityIdentifier("faceIDLogin")
+                }.buttonStyle(PrimaryButton()).disabled(store.isUnlocking || store.isSigningIn).accessibilityIdentifier("faceIDLogin")
                 Text("Use Face ID or your device passcode to unlock your saved account.").font(.footnote).foregroundStyle(.secondary)
             } else {
                 Label("Face ID for your next login", systemImage: "faceid").font(.headline).foregroundStyle(ZenTheme.teal)
                 Text("Connect your account once below. Then unlock it with Face ID when you return.").font(.footnote).foregroundStyle(.secondary)
             }
             VStack(spacing: 12) {
-                Button { login("apple") } label: { Label("Continue with Apple", systemImage: "apple.logo").frame(maxWidth: .infinity).padding(12) }
-                    .buttonStyle(.borderedProminent).tint(.primary)
-                Button { login("google") } label: { Text("Continue with Google").frame(maxWidth: .infinity).padding(12) }.buttonStyle(.bordered)
-            }.disabled(signingIn || store.isUnlocking)
-            if signingIn { ProgressView("Waiting for sign-in…") }
+                Button { login("apple") } label: {
+                    Label("Continue with Apple", systemImage: "apple.logo")
+                        .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 16)
+                        .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+                        .background(colorScheme == .dark ? Color.white : Color.black, in: RoundedRectangle(cornerRadius: 16))
+                }.buttonStyle(.plain).accessibilityIdentifier("appleSignIn")
+                Button { login("google") } label: { Text("Continue with Google").frame(maxWidth: .infinity).padding(12) }.buttonStyle(.bordered).accessibilityIdentifier("googleSignIn")
+            }.disabled(store.isSigningIn || store.isUnlocking)
+            if store.isSigningIn { ProgressView("Waiting for sign-in…") }
             Text("Secure sign-in opens in your browser.").font(.footnote).foregroundStyle(.secondary)
         }
     }
     private func login(_ provider: String) {
-        signingIn = true
-        Task { await store.signIn(provider); signingIn = false }
+        Task { await store.signIn(provider) }
     }
 }
 

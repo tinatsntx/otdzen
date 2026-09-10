@@ -135,13 +135,13 @@ final class APIClient: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         return (data, response)
     }
 
-    func exchange(code: String, verifier: String) async throws {
+    func exchange(code: String, verifier: String) async throws -> String {
         let body = try JSONSerialization.data(withJSONObject: ["code": code, "code_verifier": verifier])
         let (_, response) = try await execute(request("api/auth/mobile/exchange", method: "POST", body: body))
         let fields = response.allHeaderFields.reduce(into: [String: String]()) { $0[String(describing: $1.key)] = String(describing: $1.value) }
         guard let url = response.url, let cookie = HTTPCookie.cookies(withResponseHeaderFields: fields, for: url).first(where: { $0.name == "otdzen_buyer_session" }) else { throw APIError.missingSession }
-        try SessionVault.save(cookie.value, origin: configuration.baseURL.absoluteString)
-        setSessionToken(cookie.value)
+        // The store accepts and saves this only while the sign-in attempt is current.
+        return cookie.value
     }
 
     func audit(text: String, file: URL?) async throws -> QuoteAudit {

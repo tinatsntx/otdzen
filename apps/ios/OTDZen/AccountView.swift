@@ -32,7 +32,7 @@ struct AccountView: View {
                 Link("Trust center", destination: URL(string: "https://otdzen.app/trust")!)
                 Link("Privacy policy", destination: URL(string: "https://otdzen.app/privacy-policy")!)
                 Link("Terms and conditions", destination: URL(string: "https://otdzen.app/terms-and-conditions")!)
-                LabeledContent("Version", value: "1.0.0")
+                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown")
             }
             #if DEBUG
             Section {

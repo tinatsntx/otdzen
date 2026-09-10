@@ -13,8 +13,9 @@ enum PKCE {
     }
     static func challenge(_ verifier: String) -> String { encode(Data(SHA256.hash(data: Data(verifier.utf8)))) }
     static func verifiedCode(_ url: URL, state: String) throws -> String {
+        // Browsers can carry an empty # through redirects; it contains no callback data.
         guard url.scheme == "app.otdzen.ios", url.host == "auth", url.path.isEmpty,
-              url.user == nil, url.password == nil, url.port == nil, url.fragment == nil,
+              url.user == nil, url.password == nil, url.port == nil, (url.fragment ?? "").isEmpty,
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               components.queryItems?.filter({ $0.name == "state" }).count == 1,
               components.queryItems?.first(where: { $0.name == "state" })?.value == state,
@@ -26,10 +27,15 @@ enum PKCE {
 }
 
 @MainActor
-final class BrowserAuthentication: NSObject, ASWebAuthenticationPresentationContextProviding {
+protocol BrowserAuthenticating {
+    func signIn(provider: String, api: APIClient) async throws -> String
+}
+
+@MainActor
+final class BrowserAuthentication: NSObject, BrowserAuthenticating, ASWebAuthenticationPresentationContextProviding {
     private var session: ASWebAuthenticationSession?
 
-    func signIn(provider: String, api: APIClient) async throws {
+    func signIn(provider: String, api: APIClient) async throws -> String {
         let verifier = try PKCE.random()
         let state = try PKCE.random()
         var components = URLComponents(url: api.configuration.baseURL.appendingPathComponent("api/auth/mobile/start"), resolvingAgainstBaseURL: false)!
@@ -37,7 +43,10 @@ final class BrowserAuthentication: NSObject, ASWebAuthenticationPresentationCont
         defer { session = nil }
         let callback: URL = try await withCheckedThrowingContinuation { continuation in
             let session = ASWebAuthenticationSession(url: components.url!, callbackURLScheme: "app.otdzen.ios") { url, error in
-                if let error { continuation.resume(throwing: error) }
+                if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
+                    continuation.resume(throwing: CancellationError())
+                }
+                else if let error { continuation.resume(throwing: error) }
                 else if let url { continuation.resume(returning: url) }
                 else { continuation.resume(throwing: APIError.invalidCallback) }
             }
@@ -46,7 +55,7 @@ final class BrowserAuthentication: NSObject, ASWebAuthenticationPresentationCont
             self.session = session
             if !session.start() { continuation.resume(throwing: APIError.missingSession) }
         }
-        try await api.exchange(code: PKCE.verifiedCode(callback, state: state), verifier: verifier)
+        return try await api.exchange(code: PKCE.verifiedCode(callback, state: state), verifier: verifier)
     }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
