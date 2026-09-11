@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { Suspense } from "react";
+import AccountPrivacyPanel from "@/components/AccountPrivacyPanel";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import { PackageCheckoutButton } from "@/components/PackageCheckoutButton";
 import { PackageCheckoutResume } from "@/components/PackageCheckoutResume";
 import { PurchaseCheckoutStatus } from "@/components/PurchaseCheckoutStatus";
 import { launchPricing, publicLaunchPricingPackages, type LaunchPricingPackage } from "@/lib/launch-pricing";
-import { fetchApiJson } from "@/lib/server-api";
+import { ApiRequestError, fetchApiJsonStrict } from "@/lib/server-api";
 import type { BuyerProfile } from "@/lib/types";
 import { ButtonLink, MetricStrip, SectionHeader, StatusChip, Surface } from "@otdzen/ui";
 
@@ -13,10 +14,12 @@ export const dynamic = "force-dynamic";
 
 async function getBuyerProfile() {
   try {
-    return await fetchApiJson<BuyerProfile>("/api/auth/me");
+    return await fetchApiJsonStrict<BuyerProfile>("/api/auth/me");
   } catch (error) {
-    console.error("Failed to fetch buyer account profile:", error);
-    return null;
+    if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
+      return null;
+    }
+    throw error;
   }
 }
 
@@ -114,6 +117,7 @@ export default async function AccountPage() {
               value={<LocalTimestamp value={profile.last_login_at ?? null} fallback="Not recorded" />}
             />
           </dl>
+          <AccountPrivacyPanel />
         </Surface>
 
         <Surface tone="default" padding="lg">
@@ -141,7 +145,7 @@ function PackageCard({ pricingPackage }: { pricingPackage: LaunchPricingPackage 
     <article
       className={`flex h-full min-w-0 flex-col rounded-[1.15rem] border px-5 py-5 ${
         pricingPackage.is_primary
-          ? "border-[rgba(18,181,203,0.28)] bg-[#f7fdfe]"
+          ? "border-[rgba(18,181,203,0.28)] bg-[var(--surface-ice-soft)]"
           : "border-[var(--border-soft)] bg-white"
       }`}
     >

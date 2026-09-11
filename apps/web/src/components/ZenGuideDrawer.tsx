@@ -210,7 +210,7 @@ export default function ZenGuideDrawer({ buyerSessionPresent }: { buyerSessionPr
         type="button"
         title="Ask ZenGuide"
         onClick={() => setOpen(true)}
-        className="fixed bottom-5 right-5 z-50 inline-flex min-h-12 items-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-[var(--brand-navy)] px-5 text-sm font-semibold text-white shadow-[0_18px_40px_rgba(15,23,42,0.22)] transition hover:-translate-y-0.5 hover:bg-[#111f36] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-teal)]"
+        className="fixed bottom-5 right-5 z-50 inline-flex min-h-12 items-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-[var(--brand-navy)] px-5 text-sm font-semibold text-white shadow-[0_18px_40px_rgba(15,23,42,0.22)] transition hover:-translate-y-0.5 hover:bg-[var(--ink-midnight)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-teal)]"
       >
         <Sparkles className="h-4 w-4" />
         Ask ZenGuide
@@ -260,7 +260,7 @@ export default function ZenGuideDrawer({ buyerSessionPresent }: { buyerSessionPr
               ) : null}
 
               <section className="space-y-3">
-                <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-4">
+                <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-4">
                   <div className="flex items-start gap-3">
                     <ShieldCheck className="mt-1 h-4 w-4 shrink-0 text-[var(--brand-teal)]" />
                     <p className="text-sm leading-6 text-[var(--brand-slate)]">
@@ -296,7 +296,7 @@ export default function ZenGuideDrawer({ buyerSessionPresent }: { buyerSessionPr
                       type="button"
                       onClick={() => void sendAction(action, action)}
                       disabled={!session || sending}
-                      className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-[var(--border-soft)] bg-white px-3 py-2 text-left text-sm font-medium text-[var(--brand-navy)] transition hover:border-[rgba(18,181,203,0.35)] hover:bg-[#f7fdfe] disabled:pointer-events-none disabled:opacity-60"
+                      className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-[var(--border-soft)] bg-white px-3 py-2 text-left text-sm font-medium text-[var(--brand-navy)] transition hover:border-[rgba(18,181,203,0.35)] hover:bg-[var(--surface-ice-soft)] disabled:pointer-events-none disabled:opacity-60"
                     >
                       <span>{action}</span>
                       <Sparkles className="h-4 w-4 shrink-0 text-[var(--brand-teal)]" />
@@ -342,14 +342,14 @@ export default function ZenGuideDrawer({ buyerSessionPresent }: { buyerSessionPr
                     onChange={(event) => setInput(event.target.value)}
                     rows={2}
                     placeholder="Ask about this quote, offer, thread, or approval..."
-                    className="min-h-16 w-full resize-none rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-3 text-sm leading-6 text-[var(--brand-navy)] outline-none transition placeholder:text-[#7b8798] focus:border-[rgba(18,181,203,0.55)] focus:bg-white focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]"
+                    className="min-h-16 w-full resize-none rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-3 text-sm leading-6 text-[var(--brand-navy)] outline-none transition placeholder:text-[var(--slate-dusty)] focus:border-[rgba(18,181,203,0.55)] focus:bg-white focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]"
                   />
                 </label>
                 <button
                   type="submit"
                   title="Send to ZenGuide"
                   disabled={!session || sending || input.trim().length === 0}
-                  className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--brand-teal)] text-white transition hover:bg-[#0fa6bb] disabled:pointer-events-none disabled:opacity-50"
+                  className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--brand-teal)] text-white transition hover:bg-[var(--teal-bright)] disabled:pointer-events-none disabled:opacity-50"
                 >
                   {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                 </button>
@@ -416,13 +416,13 @@ function RecommendedArticles({ articles }: { articles: ZenGuideArticleSuggestion
           <Link
             key={article.slug}
             href={`/articles/${article.slug}`}
-            className="group flex items-start gap-3 rounded-xl border border-[var(--border-soft)] bg-white px-3 py-3 transition hover:border-[rgba(18,181,203,0.35)] hover:bg-[#f7fdfe]"
+            className="group flex items-start gap-3 rounded-xl border border-[var(--border-soft)] bg-white px-3 py-3 transition hover:border-[rgba(18,181,203,0.35)] hover:bg-[var(--surface-ice-soft)]"
           >
-            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[rgba(18,181,203,0.2)] bg-[#f7fdfe] text-[var(--brand-teal)]">
+            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[rgba(18,181,203,0.2)] bg-[var(--surface-ice-soft)] text-[var(--brand-teal)]">
               <BookOpen className="h-4 w-4" />
             </span>
             <span className="min-w-0">
-              <span className="block text-sm font-semibold leading-5 text-[var(--brand-navy)] group-hover:text-[#0f7f91]">{article.title}</span>
+              <span className="block text-sm font-semibold leading-5 text-[var(--brand-navy)] group-hover:text-[var(--teal-deep)]">{article.title}</span>
               <span className="mt-1 block text-xs leading-5 text-[var(--brand-slate)]">{article.reason}</span>
             </span>
           </Link>
@@ -474,7 +474,7 @@ function FeeTranslationBlock({ translation }: { translation: ZenGuideFeeTranslat
       <p className="mt-2 text-sm leading-6 text-[var(--brand-slate)]">{translation.answer}</p>
       <div className="mt-3 space-y-2">
         {translation.lines.slice(0, 6).map((line) => (
-          <div key={`${line.fee_line_id ?? line.label}-${line.label}`} className="rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2">
+          <div key={`${line.fee_line_id ?? line.label}-${line.label}`} className="rounded-lg border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-2">
             <div className="flex items-start justify-between gap-3">
               <p className="font-medium text-[var(--brand-navy)]">{line.label}</p>
               <span className="shrink-0 text-sm font-semibold text-[var(--brand-navy)]">{formatMoney(line.amount)}</span>
@@ -500,7 +500,7 @@ function OfferComparisonBlock({ comparison }: { comparison: ZenGuideOfferCompari
       <p className="mt-2 text-sm leading-6 text-[var(--brand-slate)]">{comparison.answer}</p>
       <div className="mt-3 grid gap-2">
         {comparison.rows.slice(0, 5).map((row) => (
-          <div key={row.quote_id} className="rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2">
+          <div key={row.quote_id} className="rounded-lg border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-2">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="font-medium text-[var(--brand-navy)]">Quote #{row.quote_id}{row.dealer_name ? ` | ${row.dealer_name}` : ""}</p>
@@ -538,7 +538,7 @@ function ApprovalExplanationBlock({ explanation }: { explanation: ZenGuideApprov
 
 function QuoteExplanationBlock({ explanation }: { explanation: ZenGuideQuoteExplanation }) {
   return (
-    <div className="rounded-xl border border-[rgba(18,181,203,0.2)] bg-[#f7fdfe] px-4 py-4">
+    <div className="rounded-xl border border-[rgba(18,181,203,0.2)] bg-[var(--surface-ice-soft)] px-4 py-4">
       <div className="flex items-start gap-3">
         <FileText className="mt-1 h-4 w-4 shrink-0 text-[var(--brand-teal)]" />
         <div className="min-w-0 flex-1">
@@ -582,7 +582,7 @@ function DealerDraftBlock({ draft }: { draft: ZenGuideDealerMessageDraft }) {
         </div>
         <MessageSquareText className="h-4 w-4 shrink-0 text-[var(--brand-teal)]" />
       </div>
-      <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-3">
+      <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-3">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">Subject</p>
         <p className="mt-2 text-sm font-medium text-[var(--brand-navy)]">{draft.subject}</p>
         <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-[var(--brand-slate)]">{draft.body}</p>
@@ -647,7 +647,7 @@ function MessageBubble({ message }: { message: ZenGuideMessage }) {
       <div
         className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-6 ${
           assistant
-            ? "border border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]"
+            ? "border border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]"
             : "bg-[var(--brand-navy)] text-white"
         }`}
       >
@@ -836,7 +836,7 @@ function insightCardClassName(severity: string) {
     return "border-amber-200 bg-amber-50";
   }
   if (severity === "caution") {
-    return "border-[rgba(245,158,11,0.28)] bg-[#fffbeb]";
+    return "border-[rgba(245,158,11,0.28)] bg-[var(--amber-tint)]";
   }
   return "border-[var(--border-soft)] bg-white";
 }

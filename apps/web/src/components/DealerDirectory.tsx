@@ -213,7 +213,7 @@ export default function DealerDirectory({
           />
 
           {statusMessage ? (
-            <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
+            <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm text-[var(--brand-slate)]">
               {statusMessage}
             </div>
           ) : null}
@@ -221,7 +221,7 @@ export default function DealerDirectory({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50"
           >
             <UserPlus className="h-4 w-4" />
             {isSubmitting ? "Saving..." : "Save dealer contact"}
@@ -231,7 +231,7 @@ export default function DealerDirectory({
 
       <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem]">
         <div className="mb-6 flex items-center gap-3">
-          <div className="rounded-xl bg-[#f3f6f9] p-3 text-[var(--brand-navy)]">
+          <div className="rounded-xl bg-[var(--surface-mist)] p-3 text-[var(--brand-navy)]">
             <Store className="h-5 w-5" />
           </div>
           <div>
@@ -250,14 +250,14 @@ export default function DealerDirectory({
               {liveDealers.length} live rooftops
             </span>
             {internalDealers.length > 0 ? (
-              <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-[var(--brand-slate)]">
+              <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-1 text-[var(--brand-slate)]">
                 {internalDealers.length} internal QA record{internalDealers.length === 1 ? "" : "s"}
               </span>
             ) : null}
           </div>
 
           {dealers.length === 0 ? (
-            <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-6 text-sm text-[var(--brand-slate)]">
+            <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-6 text-sm text-[var(--brand-slate)]">
               No dealer routes yet. Add a live rooftop here so website-first sourcing has a domain and a fallback contact route.
             </div>
           ) : (
@@ -272,7 +272,7 @@ export default function DealerDirectory({
               ))}
 
               {internalDealers.length > 0 ? (
-                <details className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-5">
+                <details className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-5">
                   <summary className="cursor-pointer text-sm font-semibold uppercase tracking-[0.16em] text-[var(--brand-navy)]">
                     Internal QA dealer records
                   </summary>
@@ -340,7 +340,7 @@ function Field({
 }
 
 const inputClassName =
-  "w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[#8a96a8] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]";
+  "w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[var(--slate-cool)] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]";
 
 function DealerCard({
   dealer,
@@ -368,7 +368,7 @@ function DealerCard({
             >
               {dealer.active ? "Active" : "Paused"}
             </span>
-            <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
+            <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
               {dealer.franchise_brand}
             </span>
             {internal ? (
@@ -394,7 +394,7 @@ function DealerCard({
           type="button"
           disabled={busy}
           onClick={onToggle}
-          className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-50"
         >
           <UserRoundX className="h-4 w-4 text-amber-600" />
           {dealer.active ? "Pause sourcing" : "Re-enable"}

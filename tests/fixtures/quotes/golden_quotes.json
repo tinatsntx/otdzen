@@ -15,13 +15,36 @@
       "total_otd": 44505
     },
     "expected_fee_lines": [
-      { "fee_type": "rebate", "label_contains": "rebate", "amount": 500, "is_suspicious": false },
-      { "fee_type": "doc", "label_contains": "Doc fee", "amount": 225, "is_suspicious": false },
-      { "fee_type": "tax", "label_contains": "Sales tax", "amount": 2600, "is_suspicious": false },
-      { "fee_type": "registration", "label_contains": "Title registration", "amount": 180, "is_suspicious": false }
+      {
+        "fee_type": "rebate",
+        "label_contains": "rebate",
+        "amount": 500,
+        "is_suspicious": false
+      },
+      {
+        "fee_type": "doc",
+        "label_contains": "Doc fee",
+        "amount": 225,
+        "is_suspicious": false
+      },
+      {
+        "fee_type": "tax",
+        "label_contains": "Sales tax",
+        "amount": 2600,
+        "is_suspicious": false
+      },
+      {
+        "fee_type": "registration",
+        "label_contains": "Title registration",
+        "amount": 180,
+        "is_suspicious": false
+      }
     ],
     "expected_suspicious_flags": [],
-    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_confidence_band": {
+      "min": 0.9,
+      "max": 1.0
+    },
     "expected_needs_clarification": false
   },
   {
@@ -40,12 +63,30 @@
       "total_otd": 45005
     },
     "expected_fee_lines": [
-      { "fee_type": "doc", "label_contains": "Doc fee", "amount": 225, "is_suspicious": false },
-      { "fee_type": "tax", "label_contains": "Sales tax", "amount": 2600, "is_suspicious": false },
-      { "fee_type": "registration", "label_contains": "Registration", "amount": 180, "is_suspicious": false }
+      {
+        "fee_type": "doc",
+        "label_contains": "Doc fee",
+        "amount": 225,
+        "is_suspicious": false
+      },
+      {
+        "fee_type": "tax",
+        "label_contains": "Sales tax",
+        "amount": 2600,
+        "is_suspicious": false
+      },
+      {
+        "fee_type": "registration",
+        "label_contains": "Registration",
+        "amount": 180,
+        "is_suspicious": false
+      }
     ],
     "expected_suspicious_flags": [],
-    "expected_confidence_band": { "min": 0.75, "max": 0.85 },
+    "expected_confidence_band": {
+      "min": 0.75,
+      "max": 0.85
+    },
     "expected_needs_clarification": true,
     "expected_clarification_reason": "needs clarification"
   },
@@ -65,10 +106,20 @@
       "total_otd": 45190
     },
     "expected_fee_lines": [
-      { "fee_type": "addon", "label_contains": "Protection package", "amount": 1295, "is_suspicious": true }
+      {
+        "fee_type": "addon",
+        "label_contains": "Protection package",
+        "amount": 1295,
+        "is_suspicious": true
+      }
     ],
-    "expected_suspicious_flags": ["Protection package"],
-    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_suspicious_flags": [
+      "Protection package"
+    ],
+    "expected_confidence_band": {
+      "min": 0.9,
+      "max": 1.0
+    },
     "expected_needs_clarification": false
   },
   {
@@ -87,10 +138,20 @@
       "total_otd": 44005
     },
     "expected_fee_lines": [
-      { "fee_type": "finance_condition", "label_contains": "Finance rebate", "amount": 1000, "is_suspicious": true }
+      {
+        "fee_type": "finance_condition",
+        "label_contains": "Finance rebate",
+        "amount": 1000,
+        "is_suspicious": true
+      }
     ],
-    "expected_suspicious_flags": ["Finance rebate"],
-    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_suspicious_flags": [
+      "Finance rebate"
+    ],
+    "expected_confidence_band": {
+      "min": 0.9,
+      "max": 1.0
+    },
     "expected_needs_clarification": true,
     "expected_clarification_reason": "needs clarification"
   },
@@ -110,10 +171,20 @@
       "total_otd": 44405
     },
     "expected_fee_lines": [
-      { "fee_type": "addon", "label_contains": "Dealer add-on", "amount": 1500, "is_suspicious": true }
+      {
+        "fee_type": "addon",
+        "label_contains": "Dealer add-on",
+        "amount": 1500,
+        "is_suspicious": true
+      }
     ],
-    "expected_suspicious_flags": ["Dealer add-on"],
-    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_suspicious_flags": [
+      "Dealer add-on"
+    ],
+    "expected_confidence_band": {
+      "min": 0.9,
+      "max": 1.0
+    },
     "expected_needs_clarification": false
   },
   {
@@ -132,10 +203,20 @@
       "total_otd": 43579
     },
     "expected_fee_lines": [
-      { "fee_type": "doc", "label_contains": "Doc fee", "amount": 899, "is_suspicious": true }
+      {
+        "fee_type": "doc",
+        "label_contains": "Doc fee",
+        "amount": 899,
+        "is_suspicious": true
+      }
     ],
-    "expected_suspicious_flags": ["Doc fee"],
-    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_suspicious_flags": [
+      "Doc fee"
+    ],
+    "expected_confidence_band": {
+      "min": 0.9,
+      "max": 1.0
+    },
     "expected_needs_clarification": false
   },
   {
@@ -155,7 +236,10 @@
     },
     "expected_fee_lines": [],
     "expected_suspicious_flags": [],
-    "expected_confidence_band": { "min": 0.3, "max": 0.45 },
+    "expected_confidence_band": {
+      "min": 0.3,
+      "max": 0.45
+    },
     "expected_needs_clarification": true,
     "expected_clarification_reason": "needs clarification"
   },
@@ -175,12 +259,30 @@
       "total_otd": 45035
     },
     "expected_fee_lines": [
-      { "fee_type": "tax", "label_contains": "Sales tax", "amount": 2600, "is_suspicious": false },
-      { "fee_type": "registration", "label_contains": "Title", "amount": 90, "is_suspicious": false },
-      { "fee_type": "registration", "label_contains": "Registration", "amount": 120, "is_suspicious": false }
+      {
+        "fee_type": "tax",
+        "label_contains": "Sales tax",
+        "amount": 2600,
+        "is_suspicious": false
+      },
+      {
+        "fee_type": "registration",
+        "label_contains": "Title",
+        "amount": 90,
+        "is_suspicious": false
+      },
+      {
+        "fee_type": "registration",
+        "label_contains": "Registration",
+        "amount": 120,
+        "is_suspicious": false
+      }
     ],
     "expected_suspicious_flags": [],
-    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_confidence_band": {
+      "min": 0.9,
+      "max": 1.0
+    },
     "expected_needs_clarification": false
   },
   {
@@ -199,10 +301,21 @@
       "total_otd": 45255
     },
     "expected_fee_lines": [
-      { "fee_type": "addon", "label_contains": "Mandatory accessory bundle", "amount": 1850, "is_mandatory": true, "is_suspicious": true }
+      {
+        "fee_type": "addon",
+        "label_contains": "Mandatory accessory bundle",
+        "amount": 1850,
+        "is_mandatory": true,
+        "is_suspicious": true
+      }
     ],
-    "expected_suspicious_flags": ["Mandatory accessory bundle"],
-    "expected_confidence_band": { "min": 0.9, "max": 1.0 },
+    "expected_suspicious_flags": [
+      "Mandatory accessory bundle"
+    ],
+    "expected_confidence_band": {
+      "min": 0.9,
+      "max": 1.0
+    },
     "expected_needs_clarification": false
   },
   {
@@ -222,8 +335,98 @@
     },
     "expected_fee_lines": [],
     "expected_suspicious_flags": [],
-    "expected_confidence_band": { "min": 0, "max": 0.1 },
+    "expected_confidence_band": {
+      "min": 0,
+      "max": 0.1
+    },
     "expected_needs_clarification": true,
     "expected_clarification_reason": "needs clarification"
+  },
+  {
+    "name": "vin_stamped_offer_with_validity_window",
+    "input_text": "2026 Toyota Camry LE\nVIN 1HGCM82633A004352\nSale price $30,000\nDoc fee $225\nSales tax $1,900\nTitle registration $150\nOut the door $32,275\nThis offer is valid through 06/30/2027.",
+    "expected": {
+      "msrp": null,
+      "sale_price": 30000,
+      "dealer_discount": 0,
+      "incentives": 0,
+      "dealer_add_ons": 0,
+      "doc_fee": 225,
+      "tax": 1900,
+      "title_registration": 150,
+      "other_fees": 0,
+      "total_otd": 32275
+    },
+    "expected_fee_lines": [
+      {
+        "fee_type": "doc",
+        "label_contains": "Doc fee",
+        "amount": 225,
+        "is_suspicious": false
+      },
+      {
+        "fee_type": "tax",
+        "label_contains": "Sales tax",
+        "amount": 1900,
+        "is_suspicious": false
+      },
+      {
+        "fee_type": "registration",
+        "label_contains": "Title registration",
+        "amount": 150,
+        "is_suspicious": false
+      }
+    ],
+    "expected_suspicious_flags": [],
+    "expected_confidence_band": {
+      "min": 0.8,
+      "max": 1.0
+    },
+    "expected_needs_clarification": false,
+    "expected_vin": "1HGCM82633A004352",
+    "expected_valid_until": "2027-06-30"
+  },
+  {
+    "name": "finance_conditioned_offer_marks_conditions",
+    "input_text": "2026 Honda CR-V EX-L\nSale price $38,000\nDealer discount $2,000\nManufacturer rebate $1,000 if financed through dealer financing with approved credit\nDoc fee $150\nSales tax $2,400\nOut the door $37,550\nThis price requires dealer financing.",
+    "expected": {
+      "msrp": null,
+      "sale_price": 38000,
+      "dealer_discount": 2000,
+      "incentives": 0,
+      "dealer_add_ons": 0,
+      "doc_fee": 150,
+      "tax": 2400,
+      "title_registration": 0,
+      "other_fees": 0,
+      "total_otd": 37550
+    },
+    "expected_fee_lines": [
+      {
+        "fee_type": "finance_condition",
+        "amount": 1000,
+        "is_suspicious": true
+      },
+      {
+        "fee_type": "doc",
+        "amount": 150
+      },
+      {
+        "fee_type": "tax",
+        "amount": 2400
+      }
+    ],
+    "expected_suspicious_flags": [
+      "approved credit"
+    ],
+    "expected_confidence_band": {
+      "min": 0.0,
+      "max": 1.0
+    },
+    "expected_needs_clarification": true,
+    "expected_conditions_contain": [
+      "approved credit",
+      "dealer financing"
+    ]
   }
 ]

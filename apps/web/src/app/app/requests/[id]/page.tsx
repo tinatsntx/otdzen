@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
 import { ArrowLeft, BadgeDollarSign, CarFront, ChevronDown, FileStack, Fingerprint, MessagesSquare, PhoneCall, Scale, ShieldCheck } from "lucide-react";
 import ArchiveRequestAction from "@/components/ArchiveRequestAction";
@@ -16,7 +17,7 @@ import ZenGuideContextButton from "@/components/ZenGuideContextButton";
 import { buildAuditKeyFacts, formatAuditEventLabel, isLowSignalAuditEvent, summarizeAuditEvent } from "@/lib/audit-events";
 import { isInternalDealerRecord } from "@/lib/internal-records";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
-import { fetchApiJson } from "@/lib/server-api";
+import { ApiRequestError, fetchApiJson, fetchApiJsonStrict } from "@/lib/server-api";
 import type {
   AuditEventRecord,
   ArtifactRecord,
@@ -39,121 +40,43 @@ import type {
 export const dynamic = "force-dynamic";
 
 async function getRequestDetail(id: string) {
+  // Strict: a request that cannot be loaded should surface as an error state,
+  // never as a page full of empty sections. A genuine 404 renders not-found.
   try {
-    return await fetchApiJson<VehicleRequestSummary>(`/api/vehicle-requests/${id}`);
+    return await fetchApiJsonStrict<VehicleRequestSummary>(`/api/vehicle-requests/${id}`);
   } catch (error) {
-    console.error("Failed to fetch request detail:", error);
-    return null;
+    if (error instanceof ApiRequestError && error.status === 404) {
+      notFound();
+    }
+    throw error;
   }
 }
 
-async function getRequestConversations(id: string) {
-  try {
-    return (await fetchApiJson<ConversationRecord[]>(`/api/vehicle-requests/${id}/conversations`)) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch conversations:", error);
-    return [];
-  }
+/**
+ * Secondary panels degrade gracefully, but failures are surfaced to the
+ * section-level banner instead of disappearing silently.
+ */
+type SectionResult<T> = { value: T; failed: boolean };
+
+async function loadSection<T>(name: string, value: Promise<T | null>, fallback: T): Promise<SectionResult<T>> {
+  const result = await value;
+  return { value: result ?? fallback, failed: result === null };
 }
 
-async function getRequestArtifacts(id: string) {
-  try {
-    return (await fetchApiJson<ArtifactRecord[]>(`/api/vehicle-requests/${id}/artifacts`)) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch artifacts:", error);
-    return [];
-  }
-}
-
-async function getCompareTable(id: string) {
-  try {
-    return (await fetchApiJson<CompareBoardRow[]>(`/api/vehicle-requests/${id}/compare-table`)) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch compare table:", error);
-    return [];
-  }
-}
-
-async function getStrategy(id: string) {
-  try {
-    return await fetchApiJson<StrategyResponse>(`/api/vehicle-requests/${id}/strategy`);
-  } catch (error) {
-    console.error("Failed to fetch strategy:", error);
-    return null;
-  }
-}
-
-async function getRequestPricePlan(id: string) {
-  try {
-    return await fetchApiJson<RequestPricePlanResponse>(`/api/vehicle-requests/${id}/price-plan`);
-  } catch (error) {
-    console.error("Failed to fetch request price plan:", error);
-    return null;
-  }
-}
-
-async function getRequestCoverage(id: string) {
-  try {
-    return await fetchApiJson<RequestCoverageRecord>(`/api/vehicle-requests/${id}/coverage`);
-  } catch (error) {
-    console.error("Failed to fetch request coverage:", error);
-    return null;
-  }
-}
-
-async function getRequestInventoryCandidates(id: string) {
-  try {
-    return (await fetchApiJson<InventoryCandidateRecord[]>(`/api/vehicle-requests/${id}/inventory-candidates`)) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch inventory candidates:", error);
-    return [];
-  }
-}
-
-async function getRequestActivity(id: string) {
-  try {
-    return (await fetchApiJson<AuditEventRecord[]>(`/api/vehicle-requests/${id}/activity`)) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch request activity:", error);
-    return [];
-  }
-}
-
-async function getClosingAudits(id: string) {
-  try {
-    return (await fetchApiJson<ClosingAuditRecord[]>(`/api/vehicle-requests/${id}/closing-audits`)) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch closing audits:", error);
-    return [];
-  }
-}
-
-async function getRequestAutomationHealth(id: string) {
-  try {
-    return await fetchApiJson<AutomationHealthRecord>(`/api/vehicle-requests/${id}/automation-health`);
-  } catch (error) {
-    console.error("Failed to fetch channel automation health:", error);
-    return null;
-  }
-}
-
-async function getAutopilotReadiness(id: string) {
-  try {
-    return await fetchApiJson<AutopilotReadinessRecord>(`/api/vehicle-requests/${id}/autopilot-readiness`);
-  } catch (error) {
-    console.error("Failed to fetch Autopilot readiness:", error);
-    return null;
-  }
-}
-
-async function getAutopilotOutreachPlan(id: string) {
-  try {
-    return await fetchApiJson<AutopilotOutreachPlanRecord>(`/api/vehicle-requests/${id}/autopilot-outreach-plan`);
-  } catch (error) {
-    console.error("Failed to fetch Autopilot outreach plan:", error);
-    return null;
-  }
-}
+const SECTION_LABELS: Record<string, string> = {
+  conversations: "dealer conversations",
+  artifacts: "uploaded documents",
+  compareTable: "quote leaderboard",
+  strategy: "negotiation strategy",
+  pricePlan: "price plan",
+  coverage: "dealer coverage",
+  inventoryCandidates: "inventory matches",
+  activity: "request activity",
+  automationHealth: "channel health",
+  closingAudits: "closing audits",
+  autopilotReadiness: "autopilot readiness",
+  autopilotOutreachPlan: "autopilot outreach plan",
+};
 
 export default async function RequestDetailPage({
   params,
@@ -161,46 +84,53 @@ export default async function RequestDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [
-    request,
-    conversations,
-    artifacts,
-    compareTable,
-    strategy,
-    pricePlan,
-    coverage,
-    inventoryCandidates,
-    activity,
-    automationHealth,
-    closingAudits,
-    autopilotReadiness,
-    autopilotOutreachPlan,
-  ] = await Promise.all([
-    getRequestDetail(id),
-    getRequestConversations(id),
-    getRequestArtifacts(id),
-    getCompareTable(id),
-    getStrategy(id),
-    getRequestPricePlan(id),
-    getRequestCoverage(id),
-    getRequestInventoryCandidates(id),
-    getRequestActivity(id),
-    getRequestAutomationHealth(id),
-    getClosingAudits(id),
-    getAutopilotReadiness(id),
-    getAutopilotOutreachPlan(id),
+  const sections = await Promise.all([
+    loadSection("conversations", fetchApiJson<ConversationRecord[]>(`/api/vehicle-requests/${id}/conversations`), []),
+    loadSection("artifacts", fetchApiJson<ArtifactRecord[]>(`/api/vehicle-requests/${id}/artifacts`), []),
+    loadSection("compareTable", fetchApiJson<CompareBoardRow[]>(`/api/vehicle-requests/${id}/compare-table`), []),
+    loadSection("strategy", fetchApiJson<StrategyResponse>(`/api/vehicle-requests/${id}/strategy`), null),
+    loadSection("pricePlan", fetchApiJson<RequestPricePlanResponse>(`/api/vehicle-requests/${id}/price-plan`), null),
+    loadSection("coverage", fetchApiJson<RequestCoverageRecord>(`/api/vehicle-requests/${id}/coverage`), null),
+    loadSection("inventoryCandidates", fetchApiJson<InventoryCandidateRecord[]>(`/api/vehicle-requests/${id}/inventory-candidates`), []),
+    loadSection("activity", fetchApiJson<AuditEventRecord[]>(`/api/vehicle-requests/${id}/activity`), []),
+    loadSection("automationHealth", fetchApiJson<AutomationHealthRecord>(`/api/vehicle-requests/${id}/automation-health`), null),
+    loadSection("closingAudits", fetchApiJson<ClosingAuditRecord[]>(`/api/vehicle-requests/${id}/closing-audits`), []),
+    loadSection("autopilotReadiness", fetchApiJson<AutopilotReadinessRecord>(`/api/vehicle-requests/${id}/autopilot-readiness`), null),
+    loadSection("autopilotOutreachPlan", fetchApiJson<AutopilotOutreachPlanRecord>(`/api/vehicle-requests/${id}/autopilot-outreach-plan`), null),
   ]);
+  const request = await getRequestDetail(id);
 
-  if (!request) {
-    return (
-      <div className="py-20 text-center">
-        <h2 className="mb-4 text-2xl font-bold">Request Not Found</h2>
-        <Link href="/app" className="text-[var(--brand-teal)] hover:underline">
-          Return to Dashboard
-        </Link>
-      </div>
-    );
-  }
+  const [
+    conversationsResult,
+    artifactsResult,
+    compareTableResult,
+    strategyResult,
+    pricePlanResult,
+    coverageResult,
+    inventoryCandidatesResult,
+    activityResult,
+    automationHealthResult,
+    closingAuditsResult,
+    autopilotReadinessResult,
+    autopilotOutreachPlanResult,
+  ] = sections;
+  const conversations = conversationsResult.value;
+  const artifacts = artifactsResult.value;
+  const compareTable = compareTableResult.value;
+  const strategy = strategyResult.value;
+  const pricePlan = pricePlanResult.value;
+  const coverage = coverageResult.value;
+  const inventoryCandidates = inventoryCandidatesResult.value;
+  const activity = activityResult.value;
+  const automationHealth = automationHealthResult.value;
+  const closingAudits = closingAuditsResult.value;
+  const autopilotReadiness = autopilotReadinessResult.value;
+  const autopilotOutreachPlan = autopilotOutreachPlanResult.value;
+  const sectionKeys = Object.keys(SECTION_LABELS) as Array<keyof typeof SECTION_LABELS>;
+  const failedSections = sections
+    .map((result, index) => ({ result, key: sectionKeys[index] }))
+    .filter((entry) => entry.result.failed)
+    .map((entry) => SECTION_LABELS[entry.key]);
 
   const showRecoveryPanel =
     conversations.length === 0 &&
@@ -275,6 +205,16 @@ export default async function RequestDetailPage({
         Back to active requests
       </Link>
 
+      {failedSections.length > 0 ? (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        >
+          Some sections could not be loaded right now: {failedSections.join(", ")}.
+          Refresh this page to try again.
+        </div>
+      ) : null}
+
       <header className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="mb-2 text-xs font-semibold uppercase tracking-[0.26em] text-[var(--brand-teal)]">
@@ -303,7 +243,7 @@ export default async function RequestDetailPage({
         </div>
       </header>
 
-      <section id="request-overview" className="rounded-[1.15rem] border border-[rgba(18,181,203,0.2)] bg-[#f7fdfe] p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
+      <section id="request-overview" className="rounded-[1.15rem] border border-[rgba(18,181,203,0.2)] bg-[var(--surface-ice-soft)] p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
         <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-teal)]">
           Next move
         </p>
@@ -317,14 +257,14 @@ export default async function RequestDetailPage({
             <div className="mt-4 flex flex-wrap gap-3">
               <Link
                 href={compareBoardHref}
-                className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-teal)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#0fa6bb]"
+                className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-teal)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[var(--teal-bright)]"
               >
                 Open compare board
                 <ChevronDown className="-rotate-90 h-4 w-4" />
               </Link>
               <Link
                 href="#dealer-coverage"
-                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-navy)]"
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-navy)]"
               >
                 View dealer coverage
               </Link>
@@ -342,14 +282,14 @@ export default async function RequestDetailPage({
             <div className="mt-4 flex flex-wrap gap-3">
               <Link
                 href="#dealer-coverage"
-                className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-teal)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#0fa6bb]"
+                className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-teal)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[var(--teal-bright)]"
               >
                 View dealer coverage
                 <ChevronDown className="h-4 w-4" />
               </Link>
               <Link
                 href="#compare-board"
-                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-navy)]"
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-navy)]"
               >
                 Jump to compare status
               </Link>
@@ -364,7 +304,7 @@ export default async function RequestDetailPage({
             <div className="mt-4 flex flex-wrap gap-3">
               <Link
                 href="#dealer-coverage"
-                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-navy)]"
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/35 hover:text-[var(--brand-navy)]"
               >
                 View dealer coverage
               </Link>
@@ -376,7 +316,7 @@ export default async function RequestDetailPage({
 
       <section id="buyer-spec" className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6">
         <div className="mb-5 flex items-center gap-3">
-          <div className="rounded-2xl bg-[#f3f6f9] p-3 text-[var(--brand-slate)]">
+          <div className="rounded-2xl bg-[var(--surface-mist)] p-3 text-[var(--brand-slate)]">
             <CarFront className="h-5 w-5" />
           </div>
           <div>
@@ -398,16 +338,16 @@ export default async function RequestDetailPage({
         ) : null}
 
         <div className="mt-4 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-          <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Requested preferences</p>
+          <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--slate-mid)]">Requested preferences</p>
             <div className="mt-3 space-y-3 text-sm text-[var(--brand-slate)]">
               <PreferenceRow label="Colors" value={formatRequestList(request.color_preferences)} />
               <PreferenceRow label="Option constraints" value={formatRequestList(request.option_constraints)} />
               <PreferenceRow label="Notes" value={request.notes?.trim() || "None provided"} />
             </div>
           </div>
-          <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Pricing context</p>
+          <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--slate-mid)]">Pricing context</p>
             <div className="mt-3 space-y-3 text-sm text-[var(--brand-slate)]">
               <PreferenceRow label="Search area" value={formatRequestSearchArea(request) ?? "Search area not set"} />
               <PreferenceRow label="Vehicle identity" value={requestIdentity?.trim_label || request.trim || "Not resolved"} />
@@ -468,16 +408,16 @@ export default async function RequestDetailPage({
           </div>
 
           <div className="mt-5 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="rounded-[1.4rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7a8697]">Strategy notes</p>
+            <div className="rounded-[1.4rem] border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--slate-mid)]">Strategy notes</p>
               <div className="mt-3 space-y-2 text-sm leading-7 text-[var(--brand-slate)]">
                 {strategy.explanation.map((line) => (
                   <p key={line}>{line}</p>
                 ))}
               </div>
             </div>
-            <div className="rounded-[1.4rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7a8697]">Current floor</p>
+            <div className="rounded-[1.4rem] border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--slate-mid)]">Current floor</p>
               <p className="mt-3 text-3xl font-semibold text-[var(--brand-navy)]">
                 {strategy.current_best_clean_otd ? formatMoney(strategy.current_best_clean_otd) : "Pending"}
               </p>
@@ -502,7 +442,7 @@ export default async function RequestDetailPage({
             className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6"
           >
             <div className="mb-5 flex items-center gap-3">
-              <div className="rounded-2xl bg-[#f3f6f9] p-3 text-[var(--brand-slate)]">
+              <div className="rounded-2xl bg-[var(--surface-mist)] p-3 text-[var(--brand-slate)]">
                 <BadgeDollarSign className="h-5 w-5" />
               </div>
               <div>
@@ -520,13 +460,13 @@ export default async function RequestDetailPage({
             </div>
 
             {visibleInventoryCandidates.length === 0 ? (
-              <div className="mt-4 rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-6 text-sm text-[#7a8697]">
+              <div className="mt-4 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-6 text-sm text-[var(--slate-mid)]">
                 No stock-level candidates are stored yet. Restart sourcing to run the licensed-provider inventory pass.
               </div>
             ) : (
               <div className="mt-4 grid gap-3">
                 {visibleInventoryCandidates.map((candidate) => (
-                  <article key={candidate.inventory_snapshot_id} className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+                  <article key={candidate.inventory_snapshot_id} className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
                     <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                       <div>
                         <p className="text-sm font-semibold text-[var(--brand-navy)]">
@@ -596,7 +536,7 @@ export default async function RequestDetailPage({
             className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem] sm:p-6"
           >
             <div className="mb-5 flex items-center gap-3">
-              <div className="rounded-2xl bg-[#f3f6f9] p-3 text-[var(--brand-slate)]">
+              <div className="rounded-2xl bg-[var(--surface-mist)] p-3 text-[var(--brand-slate)]">
                 <Scale className="h-5 w-5" />
               </div>
               <div>
@@ -608,7 +548,7 @@ export default async function RequestDetailPage({
             </div>
 
             {compareTable.length === 0 ? (
-              <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-6 text-sm text-[#7a8697]">
+              <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-6 text-sm text-[var(--slate-mid)]">
                 {request.status_note ?? "No quotes yet. Upload a dealer quote or wait for an inbound dealer response to populate the compare table."}
               </div>
             ) : (
@@ -616,7 +556,7 @@ export default async function RequestDetailPage({
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left">
                     <thead>
-                      <tr className="border-b border-[var(--border-soft)] bg-[#f8fafc] text-xs uppercase tracking-[0.18em] text-[var(--brand-slate)]">
+                      <tr className="border-b border-[var(--border-soft)] bg-[var(--surface-faint)] text-xs uppercase tracking-[0.18em] text-[var(--brand-slate)]">
                         <th className="px-4 py-3 font-medium">Dealer</th>
                         <th className="px-4 py-3 text-right font-medium">Quoted OTD</th>
                         <th className="px-4 py-3 text-right font-medium">Clean OTD</th>
@@ -628,16 +568,16 @@ export default async function RequestDetailPage({
                     <tbody className="divide-y divide-[var(--border-soft)] text-sm">
                       {compareTable.map((row, index) => (
                         <Fragment key={row.quote_id}>
-                          <tr className={index === 0 ? "bg-[#f8fafc]" : ""}>
+                          <tr className={index === 0 ? "bg-[var(--surface-faint)]" : ""}>
                             <td className="px-4 py-4">
                               <p className="font-medium text-[var(--brand-navy)]">{row.dealer_name}</p>
-                              <p className="mt-1 text-xs text-[#7a8697]">
+                              <p className="mt-1 text-xs text-[var(--slate-mid)]">
                                 {row.has_suspicious_fees ? `${row.suspicious_fee_lines.length} fee flag${row.suspicious_fee_lines.length === 1 ? "" : "s"}` : "Clean fee profile"}
                               </p>
                               {row.parse_confidence < 0.65 || row.quote_status === "needs_clarification" ? (
                                 <p className="mt-1 text-xs font-medium text-amber-700">Low-confidence parse. Confirm before relying on this OTD.</p>
                               ) : (
-                                <p className="mt-1 text-xs text-[#7a8697]">{confidenceLabel(row.parse_confidence)}</p>
+                                <p className="mt-1 text-xs text-[var(--slate-mid)]">{confidenceLabel(row.parse_confidence)}</p>
                               )}
                             </td>
                             <td className="px-4 py-4 text-right text-[var(--brand-slate)]">{formatMoney(row.quoted_otd)}</td>
@@ -660,7 +600,7 @@ export default async function RequestDetailPage({
                                   {formatSourceLinkLabel(row.source_content_type)}
                                 </Link>
                               ) : (
-                                <span className="text-xs text-[#7a8697]">No file</span>
+                                <span className="text-xs text-[var(--slate-mid)]">No file</span>
                               )}
                             </td>
                           </tr>
@@ -687,7 +627,7 @@ export default async function RequestDetailPage({
             </h2>
 
             {hiddenConversationCount > 0 ? (
-              <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
+              <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm text-[var(--brand-slate)]">
                 Hidden {hiddenConversationCount} internal QA thread{hiddenConversationCount === 1 ? "" : "s"} from the live request view.
               </div>
             ) : null}
@@ -695,7 +635,7 @@ export default async function RequestDetailPage({
             {visibleConversations.length === 0 ? (
               <div className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-8 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:rounded-[1.35rem]">
                 <p className="text-[var(--brand-slate)]">No dealer threads yet.</p>
-                <p className="mt-2 text-sm text-[#7a8697]">
+                <p className="mt-2 text-sm text-[var(--slate-mid)]">
                   {request.status_note ?? "Create matching dealers or upload quote artifacts to populate the rescue flow."}
                 </p>
               </div>
@@ -712,12 +652,12 @@ export default async function RequestDetailPage({
                     key={conversation.id}
                     className="overflow-hidden rounded-[1.15rem] border border-[var(--border-soft)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:rounded-[1.35rem]"
                   >
-                    <div className="flex flex-col gap-3 border-b border-[var(--border-soft)] bg-[#f8fafc] p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-3 border-b border-[var(--border-soft)] bg-[var(--surface-faint)] p-4 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex flex-col">
                         <h4 className="text-lg font-semibold text-[var(--brand-navy)]">
                           {formatConversationHeading(conversation, duplicateName)}
                         </h4>
-                        <span className="break-words text-sm text-[#7a8697]">
+                        <span className="break-words text-sm text-[var(--slate-mid)]">
                           {conversation.dealer?.city}, {conversation.dealer?.state}
                           {conversation.dealer?.primary_domain ? ` • ${conversation.dealer.primary_domain}` : ""}
                         </span>
@@ -751,7 +691,7 @@ export default async function RequestDetailPage({
                       <div className="text-left sm:text-right">
                         {latestQuote ? (
                           <>
-                            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Latest clean OTD</p>
+                            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--slate-mid)]">Latest clean OTD</p>
                             <p className="text-xl font-semibold text-[var(--brand-navy)]">
                               {formatMoney(latestQuote.clean_out_the_door_total)}
                             </p>
@@ -772,8 +712,8 @@ export default async function RequestDetailPage({
 
                     <div className="space-y-6 p-4 sm:p-6">
                       {conversation.dealer_tags.length > 0 ? (
-                        <div className="rounded-[1.2rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
-                          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">Conversation tags</p>
+                        <div className="rounded-[1.2rem] border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
+                          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--slate-mid)]">Conversation tags</p>
                           <div className="mt-3 flex flex-wrap gap-2">
                             {conversation.dealer_tags.map((tag) => (
                               <span key={tag.id} className={dealerTagBadgeClassName(tag.category, tag.auto_applied)}>
@@ -788,7 +728,7 @@ export default async function RequestDetailPage({
 
                       {latestQuote ? (
                         <>
-                          <div className="grid gap-3 rounded-[1.2rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4 md:grid-cols-4">
+                          <div className="grid gap-3 rounded-[1.2rem] border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4 md:grid-cols-4">
                             <Metric label="Vehicle" value={formatMoney(latestQuote.vehicle_price)} />
                             <Metric label="Quoted OTD" value={formatMoney(latestQuote.out_the_door_total)} />
                             <Metric label="Clean OTD" value={formatMoney(latestQuote.clean_out_the_door_total)} />
@@ -812,7 +752,7 @@ export default async function RequestDetailPage({
                             message.direction === "outbound" ? "items-end" : "items-start"
                           }`}
                         >
-                          <p className="mb-1 px-1 text-xs text-[#7a8697]">
+                          <p className="mb-1 px-1 text-xs text-[var(--slate-mid)]">
                             {message.direction === "outbound"
                               ? "OTDZEN Agent"
                               : `${conversation.dealer?.rooftop_name ?? "Dealer"} Sales`}
@@ -820,8 +760,8 @@ export default async function RequestDetailPage({
                           <div
                             className={`max-w-full rounded-2xl p-4 sm:max-w-[88%] ${
                               message.direction === "outbound"
-                                ? "rounded-tr-sm border border-[var(--brand-teal)]/25 bg-[#e9f8fb] text-[var(--brand-navy)]"
-                                : "rounded-tl-sm border border-[var(--border-soft)] bg-[#f3f6f9] text-[var(--brand-slate)]"
+                                ? "rounded-tr-sm border border-[var(--brand-teal)]/25 bg-[var(--surface-splash)] text-[var(--brand-navy)]"
+                                : "rounded-tl-sm border border-[var(--border-soft)] bg-[var(--surface-mist)] text-[var(--brand-slate)]"
                             }`}
                           >
                             <p className="mb-2 border-b border-[var(--border-soft)] pb-2 text-sm font-medium">
@@ -868,7 +808,7 @@ export default async function RequestDetailPage({
                               </div>
                             ) : message.direction === "outbound" && ["draft", "queued"].includes(message.delivery_status ?? "") ? (
                               <div className="mt-3 rounded-2xl border border-[var(--border-soft)] bg-white px-3 py-2 text-xs leading-5 text-[var(--brand-slate)]">
-                                Stub email state: this draft is retained for review and audit; the UI is not showing production dealer delivery.
+                                Draft pending send: retained for review and audit; this message has not been delivered to the dealer.
                               </div>
                             ) : null}
 
@@ -890,7 +830,7 @@ export default async function RequestDetailPage({
                                   return (
                                     <div
                                       key={attachment.id}
-                                      className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2 text-xs text-[var(--brand-slate)]"
+                                      className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-2 text-xs text-[var(--brand-slate)]"
                                     >
                                       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                                         <div>
@@ -917,14 +857,14 @@ export default async function RequestDetailPage({
                             ) : null}
 
                             {message.delivery_events.length > 0 ? (
-                              <div className="mt-3 space-y-2 rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+                              <div className="mt-3 space-y-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-3">
                                 <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">
                                   Delivery timeline
                                 </p>
                                 {message.delivery_events.map((event) => (
                                   <div key={event.id} className="flex items-center justify-between gap-3 text-xs text-[var(--brand-slate)]">
                                     <span>{formatDeliveryStatusLabel(event.event_type)}</span>
-                                    <span className="text-[#7a8697]">
+                                    <span className="text-[var(--slate-mid)]">
                                       <LocalTimestamp value={event.occurred_at ?? event.created_at} fallback="Unknown time" />
                                     </span>
                                   </div>
@@ -981,7 +921,7 @@ export default async function RequestDetailPage({
 
               <div className="mt-4 space-y-3">
                 {automationHealth.channels.map((channel) => (
-                  <article key={channel.channel} className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+                  <article key={channel.channel} className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-3">
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <p className="text-sm font-semibold text-[var(--brand-navy)]">
@@ -1057,7 +997,7 @@ export default async function RequestDetailPage({
                 </div>
 
                 {hiddenCoverageDealerCount > 0 ? (
-                  <p className="mt-4 rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
+                  <p className="mt-4 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm text-[var(--brand-slate)]">
                     Hidden {hiddenCoverageDealerCount} internal QA dealer route{hiddenCoverageDealerCount === 1 ? "" : "s"} from live coverage.
                   </p>
                 ) : null}
@@ -1076,12 +1016,12 @@ export default async function RequestDetailPage({
 
                 <div className="mt-4 space-y-3">
                   {visibleCoverageDealers.length === 0 ? (
-                    <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-4 text-sm text-[#7a8697]">
+                    <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-4 text-sm text-[var(--slate-mid)]">
                       No eligible dealer coverage is available for this request yet.
                     </div>
                   ) : (
                     visibleCoverageDealers.map((entry) => (
-                      <article key={entry.dealer.id} className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+                      <article key={entry.dealer.id} className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <p className="text-sm font-semibold text-[var(--brand-navy)]">{entry.dealer.rooftop_name}</p>
@@ -1090,7 +1030,7 @@ export default async function RequestDetailPage({
                               {entry.within_search_area ? " | Preferred coverage" : " | Expanded coverage"}
                               {formatDealerDistance(entry.approximate_distance_miles)}
                             </p>
-                            <p className="mt-1 text-xs text-[#7a8697]">
+                            <p className="mt-1 text-xs text-[var(--slate-mid)]">
                               {entry.contact_email_available
                                 ? `Stored fallback email ${entry.dealer.contact_email || "on file"}`
                                 : "No fallback email on file yet"}
@@ -1104,7 +1044,7 @@ export default async function RequestDetailPage({
                         {entry.inventory_units.length > 0 ? (
                           <div className="mt-3 space-y-2">
                             {entry.inventory_units.map((unit) => (
-                              <div key={unit.id} className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+                              <div key={unit.id} className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-3">
                                 <p className="text-sm font-medium text-[var(--brand-navy)]">
                                   {unit.year_range} {unit.make} {unit.model} {unit.trim}
                                 </p>
@@ -1138,7 +1078,7 @@ export default async function RequestDetailPage({
                         {(entry.contact_discovery_status ||
                           entry.contact_discovery_attempt_count > 0 ||
                           entry.outreach_status.startsWith("contact_discovery_")) ? (
-                          <div className="mt-3 rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-3 text-xs leading-6 text-[var(--brand-slate)]">
+                          <div className="mt-3 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-3 text-xs leading-6 text-[var(--brand-slate)]">
                             <p className="font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">Website contact discovery</p>
                             <div className="mt-2 flex flex-wrap gap-2">
                               <span className={threadMetaBadgeClassName("strategy")}>
@@ -1154,7 +1094,7 @@ export default async function RequestDetailPage({
                               ) : null}
                             </div>
                             {entry.contact_discovery_last_attempt_at ? (
-                              <p className="mt-1 text-[#7a8697]">
+                              <p className="mt-1 text-[var(--slate-mid)]">
                                 Last attempt <LocalTimestamp value={entry.contact_discovery_last_attempt_at} fallback="Unknown time" />
                               </p>
                             ) : null}
@@ -1164,7 +1104,7 @@ export default async function RequestDetailPage({
                           </div>
                         ) : null}
 
-                        <div className="mt-3 flex flex-wrap gap-3 text-xs text-[#7a8697]">
+                        <div className="mt-3 flex flex-wrap gap-3 text-xs text-[var(--slate-mid)]">
                           {entry.latest_sent_at ? <span>Last sent <LocalTimestamp value={entry.latest_sent_at} fallback="Unknown time" /></span> : null}
                           {entry.last_activity_at ? <span>Last activity <LocalTimestamp value={entry.last_activity_at} fallback="Unknown time" /></span> : null}
                           {entry.quote_count > 0 ? <span>{entry.quote_count} quote(s)</span> : null}
@@ -1187,7 +1127,7 @@ export default async function RequestDetailPage({
                 </div>
               </>
             ) : (
-              <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-4 text-sm text-[#7a8697]">
+              <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-4 text-sm text-[var(--slate-mid)]">
                 Dealer coverage is unavailable right now.
               </div>
             )}
@@ -1207,13 +1147,13 @@ export default async function RequestDetailPage({
             </div>
 
             {hiddenActivityCount > 0 ? (
-              <div className="mb-4 rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
+              <div className="mb-4 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm text-[var(--brand-slate)]">
                 Hidden {hiddenActivityCount} low-signal system event{hiddenActivityCount === 1 ? "" : "s"} so the request timeline stays readable.
               </div>
             ) : null}
 
             {visibleActivity.length === 0 ? (
-              <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-4 text-sm text-[#7a8697]">
+              <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-4 text-sm text-[var(--slate-mid)]">
                 No request activity has been recorded yet.
               </div>
             ) : (
@@ -1223,7 +1163,7 @@ export default async function RequestDetailPage({
                   const keyFacts = buildAuditKeyFacts(event);
 
                   return (
-                  <article key={event.id} className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+                  <article key={event.id} className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
                         <p className="text-sm font-semibold text-[var(--brand-navy)]">{formatAuditEventLabel(event.event_type)}</p>
@@ -1231,7 +1171,7 @@ export default async function RequestDetailPage({
                           {event.actor_label} | {event.entity_type} #{event.entity_id}
                         </p>
                       </div>
-                      <p className="text-xs text-[#7a8697]">
+                      <p className="text-xs text-[var(--slate-mid)]">
                         <LocalTimestamp value={event.created_at} fallback="Unknown time" />
                       </p>
                     </div>
@@ -1241,22 +1181,31 @@ export default async function RequestDetailPage({
                         {keyFacts.map((fact) => (
                           <span
                             key={fact}
-                            className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--brand-slate)]"
+                            className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--brand-slate)]"
                           >
                             {fact}
                           </span>
                         ))}
                       </div>
                     ) : null}
-                    {Object.keys(event.payload_json ?? {}).length > 0 ? (
-                      <details className="mt-3 rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] p-3 text-[11px] leading-6 text-[var(--brand-slate)]">
-                        <summary className="cursor-pointer text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">
-                          Technical payload
-                        </summary>
-                        <pre className="mt-3 overflow-x-auto">
-                          {JSON.stringify(event.payload_json, null, 2)}
-                        </pre>
-                      </details>
+                    {Object.entries(event.payload_json ?? {})
+                      .filter(([, value]) => typeof value === "string" || typeof value === "number")
+                      .slice(0, 6).length > 0 ? (
+                      <dl className="mt-3 grid gap-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-3 sm:grid-cols-2">
+                        {Object.entries(event.payload_json ?? {})
+                          .filter(([, value]) => typeof value === "string" || typeof value === "number")
+                          .slice(0, 6)
+                          .map(([key, value]) => (
+                            <div key={key} className="min-w-0">
+                              <dt className="text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">
+                                {key.replaceAll("_", " ")}
+                              </dt>
+                              <dd className="mt-0.5 truncate text-[11px] leading-6 text-[var(--brand-navy)]">
+                                {String(value)}
+                              </dd>
+                            </div>
+                          ))}
+                      </dl>
                     ) : null}
                   </article>
                 )})}
@@ -1299,19 +1248,19 @@ function ArtifactSection({
 
       <div className="mt-5 space-y-3">
         {hiddenArtifactCount > 0 ? (
-          <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
+          <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm text-[var(--brand-slate)]">
             Hidden {hiddenArtifactCount} internal QA artifact{hiddenArtifactCount === 1 ? "" : "s"} from the live request view.
           </div>
         ) : null}
         {artifacts.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-4 text-sm text-[#7a8697]">
+          <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-4 text-sm text-[var(--slate-mid)]">
             No uploaded artifacts yet.
           </div>
         ) : (
           artifacts.map((artifact) => (
             <div
               key={artifact.id}
-              className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-4"
+              className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-4"
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
@@ -1321,7 +1270,7 @@ function ArtifactSection({
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 sm:justify-end">
-                  <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--brand-slate)]">
+                  <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--brand-slate)]">
                     {artifact.quote_ids.length > 0 ? `Quote ${artifact.quote_ids[0]}` : "Stored"}
                   </span>
                   <span className={artifactStatusBadgeClassName(artifact.status)}>
@@ -1346,7 +1295,7 @@ function ArtifactSection({
                   Parser failed to extract a reliable normalized quote from this artifact. The file is retained for review.
                 </p>
               ) : (
-                <p className="mt-3 text-xs text-[#7a8697]">
+                <p className="mt-3 text-xs text-[var(--slate-mid)]">
                   No extractable text was found in this artifact.
                 </p>
               )}
@@ -1388,12 +1337,12 @@ function VoiceAttemptPanel({ attempts }: { attempts: ConversationVoiceAttemptRec
                 <p className="font-semibold text-[var(--brand-navy)]">
                   Attempt {attempt.attempt_number ?? "-"} · {formatVoiceAttemptResult(attempt)}
                 </p>
-                <p className="text-[#7a8697]">
+                <p className="text-[var(--slate-mid)]">
                   {attempt.target_phone_masked ? `Called ${attempt.target_phone_masked}` : "Phone target masked"}
                   {attempt.duration_seconds ? ` · ${attempt.duration_seconds}s` : ""}
                 </p>
               </div>
-              <p className="text-[#7a8697]">
+              <p className="text-[var(--slate-mid)]">
                 <LocalTimestamp
                   value={attempt.ended_at ?? attempt.started_at ?? attempt.created_at}
                   fallback="Unknown time"
@@ -1413,7 +1362,7 @@ function VoiceAttemptPanel({ attempts }: { attempts: ConversationVoiceAttemptRec
       </div>
 
       {attempts.length > visibleAttempts.length ? (
-        <p className="mt-3 text-xs text-[#7a8697]">
+        <p className="mt-3 text-xs text-[var(--slate-mid)]">
           Showing latest {visibleAttempts.length} of {attempts.length} call attempts.
         </p>
       ) : null}
@@ -1424,7 +1373,7 @@ function VoiceAttemptPanel({ attempts }: { attempts: ConversationVoiceAttemptRec
 function PreferenceRow({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#7a8697]">{label}</p>
+      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--slate-mid)]">{label}</p>
       <p className="mt-1 leading-7 text-[var(--brand-slate)]">{value}</p>
     </div>
   );
@@ -1432,8 +1381,8 @@ function PreferenceRow({ label, value }: { label: string; value: string }) {
 
 function MetricCard({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
-      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">{label}</p>
+    <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--slate-mid)]">{label}</p>
       <p className="mt-2 text-base font-semibold text-[var(--brand-navy)] sm:text-lg">{value}</p>
     </div>
   );
@@ -1441,8 +1390,8 @@ function MetricCard({ label, value }: { label: string; value: ReactNode }) {
 
 function Metric({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="rounded-2xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3">
-      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7a8697]">{label}</p>
+    <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--slate-mid)]">{label}</p>
       <p className="mt-2 text-sm font-semibold text-[var(--brand-navy)] sm:text-base">{value}</p>
     </div>
   );
@@ -1451,7 +1400,7 @@ function Metric({ label, value }: { label: string; value: ReactNode }) {
 function MiniMetric({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="rounded-xl border border-[var(--border-soft)] bg-white px-3 py-2">
-      <p className="font-semibold uppercase tracking-[0.12em] text-[#7a8697]">{label}</p>
+      <p className="font-semibold uppercase tracking-[0.12em] text-[var(--slate-mid)]">{label}</p>
       <p className="mt-1 font-semibold text-[var(--brand-navy)]">{value}</p>
     </div>
   );
@@ -1651,15 +1600,15 @@ function StrategyDetailsDisclosure({
         ];
 
   return (
-    <details className="group mt-5 overflow-hidden rounded-[1.4rem] border border-[var(--border-soft)] bg-[#f8fafc]">
+    <details className="group mt-5 overflow-hidden rounded-[1.4rem] border border-[var(--border-soft)] bg-[var(--surface-faint)]">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-4 marker:hidden">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7a8697]">Strategy details</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--slate-mid)]">Strategy details</p>
           <p className="mt-2 text-sm text-[var(--brand-slate)]">
             Open the benchmark basis, threshold math, and counter reasoning behind this deterministic strategy.
           </p>
         </div>
-        <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1.5 text-xs font-medium text-[var(--brand-navy)]">
+        <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-1.5 text-xs font-medium text-[var(--brand-navy)]">
           Show details
           <ChevronDown className="h-4 w-4 transition group-open:rotate-180" />
         </span>
@@ -1732,8 +1681,8 @@ function StrategyDetailsDisclosure({
 
 function StrategyDetailCard({ title, lines }: { title: string; lines: string[] }) {
   return (
-    <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
-      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7a8697]">{title}</p>
+    <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--slate-mid)]">{title}</p>
       <div className="mt-3 space-y-2 text-sm leading-7 text-[var(--brand-slate)]">
         {lines.map((line) => (
           <p key={line}>{line}</p>
@@ -1745,8 +1694,8 @@ function StrategyDetailCard({ title, lines }: { title: string; lines: string[] }
 
 function StrategyFact({ label, value, note }: { label: string; value: string; note: string }) {
   return (
-    <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[#f8fafc] p-4">
-      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7a8697]">{label}</p>
+    <div className="rounded-[1.3rem] border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--slate-mid)]">{label}</p>
       <p className="mt-2 text-lg font-semibold text-[var(--brand-navy)]">{value}</p>
       <p className="mt-2 text-sm leading-6 text-[var(--brand-slate)]">{note}</p>
     </div>
@@ -2205,7 +2154,7 @@ function threadMetaBadgeClassName(kind: "channel" | "strategy" | "target") {
   const palette: Record<string, string> = {
     channel: "border-[var(--brand-teal)]/20 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     strategy: "border-sky-300/20 bg-sky-300/10 text-sky-800",
-    target: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
+    target: "border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]",
   };
   return `${base} ${palette[kind]}`;
 }
@@ -2235,15 +2184,15 @@ function coverageStatusClassName(value: string) {
   const base = "inline-flex rounded-full border px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em]";
   const palette: Record<string, string> = {
     inventory_verified: "border-sky-300/20 bg-sky-300/10 text-sky-800",
-    not_contacted: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
+    not_contacted: "border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]",
     queued_for_send: "border-amber-200 bg-amber-50 text-amber-800",
     auto_retry: "border-rose-200 bg-rose-50 text-rose-800",
     awaiting_reply: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     dealer_replied: "border-emerald-200 bg-emerald-50 text-emerald-800",
     quote_received: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    thread_started: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
-    contact_discovery_queued: "border-slate-300/15 bg-[#f8fafc] text-[var(--brand-slate)]",
-    contact_discovery_needed: "border-slate-300/15 bg-[#f8fafc] text-[var(--brand-slate)]",
+    thread_started: "border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]",
+    contact_discovery_queued: "border-slate-300/15 bg-[var(--surface-faint)] text-[var(--brand-slate)]",
+    contact_discovery_needed: "border-slate-300/15 bg-[var(--surface-faint)] text-[var(--brand-slate)]",
     contact_discovery_running: "border-sky-300/20 bg-sky-300/10 text-sky-800",
     contact_discovery_engaged: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
     contact_discovery_completed: "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]",
@@ -2318,7 +2267,7 @@ function artifactStatusBadgeClassName(status: string | null | undefined) {
   if (status === "failed") {
     return `${base} border-rose-200 bg-rose-50 text-rose-700`;
   }
-  return `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
+  return `${base} border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]`;
 }
 
 function summaryNumber(summary: Record<string, unknown>, key: string) {
@@ -2410,7 +2359,7 @@ function dealerTagBadgeClassName(category: string | null, autoApplied: boolean) 
     identity: "border-fuchsia-300/20 bg-fuchsia-300/10 text-fuchsia-800",
     routing: "border-indigo-300/20 bg-indigo-300/10 text-indigo-800",
     qualification: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    friction: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
+    friction: "border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]",
   };
   const emphasis = autoApplied ? "" : " opacity-70";
   return `${base} ${palette[category ?? ""] ?? palette.friction}${emphasis}`;
@@ -2423,7 +2372,7 @@ function statusBadgeClassName(value: string, kind: "delivery" | "parse") {
       parsed: "border-emerald-200 bg-emerald-50 text-emerald-800",
       queued: "border-sky-300/20 bg-sky-300/10 text-sky-800",
       needs_clarification: "border-amber-200 bg-amber-50 text-amber-800",
-      skipped: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
+      skipped: "border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]",
     };
     return `${base} ${parsePalette[value] ?? parsePalette.skipped}`;
   }
@@ -2443,7 +2392,7 @@ function statusBadgeClassName(value: string, kind: "delivery" | "parse") {
     bounced: "border-rose-200 bg-rose-50 text-rose-800",
     dropped: "border-rose-200 bg-rose-50 text-rose-800",
     spam_reported: "border-rose-200 bg-rose-50 text-rose-800",
-    received: "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]",
+    received: "border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]",
   };
   return `${base} ${deliveryPalette[value] ?? deliveryPalette.received}`;
 }

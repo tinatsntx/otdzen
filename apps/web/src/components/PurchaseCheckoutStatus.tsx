@@ -68,7 +68,7 @@ export function PurchaseCheckoutStatus() {
   }
 
   return (
-    <section aria-live="polite" className="rounded-[1.15rem] border border-[rgba(18,181,203,0.26)] bg-[#f7fdfe] px-5 py-4">
+    <section aria-live="polite" className="rounded-[1.15rem] border border-[rgba(18,181,203,0.26)] bg-[var(--surface-ice-soft)] px-5 py-4">
       <p className="text-sm font-semibold text-[var(--brand-navy)]">
         {checkout === "cancelled" ? "Checkout canceled" : "Checkout return received"}
       </p>

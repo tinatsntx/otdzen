@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { Loader2, MessagesSquare } from "lucide-react"
+import { useRouter } from "next/navigation"
 import { getApiUrl } from "@/lib/api"
 
 export default function ContactDiscoveryAction({
@@ -13,6 +14,7 @@ export default function ContactDiscoveryAction({
   requestId: number
   compact?: boolean
 }) {
+  const router = useRouter()
   const [status, setStatus] = useState<"idle" | "working">("idle")
   const [error, setError] = useState<string | null>(null)
 
@@ -36,7 +38,7 @@ export default function ContactDiscoveryAction({
         setError(payload?.detail ?? "Failed to retry website chat.")
         return
       }
-      window.location.reload()
+      router.refresh()
     } catch (caughtError) {
       console.error(caughtError)
       setStatus("idle")

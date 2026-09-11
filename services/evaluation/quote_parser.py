@@ -48,6 +48,9 @@ class QuoteGoldenFixture(BaseModel):
     expected_confidence_band: ConfidenceBand
     expected_needs_clarification: bool
     expected_clarification_reason: str | None = None
+    expected_vin: str | None = None
+    expected_valid_until: str | None = None
+    expected_conditions_contain: list[str] = Field(default_factory=list)
 
 
 class StrictNormalizedFeeLine(BaseModel):
@@ -229,6 +232,23 @@ async def evaluate_quote_fixture(fixture: QuoteGoldenFixture) -> QuoteEvaluation
         normalized.clarification_reason or ""
     ):
         failures.append("clarification_reason: expected configured text was not present")
+
+    if fixture.expected_vin is not None:
+        if (parsed.vin or "") != fixture.expected_vin:
+            failures.append(f"vin: expected {fixture.expected_vin!r}, got {parsed.vin!r}")
+    if fixture.expected_valid_until is not None:
+        if (parsed.valid_until or "") != fixture.expected_valid_until:
+            failures.append(
+                f"valid_until: expected {fixture.expected_valid_until!r}, got {parsed.valid_until!r}"
+            )
+    for expected_condition in fixture.expected_conditions_contain:
+        if not any(
+            expected_condition.lower() in condition.lower()
+            for condition in parsed.conditions
+        ):
+            failures.append(
+                f"conditions: expected a condition containing {expected_condition!r}"
+            )
 
     return QuoteEvaluationCaseResult(
         name=fixture.name,

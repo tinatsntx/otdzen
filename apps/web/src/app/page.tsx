@@ -65,9 +65,9 @@ export default async function LandingPage() {
       <main>
         <section className="mx-auto max-w-[80rem] px-4 pt-6 sm:px-6 lg:px-8" aria-label="Pilot availability">
           <div className="rounded-2xl border border-[var(--brand-teal)]/30 bg-[var(--brand-teal)]/5 p-5 text-[var(--brand-navy)]">
-            <p className="text-lg font-semibold">Planned $99 Texas new-car pilot. Closing Shield included.</p>
-            <p className="mt-2 text-sm leading-6">Up to ten dealers in your approved radius, one coordinated counteroffer round, and a report in five business days. Paid negotiation is not yet available: qualified Texas legal review and operational acceptance are required. Free audit, $19 Deal Check, and $29 Closing Shield remain available.</p>
-            <Link href="/#founding-access" className="mt-3 inline-block text-sm font-semibold underline">Join the pilot waitlist, without paying</Link>
+            <p className="text-lg font-semibold">$99 Texas new-car pilot. Closing Shield included.</p>
+            <p className="mt-2 text-sm leading-6">Up to ten dealers in your approved radius, one coordinated counteroffer round, and a report in five business days. Pilot activation stays gated on recorded qualified Texas legal and operational launch reviews. Free audit, $19 Deal Check, and $29 Closing Shield remain available.</p>
+            <Link href="/auth?mode=create&next=/app/requests/new" className="mt-3 inline-block text-sm font-semibold underline">Start the $99 Texas pilot</Link>
           </div>
         </section>
         <section className="mx-auto grid max-w-[80rem] gap-10 px-4 pb-10 pt-10 sm:px-6 lg:grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] lg:px-8 lg:pb-14 lg:pt-14">
@@ -107,7 +107,7 @@ export default async function LandingPage() {
               <p>{homePageCopy.hero.ctaBoundary.noAccount}</p>
             </div>
 
-            <div className="rounded-[1.35rem] border border-[rgba(18,181,203,0.22)] bg-[#f7fdfe] p-5">
+            <div className="rounded-[1.35rem] border border-[rgba(18,181,203,0.22)] bg-[var(--surface-ice-soft)] p-5">
               <div className="grid gap-3 sm:grid-cols-3">
                 {heroTrustPoints.map((point) => (
                   <div
@@ -141,7 +141,7 @@ export default async function LandingPage() {
                   </h2>
                 </div>
                 <StatusChip tone="info">{homePageCopy.productMock.comparison.badge}</StatusChip>
-                <p className="mt-3 text-sm text-[var(--color-text-muted)]">Illustrative reductions are hypothetical until confirmed in a revised dealer-written offer.</p>
+                <p className="mt-3 text-sm text-[var(--brand-slate)]">Illustrative reductions are hypothetical until confirmed in a revised dealer-written offer.</p>
               </div>
 
               <div className="mt-6 rounded-[1.4rem] bg-[var(--brand-navy)] p-5 text-white shadow-[0_24px_60px_rgba(12,21,48,0.18)]">
@@ -518,8 +518,8 @@ export default async function LandingPage() {
           <FoundingAccessForm packages={publicLaunchPricingPackages} />
           <p className="mt-6 max-w-3xl text-sm leading-7 text-[var(--brand-slate)]">
             Complex lease, trade-payoff, extra-paperwork, or larger-dealer-set work is reserved
-            for a later optional add-on. Autopilot Buy remains waitlist-only; its checkout and
-            dealer outreach are not enabled by the $19 or $29 packages.
+            for a later optional add-on. Autopilot Buy checkout runs through the dedicated Texas
+            pilot activation path; it is not enabled by the $19 or $29 packages.
           </p>
         </section>
 

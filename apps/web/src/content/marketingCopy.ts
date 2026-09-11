@@ -9,8 +9,8 @@ export const homePageCopy = {
       href: "/audit",
     },
     secondaryCta: {
-      label: "Join the $99 pilot waitlist",
-      href: "/#founding-access",
+      label: "Start the $99 Texas pilot",
+      href: "/auth?mode=create&next=/app/requests/new",
     },
     tertiaryCta: {
       label: "Browse buyer guides",
@@ -220,8 +220,8 @@ export const homePageCopy = {
       href: "/audit",
     },
     secondaryCta: {
-      label: "Join the $99 pilot waitlist",
-      href: "/#founding-access",
+      label: "Start the $99 Texas pilot",
+      href: "/auth?mode=create&next=/app/requests/new",
     },
     trustMicrocopy:
       "OTDZEN is buyer-paid and dealer-independent. Sensitive actions stay gated until you approve them.",

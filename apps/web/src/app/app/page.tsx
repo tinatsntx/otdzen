@@ -17,51 +17,26 @@ import { ButtonLink, MetricStrip, SectionHeader, StatusChip, Surface } from "@ot
 export const dynamic = "force-dynamic";
 
 async function getStats() {
-  try {
-    return await fetchApiJson<DashboardStats>("/api/dashboard/stats");
-  } catch (error) {
-    console.error("Failed to fetch stats:", error);
-    return null;
-  }
+  return fetchApiJson<DashboardStats>("/api/dashboard/stats");
 }
 
 async function getRequests() {
-  try {
-    return (await fetchApiJson<VehicleRequestSummary[]>("/api/vehicle-requests")) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch requests:", error);
-    return [];
-  }
+  return (await fetchApiJson<VehicleRequestSummary[]>("/api/vehicle-requests")) ?? [];
 }
 
 async function getApprovals() {
-  try {
-    return (await fetchApiJson<ApprovalRecord[]>("/api/approvals")) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch approvals:", error);
-    return [];
-  }
+  return (await fetchApiJson<ApprovalRecord[]>("/api/approvals")) ?? [];
 }
 
 async function getRequestStrategy(requestId: number | null) {
   if (!requestId) {
     return null;
   }
-  try {
-    return await fetchApiJson<StrategyResponse>(`/api/vehicle-requests/${requestId}/strategy`);
-  } catch (error) {
-    console.error("Failed to fetch request strategy:", error);
-    return null;
-  }
+  return fetchApiJson<StrategyResponse>(`/api/vehicle-requests/${requestId}/strategy`);
 }
 
 async function getRecentBuyers() {
-  try {
-    return (await fetchApiJson<BuyerProfile[]>("/api/buyers?limit=8")) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch recent buyers:", error);
-    return [];
-  }
+  return (await fetchApiJson<BuyerProfile[]>("/api/buyers?limit=8")) ?? [];
 }
 
 export default async function DashboardPage() {
@@ -79,6 +54,7 @@ export default async function DashboardPage() {
     approvalsPromise,
   ]);
   const recentBuyers = operatorSession ? await getRecentBuyers() : [];
+  const statsUnavailable = statsResult === null;
   const stats = statsResult ?? {
     active_requests: 0,
     pending_approvals: 0,
@@ -93,6 +69,7 @@ export default async function DashboardPage() {
     return (
       <OperatorDashboard
         stats={stats}
+        statsUnavailable={statsUnavailable}
         requests={visibleOperatorRequests}
         approvals={approvals}
         buyerSessionPresent={Boolean(buyerSession)}
@@ -106,6 +83,7 @@ export default async function DashboardPage() {
   return (
     <BuyerDashboard
       stats={stats}
+      statsUnavailable={statsUnavailable}
       requests={requests}
       approvals={approvals}
       buyerName={buyerSession?.legalName ?? null}
@@ -116,12 +94,14 @@ export default async function DashboardPage() {
 
 function BuyerDashboard({
   stats,
+  statsUnavailable,
   requests,
   approvals,
   buyerName,
   featuredStrategy,
 }: {
   stats: DashboardStats;
+  statsUnavailable: boolean;
   requests: VehicleRequestSummary[];
   approvals: ApprovalRecord[];
   buyerName: string | null;
@@ -131,6 +111,7 @@ function BuyerDashboard({
 
   return (
     <div className="space-y-6">
+      {statsUnavailable ? <StatsUnavailableNotice /> : null}
       <TodayPanel
         label="Deal activity"
         title={featuredRequest ? formatVehicleRequestLabel(featuredRequest) : "No active request yet"}
@@ -367,8 +348,21 @@ function BuyerDashboard({
   );
 }
 
+function StatsUnavailableNotice() {
+  return (
+    <div
+      role="alert"
+      className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+    >
+      Dashboard metrics could not be loaded. Numbers below may be stale or
+      empty until you refresh.
+    </div>
+  );
+}
+
 function OperatorDashboard({
   stats,
+  statsUnavailable,
   requests,
   approvals,
   buyerSessionPresent,
@@ -377,6 +371,7 @@ function OperatorDashboard({
   hiddenRequestCount,
 }: {
   stats: DashboardStats;
+  statsUnavailable: boolean;
   requests: VehicleRequestSummary[];
   approvals: ApprovalRecord[];
   buyerSessionPresent: boolean;
@@ -394,6 +389,7 @@ function OperatorDashboard({
 
   return (
     <div className="space-y-6">
+      {statsUnavailable ? <StatsUnavailableNotice /> : null}
       <TodayPanel
         label="Operations activity"
         title={`${stats.active_requests} live request${stats.active_requests === 1 ? "" : "s"}`}
@@ -720,7 +716,7 @@ function RequestCard({
       </div>
 
       {request.retry_sourcing_available ? (
-        <div className="mt-6 rounded-[1.25rem] border border-[rgba(217,119,6,0.18)] bg-[rgba(245,158,11,0.12)] px-4 py-4 text-sm leading-7 text-[#92400e]">
+        <div className="mt-6 rounded-[1.25rem] border border-[rgba(217,119,6,0.18)] bg-[rgba(245,158,11,0.12)] px-4 py-4 text-sm leading-7 text-[var(--amber-deep)]">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <p>Stored dealer routes are available now. Restart sourcing to continue outreach.</p>
             <RequestBootstrapAction requestId={request.id} compact />

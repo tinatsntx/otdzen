@@ -39,8 +39,7 @@ EXPECTED_CI_GATES = (
     ("backend_tests", "python -m pytest -q"),
     ("quote_parser_eval", "python -m services.evaluation.quote_parser"),
     ("closing_audit_eval", "python -m services.evaluation.closing_audit"),
-    ("autopilot_noop_eval", "python -m services.evaluation.autopilot_noop_simulation"),
-    ("autopilot_api_noop_eval", "python -m services.evaluation.autopilot_api_noop_simulation"),
+    ("live_safety_eval", "python -m services.evaluation.live_safety"),
     ("web_lint", "pnpm --dir apps/web lint"),
     ("web_build", "pnpm --dir apps/web build"),
 )

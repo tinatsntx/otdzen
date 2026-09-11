@@ -296,7 +296,7 @@ export default function AutopilotReadinessPanel({
                 data-autopilot-buyer-action="setup"
                 onClick={setUpAutopilot}
                 disabled={!isReadyForSetup || isSettingUp}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSettingUp ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -336,7 +336,7 @@ export default function AutopilotReadinessPanel({
       {statusMessage ? (
         <div
           role="status"
-          className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]"
+          className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm text-[var(--brand-slate)]"
         >
           {statusMessage}
         </div>
@@ -361,7 +361,7 @@ function ProgressStep({
       className={`rounded-xl border p-4 ${
         complete
           ? "border-emerald-200 bg-emerald-50"
-          : "border-[var(--border-soft)] bg-[#f8fafc]"
+          : "border-[var(--border-soft)] bg-[var(--surface-faint)]"
       }`}
     >
       <div className="flex items-center gap-2">
@@ -409,7 +409,7 @@ function PaymentPanel({
             data-autopilot-buyer-action="pay"
             onClick={onStart}
             disabled={!payment.checkout_available || isStarting}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isStarting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             {payment.checkout_available ? "Pay for Autopilot" : "Payment unavailable"}
@@ -439,7 +439,7 @@ function OutreachPlanPanel({
 }) {
   if (!plan || plan.plan_status === "not_ready") {
     return (
-      <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+      <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
         <div className="flex items-start gap-3">
           {isRefreshing ? (
             <Loader2 className="mt-0.5 h-5 w-5 animate-spin text-[var(--brand-teal)]" />
@@ -522,7 +522,7 @@ function OutreachPlanPanel({
                 Email
               </span>
             </div>
-            <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+            <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
               <div className="flex items-center gap-2 text-sm font-semibold text-[var(--brand-navy)]">
                 <Mail className="h-4 w-4 text-[var(--brand-teal)]" />
                 Exact first email
@@ -566,7 +566,7 @@ function OutreachPlanPanel({
             data-autopilot-buyer-action="approve"
             onClick={onApprove}
             disabled={isApproving || plan.dealers.length === 0}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isApproving ? (
               <Loader2 className="h-4 w-4 animate-spin" />

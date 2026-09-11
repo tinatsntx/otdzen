@@ -210,7 +210,7 @@ export default function OperatorAutopilotQueue({
                 className={`w-full rounded-xl border p-4 text-left transition ${
                   activation.id === selectedId
                     ? "border-[var(--brand-teal)] bg-[var(--brand-teal)]/5"
-                    : "border-[var(--border-soft)] bg-[#f8fafc] hover:border-[var(--brand-teal)]/50"
+                    : "border-[var(--border-soft)] bg-[var(--surface-faint)] hover:border-[var(--brand-teal)]/50"
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -235,7 +235,7 @@ export default function OperatorAutopilotQueue({
               </button>
             ))
           ) : (
-            <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-6 text-sm text-[var(--brand-slate)]">
+            <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] p-6 text-sm text-[var(--brand-slate)]">
               No Autopilot requests match this filter.
             </div>
           )}
@@ -265,7 +265,7 @@ export default function OperatorAutopilotQueue({
         {message ? (
           <div
             role="status"
-            className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]"
+            className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm text-[var(--brand-slate)]"
           >
             {message}
           </div>
@@ -274,7 +274,7 @@ export default function OperatorAutopilotQueue({
         {selectedId ? (
           <div className="mt-5 space-y-4">
             {busy === "detail" ? (
-              <div className="flex items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm text-[var(--brand-slate)]">
+              <div className="flex items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4 text-sm text-[var(--brand-slate)]">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Loading current state
               </div>
@@ -339,7 +339,7 @@ export default function OperatorAutopilotQueue({
             />
           </div>
         ) : (
-          <div className="mt-5 rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-6 text-sm text-[var(--brand-slate)]">
+          <div className="mt-5 rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] p-6 text-sm text-[var(--brand-slate)]">
             Select an Autopilot request to monitor.
           </div>
         )}
@@ -359,7 +359,7 @@ function ActivationSummary({
   const payment = detail?.payment_gate ?? fallback?.payment_gate;
 
   return (
-    <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+    <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <p className="font-semibold text-[var(--brand-navy)]">Activation state</p>
@@ -393,7 +393,7 @@ function ActivationSummary({
 function RunSummary({ run }: { run: AutopilotOutreachRunRecord | null }) {
   if (!run) {
     return (
-      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] p-4 text-sm leading-6 text-[var(--brand-slate)]">
         No outreach run is attached yet. The buyer flow prepares it automatically after payment.
       </div>
     );
@@ -445,7 +445,7 @@ function SafetyConfigurationSummary({
 }) {
   const activeRules = rules.filter((rule) => rule.active);
   return (
-    <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+    <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
       <p className="font-semibold text-[var(--brand-navy)]">Safety configuration</p>
       <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
         Read-only deployment state. Provider approval remains separate from buyer approval.

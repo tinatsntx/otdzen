@@ -7,7 +7,7 @@ REPO_ROOT = Path(__file__).resolve().parent
 def test_buyer_account_page_uses_current_profile_and_canonical_launch_pricing():
     account_page = (REPO_ROOT / "apps/web/src/app/app/account/page.tsx").read_text(encoding="utf-8")
 
-    assert 'fetchApiJson<BuyerProfile>("/api/auth/me")' in account_page
+    assert 'fetchApiJsonStrict<BuyerProfile>("/api/auth/me")' in account_page
     assert "@/lib/launch-pricing" in account_page
     assert "launchPricing" in account_page
     assert "publicLaunchPricingPackages" in account_page

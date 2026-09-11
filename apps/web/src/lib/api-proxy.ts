@@ -50,6 +50,9 @@ export async function buildUpstreamHeaders(request: NextRequest): Promise<Header
     if (operatorSession.sessionVersion > 0) {
       headers.set("x-otdzen-operator-session-version", String(operatorSession.sessionVersion));
     }
+    if (operatorToken) {
+      headers.set("x-otdzen-operator-token", operatorToken);
+    }
     return headers;
   }
 

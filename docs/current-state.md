@@ -2,94 +2,61 @@
 
 ## Baseline
 
-This repo is a partial implementation of the original OTDZEN handoff, not a finished product.
+OTDZEN is a working buyer-side platform: public launch pricing, package
+checkout, Autopilot pilot activation, dealer outreach with policy gates, quote
+parsing, closing audits, and a buyer workspace — deployed on Render
+(`otdzen.app` / `api.otdzen.app`) with a Python worker service.
 
-It currently covers:
+## What Is Live
 
-- monorepo-shaped project structure
-- Next.js web shell with dashboard, request intake, compare view, and request detail view
-- FastAPI API surface for requests, approvals, uploads, quote parsing, and inbound email webhook handling
-- SQLAlchemy domain models and Alembic migration scaffold
-- mock dealer sourcing, outbound draft creation, and approval-gate flow
+- **Launch pricing** driven by `packages/core/launch_pricing.json`:
+  Free Quote Audit ($0), Deal Check Pass ($19), Closing Shield ($29),
+  Texas Autopilot pilot ($99).
+- **Purchases** via Stripe Checkout with durable entitlements, refund
+  revocation, and replay-protected webhooks (checkout, Identity, and autopilot
+  activation all claim `AuthenticatedWebhookReceipt` rows).
+- **Auth**: email+password register/login/reset plus Apple and Google;
+  operator admin behind HMAC-signed session tokens validated by FastAPI.
+- **Intake**: three required fields (year, make, model) with pricing guidance
+  defaults and draft autosave.
+- **Pilot**: $99 activation → launch review → outreach runs → dealer targets →
+  policy-checked dispatch → evidence pack + report (PDF + JSON), surfaced on
+  request detail, pilot progress, and report pages.
+- **Buyer UX**: strict server fetches (failures surface instead of silent
+  empty states), route-level error/loading boundaries, tokenized palette,
+  mobile navigation, and mobile compare cards.
+- **Privacy**: `/api/account/export` (JSON export) and `DELETE /api/account`
+  (confirm-gated cascade delete across all buyer-scoped tables).
+- **Observability**: Sentry on API/web/worker (`OTDZEN_SENTRY_DSN`), real
+  `/health` (DB probe + Alembic revision + git SHA), scheduled post-deploy
+  production smoke cron.
 
-It does **not** yet satisfy the v1 acceptance criteria from the action plan.
+## Key Invariants
 
-## What Was Repaired In This Pass
+- Policy middleware precedes every outbound dealer action; money/credit/
+  title/registration/trade/identity/deposit/signature/legal steps require
+  explicit buyer approval.
+- New-car, digital-first, draft-first ZenGuide; no autonomous voice, no
+  human impersonation, no unsupported savings claims.
+- Dealer outreach never advertises SMS opt-in without a `MaskedNumberBinding`;
+  search radius is enforced before candidates become eligible.
+- Closing Shield acknowledgements never resolve approval gates; audit
+  payloads never store raw document blobs.
+- Frontend must not silently swallow API failures; primary resources throw to
+  route error boundaries, secondary sections show localized failure banners.
+- Raw hex colors, `location.reload()`, and `window.confirm` are banned in
+  `apps/web/src` — enforced by `test_web_design_system.py`.
 
-- aligned the web shell and key copy to the March 2026 brand kit:
-  - deep navy + teal palette
-  - OTDZEN mark in the app shell
-  - homepage and intake language updated to match the approved positioning
-- removed hardcoded frontend typing gaps:
-  - added typed web data contracts
-  - replaced `any` usage in the dashboard and request detail flow
-  - added `year_range` and `drivetrain` intake fields so request creation matches the intended request model
-- made the frontend build-clean:
-  - `pnpm --dir apps/web lint`
-  - `pnpm --dir apps/web build`
-- replaced the parser stub with deterministic quote extraction:
-  - extracts OTD totals, vehicle price, dealer discount, incentives, doc fee, tax, registration, and suspicious add-ons
-  - only falls back to an LLM parser if explicitly enabled with `OTDZEN_ENABLE_LLM_PARSER`
-- improved inbound email persistence:
-  - quote records now store normalized fee buckets instead of only total OTD
-- wired in the March 31 email dealer-tag taxonomy handoff:
-  - inbound messages now persist dealer tactic tags at the message level and roll them up to the conversation
-  - primary tactic tags can auto-draft the next deterministic email instead of always defaulting to the generic counter path
-- converted the old manual-script tests into real unit tests for the parser path
+## Deployment
 
-## Current Product Milestone
+- `render.yaml`: `otdzen-api` (FastAPI, `preDeployCommand: alembic upgrade
+  head`, `pip install --require-hashes`), `otdzen-worker`, `otdzen-web`
+  (Node 22), `otdzen-production-smoke` cron (every 30 min).
+- `requirements.txt` is hash-locked via `uv pip compile --generate-hashes`.
 
-The project is roughly between the action plan's "product brief" and "messaging and parsing" stages.
+## Verification
 
-More concretely:
-
-- foundation scaffold: present
-- buyer dashboard shell: present
-- request intake: present
-- parsing path: now functional at a deterministic baseline
-- email conversation model: present but still mock-driven
-- policy/approval center: present but still simplified
-- compare/leaderboard: UI present, still missing full backend scoring and live aggregation
-
-## Still Missing For V1
-
-- buyer auth and real user/account model wiring
-- file upload to durable storage and artifact-backed parsing workflow
-- real Postgres/Redis runtime hardening and local bootstrap scripts
-- real email provider integration, mailbox threading, bounce/delivery state, and aliasing
-- dealer webform adapter
-- audit event writes on every sensitive action
-- policy checks on every outbound send path, not just one action endpoint
-- live leaderboard scoring from normalized quotes
-- deployment blueprint and environment setup
-
-## Recommended Next Build Sequence
-
-1. Harden runtime and dev bootstrap.
-   - add root-level run instructions
-   - verify DB startup path
-   - add a stable local/dev environment contract
-
-2. Finish the uploads-to-quote flow.
-   - persist uploaded artifacts
-   - parse from file/text intake into structured quote rows
-   - show normalized quote detail in the request view
-
-3. Make the leaderboard real.
-   - compute best clean OTD from quotes
-   - surface suspicious-fee flags and confidence in the compare experience
-
-4. Tighten messaging and policy enforcement.
-   - route every outbound draft through policy validation
-   - log audit events
-   - attach real dealer targets and alias threading
-
-5. Add deployment shape.
-   - define environment variables
-   - add deployment config for web + API + data services
-
-## Verification Performed
-
-- `pnpm --dir apps/web lint`
-- `pnpm --dir apps/web build`
-- `.\\.venv\\Scripts\\python.exe -m pytest -q`
+- `pytest` — full backend + static suite
+- `pnpm --dir apps/web lint && pnpm --dir apps/web build`
+- Golden evals: `eval:quotes`, `eval:closing`, live-safety eval
+- Post-deploy: `python -m services.evaluation.production_public_smoke`

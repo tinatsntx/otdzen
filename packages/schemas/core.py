@@ -23,6 +23,15 @@ class BuyerLoginRequest(BaseModel):
     password: str = Field(min_length=8)
 
 
+class BuyerPasswordResetRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class BuyerPasswordResetConfirmRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=2048)
+    password: str = Field(min_length=8, max_length=512)
+
+
 class LaunchInterestCreate(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     package_id: str = Field(min_length=1, max_length=80)
@@ -315,18 +324,18 @@ class VehicleRequestCreate(BaseModel):
     year_range: str
     make: str
     model: str
-    trim: str
+    trim: str | None = None
     drivetrain: Optional[str] = None
     color_preferences: List[str] = Field(default_factory=list)
     option_constraints: List[str] = Field(default_factory=list)
-    msrp_cap: float
-    target_otd: float
+    msrp_cap: float | None = None
+    target_otd: float | None = None
     walk_away_otd: float | None = None
-    finance_mode: FinanceMode
+    finance_mode: FinanceMode | None = None
     pricing_mode: str | None = None
     target_mode: str | None = None
     pricing_confidence: str | None = None
-    radius_miles: int
+    radius_miles: int | None = Field(default=None, ge=1, le=1000)
     buyer_sms_phone: str | None = None
     sms_opt_in: bool = False
     sms_opt_in_text_version: str | None = None
@@ -335,7 +344,11 @@ class VehicleRequestCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_walk_away(self) -> "VehicleRequestCreate":
-        if self.walk_away_otd is not None and self.walk_away_otd < self.target_otd:
+        if (
+            self.walk_away_otd is not None
+            and self.target_otd is not None
+            and self.walk_away_otd < self.target_otd
+        ):
             raise ValueError("Walk-away OTD must be greater than or equal to Target OTD.")
         return self
 
@@ -714,6 +727,7 @@ class AutopilotIdentityGateOut(BaseModel):
     sms_consent_decided: bool = False
     autopilot_terms_accepted: bool = False
     autopilot_activation_allowed: bool = False
+    identity_release_allowed: bool = False
     session_available: bool = False
     stripe_identity_enabled: bool = False
     stripe_runtime_configured: bool = False
@@ -722,6 +736,7 @@ class AutopilotIdentityGateOut(BaseModel):
     verified_at: str | None = None
     updated_at: str | None = None
     blocked_reasons: list[str] = Field(default_factory=list)
+    high_risk_blocked_reasons: list[str] = Field(default_factory=list)
 
 
 class StripeIdentityVerificationSessionRequest(BaseModel):
@@ -1680,6 +1695,9 @@ class QuoteParseResult(BaseModel):
     manufacturer_incentives: float = 0
     fees: List[FeeLineOut]
     is_ambiguous: bool
+    vin: Optional[str] = None
+    valid_until: Optional[str] = None
+    conditions: List[str] = []
 
 
 class PublicAuditLineOut(BaseModel):

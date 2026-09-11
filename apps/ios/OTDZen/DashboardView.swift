@@ -180,11 +180,23 @@ struct ApprovalsView: View {
     @Environment(AppStore.self) private var store
     var body: some View {
         List {
-            Section { Text("Review your approval requests here. Open the full workspace to review all evidence and make a decision.").font(.subheadline).foregroundStyle(.secondary) }
+            Section { Text("Approve or reject pending requests here. Open the full workspace to review all evidence before deciding.").font(.subheadline).foregroundStyle(.secondary) }
             ForEach(store.approvals) { approval in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack { Text(approval.gateType.readable).font(.headline); Spacer(); StatusPill(text: approval.status) }
                     Text(approval.summary)
+                    if approval.status == "pending" {
+                        HStack(spacing: 12) {
+                            Button(role: .destructive) {
+                                Task { await store.resolveApproval(approval, action: "reject") }
+                            } label: { Label("Reject", systemImage: "xmark") }
+                                .buttonStyle(.bordered)
+                            Button {
+                                Task { await store.resolveApproval(approval, action: "approve") }
+                            } label: { Label("Approve", systemImage: "checkmark") }
+                                .buttonStyle(.borderedProminent)
+                        }.padding(.top, 4)
+                    }
                 }.padding(.vertical, 8)
             }
             Link("Open approval workspace", destination: store.api.configuration.workspaceURL.appendingPathComponent("app/approvals"))

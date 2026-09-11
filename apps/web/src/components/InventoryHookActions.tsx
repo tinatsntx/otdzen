@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { FileText, Loader2, MessageSquarePlus, Radar } from "lucide-react"
+import { useRouter } from "next/navigation"
 import { getApiUrl } from "@/lib/api"
 import type { InventoryCandidateRecord, OutreachHookResponse } from "@/lib/types"
 
@@ -14,6 +15,7 @@ export default function InventoryHookActions({
   dealerId: number | null
   candidate: InventoryCandidateRecord
 }) {
+  const router = useRouter()
   const [working, setWorking] = useState<"gap" | "hook" | "conversation" | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [hook, setHook] = useState<OutreachHookResponse | null>(null)
@@ -39,7 +41,7 @@ export default function InventoryHookActions({
         setWorking(null)
         return
       }
-      window.location.reload()
+      router.refresh()
     } catch (caughtError) {
       console.error(caughtError)
       setError("Failed to compute market comparables.")
@@ -109,7 +111,7 @@ export default function InventoryHookActions({
           type="button"
           onClick={() => generateHook(true)}
           disabled={!candidate.can_use_for_outreach || working !== null}
-          className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-navy)] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-60"
+          className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-navy)] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-60"
         >
           {working === "conversation" ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageSquarePlus className="h-4 w-4" />}
           Start dealer conversation

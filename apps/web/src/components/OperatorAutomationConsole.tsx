@@ -102,9 +102,9 @@ const recoveryActions: Array<{
 const channels = ["", "email", "webform", "sms", "voice", "contact_discovery"];
 
 const inputClassName =
-  "w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[#8a96a8] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]";
+  "w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[var(--slate-cool)] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]";
 const tableHeaderClassName =
-  "hidden gap-3 bg-[#f8fafc] px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)] lg:grid";
+  "hidden gap-3 bg-[var(--surface-faint)] px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)] lg:grid";
 const tableRowClassName =
   "grid grid-cols-1 gap-3 border-t border-[var(--border-soft)] px-4 py-4 text-sm text-[var(--brand-slate)] lg:py-3";
 const healthGridClassName =
@@ -238,7 +238,7 @@ export default function OperatorAutomationConsole({
             type="button"
             disabled={busy === "global"}
             onClick={refreshGlobalHealth}
-            className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-50"
           >
             <RefreshCw className="h-4 w-4" />
             Refresh
@@ -273,7 +273,7 @@ export default function OperatorAutomationConsole({
               type="button"
               disabled={busy === "request"}
               onClick={lookupRequestHealth}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50"
             >
               <ClipboardCheck className="h-4 w-4" />
               Lookup
@@ -287,7 +287,7 @@ export default function OperatorAutomationConsole({
 
         <div className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem]">
           <div className="mb-5 flex items-center gap-3">
-            <div className="rounded-xl bg-[#f3f6f9] p-3 text-[var(--brand-navy)]">
+            <div className="rounded-xl bg-[var(--surface-mist)] p-3 text-[var(--brand-navy)]">
               <Route className="h-5 w-5" />
             </div>
             <div>
@@ -319,7 +319,7 @@ export default function OperatorAutomationConsole({
             <Field label="Operator note" value={form.operator_note} onChange={(value) => setFormValue("operator_note", value)} required={false} />
           </div>
 
-          <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4 text-sm leading-6 text-[var(--brand-slate)]">
+          <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4 text-sm leading-6 text-[var(--brand-slate)]">
             <div className="flex flex-wrap items-center gap-2">
               <ModeBadge mode={selectedAction.mode} />
               <span className="min-w-0 break-all font-medium text-[var(--brand-navy)]">{selectedAction.label}:</span>
@@ -334,7 +334,7 @@ export default function OperatorAutomationConsole({
               type="button"
               disabled={busy === "plan"}
               onClick={runRecoveryPlan}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-50"
             >
               <ShieldCheck className="h-4 w-4 text-[var(--brand-teal)]" />
               Run dry-run
@@ -343,7 +343,7 @@ export default function OperatorAutomationConsole({
               type="button"
               disabled={busy === "action"}
               onClick={runRecoveryAction}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50"
             >
               <ClipboardCheck className="h-4 w-4" />
               Record / prepare action
@@ -399,7 +399,7 @@ function HealthOverview({
 }) {
   if (!health) {
     return (
-      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-5 py-6 text-sm leading-6 text-[var(--brand-slate)]">
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] px-5 py-6 text-sm leading-6 text-[var(--brand-slate)]">
         {emptyLabel}
       </div>
     );
@@ -460,7 +460,7 @@ function HealthRow({ channel }: { channel: AutomationChannelHealthRecord }) {
 function RecoveryActionList({ actions }: { actions: AutomationRecoveryActionRecord[] }) {
   if (actions.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-5 py-8 text-sm leading-6 text-[var(--brand-slate)]">
+      <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] px-5 py-8 text-sm leading-6 text-[var(--brand-slate)]">
         No recovery actions have been recorded yet.
       </div>
     );
@@ -572,7 +572,7 @@ function SelectField({
 
 function InlineNote({ children }: { children: ReactNode }) {
   return (
-    <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
+    <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
       {children}
     </div>
   );
@@ -580,7 +580,7 @@ function InlineNote({ children }: { children: ReactNode }) {
 
 function Metric({ label, value, tone = "neutral" }: { label: string; value: string | number; tone?: "neutral" | "warning" }) {
   return (
-    <div className={`min-w-0 rounded-xl border px-4 py-3 ${tone === "warning" ? "border-amber-200 bg-amber-50" : "border-[var(--border-soft)] bg-[#f8fafc]"}`}>
+    <div className={`min-w-0 rounded-xl border px-4 py-3 ${tone === "warning" ? "border-amber-200 bg-amber-50" : "border-[var(--border-soft)] bg-[var(--surface-faint)]"}`}>
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">{label}</p>
       <p className="mt-1 break-words text-lg font-semibold text-[var(--brand-navy)]">{value}</p>
     </div>

@@ -1,11 +1,19 @@
 import Link from "next/link";
-import { fetchApiJson } from "@/lib/server-api";
+import { ApiRequestError, fetchApiJsonStrict } from "@/lib/server-api";
 export const dynamic = "force-dynamic";
 
 type Queue = { launch_blockers: string[]; engagements: { id: number; vehicle_request_id: number; status: string; exception_code: string | null; owner_minutes: number; provider_cost_cents: number; reserved_cost_cents: number; payment_status: string; refund_status: string }[] };
 export default async function PilotOperationsPage() {
   let queue: Queue | null = null;
-  try { queue = await fetchApiJson<Queue>("/api/pilot/operator/exceptions"); } catch { /* API denies non-operators. */ }
+  try {
+    queue = await fetchApiJsonStrict<Queue>("/api/pilot/operator/exceptions");
+  } catch (error) {
+    if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
+      queue = null;
+    } else {
+      throw error;
+    }
+  }
   return <section className="space-y-5"><h1 className="text-3xl font-semibold">Pilot operations</h1>
     <p className="text-sm">One active paid engagement. $10 provider budget. Initial target: 15 owner minutes. Actual costs are separate from unreconciled reserves.</p>
     {queue ? <><p className="rounded-xl bg-amber-50 p-4 text-sm">Launch blockers: {queue.launch_blockers.join(", ").replaceAll("_", " ") || "None recorded; existing outreach kill switches still apply."}</p>

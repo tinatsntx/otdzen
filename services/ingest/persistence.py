@@ -96,6 +96,16 @@ async def persist_quote_parse(
             RequestStatus.QUOTE_VERIFIED if not parsed.is_ambiguous else RequestStatus.QUOTE_PARSED
         )
 
+    if parsed.vin:
+        from services.pricing.intelligence import resolve_vehicle_snapshot
+
+        identity_snapshot, _resolved = await resolve_vehicle_snapshot(
+            db,
+            vehicle_request_id=conversation.vehicle_request_id,
+            vin=parsed.vin,
+        )
+        quote.vehicle_identity_snapshot_id = identity_snapshot.id
+
     if quote.status == QuoteStatus.VERIFIED:
         await enqueue_new_quote_notification(db, quote=quote)
 

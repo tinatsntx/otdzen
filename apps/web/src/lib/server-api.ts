@@ -49,6 +49,61 @@ async function getInternalApiHeaders(initHeaders?: HeadersInit): Promise<Headers
   return headers;
 }
 
+export class ApiRequestError extends Error {
+  readonly status: number | null;
+  readonly path: string;
+
+  constructor(path: string, message: string, status: number | null = null) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.path = path;
+    this.status = status;
+  }
+}
+
+/**
+ * Strict variant of fetchApiJson: throws ApiRequestError instead of returning
+ * null so route-level error boundaries can render a failure state instead of
+ * silently showing empty data.
+ */
+export async function fetchApiJsonStrict<T>(path: string, init?: FetchApiJsonOptions): Promise<T> {
+  const { timeoutMs = 8_000, ...requestInit } = init ?? {};
+  const signal =
+    requestInit.signal ??
+    (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined);
+
+  let res: Response;
+  try {
+    res = await fetch(getApiUrl(path), {
+      ...requestInit,
+      cache: requestInit.cache ?? "no-store",
+      headers: await getInternalApiHeaders(requestInit.headers),
+      signal,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new ApiRequestError(path, `API request failed for ${path}: ${message}`);
+  }
+
+  if (!res.ok) {
+    let bodyPreview = "";
+    try {
+      bodyPreview = (await res.text()).slice(0, 400);
+    } catch {
+      bodyPreview = "";
+    }
+    throw new ApiRequestError(
+      path,
+      `API request returned ${res.status} for ${path}: ${bodyPreview || res.statusText}`,
+      res.status,
+    );
+  }
+
+  return (await res.json()) as T;
+}
+
 export async function fetchApiJson<T>(path: string, init?: FetchApiJsonOptions): Promise<T | null> {
   const { timeoutMs = 8_000, ...requestInit } = init ?? {};
   const signal =

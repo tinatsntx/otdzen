@@ -40,8 +40,8 @@ def test_public_launch_conversion_uses_canonical_pricing_ctas():
     assert entrypoint_check.passed
     assert entrypoint_check.details["pricing_ctas"] == {
         "autopilot_buy": {
-            "cta_label": "Join the Autopilot waitlist",
-            "href": "/#founding-access",
+            "cta_label": "Start the $99 Texas pilot",
+            "href": "/auth?mode=create&next=/app/requests/new",
         },
         "closing_shield_only": {
             "cta_label": "Review paperwork",
@@ -84,7 +84,7 @@ def test_public_launch_conversion_requires_combined_autopilot_plan_prop():
         / "page.tsx"
     ).read_text(encoding="utf-8")
 
-    assert "getAutopilotOutreachPlan" in request_detail
+    assert "autopilot-outreach-plan" in request_detail
     assert "initialOutreachPlan={autopilotOutreachPlan}" in request_detail
     assert "initialAuthorization=" not in request_detail
 

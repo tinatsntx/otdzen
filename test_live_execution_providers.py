@@ -24,28 +24,39 @@ from services.orchestrator.live_execution_providers import (
 )
 
 
-def test_render_declares_stub_execution_provider_for_api_and_worker() -> None:
+def test_render_declares_sendgrid_canary_execution_for_api_and_worker() -> None:
     render_text = Path("render.yaml").read_text(encoding="utf-8")
     declarations = re.findall(
         r"- key: OTDZEN_AUTOPILOT_EXECUTION_PROVIDER\s+value: ([^\s#]+)",
         render_text,
     )
 
-    assert declarations == ["stub", "stub"]
-    assert render_text.count(
-        "# Pass 4.4 go-live value: sendgrid, only after provider-console and DNS verification."
-    ) == 2
+    assert declarations == ["sendgrid", "sendgrid"]
     assert (
         render_text.count(
             "- key: OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED\n"
-            '        value: "false"'
+            '        value: "true"'
         )
         == 2
     )
     assert (
         render_text.count(
             "- key: OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH\n"
+            '        value: "false"'
+        )
+        == 2
+    )
+    assert (
+        render_text.count(
+            "- key: OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED\n"
             '        value: "true"'
+        )
+        == 2
+    )
+    assert (
+        render_text.count(
+            "- key: OTDZEN_AUTOPILOT_ALLOWED_STATES\n"
+            '        value: "TX"'
         )
         == 2
     )

@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { Loader2, MapPinned } from "lucide-react"
+import { useRouter } from "next/navigation"
 import { getApiUrl } from "@/lib/api"
 import RequestBootstrapAction from "@/components/RequestBootstrapAction"
 
@@ -16,6 +17,7 @@ export default function RequestRecoveryPanel({
   searchCity?: string | null
   radiusMiles: number
 }) {
+  const router = useRouter()
   const [stateCode, setStateCode] = useState(purchaseState ?? "")
   const [city, setCity] = useState(searchCity ?? "")
   const [radius, setRadius] = useState(String(radiusMiles))
@@ -61,7 +63,7 @@ export default function RequestRecoveryPanel({
         )
         return
       }
-      window.location.reload()
+      router.refresh()
     } catch (caughtError) {
       console.error(caughtError)
       setStatus("idle")
@@ -118,7 +120,7 @@ export default function RequestRecoveryPanel({
         <button
           type="submit"
           disabled={status !== "idle"}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-medium text-white transition hover:bg-[#17233a] disabled:opacity-60 md:w-auto"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-medium text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-60 md:w-auto"
         >
           {status === "saving" ? <Loader2 className="h-4 w-4 animate-spin" /> : <MapPinned className="h-4 w-4" />}
           Update coverage
@@ -135,4 +137,4 @@ export default function RequestRecoveryPanel({
 }
 
 const inputClassName =
-  "w-full rounded-xl border border-amber-200 bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[#8a96a8] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]"
+  "w-full rounded-xl border border-amber-200 bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[var(--slate-cool)] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]"

@@ -97,7 +97,7 @@ function AutopilotIdentityStartContent() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f7faf9] px-4 py-6 text-[var(--brand-navy)] sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--surface-frost)] px-4 py-6 text-[var(--brand-navy)] sm:px-6 lg:px-8">
       <section className="mx-auto max-w-3xl">
         <div className="rounded-xl border border-[var(--border-soft)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:p-6">
           <div className="flex items-start gap-3">
@@ -129,7 +129,7 @@ function AutopilotIdentityStartContent() {
               type="button"
               onClick={startVerification}
               disabled={starting || identityGate?.identity_status === "verified"}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
               {identityGate?.identity_status === "verified" ? "Identity verified" : "Start verification"}
@@ -149,7 +149,7 @@ function AutopilotIdentityStartContent() {
 
 function PageLoading({ label }: { label: string }) {
   return (
-    <main className="min-h-screen bg-[#f7faf9] px-4 py-6 text-[var(--brand-navy)] sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--surface-frost)] px-4 py-6 text-[var(--brand-navy)] sm:px-6 lg:px-8">
       <section className="mx-auto max-w-3xl">
         <div className="rounded-xl border border-[var(--border-soft)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:p-6">
           <div className="flex items-center gap-3 text-sm font-semibold text-[var(--brand-slate)]">
@@ -164,7 +164,7 @@ function PageLoading({ label }: { label: string }) {
 
 function StatusCell({ label, value, complete }: { label: string; value: string; complete: boolean }) {
   return (
-    <div className="min-h-[5.5rem] rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+    <div className="min-h-[5.5rem] rounded-lg border border-[var(--border-soft)] bg-[var(--surface-faint)] p-3">
       <div className={`flex items-center gap-2 text-xs font-semibold ${complete ? "text-emerald-700" : "text-amber-700"}`}>
         {complete ? <ShieldCheck className="h-4 w-4" /> : <IdCard className="h-4 w-4" />}
         {label}

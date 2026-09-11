@@ -33,11 +33,11 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.responses import RedirectResponse
+from starlette.responses import JSONResponse, RedirectResponse
 
 from packages.core.enums import (
     ActorType,
@@ -175,6 +175,8 @@ from packages.schemas.core import (
     AutomationRecoveryExecuteRequest,
     AutomationRecoveryPlanRequest,
     BuyerLoginRequest,
+    BuyerPasswordResetConfirmRequest,
+    BuyerPasswordResetRequest,
     BuyerPhoneContactMethodOut,
     BuyerPhoneContactMethodRequest,
     BuyerRegisterRequest,
@@ -278,6 +280,7 @@ from services.api.audit import (
     record_request_audit_event,
     serialize_audit_event,
 )
+from services.observability import init_sentry
 from services.api.buyer_accounts import (
     authenticate_buyer,
     create_buyer_account,
@@ -329,6 +332,12 @@ from services.api.operator_accounts import (
     normalize_operator_email,
     serialize_operator_user,
     sync_operator_users_from_env,
+)
+from services.api.password_reset import (
+    create_password_reset_token,
+    password_reset_token_matches_buyer,
+    read_password_reset_token,
+    send_password_reset_email,
 )
 from services.api.subscriber_notifications import (
     notify_new_subscriber,
@@ -402,6 +411,7 @@ from services.evaluation.benchmarking import (
     build_benchmark_snapshot,
 )
 from services.ingest.artifacts import artifact_size_limit_bytes, prepare_artifact
+from services.ingest.artifact_storage import load_artifact_blob, persist_artifact_blob
 from services.ingest.parser import (
     llm_parser_enabled,
     llm_parser_has_api_key,
@@ -691,6 +701,8 @@ async def app_lifespan(_app: FastAPI):
         await _stop_background_workers()
 
 
+init_sentry("api")
+
 app = FastAPI(
     title="OTDZEN API",
     docs_url=None,
@@ -908,8 +920,6 @@ def load_public_launch_package_ids() -> set[str]:
     package_ids: set[str] = set()
     for package in payload.get("packages", []):
         if not isinstance(package, dict):
-            continue
-        if package.get("availability") != "waitlist":
             continue
         package_id = str(package.get("id") or "").strip()
         if package_id:
@@ -3426,7 +3436,7 @@ async def persist_blob_artifact(
         storage_key=prepared.artifact_id,
         artifact_type=infer_artifact_type(prepared.filename, prepared.content_type),
         status="uploaded",
-        blob_bytes=prepared.blob_bytes,
+        blob_bytes=persist_artifact_blob(prepared.artifact_id, prepared.blob_bytes),
     )
     db.add(artifact)
     await db.flush()
@@ -7757,6 +7767,7 @@ async def ingest_inbound_message(
     now = utc_now()
     message = Message(
         conversation_id=conversation.id,
+        buyer_id=conversation.buyer_id,
         autopilot_outreach_run_id=(
             autopilot_parent.autopilot_outreach_run_id
             if autopilot_parent is not None
@@ -7917,6 +7928,13 @@ async def ingest_inbound_message(
                 reason=str(render_payload.get("auto_reply_reason") or "quote_reply"),
             )
 
+    if created_quote is None and not autopilot_managed:
+        from services.messaging.buyer_notifications import (
+            enqueue_dealer_reply_notification,
+        )
+        await enqueue_dealer_reply_notification(db, message=message)
+        await db.commit()
+
     return {
         "status": (
             "autopilot_parent_ambiguous"
@@ -7982,6 +8000,16 @@ async def process_delivery_events(
             if existing_result.scalar_one_or_none() is not None:
                 duplicates += 1
                 continue
+
+        if event_type in {"bounce", "dropped", "spamreport"}:
+            from services.messaging.buyer_notifications import (
+                suppress_buyer_email_for_delivery_event,
+            )
+            await suppress_buyer_email_for_delivery_event(
+                db,
+                buyer_email=event.get("email"),
+                reason=f"sendgrid_{event_type}",
+            )
 
         message = await locate_message_for_delivery_event(db, event)
         if message is None:
@@ -8283,8 +8311,27 @@ async def source_created_vehicle_request_background(
 
 
 @app.get("/health")
-async def health_check() -> dict[str, str]:
-    return {"status": "ok"}
+async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    """Liveness + readiness: DB probe, applied alembic revision, deploy SHA."""
+    payload: dict[str, Any] = {"status": "ok"}
+    try:
+        revision = (
+            await db.execute(text("SELECT version_num FROM alembic_version"))
+        ).scalar_one_or_none()
+    except Exception:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "unavailable", "database": "unreachable"},
+        )
+    payload["database"] = "ok"
+    payload["alembic_revision"] = revision
+    payload["git_sha"] = (
+        os.getenv("RENDER_GIT_COMMIT")
+        or os.getenv("GIT_SHA")
+        or os.getenv("SOURCE_VERSION")
+        or "unknown"
+    )
+    return payload
 
 
 @app.get("/api/vehicle-catalog/years")
@@ -8898,6 +8945,7 @@ async def apple_oauth_callback(
 @app.post("/api/auth/login")
 async def login_buyer(
     req: BuyerLoginRequest,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     if not password_auth_allowed():
@@ -8918,6 +8966,7 @@ async def login_buyer(
         payload={"actor_name": buyer.legal_name, "actor_email": buyer.email},
     )
     await db.commit()
+    set_buyer_session_cookie(response, buyer)
     return serialize_buyer(buyer)
 
 
@@ -8945,18 +8994,79 @@ async def logout_buyer(
 
 
 @app.post("/api/auth/reset-password")
-async def reset_buyer_password_route() -> dict[str, Any]:
+async def request_buyer_password_reset(
+    req: BuyerPasswordResetRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
     if not password_auth_allowed():
         raise HTTPException(
             status_code=403, detail="Password authentication is disabled"
         )
-    raise HTTPException(
-        status_code=410,
-        detail=(
-            "Knowledge-based password recovery is disabled. "
-            "Use a linked identity provider or contact support."
-        ),
+
+    normalized_email = normalize_buyer_email(req.email)
+    buyer = (
+        await db.execute(select(Buyer).where(Buyer.email == normalized_email))
+    ).scalar_one_or_none()
+    if buyer is not None and buyer.active and buyer.password_hash:
+        token = create_password_reset_token(buyer)
+        delivered = await send_password_reset_email(buyer, token)
+        await record_audit_event(
+            db,
+            actor_type="buyer",
+            actor_id=str(buyer.id),
+            event_type="auth.password_reset.requested",
+            entity_type="buyer",
+            entity_id=str(buyer.id),
+            payload={
+                "actor_email": buyer.email,
+                "email_delivered": delivered,
+            },
+        )
+        await db.commit()
+    return {"status": "ok"}
+
+
+@app.post("/api/auth/reset-password/confirm")
+async def confirm_buyer_password_reset(
+    req: BuyerPasswordResetConfirmRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if not password_auth_allowed():
+        raise HTTPException(
+            status_code=403, detail="Password authentication is disabled"
+        )
+
+    payload = read_password_reset_token(req.token)
+    buyer = None
+    if payload is not None:
+        buyer = await db.get(Buyer, int(payload["id"]))
+    if (
+        buyer is None
+        or not buyer.active
+        or not buyer.password_hash
+        or not password_reset_token_matches_buyer(payload, buyer)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="This reset link is invalid or has expired. Request a new one.",
+        )
+
+    buyer.password_hash = hash_operator_password(req.password)
+    buyer.session_version = int(buyer.session_version or 1) + 1
+    await record_audit_event(
+        db,
+        actor_type="buyer",
+        actor_id=str(buyer.id),
+        event_type="auth.password_reset.completed",
+        entity_type="buyer",
+        entity_id=str(buyer.id),
+        payload={"actor_email": buyer.email},
     )
+    await db.commit()
+    await db.refresh(buyer)
+    set_buyer_session_cookie(response, buyer)
+    return serialize_buyer(buyer)
 
 
 @app.post("/api/auth/oidc/authorize-url")
@@ -9023,6 +9133,48 @@ async def get_buyer_me(
 ) -> dict[str, Any]:
     buyer = await require_buyer(request, db)
     return serialize_buyer(buyer)
+
+
+@app.get("/api/account/export")
+async def export_buyer_account(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> JSONResponse:
+    buyer = await require_buyer(request, db)
+    from services.privacy.account_lifecycle import export_buyer_account_data
+
+    export = await export_buyer_account_data(db, int(buyer.id))
+    return JSONResponse(
+        export,
+        headers={
+            "content-disposition": f'attachment; filename="otdzen-account-{buyer.id}-export.json"'
+        },
+    )
+
+
+@app.delete("/api/account")
+async def delete_buyer_account(
+    request: Request, db: AsyncSession = Depends(get_db)
+) -> JSONResponse:
+    buyer = await require_buyer(request, db)
+    body: dict[str, Any] = {}
+    try:
+        parsed = await request.json()
+        if isinstance(parsed, dict):
+            body = parsed
+    except json.JSONDecodeError:
+        body = {}
+    if str(body.get("confirm", "")).strip().upper() != "DELETE":
+        raise HTTPException(
+            status_code=400,
+            detail="Account deletion requires confirm='DELETE' in the request body.",
+        )
+    from services.privacy.account_lifecycle import delete_buyer_account_data
+
+    counts = await delete_buyer_account_data(db, int(buyer.id))
+    await db.commit()
+    response = JSONResponse({"deleted": True, "tables": counts})
+    clear_buyer_session_cookie(response)
+    return response
 
 
 @app.get("/api/buyers")
@@ -9505,6 +9657,32 @@ async def create_vehicle_request(
     sms_opt_in = bool(req.sms_opt_in)
     sms_opt_in_timestamp = utc_now() if sms_opt_in else None
 
+    # 3-field intake: year/make/model are the only required inputs. Pricing
+    # targets and remaining fields default from the guidance service and stay
+    # provisional until the buyer overrides them.
+    resolved_trim = (req.trim or "").strip() or "Base"
+    finance_mode = req.finance_mode or FinanceMode.CASH
+    radius_miles = req.radius_miles or 100
+    msrp_cap = req.msrp_cap
+    target_otd = req.target_otd
+    buyer_defined_pricing = msrp_cap is not None and target_otd is not None
+    if not buyer_defined_pricing:
+        guidance = await intake_pricing_guidance_service.get_guidance(
+            purchase_state=purchase_state,
+            year=req.year_range,
+            make=req.make,
+            model=req.model,
+            trim=resolved_trim,
+            radius_miles=radius_miles,
+            finance_mode=finance_mode,
+        )
+        if msrp_cap is None:
+            msrp_cap = guidance.suggested_msrp_cap
+        if target_otd is None:
+            target_otd = guidance.suggested_target_otd
+        if resolved_trim == "Base" and guidance.resolved_trim:
+            resolved_trim = guidance.resolved_trim
+
     db_request = VehicleRequest(
         **req.model_dump(
             exclude={
@@ -9520,15 +9698,27 @@ async def create_vehicle_request(
                 "sms_opt_in",
                 "sms_opt_in_text_version",
                 "sms_opt_in_source_path",
+                "trim",
+                "msrp_cap",
+                "target_otd",
+                "walk_away_otd",
+                "finance_mode",
+                "radius_miles",
             }
         ),
+        trim=resolved_trim,
+        msrp_cap=msrp_cap,
+        target_otd=target_otd,
+        walk_away_otd=req.walk_away_otd,
+        finance_mode=finance_mode,
+        radius_miles=radius_miles,
         buyer_id=buyer_record.id,
         purchase_state=purchase_state,
         registration_state=registration_state,
         pricing_mode=req.pricing_mode
-        or ("buyer_defined" if req.target_otd is not None else "provisional"),
+        or ("buyer_defined" if buyer_defined_pricing else "provisional"),
         target_mode=req.target_mode
-        or ("buyer_defined" if req.target_otd is not None else "provisional"),
+        or ("buyer_defined" if buyer_defined_pricing else "provisional"),
         pricing_confidence=req.pricing_confidence or "low",
         search_city=search_city,
         buyer_sms_phone=buyer_sms_phone,
@@ -11302,6 +11492,21 @@ async def create_package_checkout_session(
     )
 
 
+@app.get("/api/checkout-sessions/availability")
+async def package_checkout_availability(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    buyer = await require_buyer(request, db)
+    config = checkout_config()
+    return {
+        "checkout_available": config.checkout_available,
+        "buyer_allowed": package_checkout_buyer_allowed(buyer.id, config=config),
+        "rollout_mode": package_checkout_rollout_mode(config),
+        "checkout_mode": config.mode,
+    }
+
+
 @app.get("/api/purchases/{purchase_id}", response_model=PurchaseOut)
 async def get_purchase(
     purchase_id: int,
@@ -11334,12 +11539,25 @@ async def stripe_package_checkout_webhook(
             status_code=503,
             detail="Package checkout Stripe webhook secret is not configured",
         )
+    stripe_signature = request.headers.get("Stripe-Signature")
     if not verify_stripe_webhook_signature(
         payload,
-        request.headers.get("Stripe-Signature"),
+        stripe_signature,
         config.webhook_secret,
     ):
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature")
+    if not await claim_authenticated_webhook_request(
+        db,
+        provider="stripe_checkout",
+        timestamp=stripe_signature_timestamp(stripe_signature),
+        payload=payload,
+    ):
+        await db.commit()
+        return PurchaseStripeWebhookOut(
+            processed=False,
+            reason="duplicate_replay",
+            purchase=None,
+        )
     try:
         event = json.loads(payload.decode("utf-8"))
     except json.JSONDecodeError as exc:
@@ -11376,10 +11594,22 @@ async def stripe_identity_webhook(
         raise HTTPException(
             status_code=503, detail="Stripe Identity webhook secret is not configured"
         )
+    stripe_signature = request.headers.get("Stripe-Signature")
     if not verify_stripe_webhook_signature(
-        payload, request.headers.get("Stripe-Signature"), config.webhook_secret
+        payload, stripe_signature, config.webhook_secret
     ):
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature")
+    if not await claim_authenticated_webhook_request(
+        db,
+        provider="stripe_identity",
+        timestamp=stripe_signature_timestamp(stripe_signature),
+        payload=payload,
+    ):
+        await db.commit()
+        return StripeIdentityWebhookOut(
+            processed=False,
+            reason="duplicate_replay",
+        )
     try:
         event = json.loads(payload.decode("utf-8"))
     except json.JSONDecodeError as exc:
@@ -11442,10 +11672,22 @@ async def stripe_autopilot_activation_webhook(
         raise HTTPException(
             status_code=503, detail="Stripe webhook secret is not configured"
         )
+    stripe_signature = request.headers.get("Stripe-Signature")
     if not verify_stripe_webhook_signature(
-        payload, request.headers.get("Stripe-Signature"), config.webhook_secret
+        payload, stripe_signature, config.webhook_secret
     ):
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature")
+    if not await claim_authenticated_webhook_request(
+        db,
+        provider="stripe_autopilot_activation",
+        timestamp=stripe_signature_timestamp(stripe_signature),
+        payload=payload,
+    ):
+        await db.commit()
+        return AutopilotStripeWebhookOut(
+            processed=False,
+            reason="duplicate_replay",
+        )
     try:
         event = json.loads(payload.decode("utf-8"))
     except json.JSONDecodeError as exc:
@@ -11469,6 +11711,15 @@ async def stripe_autopilot_activation_webhook(
                 uncertain = (await db.execute(select(PilotAction.id).where(PilotAction.engagement_id == pilot.id, PilotAction.status.in_(["sending", "unknown"])))).first()
                 if not uncertain:
                     await queue_refund(db, pilot, "cancelled_before_outreach")
+        if (
+            result.get("previous_status") != "paid"
+            and payment.status == "paid"
+            and payment.refunded_at is None
+        ):
+            from services.messaging.buyer_notifications import (
+                enqueue_payment_receipt_notification,
+            )
+            await enqueue_payment_receipt_notification(db, payment=payment)
         event_payload = payment_event_payload(
             payment, previous_status=result.get("previous_status")
         )
@@ -12456,7 +12707,7 @@ async def get_artifact_content(
         require_operator(request)
 
     return Response(
-        content=artifact.blob_bytes or b"",
+        content=load_artifact_blob(artifact),
         media_type=artifact.content_type or "application/octet-stream",
         headers={"content-disposition": artifact_content_disposition(artifact)},
     )
@@ -14976,7 +15227,7 @@ async def upload_artifact(
         storage_key=prepared.artifact_id,
         artifact_type=infer_artifact_type(prepared.filename, prepared.content_type),
         status="uploaded",
-        blob_bytes=prepared.blob_bytes,
+        blob_bytes=persist_artifact_blob(prepared.artifact_id, prepared.blob_bytes),
     )
     db.add(artifact)
     await db.flush()
@@ -16073,6 +16324,14 @@ async def process_buyer_sms_inbound(
     raw_body = await request.body()
     payload = await request_payload_from_form_or_json(request)
     await validate_twilio_request_or_403(request, payload)
+    if not await claim_authenticated_webhook_request(
+        db,
+        provider="twilio_buyer_sms_inbound",
+        timestamp=request.headers.get("x-twilio-signature"),
+        payload=raw_body,
+    ):
+        await db.commit()
+        return twiml_xml_response(messaging_response_xml())
     message_sid = str(
         payload.get("MessageSid")
         or payload.get("SmsSid")
@@ -16129,6 +16388,14 @@ async def process_buyer_sms_status(
     raw_body = await request.body()
     payload = await request_payload_from_form_or_json(request)
     await validate_twilio_request_or_403(request, payload)
+    if not await claim_authenticated_webhook_request(
+        db,
+        provider="twilio_buyer_sms_status",
+        timestamp=request.headers.get("x-twilio-signature"),
+        payload=raw_body,
+    ):
+        await db.commit()
+        return {"status": "duplicate", "processed": 0}
     message_sid = str(
         payload.get("MessageSid")
         or payload.get("SmsSid")
@@ -16328,6 +16595,16 @@ def authenticated_webhook_request_digest(
     digest.update(b"\0")
     digest.update(payload)
     return digest.hexdigest()
+
+
+def stripe_signature_timestamp(signature_header: str | None) -> str | None:
+    if not signature_header:
+        return None
+    for part in signature_header.split(","):
+        key, _, value = part.partition("=")
+        if key.strip() == "t" and value.strip():
+            return value.strip()
+    return None
 
 
 async def claim_authenticated_webhook_request(
@@ -16579,6 +16856,14 @@ async def process_twilio_sms_inbound(
     raw_body = await request.body()
     payload = await request_payload_from_form_or_json(request)
     await validate_twilio_request_or_403(request, payload)
+    if not await claim_authenticated_webhook_request(
+        db,
+        provider="twilio_sms_inbound",
+        timestamp=request.headers.get("x-twilio-signature"),
+        payload=raw_body,
+    ):
+        await db.commit()
+        return twiml_xml_response(messaging_response_xml())
     message_sid = str(
         payload.get("MessageSid")
         or payload.get("SmsSid")
@@ -16864,6 +17149,14 @@ async def process_twilio_sms_status(
     raw_body = await request.body()
     payload = await request_payload_from_form_or_json(request)
     await validate_twilio_request_or_403(request, payload)
+    if not await claim_authenticated_webhook_request(
+        db,
+        provider="twilio_sms_status",
+        timestamp=request.headers.get("x-twilio-signature"),
+        payload=raw_body,
+    ):
+        await db.commit()
+        return {"status": "duplicate", "processed": 0}
     await record_request_audit_event(
         db,
         None,

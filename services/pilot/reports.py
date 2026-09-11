@@ -86,5 +86,6 @@ async def complete_report(db, row, *, now=None):
     row.status, row.active_slot = "cancelled" if row.cancelled_at else "completed", None
     if not row.cancelled_at and not usable:
         await queue_refund(db, row, "zero_usable_quotes")
-    await enqueue_buyer_notification(db, buyer_id=row.buyer_id, notification_type="run_completion", source_entity_type="pilot_report", source_entity_id=report.id)
+    from services.messaging.buyer_notifications import enqueue_report_ready_notification
+    await enqueue_report_ready_notification(db, report=report)
     return report

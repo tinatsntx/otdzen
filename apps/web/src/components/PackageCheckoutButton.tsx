@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import type { LaunchPricingPackage } from "@/lib/launch-pricing";
 import { buttonClassName, ButtonLink } from "@otdzen/ui";
 
@@ -35,6 +36,7 @@ export function PackageCheckoutButton({
   size = "md",
   fullWidth = false,
 }: PackageCheckoutButtonProps) {
+  const router = useRouter();
   const [isStarting, setIsStarting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -66,7 +68,7 @@ export function PackageCheckoutButton({
         | null;
 
       if (response.status === 401) {
-        window.location.assign(`/auth?mode=create&next=${encodeURIComponent("/app/account")}`);
+        router.push(`/auth?mode=create&next=${encodeURIComponent("/app/account")}`);
         return;
       }
 

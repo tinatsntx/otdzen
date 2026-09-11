@@ -19,19 +19,26 @@ from packages.core.enums import GateStatus, QuoteStatus
 from packages.core.time import utc_now
 from packages.db.models import (
     ApprovalGate,
+    AutopilotActivationPayment,
     AutopilotOutreachRun,
     Buyer,
     BuyerNotificationDelivery,
     BuyerNotificationPreference,
+    Conversation,
     Dealer,
     Quote,
     VehicleRequest,
 )
 from services.ingest.quote_review import request_vehicle_label
-from services.messaging.adapter import MessagingAdapter, email_adapter
+from services.messaging.adapter import MessagingAdapter, SendGridSendError, email_adapter
 from services.messaging.buyer_notification_templates import (
+    render_dealer_reply_notification,
     render_new_quote_notification,
+    render_payment_receipt_notification,
     render_pending_approval_notification,
+    render_pilot_cancellation_notification,
+    render_refund_notification,
+    render_report_ready_notification,
     render_run_completion_notification,
 )
 from services.messaging.models import RenderedTemplate
@@ -40,11 +47,30 @@ from services.messaging.models import RenderedTemplate
 NOTIFICATION_NEW_QUOTE = "new_quote"
 NOTIFICATION_PENDING_APPROVAL = "pending_approval"
 NOTIFICATION_RUN_COMPLETION = "run_completion"
+NOTIFICATION_PAYMENT_RECEIPT = "payment_receipt"
+NOTIFICATION_REFUND = "refund_issued"
+NOTIFICATION_CANCELLATION = "pilot_cancelled"
+NOTIFICATION_DEALER_REPLY_NO_QUOTE = "dealer_reply_no_quote"
+NOTIFICATION_REPORT_READY = "report_ready"
+# Transactional types document money/refund state and are not individually
+# opt-out; they still respect the global email toggle and provider suppression.
+TRANSACTIONAL_NOTIFICATION_TYPES = frozenset(
+    {
+        NOTIFICATION_PAYMENT_RECEIPT,
+        NOTIFICATION_REFUND,
+        NOTIFICATION_CANCELLATION,
+    }
+)
 NOTIFICATION_TYPES = frozenset(
     {
         NOTIFICATION_NEW_QUOTE,
         NOTIFICATION_PENDING_APPROVAL,
         NOTIFICATION_RUN_COMPLETION,
+        NOTIFICATION_PAYMENT_RECEIPT,
+        NOTIFICATION_REFUND,
+        NOTIFICATION_CANCELLATION,
+        NOTIFICATION_DEALER_REPLY_NO_QUOTE,
+        NOTIFICATION_REPORT_READY,
     }
 )
 TERMINAL_RUN_STATUSES = frozenset({"sent", "partially_sent", "failed"})
@@ -346,6 +372,91 @@ async def enqueue_run_completion_notification(
     )
 
 
+async def enqueue_payment_receipt_notification(
+    db: AsyncSession,
+    *,
+    payment: Any,
+) -> tuple[BuyerNotificationDelivery, bool]:
+    if payment.buyer_id is None:
+        raise ValueError("Payment is missing buyer scope")
+    return await enqueue_buyer_notification(
+        db,
+        buyer_id=payment.buyer_id,
+        notification_type=NOTIFICATION_PAYMENT_RECEIPT,
+        source_entity_type="autopilot_activation_payment",
+        source_entity_id=payment.id,
+    )
+
+
+async def enqueue_refund_notification(
+    db: AsyncSession,
+    *,
+    refund: Any,
+    buyer_id: int | None = None,
+) -> tuple[BuyerNotificationDelivery, bool]:
+    resolved_buyer_id = buyer_id if buyer_id is not None else getattr(refund, "buyer_id", None)
+    if resolved_buyer_id is None:
+        payment = await db.get(AutopilotActivationPayment, refund.payment_id)
+        resolved_buyer_id = payment.buyer_id if payment is not None else None
+    if resolved_buyer_id is None:
+        raise ValueError("Refund is missing buyer scope")
+    return await enqueue_buyer_notification(
+        db,
+        buyer_id=resolved_buyer_id,
+        notification_type=NOTIFICATION_REFUND,
+        source_entity_type="pilot_refund",
+        source_entity_id=refund.id,
+    )
+
+
+async def enqueue_pilot_cancellation_notification(
+    db: AsyncSession,
+    *,
+    engagement: Any,
+) -> tuple[BuyerNotificationDelivery, bool]:
+    if engagement.buyer_id is None:
+        raise ValueError("Engagement is missing buyer scope")
+    return await enqueue_buyer_notification(
+        db,
+        buyer_id=engagement.buyer_id,
+        notification_type=NOTIFICATION_CANCELLATION,
+        source_entity_type="pilot_engagement",
+        source_entity_id=engagement.id,
+    )
+
+
+async def enqueue_dealer_reply_notification(
+    db: AsyncSession,
+    *,
+    message: Any,
+) -> tuple[BuyerNotificationDelivery, bool]:
+    if message.buyer_id is None:
+        raise ValueError("Message is missing buyer scope")
+    return await enqueue_buyer_notification(
+        db,
+        buyer_id=message.buyer_id,
+        notification_type=NOTIFICATION_DEALER_REPLY_NO_QUOTE,
+        source_entity_type="message",
+        source_entity_id=message.id,
+    )
+
+
+async def enqueue_report_ready_notification(
+    db: AsyncSession,
+    *,
+    report: Any,
+) -> tuple[BuyerNotificationDelivery, bool]:
+    if report.buyer_id is None:
+        raise ValueError("Report is missing buyer scope")
+    return await enqueue_buyer_notification(
+        db,
+        buyer_id=report.buyer_id,
+        notification_type=NOTIFICATION_REPORT_READY,
+        source_entity_type="pilot_report",
+        source_entity_id=report.id,
+    )
+
+
 async def run_buyer_notification_iteration(
     db: AsyncSession,
     *,
@@ -479,9 +590,20 @@ async def _deliver_claimed_notification(
                 "X-OTDZEN-Notification-Type": delivery.notification_type,
             },
         )
+    except SendGridSendError as exc:
+        if exc.transient:
+            # Connection/timeout and 429/5xx responses are retryable; the
+            # delivery returns to pending with exponential backoff.
+            return await _retry_or_fail_delivery(db, delivery)
+        delivery.status = "failed"
+        delivery.claimed_at = None
+        delivery.next_attempt_at = None
+        delivery.failure_code = "provider_rejected_send"
+        await db.commit()
+        return "failed"
     except Exception:
-        # Adapters do not yet distinguish rejected sends from accepted/timeouts.
-        # Never retry an ambiguous result automatically.
+        # Adapters that do not surface retryability stay conservative: an
+        # ambiguous result is never retried automatically.
         delivery.status = "failed"
         delivery.claimed_at = None
         delivery.next_attempt_at = None
@@ -585,6 +707,91 @@ async def _render_delivery(
             request_url=_request_url(run.vehicle_request_id),
             preference_url=preference_url,
         )
+    if delivery.notification_type == NOTIFICATION_PAYMENT_RECEIPT:
+        from packages.db.models import AutopilotActivationPayment
+        payment = await db.get(AutopilotActivationPayment, source_id)
+        if payment is None or payment.buyer_id != buyer.id:
+            raise LookupError("payment unavailable")
+        if payment.status != "paid":
+            raise ValueError("payment is not paid")
+        vehicle_request = await db.get(VehicleRequest, payment.vehicle_request_id)
+        return render_payment_receipt_notification(
+            buyer_name=buyer_name,
+            vehicle_label=request_vehicle_label(vehicle_request),
+            amount=_money(payment.amount_cents / 100 if payment.amount_cents is not None else None),
+            request_url=_request_url(payment.vehicle_request_id),
+            preference_url=preference_url,
+        )
+    if delivery.notification_type == NOTIFICATION_REFUND:
+        from packages.db.pilot_models import PilotRefund
+        refund = await db.get(PilotRefund, source_id)
+        refund_payment = (
+            await db.get(AutopilotActivationPayment, refund.payment_id)
+            if refund is not None
+            else None
+        )
+        if refund is None or refund_payment is None or refund_payment.buyer_id != buyer.id:
+            raise LookupError("refund unavailable")
+        if refund.status not in {"succeeded", "confirmed"}:
+            raise ValueError("refund is not confirmed")
+        return render_refund_notification(
+            buyer_name=buyer_name,
+            amount=_money(refund.amount_cents / 100 if refund.amount_cents is not None else None),
+            reason=str(refund.reason or "pilot_refund").replace("_", " "),
+            request_url=f"{notification_public_base_url()}/app/account",
+            preference_url=preference_url,
+        )
+    if delivery.notification_type == NOTIFICATION_CANCELLATION:
+        from packages.db.models import PilotEngagement
+        engagement = await db.get(PilotEngagement, source_id)
+        if engagement is None or engagement.buyer_id != buyer.id:
+            raise LookupError("engagement unavailable")
+        if engagement.cancelled_at is None:
+            raise ValueError("engagement is not cancelled")
+        vehicle_request = await db.get(VehicleRequest, engagement.vehicle_request_id)
+        return render_pilot_cancellation_notification(
+            buyer_name=buyer_name,
+            vehicle_label=request_vehicle_label(vehicle_request),
+            request_url=_request_url(engagement.vehicle_request_id),
+            preference_url=preference_url,
+        )
+    if delivery.notification_type == NOTIFICATION_DEALER_REPLY_NO_QUOTE:
+        from packages.db.models import Message
+        message = await db.get(Message, source_id)
+        if message is None or message.buyer_id != buyer.id:
+            raise LookupError("message unavailable")
+        conversation = await db.get(Conversation, message.conversation_id)
+        vehicle_request = (
+            await db.get(VehicleRequest, conversation.vehicle_request_id)
+            if conversation is not None
+            else None
+        )
+        dealer = await db.get(Dealer, conversation.dealer_id) if conversation is not None else None
+        return render_dealer_reply_notification(
+            buyer_name=buyer_name,
+            vehicle_label=request_vehicle_label(vehicle_request),
+            dealer_name=(dealer.rooftop_name if dealer else None) or "A dealer",
+            request_url=_request_url(
+                conversation.vehicle_request_id if conversation is not None else None
+            ),
+            preference_url=preference_url,
+        )
+    if delivery.notification_type == NOTIFICATION_REPORT_READY:
+        from packages.db.pilot_models import PilotReport
+        from packages.db.models import PilotEngagement
+        report = await db.get(PilotReport, source_id)
+        if report is None or report.buyer_id != buyer.id:
+            raise LookupError("report unavailable")
+        engagement = await db.get(PilotEngagement, report.engagement_id)
+        if engagement is None or engagement.buyer_id != buyer.id:
+            raise LookupError("engagement unavailable")
+        vehicle_request = await db.get(VehicleRequest, engagement.vehicle_request_id)
+        return render_report_ready_notification(
+            buyer_name=buyer_name,
+            vehicle_label=request_vehicle_label(vehicle_request),
+            report_url=f"{notification_public_base_url()}/app/pilot/{engagement.id}",
+            preference_url=preference_url,
+        )
     raise ValueError("unsupported notification type")
 
 
@@ -625,13 +832,41 @@ def _preference_allows(
     preference: BuyerNotificationPreference,
     notification_type: str,
 ) -> bool:
-    if not preference.email_enabled:
+    if not preference.email_enabled or preference.email_suppressed_at is not None:
         return False
+    if notification_type in TRANSACTIONAL_NOTIFICATION_TYPES:
+        return True
     return {
         NOTIFICATION_NEW_QUOTE: preference.new_quote_enabled,
         NOTIFICATION_PENDING_APPROVAL: preference.pending_approval_enabled,
         NOTIFICATION_RUN_COMPLETION: preference.run_completion_enabled,
+        NOTIFICATION_DEALER_REPLY_NO_QUOTE: preference.dealer_reply_enabled,
+        NOTIFICATION_REPORT_READY: preference.report_ready_enabled,
     }.get(notification_type, False)
+
+
+async def suppress_buyer_email_for_delivery_event(
+    db: AsyncSession,
+    *,
+    buyer_email: str | None,
+    reason: str,
+) -> bool:
+    """Mark a buyer's notification email suppressed after a provider
+    bounce/complaint event. Returns True when a preference was updated."""
+    normalized = (buyer_email or "").strip().lower()
+    if not normalized or "@" not in normalized:
+        return False
+    buyer = (
+        await db.execute(select(Buyer).where(Buyer.email == normalized).limit(1))
+    ).scalar_one_or_none()
+    if buyer is None:
+        return False
+    preference = await get_or_create_notification_preference(db, buyer_id=buyer.id)
+    if preference.email_suppressed_at is None:
+        preference.email_suppressed_at = utc_now()
+        preference.email_suppression_reason = reason[:120]
+    await db.flush()
+    return True
 
 
 def _request_url(vehicle_request_id: int | None) -> str:
@@ -682,15 +917,26 @@ __all__ = [
     "NOTIFICATION_NEW_QUOTE",
     "NOTIFICATION_PENDING_APPROVAL",
     "NOTIFICATION_RUN_COMPLETION",
+    "NOTIFICATION_PAYMENT_RECEIPT",
+    "NOTIFICATION_REFUND",
+    "NOTIFICATION_CANCELLATION",
+    "NOTIFICATION_DEALER_REPLY_NO_QUOTE",
+    "NOTIFICATION_REPORT_READY",
     "buyer_notification_loop_seconds",
     "create_unsubscribe_token",
     "enqueue_buyer_notification",
+    "enqueue_dealer_reply_notification",
     "enqueue_new_quote_notification",
+    "enqueue_payment_receipt_notification",
     "enqueue_pending_approval_notification",
+    "enqueue_pilot_cancellation_notification",
+    "enqueue_refund_notification",
+    "enqueue_report_ready_notification",
     "enqueue_run_completion_notification",
     "get_or_create_notification_preference",
     "read_unsubscribe_token",
     "run_buyer_notification_iteration",
+    "suppress_buyer_email_for_delivery_event",
     "unsubscribe_buyer",
     "unsubscribe_url",
 ]

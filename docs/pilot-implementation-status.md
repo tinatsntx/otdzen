@@ -88,19 +88,58 @@ paid-outreach authorization is implied by a deployed build.
   environment, including access, retention and any service cost before creation.
 
 Do not record operational acceptance until these items have attributable proof.
-Keep `OTDZEN_PILOT_ENABLED=false` and `OTDZEN_PILOT_REFUNDS_ENABLED=false` until
-the applicable gates pass. Stub transports cannot fulfill provider-paid pilot
-engagements. Checkout also requires legal records and worker configuration readiness.
+Stub transports cannot fulfill provider-paid pilot engagements. Checkout also
+requires legal records and worker configuration readiness.
+
+## Pass 6 — Texas canary configuration (current)
+
+Production flags are now set for a controlled Texas canary, not general paid
+outreach:
+
+- `OTDZEN_PILOT_ENABLED=true` and `OTDZEN_PILOT_REFUNDS_ENABLED=true` on API and
+  worker so lifecycle, refund, and readiness machinery runs.
+- `OTDZEN_AUTOPILOT_EXECUTION_PROVIDER=sendgrid`, kill switch off,
+  `OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED=true`,
+  `OTDZEN_AUTOPILOT_ALLOWED_STATES=TX`, `OTDZEN_AUTOPILOT_ALLOWED_CHANNELS=email`,
+  `OTDZEN_AUTOPILOT_EMAIL_LIVE=true`. Other channel live flags stay off.
+- `OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED=true`. Live sends additionally
+  require `OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON` to name an
+  OTDZEN-controlled dealer inbox/target — set it in the Render console; it is
+  deliberately not committed.
+- `OTDZEN_WORKER_ENABLE_AUTOPILOT_LOOP=true`, `OTDZEN_WORKER_ENABLE_IMAP=true`,
+  outbound retry and buyer-notification loops on. IMAP mailbox credentials stay
+  console-managed (`sync: false`).
+- Stripe Identity is re-anchored: ID+selfie verification gates the
+  identity-release/deposit/credit/contract steps, not live outreach.
+
+Canary runbook:
+
+1. Owner sets `OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON` to refs for an
+   OTDZEN-controlled dealer inbox (e.g. `channel:email`, `state:tx`, the
+   canary `buyer:`/`vehicle_request:`/`run:` refs).
+2. Owner records the two launch reviews through
+   `POST /api/pilot/operator/launch-reviews` or
+   `tools/record_pilot_launch_review.py` (`qualified_texas_legal` and
+   `operational_acceptance`, each bound to the current contract digest and an
+   evidence artifact). Checkout stays blocked until both are approved.
+3. Create one internal-comp engagement to the canary dealer inbox and verify a
+   real reply lands: conversation → verified quote → leaderboard score →
+   `new_quote` notification → delivered report. Collect the redacted evidence
+   pack from the admin surface before widening.
 
 ## Owner/external gates (remain closed)
 
 - Qualified Texas review of the actual compensated new-car negotiation workflow
   under Occupations Code 2301.002(3) and 2301.006, with an attributable written
   determination and approved communications, payment, refund and data disclosures.
+  This review is recorded in code via `PilotLaunchReview` rows; until both
+  required kinds are approved, $99 checkout and live outreach stay blocked.
 - Controlled Stripe and email acceptance, including refunds and suppression.
 - Reviewed retention policy before destructive retention/deletion jobs.
 - An explicitly approved recruitment channel and one qualified consenting buyer.
 - Completed pilot economics before expansion or paid advertising.
 
 Keep the separate Sites preview, existing purchase entitlements, historical
-approvals, public-VDP defaults and all existing live outreach kill switches intact.
+approvals, and public-VDP defaults intact. The global kill switch is off but
+live outreach remains confined to the internal canary target allowlist until
+the recorded reviews and canary evidence justify widening.

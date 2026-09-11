@@ -174,7 +174,7 @@ export default function OperatorDirectory({
           </div>
 
           {createStatus ? (
-            <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
+            <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm text-[var(--brand-slate)]">
               {createStatus}
             </div>
           ) : null}
@@ -182,7 +182,7 @@ export default function OperatorDirectory({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50"
           >
             <UserPlus className="h-4 w-4" />
             {isSubmitting ? "Creating..." : "Create operator"}
@@ -192,7 +192,7 @@ export default function OperatorDirectory({
 
       <section className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem]">
         <div className="mb-6 flex items-center gap-3">
-          <div className="rounded-xl bg-[#f3f6f9] p-3 text-[var(--brand-navy)]">
+          <div className="rounded-xl bg-[var(--surface-mist)] p-3 text-[var(--brand-navy)]">
             <Users className="h-5 w-5" />
           </div>
           <div>
@@ -222,7 +222,7 @@ export default function OperatorDirectory({
                     >
                       {operator.active ? "Active" : "Disabled"}
                     </span>
-                    <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
+                    <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
                       {operator.role}
                     </span>
                   </div>
@@ -238,7 +238,7 @@ export default function OperatorDirectory({
                     type="button"
                     disabled={busyOperatorId === operator.id}
                     onClick={() => updateStatus(operator.id, !operator.active)}
-                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-50"
                   >
                     <UserRoundX className="h-4 w-4 text-amber-600" />
                     {operator.active ? "Disable" : "Re-enable"}
@@ -249,7 +249,7 @@ export default function OperatorDirectory({
                     onClick={() =>
                       setRotateTargetId((current) => (current === operator.id ? null : operator.id))
                     }
-                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-50"
                   >
                     <KeyRound className="h-4 w-4 text-[var(--brand-teal)]" />
                     Rotate password
@@ -258,7 +258,7 @@ export default function OperatorDirectory({
               </div>
 
               {rotateTargetId === operator.id ? (
-                <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+                <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
                   <div className="flex flex-col gap-3 lg:flex-row">
                     <input
                       type="password"
@@ -272,7 +272,7 @@ export default function OperatorDirectory({
                       type="button"
                       disabled={busyOperatorId === operator.id || !rotatePassword.trim()}
                       onClick={() => rotatePasswordForOperator(operator.id)}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50"
                     >
                       <ShieldCheck className="h-4 w-4" />
                       Save password
@@ -320,4 +320,4 @@ function Field({
 }
 
 const inputClassName =
-  "w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[#8a96a8] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]";
+  "w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[var(--slate-cool)] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]";

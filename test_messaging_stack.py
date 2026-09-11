@@ -20,10 +20,12 @@ from packages.core.enums import (
     RequestStatus,
 )
 from packages.db.database import Base, get_db
+from packages.core.enums import QuoteStatus
 from packages.db.models import (
     Artifact,
     AuditEvent,
     Buyer,
+    BuyerNotificationDelivery,
     Conversation,
     Dealer,
     DealerEventTag,
@@ -1360,6 +1362,106 @@ def test_imap_poller_marks_unmatched_messages_seen(monkeypatch):
             email_adapter.poll_inbound = original_poll
             email_adapter.mark_inbound_seen = original_mark
             await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_imap_reply_ingestion_end_to_end_quote_leaderboard_notification(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+        marked_seen: list[str] = []
+
+        reply_body = (
+            "2026 Toyota 4Runner TRD Pro\n"
+            "MSRP $58,000\n"
+            "Sale price $54,000\n"
+            "Dealer discount $4,000\n"
+            "Doc fee $225\n"
+            "Sales tax $3,400\n"
+            "Title registration $180\n"
+            "Out the door $57,805"
+        )
+        raw_message = (
+            b"From: sales@citytoyota.com\r\n"
+            b"To: quotes@otdzen.com\r\n"
+            b"Subject: Re: OTD request: 2026 Toyota 4Runner\r\n"
+            b"Message-ID: <dealer-reply-1>\r\n"
+            b"In-Reply-To: <otdzen-outbound-1>\r\n"
+            b"References: <otdzen-outbound-1>\r\n"
+            b"\r\n"
+        ) + reply_body.encode("utf-8")
+
+        async def fake_poll_inbound(*, max_messages: int = 20):
+            return [ImapEnvelope(uid="301", raw_message=raw_message)]
+
+        async def fake_mark_inbound_seen(uid: str):
+            marked_seen.append(uid)
+            return True
+
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        async with session_factory() as session:
+            await _seed_basic_thread(session)
+            session.add(Message(
+                conversation_id=1,
+                provider="sendgrid",
+                direction=MessageDirection.OUTBOUND,
+                channel=ConversationChannel.EMAIL,
+                subject="OTD request: 2026 Toyota 4Runner",
+                body_text="Itemized OTD quote request",
+                from_address="quotes@otdzen.com",
+                to_address="sales@citytoyota.com",
+                internet_message_id="<otdzen-outbound-1>",
+                delivery_status="sent",
+                sent_at=datetime(2026, 3, 1, 12, 0, 0),
+            ))
+            await session.commit()
+
+        monkeypatch.setattr(email_adapter, "poll_inbound", fake_poll_inbound)
+        monkeypatch.setattr(email_adapter, "mark_inbound_seen", fake_mark_inbound_seen)
+
+        async with session_factory() as session:
+            result = await poll_imap_inbox(session)
+            assert result == {"processed": 1, "duplicates": 0, "unmatched": 0}
+            assert marked_seen == ["301"]
+
+            inbound = (
+                await session.execute(
+                    select(Message).where(Message.direction == MessageDirection.INBOUND)
+                )
+            ).scalars().all()
+            assert len(inbound) == 1
+            assert inbound[0].conversation_id == 1
+            assert inbound[0].parse_status == "parsed"
+
+            quote = (await session.execute(select(Quote))).scalars().all()
+            assert len(quote) == 1
+            assert quote[0].status == QuoteStatus.VERIFIED
+            assert quote[0].out_the_door_total == 57805
+            assert quote[0].buyer_id == 1
+            assert quote[0].source_message_id == inbound[0].id
+
+            dealer = await session.get(Dealer, 1)
+            assert dealer.response_score > 0.9
+
+            deliveries = (
+                await session.execute(
+                    select(BuyerNotificationDelivery).where(
+                        BuyerNotificationDelivery.notification_type == "new_quote",
+                        BuyerNotificationDelivery.buyer_id == 1,
+                        BuyerNotificationDelivery.source_entity_id == str(quote[0].id),
+                    )
+                )
+            ).scalars().all()
+            assert len(deliveries) == 1
+            assert deliveries[0].status == "pending"
+        await engine.dispose()
 
     asyncio.run(scenario())
 

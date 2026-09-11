@@ -23,6 +23,8 @@ const DRIVETRAIN_OPTIONS = [
   { value: "RWD", label: "RWD" },
 ];
 
+const REQUEST_DRAFT_STORAGE_KEY = "otdzen:new-request-draft";
+
 const FINANCE_MODE_OPTIONS = [
   {
     value: "cash",
@@ -140,6 +142,37 @@ export default function NewRequestPage() {
     sms_opt_in: false,
     notes: "",
   });
+  const [draftRestored, setDraftRestored] = useState(false);
+  const draftRestoredRef = useRef(false);
+
+  // Draft autosave: restore once on mount, persist on every change, clear on
+  // successful submit.
+  useEffect(() => {
+    if (draftRestoredRef.current) return;
+    draftRestoredRef.current = true;
+    try {
+      const raw = window.localStorage.getItem(REQUEST_DRAFT_STORAGE_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw) as typeof formData | null;
+      if (!draft || typeof draft !== "object") return;
+      setFormData((prev) => ({ ...prev, ...draft }));
+      setDraftRestored(true);
+    } catch {
+      // A malformed draft is ignored; the form starts empty.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!draftRestoredRef.current) return;
+    const handle = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(REQUEST_DRAFT_STORAGE_KEY, JSON.stringify(formData));
+      } catch {
+        // Storage full/blocked — drafting is best-effort.
+      }
+    }, 400);
+    return () => window.clearTimeout(handle);
+  }, [formData]);
   const trimSelectionKey = buildTrimSelectionKey(formData.year_range, formData.make, formData.model);
   const pricingSelectionKey = buildPricingSelectionKey(
     formData.purchase_state,
@@ -517,9 +550,7 @@ export default function NewRequestPage() {
       !formData.purchase_state ||
       !formData.year_range ||
       !formData.make ||
-      !formData.model ||
-      !formData.trim ||
-      !formData.finance_mode
+      !formData.model
     ) {
       setPricingGuidance(null);
       setPricingError(null);
@@ -551,10 +582,10 @@ export default function NewRequestPage() {
             purchase_state: formData.purchase_state,
             make: formData.make,
             model: formData.model,
-            trim: formData.trim,
+            trim: formData.trim || "Base",
             year: formData.year_range,
             radius_miles: formData.radius_miles,
-            finance_mode: formData.finance_mode,
+            finance_mode: formData.finance_mode || "cash",
           });
           const guidance = await fetchCatalogOptions<VehiclePricingGuidanceResponse>(
             `/api/vehicle-catalog/pricing-guidance?${searchParams.toString()}`,
@@ -684,15 +715,6 @@ export default function NewRequestPage() {
     if (buyerSessionStatus !== "present") {
       nextErrors.form = "Buyer sign-in is required before starting a request.";
     }
-    if (!formData.purchase_state) {
-      nextErrors.purchase_state = "Select the state where you plan to buy.";
-    }
-    if (!formData.search_city.trim()) {
-      nextErrors.search_city = "Enter your primary city or local market.";
-    }
-    if (!formData.finance_mode) {
-      nextErrors.finance_mode = "Choose how you expect to pay, or select Undecided.";
-    }
     if (!formData.year_range) {
       nextErrors.year_range = "Select or enter the vehicle year.";
     }
@@ -702,19 +724,14 @@ export default function NewRequestPage() {
     if (!formData.model) {
       nextErrors.model = "Select or enter the vehicle model.";
     }
-    if (!formData.trim) {
-      nextErrors.trim = "Select or enter the vehicle trim.";
-    }
-    if (!formData.msrp_cap) {
-      nextErrors.msrp_cap = "Enter the highest acceptable sticker price.";
-    }
-    if (!formData.target_otd) {
-      nextErrors.target_otd = "Enter your target clean out-the-door price.";
-    }
     if (formData.sms_opt_in && !formData.buyer_sms_phone.trim()) {
       nextErrors.buyer_sms_phone = "Enter a mobile phone number before opting in to text updates.";
     }
-    if (formData.walk_away_otd && Number.parseFloat(formData.walk_away_otd) < Number.parseFloat(formData.target_otd)) {
+    if (
+      formData.walk_away_otd &&
+      formData.target_otd &&
+      Number.parseFloat(formData.walk_away_otd) < Number.parseFloat(formData.target_otd)
+    ) {
       nextErrors.walk_away_otd = "Walk-away OTD must be at least your target clean OTD.";
     }
 
@@ -728,20 +745,20 @@ export default function NewRequestPage() {
       const smsOptInSourcePath = `${window.location.pathname}${window.location.search}`;
       const payload = {
         public_audit_session_id: publicAuditSessionId || null,
-        purchase_state: formData.purchase_state,
+        purchase_state: formData.purchase_state || null,
         search_city: formData.search_city || null,
         year_range: formData.year_range,
         make: formData.make,
         model: formData.model,
-        trim: formData.trim,
+        trim: formData.trim || null,
         drivetrain: formData.drivetrain || null,
         color_preferences: parseConstraintInput(formData.color_preferences),
         option_constraints: parseConstraintInput(formData.option_constraints),
-        msrp_cap: Number.parseFloat(formData.msrp_cap),
-        target_otd: Number.parseFloat(formData.target_otd),
+        msrp_cap: formData.msrp_cap ? Number.parseFloat(formData.msrp_cap) : null,
+        target_otd: formData.target_otd ? Number.parseFloat(formData.target_otd) : null,
         walk_away_otd: formData.walk_away_otd ? Number.parseFloat(formData.walk_away_otd) : null,
-        finance_mode: formData.finance_mode,
-        radius_miles: Number.parseInt(formData.radius_miles, 10),
+        finance_mode: formData.finance_mode || null,
+        radius_miles: Number.parseInt(formData.radius_miles, 10) || null,
         buyer_sms_phone: formData.buyer_sms_phone.trim() || null,
         sms_opt_in: formData.sms_opt_in,
         sms_opt_in_text_version: SMS_OPT_IN_TEXT_VERSION,
@@ -766,6 +783,12 @@ export default function NewRequestPage() {
           // Ignore JSON parsing failures and keep the generic message.
         }
         throw new Error(detail);
+      }
+
+      try {
+        window.localStorage.removeItem(REQUEST_DRAFT_STORAGE_KEY);
+      } catch {
+        // Best-effort cleanup; the draft is harmless if it lingers.
       }
 
       const responsePayload = (await response.json().catch(() => null)) as { id?: number } | null;
@@ -801,13 +824,56 @@ export default function NewRequestPage() {
           Create Vehicle Request
         </h1>
         <p className="max-w-3xl text-lg leading-8 text-[var(--brand-slate)]">
-          Define the exact new vehicle, your clean target OTD, and the search radius. OTDZEN will
-          carry any imported public audit context into the buyer workspace before dealer work,
-          quote rescue, and strategy decisions begin.
+          All we need is the year, make, and model — OTDZEN researches current
+          sticker and clean-OTD guidance for the rest. You can adjust any
+          suggested number before submitting, and your draft is saved
+          automatically as you type.
         </p>
       </div>
 
       <div className="rounded-[2rem] border border-[var(--border-soft)] bg-white p-8 shadow-[0_24px_60px_rgba(15,23,42,0.08)]">
+        {draftRestored ? (
+          <div className="mb-6 flex items-center justify-between gap-4 rounded-[1.5rem] border border-[rgba(18,181,203,0.18)] bg-[rgba(18,181,203,0.08)] p-4 text-sm text-[var(--brand-slate)]">
+            <p>
+              <span className="font-semibold text-[var(--brand-navy)]">Draft restored.</span>{" "}
+              Your previous entries were saved automatically.
+            </p>
+            <button
+              type="button"
+              className="text-sm font-semibold text-[var(--brand-navy)] underline"
+              onClick={() => {
+                try {
+                  window.localStorage.removeItem(REQUEST_DRAFT_STORAGE_KEY);
+                } catch {
+                  // Best-effort cleanup.
+                }
+                setDraftRestored(false);
+                setFormData({
+                  purchase_state: "",
+                  search_city: "",
+                  year_range: "",
+                  make: "",
+                  model: "",
+                  trim: "",
+                  drivetrain: "",
+                  color_preferences: "",
+                  option_constraints: "",
+                  msrp_cap: "",
+                  target_otd: "",
+                  walk_away_otd: "",
+                  finance_mode: "",
+                  radius_miles: "100",
+                  buyer_sms_phone: "",
+                  sms_opt_in: false,
+                  notes: "",
+                });
+              }}
+            >
+              Discard draft
+            </button>
+          </div>
+        ) : null}
+
         {publicAuditLoading ? (
           <div className="mb-6 rounded-[1.5rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-4 text-sm text-[var(--brand-slate)]">
             Loading imported quote audit...
@@ -815,7 +881,7 @@ export default function NewRequestPage() {
         ) : null}
 
         {publicAuditError ? (
-          <div className="mb-6 rounded-[1.5rem] border border-[rgba(220,38,38,0.16)] bg-[rgba(239,68,68,0.08)] p-4 text-sm text-[#991b1b]">
+          <div className="mb-6 rounded-[1.5rem] border border-[rgba(220,38,38,0.16)] bg-[rgba(239,68,68,0.08)] p-4 text-sm text-[var(--red-deep)]">
             {publicAuditError}
           </div>
         ) : null}
@@ -869,13 +935,13 @@ export default function NewRequestPage() {
         </div>
 
         {buyerSessionStatus === "missing" ? (
-          <div className="mb-6 rounded-[1.5rem] border border-[rgba(217,119,6,0.18)] bg-[rgba(245,158,11,0.12)] p-4 text-sm text-[#92400e]">
+          <div className="mb-6 rounded-[1.5rem] border border-[rgba(217,119,6,0.18)] bg-[rgba(245,158,11,0.12)] p-4 text-sm text-[var(--amber-deep)]">
             <p>Buyer sign-in is required for live catalog suggestions, pricing research, and request creation.</p>
             <Link
               href={`/auth?next=${encodeURIComponent(
                 publicAuditSessionId ? `/app/requests/new?public_audit=${publicAuditSessionId}` : "/app/requests/new",
               )}`}
-              className="mt-3 inline-flex items-center rounded-full border border-[rgba(217,119,6,0.22)] px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#92400e] transition hover:border-[rgba(217,119,6,0.35)] hover:text-[#78350f]"
+              className="mt-3 inline-flex items-center rounded-full border border-[rgba(217,119,6,0.22)] px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--amber-deep)] transition hover:border-[rgba(217,119,6,0.35)] hover:text-[var(--amber-dark)]"
             >
               Open Buyer Access
             </Link>
@@ -883,7 +949,7 @@ export default function NewRequestPage() {
         ) : null}
 
         {catalogError ? (
-          <div className="mb-6 rounded-[1.5rem] border border-[rgba(217,119,6,0.18)] bg-[rgba(245,158,11,0.12)] p-4 text-sm text-[#92400e]">
+          <div className="mb-6 rounded-[1.5rem] border border-[rgba(217,119,6,0.18)] bg-[rgba(245,158,11,0.12)] p-4 text-sm text-[var(--amber-deep)]">
             {catalogError}
           </div>
         ) : null}
@@ -898,11 +964,10 @@ export default function NewRequestPage() {
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
             <Field
               label="Purchase state"
-              help="Dealer sourcing starts here before expanding wider."
+              help="Dealer sourcing starts here before expanding wider. Defaults to your home state."
               error={formErrors.purchase_state}
             >
               <select
-                required
                 name="purchase_state"
                 value={formData.purchase_state}
                 onChange={handleChange}
@@ -922,7 +987,6 @@ export default function NewRequestPage() {
               error={formErrors.search_city}
             >
               <input
-                required
                 name="search_city"
                 value={formData.search_city}
                 onChange={handleChange}
@@ -1157,7 +1221,6 @@ export default function NewRequestPage() {
               <>
                 {trimOptions.length > 0 ? (
                   <select
-                    required
                     value={trimPickerValue}
                     onChange={(event) => {
                       const value = event.target.value;
@@ -1189,7 +1252,6 @@ export default function NewRequestPage() {
                 {showCustomTrimInput ? (
                   <input
                     key={`trim-input-${formData.year_range}-${formData.make}-${formData.model}`}
-                    required
                     name="trim"
                     value={formData.trim}
                     onChange={handleChange}
@@ -1400,7 +1462,7 @@ export default function NewRequestPage() {
                     : "Maximum acceptable sticker price for this request."
               }
             >
-              <input required type="number" name="msrp_cap" value={formData.msrp_cap} onChange={handleChange} placeholder="55000" className={inputClassName} />
+              <input type="number" name="msrp_cap" value={formData.msrp_cap} onChange={handleChange} placeholder="55000" className={inputClassName} />
             </Field>
           </div>
 
@@ -1416,7 +1478,7 @@ export default function NewRequestPage() {
                     : "The number you want after stripping suspicious add-ons."
               }
             >
-              <input required type="number" name="target_otd" value={formData.target_otd} onChange={handleChange} placeholder="52000" className={`${inputClassName} focus:border-emerald-300 focus:ring-emerald-300`} />
+              <input type="number" name="target_otd" value={formData.target_otd} onChange={handleChange} placeholder="52000" className={`${inputClassName} focus:border-emerald-300 focus:ring-emerald-300`} />
             </Field>
 
             <Field
@@ -1606,7 +1668,7 @@ export default function NewRequestPage() {
           <button
             type="submit"
             disabled={loading || buyerSessionStatus !== "present"}
-            className="w-full rounded-[1.4rem] border border-transparent bg-[var(--brand-teal)] py-4 text-lg font-semibold text-white transition hover:bg-[#0fa6bb] disabled:cursor-not-allowed disabled:opacity-50"
+            className="w-full rounded-[1.4rem] border border-transparent bg-[var(--brand-teal)] py-4 text-lg font-semibold text-white transition hover:bg-[var(--teal-bright)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading
               ? "Starting request..."
@@ -1708,7 +1770,7 @@ function shouldShowPricingGuide(formData: {
   model: string;
   finance_mode: string;
 }) {
-  return Boolean(formData.purchase_state && formData.year_range && formData.make && formData.model && formData.finance_mode);
+  return Boolean(formData.purchase_state && formData.year_range && formData.make && formData.model);
 }
 
 function toSuggestedInputValue(value: number) {

@@ -155,6 +155,15 @@ final class AppStore {
 
     func clearWorkspace() { workspaceVersion += 1; loading = false; buyer = nil; requests = []; approvals = []; stats = nil }
 
+    func resolveApproval(_ approval: Approval, action: String) async {
+        do {
+            let _: JSONValue = try await api.send("api/approvals/\(approval.id)/\(action)", method: "POST")
+            await refresh()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     #if DEBUG
     func configure(address: String, demoBuyerID: Int?) async throws {
         let configuration = try APIConfiguration.validated(address, demoBuyerID: demoBuyerID)

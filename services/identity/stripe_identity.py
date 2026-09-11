@@ -309,16 +309,20 @@ def identity_gate_summary(
     autopilot_terms_accepted = activation is not None
 
     blocked_reasons: list[str] = []
-    if config.enabled and identity_status != IDENTITY_STATUS_VERIFIED:
-        blocked_reasons.append("Stripe Identity verification is required before live Autopilot outreach.")
-    if config.enabled and not email_verified:
-        blocked_reasons.append("Stripe Identity email verification is required before live Autopilot outreach.")
-    if config.enabled and not phone_verified:
-        blocked_reasons.append("Stripe Identity phone verification is required before live Autopilot outreach.")
+    # ID+selfie verification gates the high-risk handoff steps (identity
+    # release, deposit, credit, contract), not live outreach. Outreach still
+    # requires accepted activation terms and a recorded SMS preference.
     if sms_consent_status not in SMS_CONSENT_DECIDED_STATUSES:
         blocked_reasons.append("Buyer SMS preference must be recorded before live Autopilot outreach.")
     if not autopilot_terms_accepted:
         blocked_reasons.append("Autopilot activation terms must be accepted before live outreach.")
+    high_risk_blocked_reasons: list[str] = []
+    if config.enabled and identity_status != IDENTITY_STATUS_VERIFIED:
+        high_risk_blocked_reasons.append("Stripe Identity verification is required before identity release, deposit, credit, or contract steps.")
+    if config.enabled and not email_verified:
+        high_risk_blocked_reasons.append("Stripe Identity email verification is required before identity release, deposit, credit, or contract steps.")
+    if config.enabled and not phone_verified:
+        high_risk_blocked_reasons.append("Stripe Identity phone verification is required before identity release, deposit, credit, or contract steps.")
 
     return {
         "buyer_identity_verification_id": record.id if record is not None else None,
@@ -335,6 +339,8 @@ def identity_gate_summary(
         "sms_consent_decided": sms_consent_status in SMS_CONSENT_DECIDED_STATUSES,
         "autopilot_terms_accepted": autopilot_terms_accepted,
         "autopilot_activation_allowed": not blocked_reasons,
+        "identity_release_allowed": not high_risk_blocked_reasons,
+        "high_risk_blocked_reasons": high_risk_blocked_reasons,
         "session_available": config.session_available,
         "stripe_identity_enabled": config.enabled,
         "stripe_runtime_configured": config.runtime_configured,

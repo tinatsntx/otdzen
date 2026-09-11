@@ -33,12 +33,13 @@ def test_buyer_request_form_renders_unchecked_sms_opt_in_beside_request_phone():
     assert "sms_opt_in_text_version: SMS_OPT_IN_TEXT_VERSION" in request_page
 
 
-def test_passwordless_buyer_auth_page_does_not_collect_sms_opt_in():
+def test_buyer_auth_page_uses_reviewed_sms_consent_component_when_collecting_phone():
     repo_root = Path(__file__).resolve().parent
     auth_page = (repo_root / "apps/web/src/app/auth/page.tsx").read_text(encoding="utf-8")
 
     assert "Continue with Apple" in auth_page
     assert "Continue with Google" in auth_page
-    assert 'name="phone" type="tel"' not in auth_page
-    assert 'id="create-account-sms-opt-in"' not in auth_page
-    assert "includeHiddenEvidenceFields" not in auth_page
+    assert 'name="password"' in auth_page
+    if 'name="phone"' in auth_page:
+        assert "SmsConsentCheckbox" in auth_page
+        assert "includeHiddenEvidenceFields" in auth_page

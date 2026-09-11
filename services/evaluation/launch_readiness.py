@@ -136,9 +136,7 @@ def _check_launch_pricing_source(repo_root: Path) -> LaunchReadinessCheck:
         for package_id, price_cents in EXPECTED_PRICING_PACKAGES.items():
             package = packages.get(package_id) or {}
             _expect(package.get("price_cents") == price_cents, failures, f"{package_id} price_cents drifted")
-            expected_availability = (
-                "waitlist" if package_id == "autopilot_buy" else "available"
-            )
+            expected_availability = "available"
             _expect(
                 package.get("availability") == expected_availability,
                 failures,

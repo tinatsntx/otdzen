@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import BrandMark from "@/components/BrandMark";
+import BuyerAuthHiddenFields from "@/components/BuyerAuthHiddenFields";
+import SmsConsentCheckbox from "@/components/SmsConsentCheckbox";
 import { getPublicApiUrl } from "@/lib/api";
 import { sanitizeBuyerNextPath } from "@/lib/buyer-auth";
 import type { BuyerAuthErrorCode } from "@/lib/buyer-auth-guard";
 import { noIndexRobots } from "@/lib/seo";
-import { ButtonLink, SegmentedControl, Surface } from "@otdzen/ui";
+import { US_STATE_OPTIONS } from "@/lib/us-states";
+import { ButtonLink, PrimaryButton, SegmentedControl, Surface } from "@otdzen/ui";
 
 export const metadata: Metadata = {
   title: "Buyer Access | OTDZEN",
@@ -14,7 +17,8 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-type AuthMode = "sign-in" | "create";
+type AuthMode = "sign-in" | "create" | "reset";
+type AuthNoticeCode = "reset";
 
 export default async function AuthPage({
   searchParams,
@@ -24,7 +28,8 @@ export default async function AuthPage({
     provider?: string;
     reason?: string;
     next?: string;
-    mode?: AuthMode | "reset";
+    mode?: AuthMode;
+    notice?: AuthNoticeCode;
   }>;
 }) {
   const params = await searchParams;
@@ -33,6 +38,7 @@ export default async function AuthPage({
   const mode = normalizeMode(params.mode);
   const googleStartUrl = getPublicApiUrl("/api/auth/google/start");
   const appleStartUrl = "/api/auth/apple/start";
+  const intent = mode === "create" ? "register" : mode === "reset" ? "reset" : "login";
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10 sm:px-6">
@@ -68,28 +74,146 @@ export default async function AuthPage({
             />
 
             {errorMessage ? (
-              <div className="rounded-[1.4rem] border border-[rgba(220,38,38,0.16)] bg-[rgba(239,68,68,0.08)] px-4 py-3 text-sm text-[#991b1b]">
+              <div className="rounded-[1.4rem] border border-[rgba(220,38,38,0.16)] bg-[rgba(239,68,68,0.08)] px-4 py-3 text-sm text-[var(--red-deep)]">
                 {errorMessage}
+              </div>
+            ) : null}
+            {params.notice === "reset" ? (
+              <div className="rounded-[1.4rem] border border-[rgba(18,181,203,0.22)] bg-[rgba(234,246,248,0.7)] px-4 py-3 text-sm text-[var(--brand-navy)]">
+                If an account exists for that email, a reset link is on its way. It expires in 60 minutes.
               </div>
             ) : null}
 
             <div className="space-y-3">
               <h2 className="text-2xl font-semibold text-[var(--brand-navy)]">
-                {mode === "create" ? "Create account" : "Sign in"}
+                {mode === "create" ? "Create account" : mode === "reset" ? "Reset your password" : "Sign in"}
               </h2>
               <p className="text-sm leading-7 text-[var(--brand-slate)]">
-                Use Apple or Google to keep your buyer account passwordless and tied to a verified identity provider.
+                {mode === "reset"
+                  ? "Enter the email on your buyer account and we will send a signed reset link."
+                  : "Use Apple or Google, or your email and password."}
               </p>
             </div>
 
-            <div className="space-y-3">
-              <ButtonLink href={appleStartUrl} tone="primary" fullWidth>
-                Continue with Apple
-              </ButtonLink>
-              <ButtonLink href={googleStartUrl} tone="secondary" fullWidth>
-                Continue with Google
-              </ButtonLink>
-            </div>
+            {mode !== "reset" ? (
+              <div className="space-y-3">
+                <ButtonLink href={appleStartUrl} tone="primary" fullWidth>
+                  Continue with Apple
+                </ButtonLink>
+                <ButtonLink href={googleStartUrl} tone="secondary" fullWidth>
+                  Continue with Google
+                </ButtonLink>
+              </div>
+            ) : null}
+
+            <form action="/api/buyer-session" method="post" className="space-y-4">
+              <BuyerAuthHiddenFields nextPath={nextPath} intent={intent} />
+
+              {mode === "create" ? (
+                <Field label="Full legal name">
+                  <input
+                    id="legal_name"
+                    name="legal_name"
+                    type="text"
+                    required
+                    autoComplete="name"
+                    className={inputClassName}
+                  />
+                </Field>
+              ) : null}
+
+              <Field label="Email">
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  className={inputClassName}
+                />
+              </Field>
+
+              {mode !== "reset" ? (
+                <Field label="Password">
+                  <input
+                    id="password"
+                    name="password"
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete={mode === "create" ? "new-password" : "current-password"}
+                    className={inputClassName}
+                  />
+                </Field>
+              ) : null}
+
+              {mode === "create" ? (
+                <>
+                  <Field label="Home state">
+                    <select
+                      id="home_state"
+                      name="home_state"
+                      required
+                      autoComplete="address-level1"
+                      className={inputClassName}
+                      defaultValue=""
+                    >
+                      <option value="" disabled>
+                        Select your state
+                      </option>
+                      {US_STATE_OPTIONS.map((state) => (
+                        <option key={state.code} value={state.code}>
+                          {state.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Phone (optional)">
+                    <input
+                      id="phone"
+                      name="phone"
+                      type="tel"
+                      autoComplete="tel"
+                      className={inputClassName}
+                    />
+                  </Field>
+                  <SmsConsentCheckbox
+                    id="sms_opt_in"
+                    includeHiddenEvidenceFields
+                    sourcePath="/auth?mode=create"
+                  />
+                </>
+              ) : null}
+
+              <PrimaryButton type="submit" fullWidth>
+                {mode === "create"
+                  ? "Create account"
+                  : mode === "reset"
+                    ? "Email me a reset link"
+                    : "Sign in"}
+              </PrimaryButton>
+            </form>
+
+            {mode === "sign-in" ? (
+              <p className="text-center text-sm leading-7 text-[var(--brand-slate)]">
+                <a
+                  className="font-semibold text-[var(--brand-teal)] underline-offset-4 hover:underline"
+                  href={authModeHref("reset", nextPath)}
+                >
+                  Forgot your password?
+                </a>
+              </p>
+            ) : null}
+            {mode === "reset" ? (
+              <p className="text-center text-sm leading-7 text-[var(--brand-slate)]">
+                <a
+                  className="font-semibold text-[var(--brand-teal)] underline-offset-4 hover:underline"
+                  href={authModeHref("sign-in", nextPath)}
+                >
+                  Back to sign in
+                </a>
+              </p>
+            ) : null}
 
             <p className="text-center text-sm leading-7 text-[var(--brand-slate)]">
               OTDZEN owns your buyer workspace, requests, approvals, Stripe state, and audit trail.
@@ -101,8 +225,26 @@ export default async function AuthPage({
   );
 }
 
-function normalizeMode(mode?: AuthMode | "reset"): AuthMode {
-  return mode === "create" ? "create" : "sign-in";
+function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="block space-y-2">
+      <span className="text-sm font-medium text-[var(--brand-navy)]">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+const inputClassName =
+  "w-full rounded-[1.15rem] border border-[var(--border-soft)] bg-[var(--surface-ice)] px-4 py-3 text-[var(--brand-navy)] transition focus:border-[rgba(18,181,203,0.4)] focus:outline-none focus:ring-2 focus:ring-[rgba(18,181,203,0.14)]";
+
+function normalizeMode(mode?: AuthMode): AuthMode {
+  return mode === "create" ? "create" : mode === "reset" ? "reset" : "sign-in";
 }
 
 function authModeHref(mode: AuthMode, nextPath: string) {
@@ -151,9 +293,9 @@ function authErrorMessage(errorCode?: BuyerAuthErrorCode, provider?: string, rea
     case "origin":
       return "The auth request came from an untrusted origin.";
     case "recovery":
-      return "We could not verify those buyer recovery details.";
+      return "That reset link is invalid or expired. Request a new one.";
     case "invalid":
-      return "The identity provider sign-in could not be completed.";
+      return "Those credentials were not accepted. Check the email and password, or use a provider button.";
     default:
       return null;
   }

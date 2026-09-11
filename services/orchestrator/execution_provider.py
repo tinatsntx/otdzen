@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Protocol
 
 from services.orchestrator.execution_provider_manifest import (
+    EXECUTION_PROVIDER_APPROVAL_APPROVED,
+    EXECUTION_PROVIDER_APPROVAL_MANIFEST,
     is_execution_provider_registration_approved,
     validate_registered_execution_providers,
 )
@@ -57,8 +59,9 @@ class ExecutionProviderCapabilities:
     creates_outbound_records: bool = False
     disclosure: str = (
         "Execution providers must run after buyer approval, policy validation, launch "
-        "eligibility, and zero-side-effect preflight. This registry currently enables "
-        "only deterministic no-op rehearsal."
+        "eligibility, and zero-side-effect preflight. The approval manifest is the "
+        "single registration source; live providers execute through the DB-backed "
+        "dispatch transport, while this registry keeps deterministic no-op rehearsal."
     )
 
     def to_payload(self) -> dict[str, Any]:
@@ -198,6 +201,53 @@ class NoopExecutionProvider:
         )
 
 
+class ManifestBackedExecutionProvider:
+    """Registry entry for a manifest-approved live provider.
+
+    Live sends do not run through this rehearsal registry — they are executed
+    by the DB-backed dispatch executor/transport in
+    ``live_execution_providers``. This entry exists so the manifest is the
+    single approval source and ``get_execution_provider`` resolves approved
+    providers instead of collapsing them into ``blocked``.
+    """
+
+    def __init__(self, entry: Any) -> None:
+        self.capabilities = ExecutionProviderCapabilities(
+            name=entry.name,
+            adapter_kind=entry.adapter_kind,
+            registered=True,
+            enabled=entry.live_outbound_enabled,
+            supported_channels=tuple(entry.approved_channels),
+            live_outbound_enabled=entry.live_outbound_enabled,
+            external_provider_enabled=entry.external_provider_enabled,
+            creates_outbound_records=entry.creates_outbound_records,
+            disclosure=entry.reason,
+        )
+
+    def execute(self, request: ExecutionProviderRequest) -> ExecutionProviderResult:
+        missing = request.missing_required_inputs()
+        return ExecutionProviderResult(
+            provider_name=self.capabilities.name,
+            adapter=self.capabilities.adapter_kind,
+            status=EXECUTION_PROVIDER_STATUS_BLOCKED,
+            allowed=False,
+            reason=(
+                f"Execution provider '{self.capabilities.name}' is manifest-approved for live "
+                "dispatch and does not run through the no-op rehearsal path; use the DB-backed "
+                "dispatch executor."
+            ),
+            capabilities=self.capabilities,
+            required_inputs_missing=missing,
+            audit_payload={
+                "provider_contract_version": EXECUTION_PROVIDER_CONTRACT_VERSION,
+                "requested_provider": request.provider_name or self.capabilities.name,
+                "live_transport_path_required": True,
+                "external_provider_called": False,
+                "outbound_record_created": False,
+            },
+        )
+
+
 class BlockedExecutionProvider:
     def __init__(self, provider_name: str) -> None:
         self.capabilities = ExecutionProviderCapabilities(
@@ -206,7 +256,7 @@ class BlockedExecutionProvider:
             registered=False,
             enabled=False,
             supported_channels=(),
-            disclosure="Unknown or live execution providers are blocked until explicitly implemented and reviewed.",
+            disclosure="Unknown or unapproved execution providers are blocked until explicitly implemented and reviewed.",
         )
 
     def execute(self, request: ExecutionProviderRequest) -> ExecutionProviderResult:
@@ -216,7 +266,7 @@ class BlockedExecutionProvider:
             adapter=EXECUTION_PROVIDER_BLOCKED,
             status=EXECUTION_PROVIDER_STATUS_BLOCKED,
             allowed=False,
-            reason=f"Execution provider '{provider_name}' is not registered or enabled; live outreach remains disabled.",
+            reason=f"Execution provider '{provider_name}' is not registered or approved in the manifest.",
             capabilities=self.capabilities,
             required_inputs_missing=request.missing_required_inputs(),
             audit_payload={
@@ -229,9 +279,18 @@ class BlockedExecutionProvider:
         )
 
 
-REGISTERED_EXECUTION_PROVIDERS: dict[str, ExecutionProvider] = {
-    EXECUTION_PROVIDER_NOOP: NoopExecutionProvider(),
-}
+def _build_registered_providers() -> dict[str, ExecutionProvider]:
+    providers: dict[str, ExecutionProvider] = {
+        EXECUTION_PROVIDER_NOOP: NoopExecutionProvider(),
+    }
+    for name, entry in EXECUTION_PROVIDER_APPROVAL_MANIFEST.items():
+        if name == EXECUTION_PROVIDER_NOOP or entry.approval_status != EXECUTION_PROVIDER_APPROVAL_APPROVED:
+            continue
+        providers[name] = ManifestBackedExecutionProvider(entry)
+    return providers
+
+
+REGISTERED_EXECUTION_PROVIDERS: dict[str, ExecutionProvider] = _build_registered_providers()
 
 
 def normalize_execution_provider_name(provider_name: str | None) -> str:

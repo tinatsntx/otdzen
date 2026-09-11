@@ -190,7 +190,7 @@ def test_identity_webhook_verifies_signature_updates_gate_and_stores_safe_summar
         assert first_payload["identity_gate"]["phone_verified"] is True
         assert first_payload["identity_gate"]["sms_consent_status"] == "not_set"
         assert first_payload["identity_gate"]["autopilot_activation_allowed"] is False
-        assert duplicate.json()["reason"] == "duplicate_event"
+        assert duplicate.json()["reason"] == "duplicate_replay"
 
         consent = client.post(
             "/api/buyer/sms-consent",
@@ -276,8 +276,16 @@ def test_identity_webhook_requires_verified_email_and_phone_outputs(monkeypatch)
         assert payload["identity_gate"]["email_verified"] is False
         assert payload["identity_gate"]["phone_verified"] is False
         assert payload["identity_gate"]["autopilot_activation_allowed"] is False
-        assert any("email verification" in reason for reason in payload["identity_gate"]["blocked_reasons"])
-        assert any("phone verification" in reason for reason in payload["identity_gate"]["blocked_reasons"])
+        # Email/phone verification anchors high-risk handoff actions, not
+        # routine activation — they surface in the high-risk reason list.
+        assert any(
+            "email verification" in reason
+            for reason in payload["identity_gate"]["high_risk_blocked_reasons"]
+        )
+        assert any(
+            "phone verification" in reason
+            for reason in payload["identity_gate"]["high_risk_blocked_reasons"]
+        )
 
         async with session_factory() as session:
             record = await session.get(BuyerIdentityVerification, identity_id)

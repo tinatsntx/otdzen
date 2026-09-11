@@ -271,3 +271,51 @@ def test_retired_and_unimplemented_outbound_routes_are_not_exposed(monkeypatch):
             assert response.status_code == 404
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_kill_switch_blocks_send_before_transport(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        plan = _prepare_paid_outreach_plan(client, approve=True)
+        async with session_factory() as session:
+            before_dispatch = await _dispatch_side_effect_counts(session)
+
+        monkeypatch.setenv("OTDZEN_AUTOPILOT_STUB_DISPATCH_ENABLED", "true")
+        monkeypatch.setenv("OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH", "true")
+        response = client.post(
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/live-execution/run",
+            headers=_admin_headers(),
+        )
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == "autopilot_global_kill_switch_enabled"
+        async with session_factory() as session:
+            assert await _dispatch_side_effect_counts(session) == before_dispatch
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_internal_canary_requires_allowlisted_recipient(monkeypatch):
+    async def scenario(session_factory):
+        client = _client()
+        plan = _prepare_paid_outreach_plan(client, approve=True)
+        async with session_factory() as session:
+            before_dispatch = await _dispatch_side_effect_counts(session)
+
+        # Canary mode on with an empty target allowlist blocks every send.
+        monkeypatch.setenv("OTDZEN_AUTOPILOT_EXECUTION_PROVIDER", "sendgrid")
+        monkeypatch.setenv("OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED", "true")
+        monkeypatch.setenv("OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON", "[]")
+        monkeypatch.setenv("OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH", "false")
+        monkeypatch.setenv("OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED", "true")
+        monkeypatch.setenv("OTDZEN_AUTOPILOT_EMAIL_LIVE", "true")
+        monkeypatch.setenv("OTDZEN_AUTOPILOT_ALLOWED_STATES", "TX")
+        monkeypatch.setenv("OTDZEN_AUTOPILOT_ALLOWED_CHANNELS", "email")
+        response = client.post(
+            f"/api/admin/autopilot-outreach-runs/{plan.run_id}/live-execution/run",
+            headers=_admin_headers(),
+        )
+        assert response.status_code == 409, response.text
+        async with session_factory() as session:
+            assert await _dispatch_side_effect_counts(session) == before_dispatch
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))

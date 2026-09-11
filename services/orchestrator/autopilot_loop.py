@@ -413,6 +413,31 @@ async def _create_sensitive_gate(
     gate = existing_result.scalar_one_or_none()
     if gate is None:
         body_digest = _sha256_text(inbound.body_text or "")
+        # Stripe Identity (ID+selfie) is re-anchored from the outreach gate to
+        # these high-risk handoff steps: an approved deposit, credit, contract,
+        # or identity-release action cannot execute until verification passes.
+        identity_metadata: dict[str, Any] = {}
+        if gate_type in {
+            GateType.IDENTITY_RELEASE,
+            GateType.DEPOSIT,
+            GateType.CREDIT_APP,
+            GateType.CONTRACT,
+        }:
+            from services.identity.stripe_identity import (
+                get_identity_verification,
+                identity_gate_summary,
+            )
+            identity_record = await get_identity_verification(
+                db,
+                buyer_id=run.buyer_id,
+                vehicle_request_id=run.vehicle_request_id,
+            )
+            gate_summary = identity_gate_summary(identity_record)
+            identity_metadata = {
+                "identity_verification_required": True,
+                "identity_release_allowed": gate_summary["identity_release_allowed"],
+                "high_risk_blocked_reasons": gate_summary["high_risk_blocked_reasons"],
+            }
         gate = ApprovalGate(
             buyer_id=run.buyer_id,
             vehicle_request_id=run.vehicle_request_id,
@@ -429,6 +454,7 @@ async def _create_sensitive_gate(
                 "source_message_sha256": body_digest,
                 "approval_digest_id": touch.approval_digest_id,
                 "raw_message_included": False,
+                **identity_metadata,
             },
             status=GateStatus.PENDING,
         )

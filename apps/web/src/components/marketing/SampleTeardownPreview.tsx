@@ -204,7 +204,7 @@ function CompactSampleTeardownPreview({
           <ArrowRight className="h-6 w-6" />
         </div>
 
-        <div className="rounded-[1.25rem] border border-[rgba(18,181,203,0.2)] bg-[#f7fdfe] p-5">
+        <div className="rounded-[1.25rem] border border-[rgba(18,181,203,0.2)] bg-[var(--surface-ice-soft)] p-5">
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">

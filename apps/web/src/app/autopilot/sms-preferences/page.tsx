@@ -121,7 +121,7 @@ function AutopilotSmsPreferencesContent() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f7faf9] px-4 py-6 text-[var(--brand-navy)] sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--surface-frost)] px-4 py-6 text-[var(--brand-navy)] sm:px-6 lg:px-8">
       <section className="mx-auto max-w-3xl">
         <div className="rounded-xl border border-[var(--border-soft)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:p-6">
           <div className="flex items-start gap-3">
@@ -137,7 +137,7 @@ function AutopilotSmsPreferencesContent() {
             </div>
           </div>
 
-          <div className="mt-5 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-3 text-sm text-[var(--brand-slate)]">
+          <div className="mt-5 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-faint)] p-3 text-sm text-[var(--brand-slate)]">
             Current status: <span className="font-semibold text-[var(--brand-navy)]">{loading ? "loading" : currentStatus.replaceAll("_", " ")}</span>
           </div>
 
@@ -213,7 +213,7 @@ function AutopilotSmsPreferencesContent() {
             {preferenceSaved ? (
               <Link
                 href={requestHref}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a]"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)]"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 Continue to request
@@ -223,7 +223,7 @@ function AutopilotSmsPreferencesContent() {
                 type="button"
                 onClick={savePreference}
                 disabled={saving}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                 Save preference
@@ -244,7 +244,7 @@ function AutopilotSmsPreferencesContent() {
 
 function PageLoading({ label }: { label: string }) {
   return (
-    <main className="min-h-screen bg-[#f7faf9] px-4 py-6 text-[var(--brand-navy)] sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--surface-frost)] px-4 py-6 text-[var(--brand-navy)] sm:px-6 lg:px-8">
       <section className="mx-auto max-w-3xl">
         <div className="rounded-xl border border-[var(--border-soft)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:p-6">
           <div className="flex items-center gap-3 text-sm font-semibold text-[var(--brand-slate)]">

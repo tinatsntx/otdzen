@@ -202,7 +202,7 @@ export default function ClosingAuditPanel({
         <button
           type="button"
           onClick={openCloseGuide}
-          className="ml-auto inline-flex min-h-10 items-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/40 hover:bg-[#f7fdfe]"
+          className="ml-auto inline-flex min-h-10 items-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/40 hover:bg-[var(--surface-ice-soft)]"
         >
           <Sparkles className="h-4 w-4 text-[var(--brand-teal)]" />
           Ask ZenGuide
@@ -210,7 +210,7 @@ export default function ClosingAuditPanel({
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[0.95fr_1.05fr]">
-        <form onSubmit={uploadClosingAudit} className="space-y-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+        <form onSubmit={uploadClosingAudit} className="space-y-4 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
           <label className="block space-y-2">
             <span className="text-sm font-medium text-[var(--brand-navy)]">Compare against dealer thread</span>
             <select
@@ -273,7 +273,7 @@ export default function ClosingAuditPanel({
           <button
             type="submit"
             disabled={isSubmitting || !file}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50"
           >
             {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
             {isSubmitting ? "Reviewing paperwork..." : "Run closing audit"}
@@ -282,7 +282,7 @@ export default function ClosingAuditPanel({
 
         <div className="space-y-4">
           {audits.length === 0 ? (
-            <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-5 text-sm leading-7 text-[var(--brand-slate)]">
+            <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-5 text-sm leading-7 text-[var(--brand-slate)]">
               No closing paperwork has been reviewed yet. Upload the dealer worksheet or purchase order here before any signature step.
             </div>
           ) : (
@@ -316,7 +316,7 @@ export default function ClosingAuditPanel({
                 <div className="mt-4 space-y-3">
                   {audit.drift_items.length > 0 ? (
                     audit.drift_items.map((item) => (
-                      <div key={`${audit.id}-${item.label}`} className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3">
+                      <div key={`${audit.id}-${item.label}`} className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <p className="text-sm font-semibold text-[var(--brand-navy)]">{item.label}</p>
                           <span className={isCriticalSeverity(item.severity) ? dangerBadgeClassName : warnBadgeClassName}>
@@ -339,7 +339,7 @@ export default function ClosingAuditPanel({
                       </div>
                     ))
                   ) : (
-                    <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-slate)]">
+                    <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm text-[var(--brand-slate)]">
                       {audit.recommended_action}
                     </div>
                   )}
@@ -388,7 +388,7 @@ function ClosingAuditDetail({
 }) {
   const hasApprovalRequired = audit.drift_items.some((item) => item.requires_approval);
   return (
-    <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+    <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">Closing Shield review</p>
@@ -430,7 +430,7 @@ function ClosingAuditDetail({
               </div>
               <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">{item.explanation}</p>
               {item.evidence_text ? (
-                <p className="mt-2 rounded-lg bg-[#eef6f8] px-3 py-2 text-xs leading-6 text-[var(--brand-slate)]">
+                <p className="mt-2 rounded-lg bg-[var(--surface-tint)] px-3 py-2 text-xs leading-6 text-[var(--brand-slate)]">
                   {item.evidence_text}
                 </p>
               ) : null}
@@ -478,7 +478,7 @@ function ClosingAuditDetail({
           type="button"
           disabled={isRequestingClarification}
           onClick={onRequestClarification}
-          className="inline-flex items-center justify-center rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+          className="inline-flex items-center justify-center rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50"
         >
           {isRequestingClarification ? "Preparing draft..." : "Prepare clarification draft"}
         </button>

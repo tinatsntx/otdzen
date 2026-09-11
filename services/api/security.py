@@ -1,3 +1,7 @@
+import base64
+import hashlib
+import hmac
+import json
 import os
 import secrets
 import time
@@ -49,6 +53,7 @@ AUTH_API_PATHS = {
     "/api/auth/logout",
     "/api/auth/register",
     "/api/auth/reset-password",
+    "/api/auth/reset-password/confirm",
     "/api/auth/oidc/authorize-url",
     "/api/auth/oidc/callback",
     "/api/operator-auth/login",
@@ -57,6 +62,7 @@ CATALOG_API_PREFIX = "/api/vehicle-catalog/"
 OPERATOR_EMAIL_HEADER = "x-otdzen-operator-email"
 OPERATOR_ROLE_HEADER = "x-otdzen-operator-role"
 OPERATOR_SESSION_VERSION_HEADER = "x-otdzen-operator-session-version"
+OPERATOR_TOKEN_HEADER = "x-otdzen-operator-token"
 
 DEFAULT_ALLOWED_ORIGINS = [
     "https://otdzen.app",
@@ -68,7 +74,6 @@ DEFAULT_ALLOWED_ORIGINS = [
 ]
 
 DEFAULT_ALLOWED_HOSTS = [
-    "api.otdzen.com",
     "api.otdzen.app",
     "otdzen-api.onrender.com",
     "localhost",
@@ -264,27 +269,92 @@ def _authorize_buyer_session_request(request: Request) -> bool:
         return False
 
 
+def _operator_session_secret() -> str:
+    return os.getenv("OTDZEN_OPERATOR_SESSION_SECRET", "").strip()
+
+
+def _decode_operator_session_token(token: str) -> dict | None:
+    """Verify a Next-minted ``payload.signature`` operator token.
+
+    The payload is base64url JSON signed with HMAC-SHA256 using the shared
+    ``OTDZEN_OPERATOR_SESSION_SECRET``. Returns claims only when the signature
+    verifies and the token is unexpired.
+    """
+    payload_b64, separator, signature = token.partition(".")
+    if not separator or not payload_b64 or not signature:
+        return None
+
+    secret = _operator_session_secret()
+    if not secret:
+        return None
+
+    expected = base64.urlsafe_b64encode(
+        hmac.new(secret.encode(), payload_b64.encode(), hashlib.sha256).digest()
+    ).decode().rstrip("=")
+    if not secrets.compare_digest(expected, signature):
+        return None
+
+    try:
+        padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(padded.encode()))
+    except (ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(claims, dict):
+        return None
+
+    exp = claims.get("exp")
+    if not isinstance(exp, (int, float)) or exp <= time.time():
+        return None
+    return claims
+
+
 async def _authorize_operator_identity(request: Request) -> bool:
     email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
     role = request.headers.get(OPERATOR_ROLE_HEADER, "").strip().lower()
     raw_version = request.headers.get(OPERATOR_SESSION_VERSION_HEADER, "").strip()
+    raw_token = request.headers.get(OPERATOR_TOKEN_HEADER, "").strip()
     if not email and not role and not raw_version:
         return True
     if not email or role not in {"admin", "operator"}:
         return False
 
-    # Internal service assertions predate browser session versions. They remain
-    # inside the internal-key boundary; every browser-issued session is versioned.
-    if not raw_version:
-        request.state.operator_identity_authorized = True
-        return True
+    # When the shared session secret is configured, operator identity requires
+    # the signed token minted by the web tier — bare header assertions with
+    # only the internal key are rejected.
+    if _operator_session_secret():
+        claims = _decode_operator_session_token(raw_token) if raw_token else None
+        if claims is None:
+            return False
+        claim_email = str(claims.get("email") or "").strip().lower()
+        claim_role = str(claims.get("role") or "").strip().lower()
+        claim_name = str(claims.get("name") or "")
+        claim_version = claims.get("sessionVersion")
+        if (
+            claim_email != email
+            or claim_role != role
+            or not isinstance(claim_version, int)
+            or claim_version < 0
+        ):
+            return False
+        if claim_version <= 0:
+            request.state.operator_identity_authorized = True
+            request.state.operator_name = claim_name
+            return True
+        session_version = claim_version
+    else:
+        # Internal service assertions predate browser session versions. They
+        # remain inside the internal-key boundary when no session secret is
+        # configured; every browser-issued session is versioned.
+        if not raw_version:
+            request.state.operator_identity_authorized = True
+            return True
 
-    try:
-        session_version = int(raw_version)
-    except ValueError:
-        return False
-    if session_version <= 0:
-        return False
+        try:
+            session_version = int(raw_version)
+        except ValueError:
+            return False
+        if session_version <= 0:
+            return False
 
     async with AsyncSessionLocal() as db:
         result = await db.execute(

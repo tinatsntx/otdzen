@@ -274,9 +274,14 @@ async def stop_runs(db: AsyncSession, row: PilotEngagement) -> None:
     for run in runs:
         run.cancelled_at = utc_now()
     actions = (await db.execute(select(PilotAction).where(PilotAction.engagement_id == row.id))).scalars().all()
+    released = 0
     for action in actions:
         if action.status in {"reserved", "retryable"}:
             action.status = "cancelled"
+            released += int(action.reserved_cost_cents or 0)
+            action.reserved_cost_cents = 0
+    if released:
+        row.reserved_cost_cents = max(0, row.reserved_cost_cents - released)
 
 
 async def queue_refund(db: AsyncSession, row: PilotEngagement, reason: str) -> PilotRefund | None:
@@ -313,6 +318,8 @@ async def cancel(db: AsyncSession, row: PilotEngagement) -> None:
         await queue_refund(db, row, "cancelled_before_outreach")
     elif uncertain:
         row.exception_code = "cancellation_send_reconciliation_required"
+    from services.messaging.buyer_notifications import enqueue_pilot_cancellation_notification
+    await enqueue_pilot_cancellation_notification(db, engagement=row)
 
 
 async def reserve_action(db: AsyncSession, row: PilotEngagement, *, dealer_id: int, kind: str, estimated_cost_cents: int) -> PilotAction:

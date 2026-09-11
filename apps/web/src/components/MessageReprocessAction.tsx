@@ -2,9 +2,11 @@
 
 import { useState } from "react"
 import { Loader2, RefreshCcw } from "lucide-react"
+import { useRouter } from "next/navigation"
 import { getApiUrl } from "@/lib/api"
 
 export default function MessageReprocessAction({ messageId }: { messageId: number }) {
+  const router = useRouter()
   const [status, setStatus] = useState<"idle" | "working" | "done">("idle")
   const [error, setError] = useState<string | null>(null)
 
@@ -22,7 +24,7 @@ export default function MessageReprocessAction({ messageId }: { messageId: numbe
         return
       }
       setStatus("done")
-      window.location.reload()
+      router.refresh()
     } catch (caughtError) {
       console.error(caughtError)
       setStatus("idle")

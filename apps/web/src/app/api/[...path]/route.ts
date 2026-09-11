@@ -45,6 +45,9 @@ const ALLOWED_POST_PROXY_PATHS = [
   /^admin\/launch-interest\/\d+\/release-candidate-bundles$/,
   /^admin\/voice\/calls$/,
   /^admin\/voice\/calls\/\d+\/cancel$/,
+  /^pilot\/requests\/\d+\/eligibility$/,
+  /^pilot\/requests\/\d+\/accept$/,
+  /^pilot\/engagements\/\d+\/cancel$/,
   /^auth\/login$/,
   /^auth\/register$/,
   /^auth\/oidc\/authorize-url$/,
@@ -59,6 +62,7 @@ const ALLOWED_POST_PROXY_PATHS = [
   /^operator-users\/\d+\/rotate-password$/,
 ];
 const ALLOWED_DELETE_PROXY_PATHS = [
+  /^account$/,
   /^vehicle-requests\/\d+$/,
 ];
 const ALLOWED_PATCH_PROXY_PATHS = [
@@ -66,6 +70,7 @@ const ALLOWED_PATCH_PROXY_PATHS = [
   /^vehicle-requests\/\d+$/,
 ];
 const ALLOWED_GET_PROXY_PATHS = [
+  /^account\/export$/,
   /^public\/notification-unsubscribe$/,
   /^audit-events$/,
   /^artifacts\/[^/]+\/content$/,
@@ -74,6 +79,11 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^conversations\/\d+$/,
   /^public\/quote-audit\/[^/]+$/,
   /^purchases\/\d+$/,
+  /^pilot\/requests\/\d+$/,
+  /^pilot\/engagements\/\d+$/,
+  /^pilot\/engagements\/\d+\/report$/,
+  /^pilot\/engagements\/\d+\/report\.pdf$/,
+  /^checkout-sessions\/availability$/,
   /^vehicle-requests\/\d+\/artifacts$/,
   /^vehicle-requests\/\d+\/closing-audits$/,
   /^vehicle-requests\/\d+\/price-plan$/,

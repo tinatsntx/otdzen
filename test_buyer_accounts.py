@@ -1,5 +1,6 @@
 import asyncio
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -12,13 +13,14 @@ from packages.db.models import Buyer
 from services.api.buyer_accounts import create_buyer_account
 from services.api.main import app
 from services.api.operator_accounts import verify_operator_password_hash
+from services.api.password_reset import create_password_reset_token
 from services.api.subscriber_notifications import notify_new_subscriber, subscriber_alert_recipients
 from services.messaging.adapter import SimpleEmailSendResult, email_adapter
 from services.messaging.sms_consent import SMS_OPT_IN_TEXT, SMS_OPT_IN_TEXT_VERSION
 from packages.db.database import get_db
 
 
-def test_knowledge_based_password_reset_stays_disabled_when_password_login_is_enabled(monkeypatch):
+def test_knowledge_based_password_reset_never_resets_without_signed_token(monkeypatch):
     async def scenario():
         engine = create_async_engine(
             "sqlite+aiosqlite://",
@@ -58,8 +60,14 @@ def test_knowledge_based_password_reset_stays_disabled_when_password_login_is_en
                     "password": "attacker-password-456",
                 },
             )
-            assert response.status_code == 410
-            assert "Knowledge-based password recovery is disabled" in response.json()["detail"]
+            assert response.status_code == 200
+            assert response.json() == {"status": "ok"}
+
+            confirm_response = client.post(
+                "/api/auth/reset-password/confirm",
+                json={"token": "knowledge-based-fields-are-not-a-token", "password": "attacker-password-456"},
+            )
+            assert confirm_response.status_code in {400, 422}
 
             async with session_factory() as session:
                 stored = (
@@ -76,6 +84,208 @@ def test_knowledge_based_password_reset_stays_disabled_when_password_login_is_en
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_password_login_sets_buyer_session_cookie(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                await create_buyer_account(
+                    session,
+                    email="cookiebuyer@example.com",
+                    legal_name="Cookie Buyer",
+                    password="fresh-pass-123",
+                    home_state="TX",
+                )
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("ALLOW_PASSWORD_AUTH", "true")
+            client = TestClient(app, base_url="https://api.otdzen.app")
+
+            response = client.post(
+                "/api/auth/login",
+                json={"email": "cookiebuyer@example.com", "password": "fresh-pass-123"},
+            )
+
+            assert response.status_code == 200
+            assert response.json()["email"] == "cookiebuyer@example.com"
+            set_cookie = response.headers.get("set-cookie", "")
+            assert "otdzen_buyer_session=" in set_cookie
+            assert "HttpOnly" in set_cookie or "httponly" in set_cookie.lower()
+
+            me_response = client.get("/api/auth/me")
+            assert me_response.status_code != 401
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_password_reset_email_token_resets_password_and_expires(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        captured: dict[str, str] = {}
+
+        async def fake_send_simple_email(**kwargs):
+            captured["to_address"] = kwargs["to_address"]
+            captured["body_text"] = kwargs["body_text"] or ""
+            return SimpleEmailSendResult(
+                provider="sendgrid",
+                provider_message_id="provider-1",
+                internet_message_id="internet-1",
+                status_code=202,
+            )
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            async with session_factory() as session:
+                buyer = await create_buyer_account(
+                    session,
+                    email="resetme@example.com",
+                    legal_name="Reset Buyer",
+                    password="original-pass-123",
+                    home_state="TX",
+                )
+                original_session_version = buyer.session_version
+                await session.commit()
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("ALLOW_PASSWORD_AUTH", "true")
+            monkeypatch.setenv("FRONTEND_URL", "https://otdzen.app")
+            monkeypatch.setattr(email_adapter, "is_configured", lambda: True)
+            monkeypatch.setattr(email_adapter, "send_simple_email", fake_send_simple_email)
+
+            client = TestClient(app, base_url="https://api.otdzen.app")
+
+            request_response = client.post(
+                "/api/auth/reset-password",
+                json={"email": "resetme@example.com"},
+            )
+            assert request_response.status_code == 200
+            assert captured["to_address"] == "resetme@example.com"
+            assert "/auth/reset?token=" in captured["body_text"]
+
+            token = captured["body_text"].split("/auth/reset?token=", 1)[1].split()[0]
+
+            confirm_response = client.post(
+                "/api/auth/reset-password/confirm",
+                json={"token": token, "password": "brand-new-pass-456"},
+            )
+            assert confirm_response.status_code == 200
+            assert "otdzen_buyer_session=" in confirm_response.headers.get("set-cookie", "")
+
+            async with session_factory() as session:
+                stored = (
+                    await session.execute(
+                        select(Buyer).where(Buyer.email == "resetme@example.com")
+                    )
+                ).scalar_one()
+                assert verify_operator_password_hash("brand-new-pass-456", stored.password_hash)
+                assert stored.session_version == original_session_version + 1
+
+            reused = client.post(
+                "/api/auth/reset-password/confirm",
+                json={"token": token, "password": "second-attempt-789"},
+            )
+            assert reused.status_code == 400
+
+            async with session_factory() as session:
+                stored = (
+                    await session.execute(
+                        select(Buyer).where(Buyer.email == "resetme@example.com")
+                    )
+                ).scalar_one()
+                expired_token = create_password_reset_token(stored, now=1, ttl_seconds=1)
+
+            expired = client.post(
+                "/api/auth/reset-password/confirm",
+                json={"token": expired_token, "password": "expired-pass-000"},
+            )
+            assert expired.status_code == 400
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_password_reset_request_does_not_leak_unknown_accounts(monkeypatch):
+    async def scenario():
+        engine = create_async_engine(
+            "sqlite+aiosqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def override_db():
+            async with session_factory() as session:
+                yield session
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("ALLOW_PASSWORD_AUTH", "true")
+            client = TestClient(app, base_url="https://api.otdzen.app")
+
+            response = client.post(
+                "/api/auth/reset-password",
+                json={"email": "nobody@example.com"},
+            )
+            assert response.status_code == 200
+            assert response.json() == {"status": "ok"}
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_auth_page_offers_email_password_forms_with_auth_guards():
+    auth_page = (Path(__file__).parent / "apps/web/src/app/auth/page.tsx").read_text(encoding="utf-8")
+    reset_page = (Path(__file__).parent / "apps/web/src/app/auth/reset/page.tsx").read_text(encoding="utf-8")
+    hidden_fields = (Path(__file__).parent / "apps/web/src/components/BuyerAuthHiddenFields.tsx").read_text(encoding="utf-8")
+
+    assert 'action="/api/buyer-session"' in auth_page
+    assert 'name="password"' in auth_page
+    assert 'name="email"' in auth_page
+    assert "BuyerAuthHiddenFields" in auth_page
+    assert 'name="home_state"' in auth_page
+    assert "SmsConsentCheckbox" in auth_page
+    assert 'mode="reset"' in auth_page or "mode === \"reset\"" in auth_page
+    assert 'action="/api/buyer-session"' in reset_page
+    assert 'name="token"' in reset_page
+    assert '"reset-confirm"' in hidden_fields
 
 
 def test_subscriber_alert_recipients_prefers_explicit_env(monkeypatch):

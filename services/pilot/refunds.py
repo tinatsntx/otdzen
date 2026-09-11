@@ -80,6 +80,8 @@ async def process_refund(db, refund_id: int, *, client=None) -> str:
             payment = await db.get(AutopilotActivationPayment, refund.payment_id)
             update_autopilot_activation_payment_status(payment, status="refunded", reason="pilot_automatic_refund_confirmed",
                                                        provider_summary={"refund_id": result["id"], "amount": amount, "status": "succeeded"})
+            from services.messaging.buyer_notifications import enqueue_refund_notification
+            await enqueue_refund_notification(db, refund=refund, buyer_id=payment.buyer_id)
     return refund.status
 
 

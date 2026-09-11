@@ -43,8 +43,10 @@ def test_health_remains_public(monkeypatch):
     client = _client()
     response = client.get("/health")
 
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    # Public means reachable without credentials — the payload may report the
+    # database as unavailable in test environments that have no DB configured.
+    assert response.status_code in {200, 503}
+    assert "status" in response.json()
 
 
 def test_api_routes_require_internal_key(monkeypatch):

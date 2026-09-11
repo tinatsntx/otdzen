@@ -1,18 +1,13 @@
 import { PhoneCall } from "lucide-react";
 import VoiceCallConsole from "@/components/VoiceCallConsole";
-import { fetchApiJson } from "@/lib/server-api";
+import { fetchApiJsonStrict } from "@/lib/server-api";
 import type { VoiceCallAttemptRecord } from "@/lib/types";
 import { SectionHeader, Surface } from "@otdzen/ui";
 
 export const dynamic = "force-dynamic";
 
 async function getVoiceCalls() {
-  try {
-    return (await fetchApiJson<VoiceCallAttemptRecord[]>("/api/admin/voice/calls")) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch voice calls:", error);
-    return [];
-  }
+  return (await fetchApiJsonStrict<VoiceCallAttemptRecord[]>("/api/admin/voice/calls")) ?? [];
 }
 
 export default async function VoicePage() {

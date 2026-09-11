@@ -85,14 +85,28 @@ export default function ApprovalCard({ approval }: { approval: ApprovalRecord })
             </div>
           </div>
 
-          {Object.keys(approval.metadata_json ?? {}).length > 0 ? (
+          {Object.entries(approval.metadata_json ?? {})
+            .filter(([, value]) => typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+            .slice(0, 8).length > 0 ? (
             <div className="rounded-[1.2rem] border border-[var(--border-soft)] bg-white px-4 py-4">
               <p className="text-[0.72rem] font-semibold uppercase tracking-[0.18em] text-[var(--brand-slate)]">
                 Supporting context
               </p>
-              <pre className="mt-3 overflow-x-auto whitespace-pre-wrap text-xs leading-6 text-[var(--brand-slate)]">
-                {JSON.stringify(approval.metadata_json, null, 2)}
-              </pre>
+              <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+                {Object.entries(approval.metadata_json ?? {})
+                  .filter(([, value]) => typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+                  .slice(0, 8)
+                  .map(([key, value]) => (
+                    <div key={key} className="min-w-0">
+                      <dt className="text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">
+                        {key.replaceAll("_", " ")}
+                      </dt>
+                      <dd className="mt-0.5 break-words text-xs leading-6 text-[var(--brand-navy)]">
+                        {String(value)}
+                      </dd>
+                    </div>
+                  ))}
+              </dl>
             </div>
           ) : null}
 

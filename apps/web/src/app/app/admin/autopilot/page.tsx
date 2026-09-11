@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { ShieldCheck } from "lucide-react";
 import OperatorAutopilotQueue from "@/components/OperatorAutopilotQueue";
 import { OPERATOR_ACCESS_PATH, OPERATOR_SESSION_COOKIE, getOperatorSession } from "@/lib/operator-auth";
-import { fetchApiJson } from "@/lib/server-api";
+import { fetchApiJsonStrict } from "@/lib/server-api";
 import type {
   AutopilotActivationListItemRecord,
   AutopilotExecutionProviderApprovalPacketListRecord,
@@ -15,62 +15,21 @@ import { SectionHeader, Surface } from "@otdzen/ui";
 export const dynamic = "force-dynamic";
 
 async function getInitialActivations() {
-  try {
-    return (await fetchApiJson<AutopilotActivationListItemRecord[]>("/api/admin/autopilot-activations")) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch Autopilot activation queue:", error);
-    return [];
-  }
+  return (await fetchApiJsonStrict<AutopilotActivationListItemRecord[]>("/api/admin/autopilot-activations")) ?? [];
 }
 
 async function getLaunchEligibilityRules() {
-  try {
-    return (await fetchApiJson<AutopilotLaunchEligibilityRuleRecord[]>("/api/admin/autopilot-launch-eligibility")) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch Autopilot launch eligibility rules:", error);
-    return [];
-  }
+  return (await fetchApiJsonStrict<AutopilotLaunchEligibilityRuleRecord[]>("/api/admin/autopilot-launch-eligibility")) ?? [];
 }
 
 async function getExecutionProviders() {
-  const fallback: AutopilotExecutionProviderRegistryRecord = {
-    contract_version: "unknown",
-    providers: [],
-    registered_provider_names: [],
-    live_outbound_enabled: false,
-    external_provider_enabled: false,
-    creates_outbound_records: false,
-    validation_only: true,
-  };
-  try {
-    return (await fetchApiJson<AutopilotExecutionProviderRegistryRecord>("/api/admin/autopilot-execution-providers")) ?? fallback;
-  } catch (error) {
-    console.error("Failed to fetch Autopilot execution providers:", error);
-    return fallback;
-  }
+  return fetchApiJsonStrict<AutopilotExecutionProviderRegistryRecord>("/api/admin/autopilot-execution-providers");
 }
 
 async function getExecutionProviderApprovalPackets() {
-  const fallback: AutopilotExecutionProviderApprovalPacketListRecord = {
-    packet_version: "unknown",
-    manifest_version: "unknown",
-    packets: [],
-    approved_provider_names: [],
-    blocked_provider_names: [],
-    read_only: true,
-    non_executing: true,
-    live_outbound_enabled: false,
-    external_provider_enabled: false,
-    creates_outbound_records: false,
-  };
-  try {
-    return (await fetchApiJson<AutopilotExecutionProviderApprovalPacketListRecord>(
-      "/api/admin/autopilot-execution-providers/approval-packets",
-    )) ?? fallback;
-  } catch (error) {
-    console.error("Failed to fetch Autopilot execution provider approval packets:", error);
-    return fallback;
-  }
+  return fetchApiJsonStrict<AutopilotExecutionProviderApprovalPacketListRecord>(
+    "/api/admin/autopilot-execution-providers/approval-packets",
+  );
 }
 
 export default async function OperatorAutopilotPage() {

@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from sqlalchemy import select
 from packages.core.time import utc_now
 from packages.db.models import AutopilotOutreachRun, PilotEngagement, PilotRefund, PilotAction, Quote
@@ -6,8 +8,36 @@ from services.pilot.lifecycle import locked_engagement, synchronize_payment
 from services.pilot.reports import complete_report
 from services.pilot.refunds import process_refund
 
+STALE_SENDING_MINUTES = 15
+
+
+async def sweep_stale_sending_actions(db) -> int:
+    """Requeue PilotAction rows stuck in 'sending' past the claim window.
+
+    A crash after provider acceptance is indistinguishable from a lost send, so
+    stale actions become 'unknown' and pause the engagement for reconciliation
+    rather than being silently retried or marked failed.
+    """
+    cutoff = utc_now() - timedelta(minutes=STALE_SENDING_MINUTES)
+    stale = (await db.execute(
+        select(PilotAction).where(
+            PilotAction.status == "sending",
+            PilotAction.attempted_at <= cutoff,
+        )
+    )).scalars().all()
+    for action in stale:
+        action.status = "unknown"
+        action.failure_code = "uncertain_send_requires_reconciliation"
+        engagement = await db.get(PilotEngagement, action.engagement_id)
+        if engagement is not None and not engagement.cancelled_at and not engagement.completed_at:
+            engagement.status, engagement.exception_code = "paused", "uncertain_send_requires_reconciliation"
+    return len(stale)
+
 
 async def run_pilot_delivery_iteration(db) -> dict:
+    swept = 0
+    async with db.begin():
+        swept = await sweep_stale_sending_actions(db)
     async with db.begin():
         ids = list((await db.execute(select(PilotEngagement.id).where(PilotEngagement.completed_at.is_(None)).order_by(PilotEngagement.id).limit(50))).scalars())
     completed = 0
@@ -29,7 +59,7 @@ async def run_pilot_delivery_iteration(db) -> dict:
         refund_ids = list((await db.execute(select(PilotRefund.id).where(PilotRefund.status.in_(["pending", "processing"])).limit(20))).scalars())
     for refund_id in refund_ids:
         await process_refund(db, refund_id)
-    return {"engagements_seen": len(ids), "reports_completed": completed, "refunds_examined": len(refund_ids)}
+    return {"engagements_seen": len(ids), "reports_completed": completed, "refunds_examined": len(refund_ids), "stale_sending_swept": swept}
 
 
 async def pilot_target_may_progress(db, run, target, now):

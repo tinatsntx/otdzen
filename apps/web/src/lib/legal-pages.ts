@@ -57,7 +57,7 @@ This may include:
 - billing details you provide through the live Deal Check Pass or Closing Shield Only checkout or an account management interface; and
 - any other information you choose to submit.
 
-Stripe processes the live one-time checkout for Deal Check Pass and Closing Shield Only. Autopilot Buy remains waitlist-only with checkout disabled, and OTDZEN does not offer a public subscription checkout.
+Stripe processes the live one-time checkout for Deal Check Pass and Closing Shield Only. Autopilot Buy is sold through a dedicated Texas pilot activation checkout that stays gated on recorded launch reviews, and OTDZEN does not offer a public subscription checkout.
 
 B. Uploaded documents and files
 
@@ -333,7 +333,7 @@ If you authorize OTDZEN to assist with an active request, OTDZEN may facilitate 
 
 6. Fees, Billing, Cancellations, and Refunds
 
-Deal Check Pass and Closing Shield Only are available as one-time public purchases through Stripe Checkout. Autopilot Buy remains waitlist-only, and its checkout is not publicly enabled. OTDZEN does not offer a public subscription checkout.
+Deal Check Pass and Closing Shield Only are available as one-time public purchases through Stripe Checkout. Autopilot Buy is purchased through a dedicated Texas pilot activation checkout gated on recorded launch reviews. OTDZEN does not offer a public subscription checkout.
 
 Current founding launch packages are one-time offers for a specific vehicle workflow, and no subscription is required unless a separate offer clearly says otherwise. Pricing, billing cadence, and service-specific terms are disclosed on the order page, Stripe Checkout page, or product interface before purchase.
 

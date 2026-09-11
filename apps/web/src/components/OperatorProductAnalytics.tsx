@@ -214,7 +214,7 @@ export default function OperatorProductAnalytics({
                 className={`inline-flex items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${
                   windowHours === windowOption.hours
                     ? "border-[var(--brand-navy)] bg-[var(--brand-navy)] text-white"
-                    : "border-[var(--border-soft)] bg-white text-[var(--brand-navy)] hover:bg-[#f3f6f9]"
+                    : "border-[var(--border-soft)] bg-white text-[var(--brand-navy)] hover:bg-[var(--surface-mist)]"
                 }`}
               >
                 {windowOption.label}
@@ -224,7 +224,7 @@ export default function OperatorProductAnalytics({
               type="button"
               onClick={() => loadSummary(windowHours)}
               disabled={busy}
-              className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-50"
             >
               <RefreshCw className="h-4 w-4" />
               Refresh
@@ -233,25 +233,25 @@ export default function OperatorProductAnalytics({
         </div>
 
         <div className="mt-5 flex flex-wrap gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
-          <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1">
+          <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-1">
             {summary ? summary.total_count : 0} events
           </span>
           {summary && summary.excluded_internal_count > 0 ? (
-            <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1">
+            <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-1">
               {summary.excluded_internal_count} internal QA excluded
             </span>
           ) : null}
-          <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1">
+          <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-1">
             Since <LocalTimestamp value={summary?.since ?? null} fallback="not loaded" />
           </span>
-          <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1">
+          <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-1">
             Through <LocalTimestamp value={summary?.until ?? null} fallback="not loaded" />
           </span>
         </div>
 
         {status ? <InlineNote>{status}</InlineNote> : null}
         {!hasEvents ? (
-          <div className="mt-5 rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-5 py-8 text-sm leading-6 text-[var(--brand-slate)]">
+          <div className="mt-5 rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] px-5 py-8 text-sm leading-6 text-[var(--brand-slate)]">
             No product events in this window yet.
           </div>
         ) : null}
@@ -366,7 +366,7 @@ export default function OperatorProductAnalytics({
 
         <div className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:rounded-[1.35rem]">
           <div className="mb-5 flex items-center gap-3">
-            <div className="rounded-xl bg-[#f3f6f9] p-3 text-[var(--brand-navy)]">
+            <div className="rounded-xl bg-[var(--surface-mist)] p-3 text-[var(--brand-navy)]">
               <BarChart3 className="h-5 w-5" />
             </div>
             <div>
@@ -378,12 +378,12 @@ export default function OperatorProductAnalytics({
           </div>
 
           {dailyCounts.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-5 py-8 text-sm leading-6 text-[var(--brand-slate)]">
+            <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] px-5 py-8 text-sm leading-6 text-[var(--brand-slate)]">
               No product events in this window yet.
             </div>
           ) : (
             <div className="overflow-hidden rounded-xl border border-[var(--border-soft)]">
-              <div className="grid grid-cols-[1fr_0.55fr] gap-3 bg-[#f8fafc] px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+              <div className="grid grid-cols-[1fr_0.55fr] gap-3 bg-[var(--surface-faint)] px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
                 <span>Day</span>
                 <span className="text-right">Events</span>
               </div>
@@ -434,7 +434,7 @@ function KpiCard({
 }) {
   return (
     <div className={`rounded-xl border px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
-      muted ? "border-[var(--border-soft)] bg-[#f8fafc]" : "border-[var(--border-soft)] bg-white"
+      muted ? "border-[var(--border-soft)] bg-[var(--surface-faint)]" : "border-[var(--border-soft)] bg-white"
     }`}>
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
         {label}
@@ -459,7 +459,7 @@ function FunnelRow({
   const percentage = denominator > 0 ? numerator / denominator : null;
 
   return (
-    <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3">
+    <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3">
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="font-semibold text-[var(--brand-navy)]">{definition.label}</p>
@@ -500,12 +500,12 @@ function AutopilotOutcomeTable({
         </div>
       </div>
       {visibleRows.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-4 py-6 text-sm text-[var(--brand-slate)]">
+        <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-6 text-sm text-[var(--brand-slate)]">
           No Autopilot targets in this window.
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-[var(--border-soft)]">
-          <div className="grid grid-cols-[1fr_0.42fr_0.42fr_0.42fr] gap-2 bg-[#f8fafc] px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+          <div className="grid grid-cols-[1fr_0.42fr_0.42fr_0.42fr] gap-2 bg-[var(--surface-faint)] px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
             <span>Group</span>
             <span className="text-right">Targets</span>
             <span className="text-right">Response</span>
@@ -546,7 +546,7 @@ function AutopilotOutcomeList({
     <div className="rounded-[1.15rem] border border-[var(--border-soft)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:rounded-[1.35rem]">
       <h4 className="text-lg font-semibold text-[var(--brand-navy)]">{title}</h4>
       {entries.length === 0 ? (
-        <p className="mt-3 rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-4 py-5 text-sm text-[var(--brand-slate)]">
+        <p className="mt-3 rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-5 text-sm text-[var(--brand-slate)]">
           {emptyLabel}
         </p>
       ) : (
@@ -554,7 +554,7 @@ function AutopilotOutcomeList({
           {entries.map(([label, value]) => (
             <div
               key={label}
-              className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm"
+              className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm"
             >
               <span className="min-w-0 truncate font-medium text-[var(--brand-navy)]">{label}</span>
               <span className="tabular-nums text-[var(--brand-slate)]">{formatNumber(value)}</span>
@@ -568,7 +568,7 @@ function AutopilotOutcomeList({
 
 function InlineNote({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
+    <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
       {children}
     </div>
   );

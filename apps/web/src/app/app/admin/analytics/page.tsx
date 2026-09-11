@@ -5,7 +5,7 @@ import OperatorLaunchInterestQueue from "@/components/OperatorLaunchInterestQueu
 import OperatorLaunchInterestSummary from "@/components/OperatorLaunchInterestSummary";
 import OperatorProductAnalytics from "@/components/OperatorProductAnalytics";
 import { OPERATOR_ACCESS_PATH, OPERATOR_SESSION_COOKIE, getOperatorSession } from "@/lib/operator-auth";
-import { fetchApiJson } from "@/lib/server-api";
+import { fetchApiJsonStrict } from "@/lib/server-api";
 import type {
   AutopilotQuoteYieldSummaryRecord,
   LaunchInterestListRecord,
@@ -19,43 +19,23 @@ export const dynamic = "force-dynamic";
 const DEFAULT_ANALYTICS_WINDOW_HOURS = 168;
 
 async function getInitialSummary() {
-  try {
-    return await fetchApiJson<ProductEventSummaryRecord>(
-      `/api/admin/product-events/summary?since_hours=${DEFAULT_ANALYTICS_WINDOW_HOURS}`,
-    );
-  } catch (error) {
-    console.error("Failed to fetch product analytics summary:", error);
-    return null;
-  }
+  return fetchApiJsonStrict<ProductEventSummaryRecord>(
+    `/api/admin/product-events/summary?since_hours=${DEFAULT_ANALYTICS_WINDOW_HOURS}`,
+  );
 }
 
 async function getInitialAutopilotQuoteYieldSummary() {
-  try {
-    return await fetchApiJson<AutopilotQuoteYieldSummaryRecord>(
-      `/api/admin/autopilot/quote-yield-summary?since_hours=${DEFAULT_ANALYTICS_WINDOW_HOURS}`,
-    );
-  } catch (error) {
-    console.error("Failed to fetch Autopilot quote-yield summary:", error);
-    return null;
-  }
+  return fetchApiJsonStrict<AutopilotQuoteYieldSummaryRecord>(
+    `/api/admin/autopilot/quote-yield-summary?since_hours=${DEFAULT_ANALYTICS_WINDOW_HOURS}`,
+  );
 }
 
 async function getInitialLaunchInterestSummary() {
-  try {
-    return await fetchApiJson<LaunchInterestSummaryRecord>("/api/admin/launch-interest/summary");
-  } catch (error) {
-    console.error("Failed to fetch launch interest summary:", error);
-    return null;
-  }
+  return fetchApiJsonStrict<LaunchInterestSummaryRecord>("/api/admin/launch-interest/summary");
 }
 
 async function getInitialLaunchInterestQueue() {
-  try {
-    return await fetchApiJson<LaunchInterestListRecord>("/api/admin/launch-interest?limit=50");
-  } catch (error) {
-    console.error("Failed to fetch launch interest queue:", error);
-    return null;
-  }
+  return fetchApiJsonStrict<LaunchInterestListRecord>("/api/admin/launch-interest?limit=50");
 }
 
 export default async function OperatorAnalyticsPage() {

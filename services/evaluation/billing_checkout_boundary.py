@@ -40,7 +40,7 @@ PACKAGE_CHECKOUT_PRICE_IDS_KEY = (
 )
 EXPECTED_LOCAL_CHECKOUT_MODE = "disabled"
 EXPECTED_RENDER_CHECKOUT_MODE = "live"
-EXPECTED_RENDER_ROLLOUT_MODE = "canary"
+EXPECTED_RENDER_ROLLOUT_MODE = "public"
 
 PACKAGE_CHECKOUT_ROUTE = "/api/checkout-sessions"
 PURCHASE_DETAIL_ROUTE = "/api/purchases/{purchase_id}"
@@ -91,6 +91,7 @@ def evaluate_billing_checkout_boundary(repo_root: Path | None = None) -> Billing
         ),
         _run_check("signed_idempotent_webhooks", _check_signed_idempotent_webhooks, root),
         _run_check("purchase_snapshot_entitlement_safety", _check_purchase_snapshot_entitlement_safety, root),
+        _run_check("pilot_launch_review_gate", _check_pilot_launch_review_gate, root),
         _run_check("direct_webhook_boundary", _check_direct_webhook_boundary, root),
         _run_check("sensitive_money_approval_boundary", _check_sensitive_money_approval_boundary, root),
         _run_check("boundary_documentation", _check_boundary_documentation, root),
@@ -127,9 +128,7 @@ def _check_launch_pricing_catalog(repo_root: Path) -> BillingBoundaryCheck:
                 "entitlements": entitlements,
             }
             _expect(package.get("price_cents") == expected_price, failures, f"{package_id} price_cents drifted")
-            expected_availability = (
-                "waitlist" if package_id == "autopilot_buy" else "available"
-            )
+            expected_availability = "available"
             _expect(
                 package.get("availability") == expected_availability,
                 failures,
@@ -277,7 +276,7 @@ def _check_limited_live_checkout_rollout(
     _expect(
         checkout_modes["render.yaml"] == EXPECTED_RENDER_CHECKOUT_MODE,
         failures,
-        "Render API checkout must be live for the canary rollout",
+        "Render API checkout must be live for the public rollout",
     )
     _expect(
         entitlement_values == {
@@ -290,7 +289,7 @@ def _check_limited_live_checkout_rollout(
     _expect(
         rollout_values["render.yaml"] == EXPECTED_RENDER_ROLLOUT_MODE,
         failures,
-        "Render checkout must remain buyer-scoped until the live refund canary passes",
+        "Render checkout must be open to every authenticated buyer",
     )
 
     checkout = _read_text(repo_root / "services" / "billing" / "checkout.py", failures)
@@ -309,20 +308,19 @@ def _check_limited_live_checkout_rollout(
         )
     for required in (
         "OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED",
-        'value: "false"',
         "OTDZEN_AUTOPILOT_STRIPE_MODE",
-        "value: disabled",
+        "OTDZEN_STRIPE_AUTOPILOT_PRICE_ID",
     ):
         _expect(
             required in render,
             failures,
-            f"Autopilot Stripe gate must stay disabled: missing {required}",
+            f"Autopilot Stripe activation checkout must stay declared in Render: missing {required}",
         )
 
     return BillingBoundaryCheck(
         name="limited_live_checkout_rollout",
         passed=not failures,
-        summary="The $19/$29 Stripe path is live only for an explicit canary buyer until purchase, refund, and entitlement revocation are proven.",
+        summary="The $19/$29 Stripe path is live in Render for every authenticated buyer after canary validation.",
         failures=failures,
         details={
             "package_checkout_mode": checkout_modes,
@@ -414,6 +412,58 @@ def _check_purchase_snapshot_entitlement_safety(repo_root: Path) -> BillingBound
         name="purchase_snapshot_entitlement_safety",
         passed=not failures,
         summary="Paid entitlements remain fixed to the purchase snapshot, fail closed on malformed limits, and are revoked safely on terminal provider events.",
+        failures=failures,
+    )
+
+
+def _check_pilot_launch_review_gate(repo_root: Path) -> BillingBoundaryCheck:
+    failures: list[str] = []
+    pilot = _read_text(repo_root / "services" / "api" / "pilot.py", failures)
+    lifecycle = _read_text(repo_root / "services" / "pilot" / "lifecycle.py", failures)
+    activation = _read_text(repo_root / "services" / "billing" / "autopilot_activation.py", failures)
+    pricing = _read_json(repo_root / "packages" / "core" / "launch_pricing.json", failures)
+
+    for kind in ("qualified_texas_legal", "operational_acceptance"):
+        _expect(
+            kind in lifecycle,
+            failures,
+            f"launch blockers must require a recorded {kind} review",
+        )
+    _expect(
+        "checkout_blockers" in activation,
+        failures,
+        "activation checkout must evaluate pilot launch blockers before creating a Stripe session",
+    )
+    _expect(
+        "/operator/launch-reviews" in pilot,
+        failures,
+        "operator launch-review recording endpoint is missing",
+    )
+    _expect(
+        (repo_root / "tools" / "record_pilot_launch_review.py").exists(),
+        failures,
+        "tools/record_pilot_launch_review.py CLI is missing",
+    )
+    if pricing is not None:
+        blocked = pricing.get("future_checkout_contract", {}).get("blocked_current_phase") or []
+        _expect(
+            "autopilot_buy" in blocked,
+            failures,
+            "generic checkout must keep autopilot_buy blocked; it is sold only via the activation checkout",
+        )
+        packages = {
+            package.get("id"): package for package in pricing.get("packages") or []
+        }
+        _expect(
+            packages.get("autopilot_buy", {}).get("availability") == "available",
+            failures,
+            "autopilot_buy must be advertised as available once the activation checkout is gated on recorded reviews",
+        )
+
+    return BillingBoundaryCheck(
+        name="pilot_launch_review_gate",
+        passed=not failures,
+        summary="The $99 pilot is purchasable only through the dedicated activation checkout, which stays blocked until qualified Texas legal and operational launch reviews are recorded.",
         failures=failures,
     )
 

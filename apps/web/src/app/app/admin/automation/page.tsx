@@ -3,28 +3,18 @@ import { cookies } from "next/headers";
 import { Activity } from "lucide-react";
 import OperatorAutomationConsole from "@/components/OperatorAutomationConsole";
 import { OPERATOR_ACCESS_PATH, OPERATOR_SESSION_COOKIE, getOperatorSession } from "@/lib/operator-auth";
-import { fetchApiJson } from "@/lib/server-api";
+import { fetchApiJsonStrict } from "@/lib/server-api";
 import type { AutomationHealthRecord, AutomationRecoveryActionRecord } from "@/lib/types";
 import { SectionHeader, Surface } from "@otdzen/ui";
 
 export const dynamic = "force-dynamic";
 
 async function getInitialHealth() {
-  try {
-    return await fetchApiJson<AutomationHealthRecord>("/api/admin/automation-health");
-  } catch (error) {
-    console.error("Failed to fetch operator automation health:", error);
-    return null;
-  }
+  return fetchApiJsonStrict<AutomationHealthRecord>("/api/admin/automation-health");
 }
 
 async function getRecentRecoveryActions() {
-  try {
-    return (await fetchApiJson<AutomationRecoveryActionRecord[]>("/api/admin/automation-health/recovery-actions")) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch automation recovery actions:", error);
-    return [];
-  }
+  return (await fetchApiJsonStrict<AutomationRecoveryActionRecord[]>("/api/admin/automation-health/recovery-actions")) ?? [];
 }
 
 export default async function OperatorAutomationPage() {

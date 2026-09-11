@@ -30,7 +30,7 @@ export default function ZenGuideContextButton({
     <button
       type="button"
       onClick={openZenGuide}
-      className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/40 hover:bg-[#f7fdfe]"
+      className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/40 hover:bg-[var(--surface-ice-soft)]"
     >
       <Sparkles className="h-4 w-4 text-[var(--brand-teal)]" />
       {label}

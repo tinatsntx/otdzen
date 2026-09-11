@@ -341,7 +341,7 @@ export default function OperatorLaunchInterestQueue({
           type="button"
           onClick={() => loadQueue()}
           disabled={busy}
-          className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-50"
         >
           <RefreshCw className="h-4 w-4" />
           Refresh
@@ -356,7 +356,7 @@ export default function OperatorLaunchInterestQueue({
         <SafetyChip label="No dealer outreach" enabled={queue?.no_dealer_outreach_started ?? true} />
       </div>
 
-      <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+      <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
         <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--brand-navy)]">
           <Filter className="h-4 w-4 text-[var(--brand-teal)]" />
           Filters
@@ -398,7 +398,7 @@ export default function OperatorLaunchInterestQueue({
             type="button"
             onClick={() => loadQueue()}
             disabled={busy}
-            className="mt-6 inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50 xl:mt-7"
+            className="mt-6 inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50 xl:mt-7"
           >
             Apply
           </button>
@@ -430,7 +430,7 @@ export default function OperatorLaunchInterestQueue({
       </div>
 
       {!hasRows ? (
-        <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-5 py-8 text-sm leading-6 text-[var(--brand-slate)]">
+        <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] px-5 py-8 text-sm leading-6 text-[var(--brand-slate)]">
           No founding access submissions match the current filters.
         </div>
       ) : (
@@ -504,7 +504,7 @@ function QueueItem({
               {item.launch_ready ? "Launch Ready" : "Not Launch Ready"}
             </span>
             {item.duplicate_update_recorded ? (
-              <span className="rounded-full border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+              <span className="rounded-full border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
                 Idempotent update
               </span>
             ) : null}
@@ -536,10 +536,10 @@ function QueueItem({
               ))}
             </select>
           </label>
-          <div className="rounded-lg bg-[#f8fafc] px-3 py-2 text-xs leading-5 text-[var(--brand-slate)]">
+          <div className="rounded-lg bg-[var(--surface-faint)] px-3 py-2 text-xs leading-5 text-[var(--brand-slate)]">
             Reviewed: <LocalTimestamp value={item.reviewed_at} fallback="Not recorded" />
           </div>
-          <div className="rounded-lg bg-[#f8fafc] px-3 py-2 text-xs leading-5 text-[var(--brand-slate)]">
+          <div className="rounded-lg bg-[var(--surface-faint)] px-3 py-2 text-xs leading-5 text-[var(--brand-slate)]">
             Updated: <LocalTimestamp value={item.updated_at || item.created_at} fallback="Unknown" />
           </div>
           <label className="block text-sm font-medium text-[var(--brand-navy)]">
@@ -558,7 +558,7 @@ function QueueItem({
               ))}
             </select>
           </label>
-          <div className="rounded-lg bg-[#f8fafc] px-3 py-2 text-xs leading-5 text-[var(--brand-slate)]">
+          <div className="rounded-lg bg-[var(--surface-faint)] px-3 py-2 text-xs leading-5 text-[var(--brand-slate)]">
             <div className="font-semibold text-[var(--brand-navy)]">Future-send approval only</div>
             <div>
               Approval reviewed:{" "}
@@ -598,7 +598,7 @@ function QueueItem({
               type="button"
               onClick={onSave}
               disabled={saving}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
               Save
@@ -657,7 +657,7 @@ function EvidenceSnapshotPanel({
             type="button"
             onClick={onLoad}
             disabled={busy}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm font-semibold text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm font-semibold text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-50"
           >
             <RefreshCw className="h-4 w-4" />
             View snapshots
@@ -666,7 +666,7 @@ function EvidenceSnapshotPanel({
             type="button"
             onClick={onCreate}
             disabled={busy}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50"
           >
             <Archive className="h-4 w-4" />
             Create snapshot
@@ -684,7 +684,7 @@ function EvidenceSnapshotPanel({
       </div>
 
       {loaded && snapshots.length === 0 ? (
-        <p className="mt-4 rounded-lg border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2 text-sm leading-6 text-[var(--brand-slate)]">
+        <p className="mt-4 rounded-lg border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-2 text-sm leading-6 text-[var(--brand-slate)]">
           No evidence snapshots saved for this submission.
         </p>
       ) : null}
@@ -694,7 +694,7 @@ function EvidenceSnapshotPanel({
           {snapshots.map((snapshot) => (
             <div
               key={snapshot.id}
-              className="rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-3"
+              className="rounded-lg border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-3"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -769,7 +769,7 @@ function ReleaseCandidateBundlePanel({
             type="button"
             onClick={onLoad}
             disabled={busy}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm font-semibold text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-soft)] bg-white px-3 py-2 text-sm font-semibold text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-50"
           >
             <RefreshCw className="h-4 w-4" />
             View bundles
@@ -778,7 +778,7 @@ function ReleaseCandidateBundlePanel({
             type="button"
             onClick={onCreate}
             disabled={busy}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50"
           >
             <FileText className="h-4 w-4" />
             Create bundle
@@ -796,7 +796,7 @@ function ReleaseCandidateBundlePanel({
       </div>
 
       {loaded && bundles.length === 0 ? (
-        <p className="mt-4 rounded-lg border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2 text-sm leading-6 text-[var(--brand-slate)]">
+        <p className="mt-4 rounded-lg border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-2 text-sm leading-6 text-[var(--brand-slate)]">
           No release candidate bundles saved for this submission.
         </p>
       ) : null}
@@ -806,7 +806,7 @@ function ReleaseCandidateBundlePanel({
           {bundles.map((bundle) => (
             <div
               key={bundle.id}
-              className="rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-3"
+              className="rounded-lg border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-3"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -873,7 +873,7 @@ function ReleaseCandidateBundlePanel({
 
 function InviteApprovalGatePanel({ item }: { item: LaunchInterestQueueItemRecord }) {
   return (
-    <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+    <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
@@ -943,7 +943,7 @@ function InviteTemplatePanel({ item }: { item: LaunchInterestQueueItemRecord }) 
         <PrepMetric label="Safety Boundary" value={template.safety_boundary} />
       </div>
 
-      <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] px-3 py-2">
+      <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-faint)] px-3 py-2">
         <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
           Invite Preview
         </p>
@@ -980,7 +980,7 @@ function PrepPackPanel({ item }: { item: LaunchInterestQueueItemRecord }) {
   const prepPack = item.launch_prep_pack;
 
   return (
-    <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-4">
+    <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-faint)] p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
@@ -1022,7 +1022,7 @@ function ReadinessPanel({ item }: { item: LaunchInterestQueueItemRecord }) {
   const score = clampReadinessScore(item.launch_readiness_score);
 
   return (
-    <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[#f8fafc] p-3">
+    <div className="mt-4 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-faint)] p-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
           <Gauge className="h-3.5 w-3.5 text-[var(--brand-teal)]" />
@@ -1128,7 +1128,7 @@ function TextFilter({
 
 function SafetyChip({ label, enabled }: { label: string; enabled: boolean }) {
   return (
-    <div className="flex items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm font-semibold text-[var(--brand-navy)]">
+    <div className="flex items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm font-semibold text-[var(--brand-navy)]">
       <ShieldCheck className={`h-4 w-4 ${enabled ? "text-emerald-700" : "text-rose-700"}`} />
       {label}
     </div>
@@ -1149,7 +1149,7 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 function InlineNote({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
+    <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
       {children}
     </div>
   );
@@ -1273,7 +1273,7 @@ function statusBadgeClassName(value: LaunchInterestStatus) {
     case "reviewed":
       return `${base} border-cyan-200 bg-cyan-50 text-cyan-900`;
     default:
-      return `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
+      return `${base} border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]`;
   }
 }
 
@@ -1287,7 +1287,7 @@ function inviteApprovalBadgeClassName(value: LaunchInviteApprovalStatus) {
     case "blocked":
       return `${base} border-rose-200 bg-rose-50 text-rose-800`;
     default:
-      return `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
+      return `${base} border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]`;
   }
 }
 
@@ -1295,7 +1295,7 @@ function readinessBadgeClassName(ready: boolean) {
   const base = "rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em]";
   return ready
     ? `${base} border-emerald-200 bg-emerald-50 text-emerald-800`
-    : `${base} border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]`;
+    : `${base} border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]`;
 }
 
 function clampReadinessScore(value: number) {

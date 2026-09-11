@@ -289,7 +289,7 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
         "Let AI haggle. You drive.",
         "Upload a dealer quote and see the real out-the-door price before you walk in.",
         "Upload my quote",
-        "Join the $99 pilot waitlist",
+        "Start the $99 Texas pilot",
         "No dealer kickbacks. No hidden contact sharing.",
         "THE CLEAN-NUMBER ADVANTAGE",
         "Upload quote",
@@ -338,8 +338,8 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
         _expect(required in request_new, failures, f"request import page missing audit context marker: {required}")
 
     for required in (
-        "getAutopilotReadiness",
-        "getAutopilotOutreachPlan",
+        "autopilot-readiness",
+        "autopilot-outreach-plan",
         "AutopilotReadinessPanel",
         "initialReadiness={autopilotReadiness}",
         "initialOutreachPlan={autopilotOutreachPlan}",
@@ -375,7 +375,7 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
         "Upload a dealer quote and see the real out-the-door price before you walk in.",
         "OTDZEN catches add-ons, compares offers on the number that matters",
         "Upload my quote",
-        "Join the $99 pilot waitlist",
+        "Start the $99 Texas pilot",
         "No dealer kickbacks. No hidden contact sharing. No money, credit, or signature moves without your approval.",
         "THE CLEAN-NUMBER ADVANTAGE",
         "Stop guessing if it’s a good deal.",
@@ -812,18 +812,26 @@ def _check_growth_funnel_hardening(repo_root: Path) -> PublicLaunchConversionChe
         "Create account",
         "Continue with Apple",
         "Continue with Google",
-        "Use Apple or Google to keep your buyer account passwordless and tied to a verified identity provider.",
+        'action="/api/buyer-session"',
+        'name="password"',
+        'name="email"',
+        "BuyerAuthHiddenFields",
+        "Forgot your password?",
         "OTDZEN owns your buyer workspace, requests, approvals, Stripe state, and audit trail.",
     ):
         _expect(required in auth_page, failures, f"auth page missing buyer-safe helper copy: {required}")
 
-    for forbidden in (
+    reset_page = _read_text(
+        repo_root / "apps" / "web" / "src" / "app" / "auth" / "reset" / "page.tsx",
+        failures,
+    )
+    for required in (
+        'action="/api/buyer-session"',
+        'name="token"',
         'name="password"',
-        'name="phone" type="tel"',
-        'id="create-account-sms-opt-in"',
-        "SmsConsentCheckbox",
+        '"reset-confirm"',
     ):
-        _expect(forbidden not in auth_page, failures, f"auth page still exposes legacy password signup field: {forbidden}")
+        _expect(required in reset_page, failures, f"reset page missing password reset marker: {required}")
 
     for required in (
         "landing_cta_click",
@@ -966,14 +974,13 @@ def _check_founding_interest_capture(repo_root: Path) -> PublicLaunchConversionC
         _expect(required in home, failures, f"homepage missing founding access form marker: {required}")
 
     for required in (
-        "Join the Autopilot waitlist",
+        "Join the waitlist",
         "/api/launch-interest",
         "package_id: packageId",
         "zip_or_state: zipOrState",
         "vehicle_year_make_model: vehicleYearMakeModel",
         'pricingPackage.availability === "waitlist"',
-        "Deal Check Pass and Closing Shield Only are available through one-time checkout.",
-        "Autopilot Buy is still waitlist-only",
+        "not open for checkout yet",
         "No payment was collected.",
         "No subscription was started.",
         "No dealer outreach starts from this form.",

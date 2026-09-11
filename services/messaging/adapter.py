@@ -104,6 +104,23 @@ class SimpleEmailSendResult:
     status_code: int
 
 
+class SendGridSendError(RuntimeError):
+    """SendGrid send failure that preserves retryability for outbox retries."""
+
+    def __init__(self, message: str, *, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
+    @property
+    def transient(self) -> bool:
+        # No status code means the request never got a provider response
+        # (connection/timeout) — the send is ambiguous but retry-safe enough
+        # for notification outbox delivery. 4xx rejections are permanent.
+        if self.status_code is None:
+            return True
+        return self.status_code == 429 or self.status_code >= 500
+
+
 @dataclass(frozen=True)
 class ImapEnvelope:
     uid: str
@@ -679,12 +696,13 @@ class SendGridProvider(CommsProviderBase):
         except urllib.error.HTTPError as exc:
             response_body = exc.read().decode("utf-8", errors="replace")
             logger.exception("SendGrid outbound send failed: %s", response_body)
-            raise RuntimeError(
-                f"SendGrid send failed with status {exc.code}: {response_body or exc.reason}"
+            raise SendGridSendError(
+                f"SendGrid send failed with status {exc.code}: {response_body or exc.reason}",
+                status_code=exc.code,
             ) from exc
         except urllib.error.URLError as exc:
             logger.exception("SendGrid outbound send failed")
-            raise RuntimeError(f"SendGrid send failed: {exc.reason}") from exc
+            raise SendGridSendError(f"SendGrid send failed: {exc.reason}") from exc
 
         provider_message_id = response_headers.get("X-Message-Id") or response_headers.get("X-Message-ID")
         archive_result = self._archive_sent_message(prepared=prepared, archive_config=archive_config)

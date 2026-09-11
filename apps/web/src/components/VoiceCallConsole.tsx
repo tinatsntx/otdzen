@@ -145,7 +145,7 @@ export default function VoiceCallConsole({ initialCalls }: VoiceCallConsoleProps
           />
 
           {statusMessage ? (
-            <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
+            <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
               {statusMessage}
             </div>
           ) : null}
@@ -153,7 +153,7 @@ export default function VoiceCallConsole({ initialCalls }: VoiceCallConsoleProps
           <button
             type="submit"
             disabled={isStarting}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50"
           >
             <PhoneCall className="h-4 w-4" />
             {isStarting ? "Starting..." : "Start call"}
@@ -178,7 +178,7 @@ export default function VoiceCallConsole({ initialCalls }: VoiceCallConsoleProps
               type="button"
               disabled={busyCallId === -1}
               onClick={refreshCalls}
-              className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-50"
             >
               <RefreshCw className="h-4 w-4" />
               Refresh
@@ -187,7 +187,7 @@ export default function VoiceCallConsole({ initialCalls }: VoiceCallConsoleProps
         </div>
 
         {calls.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[#f8fafc] px-5 py-8 text-sm leading-7 text-[var(--brand-slate)]">
+          <div className="rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-faint)] px-5 py-8 text-sm leading-7 text-[var(--brand-slate)]">
             No voice call attempts have been recorded yet.
           </div>
         ) : (
@@ -273,7 +273,7 @@ function Field({
         inputMode={inputMode}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[#8a96a8] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]"
+        className="w-full rounded-xl border border-[var(--border-soft)] bg-white px-4 py-3 text-[var(--brand-navy)] placeholder:text-[var(--slate-cool)] transition focus:border-[rgba(18,181,203,0.65)] focus:outline-none focus:ring-4 focus:ring-[rgba(18,181,203,0.12)]"
       />
     </label>
   );
@@ -284,7 +284,7 @@ function StatusLabel({ value, muted = false }: { value: string; muted?: boolean 
     <span
       className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] ${
         muted
-          ? "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]"
+          ? "border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]"
           : "border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]"
       }`}
     >

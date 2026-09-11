@@ -13,7 +13,7 @@ import { guardBuyerAuthRequest, type BuyerAuthErrorCode } from "@/lib/buyer-auth
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 14;
 const RATE_LIMITED = "rate_limited";
 const RESET_COMPLETE = "reset_complete";
-type BuyerAuthIntent = "login" | "register" | "reset";
+type BuyerAuthIntent = "login" | "register" | "reset" | "reset-confirm";
 type BuyerAuthNoticeCode = "reset";
 
 function buildRedirectResponse(path: string): NextResponse {
@@ -206,32 +206,54 @@ async function resetPasswordAgainstBackend(
   request: NextRequest,
   formData: FormData,
 ): Promise<typeof RESET_COMPLETE | typeof RATE_LIMITED | null> {
-  const payload = {
-    email: `${formData.get("email") ?? ""}`.trim(),
-    legal_name: `${formData.get("legal_name") ?? ""}`.trim(),
-    home_state: `${formData.get("home_state") ?? ""}`.trim(),
-    phone: `${formData.get("phone") ?? ""}`.trim() || null,
-    password: `${formData.get("password") ?? ""}`,
-  };
-
   const response = await fetch(new URL("/api/auth/reset-password", getUpstreamBaseUrl()), {
     method: "POST",
     headers: getUpstreamHeaders(request, { "content-type": "application/json", accept: "application/json" }),
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ email: `${formData.get("email") ?? ""}`.trim() }),
     cache: "no-store",
   });
 
-  if (response.status === 401) {
+  if (response.status === 429) {
+    return RATE_LIMITED;
+  }
+  if (!response.ok) {
+    throw new Error(`Buyer password reset request failed with status ${response.status}`);
+  }
+
+  return RESET_COMPLETE;
+}
+
+async function confirmPasswordResetAgainstBackend(
+  request: NextRequest,
+  formData: FormData,
+): Promise<BuyerSession | typeof RATE_LIMITED | null> {
+  const response = await fetch(new URL("/api/auth/reset-password/confirm", getUpstreamBaseUrl()), {
+    method: "POST",
+    headers: getUpstreamHeaders(request, { "content-type": "application/json", accept: "application/json" }),
+    body: JSON.stringify({
+      token: `${formData.get("token") ?? ""}`.trim(),
+      password: `${formData.get("password") ?? ""}`,
+    }),
+    cache: "no-store",
+  });
+
+  if (response.status === 400 || response.status === 401) {
     return null;
   }
   if (response.status === 429) {
     return RATE_LIMITED;
   }
   if (!response.ok) {
-    throw new Error(`Buyer password reset failed with status ${response.status}`);
+    throw new Error(`Buyer password reset confirmation failed with status ${response.status}`);
   }
 
-  return RESET_COMPLETE;
+  return toBuyerSession((await response.json()) as {
+    id: number;
+    email: string;
+    legal_name: string;
+    home_state: string | null;
+    session_version: number;
+  });
 }
 
 async function revokeBuyerSessionAgainstBackend(
@@ -287,12 +309,18 @@ export async function POST(request: NextRequest) {
   const nextPath = sanitizeBuyerNextPath(`${formData.get("next") ?? DEFAULT_BUYER_APP_PATH}`);
   const rawIntent = `${formData.get("intent") ?? "login"}`.trim().toLowerCase();
   const intent: BuyerAuthIntent =
-    rawIntent === "register" ? "register" : rawIntent === "reset" ? "reset" : "login";
+    rawIntent === "register"
+      ? "register"
+      : rawIntent === "reset"
+        ? "reset"
+        : rawIntent === "reset-confirm"
+          ? "reset-confirm"
+          : "login";
 
   if (intent === "register" && !passwordSignupAllowed()) {
     return buildRedirectResponse(buildAccessRedirectPath(nextPath, { errorCode: "invalid" }));
   }
-  if ((intent === "login" || intent === "reset") && !passwordAuthAllowed()) {
+  if ((intent === "login" || intent === "reset" || intent === "reset-confirm") && !passwordAuthAllowed()) {
     return buildRedirectResponse(buildAccessRedirectPath(nextPath, { errorCode: "invalid" }));
   }
 
@@ -311,6 +339,8 @@ export async function POST(request: NextRequest) {
       result = await registerAgainstBackend(request, formData);
     } else if (intent === "reset") {
       result = await resetPasswordAgainstBackend(request, formData);
+    } else if (intent === "reset-confirm") {
+      result = await confirmPasswordResetAgainstBackend(request, formData);
     } else {
       result = await loginAgainstBackend(
         request,
@@ -333,7 +363,9 @@ export async function POST(request: NextRequest) {
 
   if (!result) {
     return buildRedirectResponse(
-      buildAccessRedirectPath(nextPath, { errorCode: intent === "reset" ? "recovery" : "invalid" }),
+      buildAccessRedirectPath(nextPath, {
+        errorCode: intent === "reset" || intent === "reset-confirm" ? "recovery" : "invalid",
+      }),
     );
   }
 

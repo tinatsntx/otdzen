@@ -112,8 +112,8 @@ def test_pre_live_release_gate_fails_production_with_structured_smoke_skip(tmp_p
     assert "required_check_names" in report["artifact_fields"]
     assert "missing_required_checks" in report["artifact_fields"]
     assert "blockers" in report["artifact_fields"]
-    assert "live_email_provider_design_only" in report["safety_confirmations"]
-    assert "no_phase_5_provider_enablement" in report["safety_confirmations"]
+    assert "live_safety_policy_before_send" in report["safety_confirmations"]
+    assert "live_safety_canary_allowlist_enforced" in report["safety_confirmations"]
     assert "operator_smoke_read_only_contract_enforced" in report["safety_confirmations"]
     assert "required_checks_fail_closed" in report["safety_confirmations"]
 
@@ -163,7 +163,7 @@ def test_pre_live_release_gate_fails_on_required_check_failure(tmp_path: Path) -
 
 
 def test_pre_live_release_gate_fails_when_required_check_artifact_is_missing(tmp_path: Path) -> None:
-    _record_all_required_successes(tmp_path, skip={"live_email_provider_design_gate"})
+    _record_all_required_successes(tmp_path, skip={"live_safety_eval"})
     smoke = _write_smoke(
         tmp_path,
         _passed_smoke_payload(),
@@ -173,9 +173,9 @@ def test_pre_live_release_gate_fails_when_required_check_artifact_is_missing(tmp
 
     assert report["status"] == "failed"
     assert report["passed"] is False
-    assert report["missing_required_checks"] == ["live_email_provider_design_gate"]
+    assert report["missing_required_checks"] == ["live_safety_eval"]
     assert report["blockers"] == [
-        "Required release gate check 'live_email_provider_design_gate' did not produce a result artifact."
+        "Required release gate check 'live_safety_eval' did not produce a result artifact."
     ]
 
 
@@ -253,9 +253,7 @@ def test_pre_live_release_gate_workflow_is_manual_artifact_backed_and_read_only(
     assert "python -m pytest -q" in workflow
     assert "python -m services.evaluation.quote_parser" in workflow
     assert "python -m services.evaluation.closing_audit" in workflow
-    assert "python -m services.evaluation.autopilot_noop_simulation" in workflow
-    assert "python -m services.evaluation.autopilot_api_noop_simulation" in workflow
-    assert "python -m services.evaluation.live_email_provider_design_gate --compact" in workflow
+    assert "python -m services.evaluation.live_safety --compact" in workflow
     assert "python -m services.evaluation.production_public_smoke --compact" in workflow
     assert 'run_check "production_public_smoke"' in workflow
     assert "python -m services.evaluation.operator_smoke" in workflow

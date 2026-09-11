@@ -246,11 +246,12 @@ def test_paid_activation_auto_builds_one_buyer_outreach_plan(monkeypatch):
         assert "autopilot.outreach_plan_prepared" in {
             event.event_type for event in audit_events
         }
-        assert len(notification_deliveries) == 1
-        assert notification_deliveries[0].notification_type == "pending_approval"
-        assert notification_deliveries[0].source_entity_type == "approval_gate"
+        assert len(notification_deliveries) == 2
+        by_type = {d.notification_type: d for d in notification_deliveries}
+        assert by_type["payment_receipt"].source_entity_type == "autopilot_activation_payment"
+        assert by_type["pending_approval"].source_entity_type == "approval_gate"
         assert (
-            notification_deliveries[0].source_entity_id
+            by_type["pending_approval"].source_entity_id
             == str(plan.approval_gate_id)
         )
 

@@ -39,7 +39,7 @@ def test_production_public_smoke_passes_get_only_public_and_denial_probes() -> N
             "api.example.test/health": PublicSmokeHttpResponse(status_code=200, payload={"status": "ok"}, text='{"status":"ok"}'),
             "www.example.test/": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Join the Autopilot waitlist Start deal check</html>",
+                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Start the $99 Texas pilot Start deal check</html>",
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
@@ -161,7 +161,7 @@ def test_production_public_smoke_fails_on_missing_public_copy() -> None:
         "Upload my quote",
         "A dealer worksheet goes in. A clean OTD board comes out.",
         "Run sample teardown",
-        "Join the Autopilot waitlist",
+        "Start the $99 Texas pilot",
         "Start deal check",
     ]
     assert any("public_home" in failure for failure in report.failures)
@@ -173,7 +173,7 @@ def test_production_public_smoke_fails_when_admin_endpoint_is_public() -> None:
             "api.example.test/health": PublicSmokeHttpResponse(status_code=200, payload={"status": "ok"}, text='{"status":"ok"}'),
             "www.example.test/": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Join the Autopilot waitlist Start deal check</html>",
+                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Start the $99 Texas pilot Start deal check</html>",
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
@@ -238,7 +238,7 @@ def test_production_public_smoke_optionally_probes_unpaid_entitlement_without_wr
             ),
             "www.example.test/": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Join the Autopilot waitlist Start deal check</html>",
+                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Start the $99 Texas pilot Start deal check</html>",
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
@@ -266,6 +266,16 @@ def test_production_public_smoke_optionally_probes_unpaid_entitlement_without_wr
                 payload={"detail": "Forbidden"},
                 text='{"detail":"Forbidden"}',
             ),
+            "api.example.test/api/checkout-sessions/availability": PublicSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "checkout_available": True,
+                    "buyer_allowed": True,
+                    "rollout_mode": "public",
+                    "checkout_mode": "live",
+                },
+                text='{"checkout_available":true,"buyer_allowed":true}',
+            ),
             "api.example.test/api/vehicle-requests/42/closing-audits": PublicSmokeHttpResponse(
                 status_code=402,
                 payload={
@@ -292,7 +302,19 @@ def test_production_public_smoke_optionally_probes_unpaid_entitlement_without_wr
     assert report.passed is True
     assert report.read_only is True
     assert report.external_provider_called is False
-    assert report.endpoint_count == 9
+    assert report.endpoint_count == 10
+    availability = next(
+        endpoint
+        for endpoint in report.endpoints
+        if endpoint.name == "checkout_availability_for_buyer"
+    )
+    assert availability.method == "GET"
+    assert availability.status_code == 200
+    availability_call = transport.calls[-2]
+    assert availability_call[0] == "GET"
+    assert availability_call[2]["Cookie"] == (
+        f"otdzen_buyer_session={session_cookie}"
+    )
     entitlement = next(
         endpoint
         for endpoint in report.endpoints
@@ -359,7 +381,7 @@ def test_production_public_smoke_rejects_wrong_entitlement_denial_code() -> None
             ),
             "www.example.test/": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Join the Autopilot waitlist Start deal check</html>",
+                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Start the $99 Texas pilot Start deal check</html>",
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
@@ -386,6 +408,16 @@ def test_production_public_smoke_rejects_wrong_entitlement_denial_code() -> None
                 status_code=403,
                 payload={"detail": "Forbidden"},
                 text='{"detail":"Forbidden"}',
+            ),
+            "api.example.test/api/checkout-sessions/availability": PublicSmokeHttpResponse(
+                status_code=200,
+                payload={
+                    "checkout_available": True,
+                    "buyer_allowed": True,
+                    "rollout_mode": "public",
+                    "checkout_mode": "live",
+                },
+                text='{"checkout_available":true,"buyer_allowed":true}',
             ),
         }
     )

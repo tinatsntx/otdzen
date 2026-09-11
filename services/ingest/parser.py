@@ -1,6 +1,7 @@
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Iterable
 
 from packages.core.enums import FeeLineType
@@ -56,6 +57,40 @@ FINANCE_CONDITION_PATTERNS = (
     r"\bthrough (?:the )?dealer\b",
     r"\bif financed\b",
     r"\bfinance[- ]conditioned\b",
+)
+VIN_PATTERN = re.compile(r"\b([A-HJ-NPR-Z0-9]{17})\b", re.IGNORECASE)
+VIN_LABEL_PATTERN = re.compile(r"\bvin\b[^A-Z0-9]{0,8}([A-HJ-NPR-Z0-9]{17})", re.IGNORECASE)
+_MONTHS = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)"
+_DATE_VALUE = (
+    rf"\d{{4}}-\d{{2}}-\d{{2}}"
+    rf"|\d{{1,2}}/\d{{1,2}}/\d{{2,4}}"
+    rf"|{_MONTHS}[a-z]*\.?\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s*\d{{4}})?"
+    rf"|\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTHS}[a-z]*\.?(?:,?\s*\d{{4}})?"
+)
+VALID_UNTIL_PATTERN = re.compile(
+    rf"(?:valid\s+(?:through|until|thru)|good\s+(?:through|until|thru)|expires?\s+(?:on|by|at)|"
+    rf"offer\s+(?:ends?|expires?|runs?\s+(?:through|until))|available\s+(?:through|until|thru)|"
+    rf"price\s+valid\s+(?:through|until)|quote\s+valid\s+(?:through|until)|"
+    rf"purchase\s+by|must\s+(?:be\s+)?(?:purchased|taken\s+delivery|signed)\s+by|no\s+later\s+than)"
+    rf"\s*[:\-]?\s*({_DATE_VALUE})",
+    re.IGNORECASE,
+)
+CONDITION_LINE_PATTERNS = (
+    r"\bmust\s+(?:be\s+)?financ",
+    r"\brequires?\s+(?:dealer\s+)?financ",
+    r"\bdealer\s+financing\s+(?:required|only)\b",
+    r"\bwith\s+approved\s+credit\b",
+    r"\bfinance[- ]conditioned\b",
+    r"\btrade[- ]?in\s+required\b",
+    r"\brequires?\s+(?:a\s+)?trade\b",
+    r"\bin[- ]stock\s+(?:unit|vehicle)s?\s+only\b",
+    r"\bwhile\s+supplies\s+last\b",
+    r"\b(?:military|loyalty|conquest|college\s+grad)\b",
+    r"\bnot\s+all\s+buyers?\s+qualif",
+    r"\bqualif(?:y|ies|ication)[a-z]*\s+(?:for|required)",
+    r"\bdealer[- ]installed\b",
+    r"\bcannot\s+be\s+combined\b",
+    r"\bexcludes?\s+(?:other\s+)?offers?\b",
 )
 TRUTHY_ENV_VALUES = {"1", "true", "yes", "on"}
 SEGMENT_START_LABELS = tuple(
@@ -231,6 +266,49 @@ def _build_fee(
     )
 
 
+def _extract_vin(raw_text: str) -> str | None:
+    labeled = VIN_LABEL_PATTERN.search(raw_text)
+    if labeled:
+        return labeled.group(1).upper()
+    match = VIN_PATTERN.search(raw_text)
+    return match.group(1).upper() if match else None
+
+
+def _normalize_validity_date(value: str) -> str | None:
+    text = re.sub(r"(st|nd|rd|th)\b", "", value.strip(), flags=re.IGNORECASE)
+    text = re.sub(r"\s+", " ", text).rstrip(".,;")
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%B %d, %Y", "%B %d %Y", "%b %d, %Y", "%b %d %Y", "%b. %d, %Y", "%d %B %Y", "%d %b %Y", "%B %d", "%b %d"):
+        try:
+            parsed = datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        if "%Y" not in fmt and "%y" not in fmt:
+            parsed = parsed.replace(year=datetime.utcnow().year)
+        return parsed.date().isoformat()
+    return None
+
+
+def _extract_valid_until(raw_text: str) -> str | None:
+    match = VALID_UNTIL_PATTERN.search(raw_text)
+    if not match:
+        return None
+    normalized = _normalize_validity_date(match.group(1))
+    return normalized or match.group(1).strip()[:40]
+
+
+def _extract_conditions(raw_text: str) -> list[str]:
+    conditions: list[str] = []
+    for line in _normalize_lines(raw_text):
+        trimmed = line.strip()[:160]
+        if not trimmed or trimmed in conditions:
+            continue
+        if any(re.search(pattern, line, flags=re.IGNORECASE) for pattern in CONDITION_LINE_PATTERNS):
+            conditions.append(trimmed)
+        if len(conditions) >= 6:
+            break
+    return conditions
+
+
 def summarize_quote_components(parsed_quote: QuoteParseResult) -> QuoteTotals:
     totals = QuoteTotals()
     for fee in parsed_quote.fees:
@@ -376,6 +454,10 @@ def _heuristic_parse_quote(raw_text: str) -> QuoteParseResult:
     comparable_score = round(min(1.0, completeness_score), 2)
     has_finance_condition = any(fee.type == FeeLineType.FINANCE_CONDITION for fee in fees)
     is_ambiguous = out_the_door_total <= 0 or not explicit_otd_totals or parse_confidence < 0.65 or has_finance_condition
+    conditions = _extract_conditions(raw_text)
+    for fee in fees:
+        if fee.type == FeeLineType.FINANCE_CONDITION and fee.label not in conditions:
+            conditions.append(fee.label[:160])
 
     return QuoteParseResult(
         comparable_score=comparable_score,
@@ -387,6 +469,9 @@ def _heuristic_parse_quote(raw_text: str) -> QuoteParseResult:
         manufacturer_incentives=round(manufacturer_incentives, 2),
         fees=fees,
         is_ambiguous=is_ambiguous,
+        vin=_extract_vin(raw_text),
+        valid_until=_extract_valid_until(raw_text),
+        conditions=conditions,
     )
 
 
@@ -455,6 +540,13 @@ async def parse_quote_text(raw_text: str) -> QuoteParseResult:
         return _apply_quote_guardrails(heuristic_result, raw_text)
 
     llm_result = await _llm_parse_quote(raw_text)
+    if llm_result is not None:
+        enrichment = {
+            "vin": llm_result.vin or heuristic_result.vin,
+            "valid_until": llm_result.valid_until or heuristic_result.valid_until,
+            "conditions": llm_result.conditions or heuristic_result.conditions,
+        }
+        llm_result = llm_result.model_copy(update=enrichment)
     return _apply_quote_guardrails(llm_result or heuristic_result, raw_text)
 
 

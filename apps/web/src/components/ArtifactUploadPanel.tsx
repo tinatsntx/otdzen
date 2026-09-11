@@ -105,7 +105,7 @@ export default function ArtifactUploadPanel({
       <button
         type="button"
         onClick={openUploadGuide}
-        className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/40 hover:bg-[#f7fdfe]"
+        className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)]/40 hover:bg-[var(--surface-ice-soft)]"
       >
         <Sparkles className="h-4 w-4 text-[var(--brand-teal)]" />
         Ask ZenGuide about uploads
@@ -141,7 +141,7 @@ export default function ArtifactUploadPanel({
         </p>
       </div>
 
-      <label className="flex items-center gap-3 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm text-[var(--brand-navy)]">
+      <label className="flex items-center gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm text-[var(--brand-navy)]">
         <input
           type="checkbox"
           checked={parseQuote}
@@ -160,7 +160,7 @@ export default function ArtifactUploadPanel({
       <button
         type="submit"
         disabled={isUploading || !file}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#17233a] disabled:opacity-50"
+        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:opacity-50"
       >
         {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
         {isUploading ? "Uploading..." : "Store artifact"}
@@ -177,9 +177,9 @@ function statusMessageClassName(tone: "info" | "error" | "success") {
     return "border-rose-200 bg-rose-50 text-rose-700";
   }
   if (tone === "success") {
-    return "border-[rgba(34,197,94,0.22)] bg-[rgba(34,197,94,0.1)] text-[#166534]";
+    return "border-[rgba(34,197,94,0.22)] bg-[rgba(34,197,94,0.1)] text-[var(--green-deep)]";
   }
-  return "border-[var(--border-soft)] bg-[#f8fafc] text-[var(--brand-slate)]";
+  return "border-[var(--border-soft)] bg-[var(--surface-faint)] text-[var(--brand-slate)]";
 }
 
 function formatConversationOptionLabel(conversation: ConversationRecord, duplicateRooftopNames: Set<string>) {

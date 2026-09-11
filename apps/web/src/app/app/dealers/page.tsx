@@ -1,18 +1,13 @@
 import { Mail, Store } from "lucide-react";
 import DealerDirectory from "@/components/DealerDirectory";
-import { fetchApiJson } from "@/lib/server-api";
+import { fetchApiJsonStrict } from "@/lib/server-api";
 import type { DealerRecord } from "@/lib/types";
 import { SectionHeader, StatusChip, Surface } from "@otdzen/ui";
 
 export const dynamic = "force-dynamic";
 
 async function getDealers() {
-  try {
-    return (await fetchApiJson<DealerRecord[]>("/api/dealers")) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch dealers:", error);
-    return [];
-  }
+  return (await fetchApiJsonStrict<DealerRecord[]>("/api/dealers")) ?? [];
 }
 
 export default async function DealersPage() {

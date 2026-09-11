@@ -7,19 +7,14 @@ import RequestBootstrapAction from "@/components/RequestBootstrapAction";
 import { isInternalRequestRecord } from "@/lib/internal-records";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
 import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
-import { fetchApiJson } from "@/lib/server-api";
+import { fetchApiJsonStrict } from "@/lib/server-api";
 import type { VehicleRequestSummary } from "@/lib/types";
 import { ButtonLink, SectionHeader, StatusChip, Surface } from "@otdzen/ui";
 
 export const dynamic = "force-dynamic";
 
 async function getRequests() {
-  try {
-    return (await fetchApiJson<VehicleRequestSummary[]>("/api/vehicle-requests")) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch request list:", error);
-    return [];
-  }
+  return (await fetchApiJsonStrict<VehicleRequestSummary[]>("/api/vehicle-requests")) ?? [];
 }
 
 export default async function RequestsPage() {
@@ -119,7 +114,7 @@ function RequestListCard({
   const requestLabel = formatVehicleRequestLabel(request);
 
   return (
-    <article className="rounded-[1.5rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-5 transition hover:border-[rgba(18,181,203,0.28)] hover:bg-[#f7fdfe]">
+    <article className="rounded-[1.5rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-5 transition hover:border-[rgba(18,181,203,0.28)] hover:bg-[var(--surface-ice-soft)]">
       <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
         <Link href={requestHref} className="group min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-3">

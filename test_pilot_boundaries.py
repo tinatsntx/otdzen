@@ -6,9 +6,10 @@ from fastapi import FastAPI, HTTPException
 from sqlalchemy import select
 
 from packages.db.database import get_db
-from packages.db.models import Buyer, PilotRefund
+from packages.db.models import Artifact, Buyer, PilotLaunchReview, PilotRefund
 from services.api.pilot import build_pilot_router
 from services.billing.autopilot_activation import autopilot_stripe_config
+from services.pilot.contract import contract, digest
 from services.pilot.lifecycle import cancel
 from services.pilot.refunds import process_refund, queue_confirmed_duplicate
 from services.pilot.reports import complete_report
@@ -79,6 +80,74 @@ def test_duplicate_charge_refund_preserves_original_entitlement(monkeypatch):
         await db.commit()
         assert await process_refund(db, refund.id, client=RefundClient()) == "succeeded"
         assert payment.status == "paid" and payment.payment_intent_id == "pi_synthetic"
+    asyncio.run(scenario(check))
+
+
+def test_launch_review_recording_gate_revoke_and_idempotency():
+    async def check(db, buyer, vehicle, factory):
+        db.add(Artifact(id="review-evidence-1", filename="legal-review.pdf",
+                        content_type="application/pdf", size_bytes=4, sha256="0" * 64,
+                        blob_bytes=b"pdf"))
+        await db.commit()
+
+        app = FastAPI()
+        async def auth(request, session):
+            raise HTTPException(401)
+        def operator(request):
+            if request.headers.get("X-Test-Operator") != "synthetic":
+                raise HTTPException(403)
+            return ("ops@otdzen.example", "Ops", "operator")
+        async def database():
+            async with factory() as session:
+                yield session
+        app.include_router(build_pilot_router(auth, operator))
+        app.dependency_overrides[get_db] = database
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            path = "/api/pilot/operator/launch-reviews"
+            headers = {"X-Test-Operator": "synthetic"}
+
+            assert (await client.get(path)).status_code == 403
+            assert (await client.post(path, json={
+                "kind": "qualified_texas_legal", "reviewer": "TX counsel",
+                "evidence_artifact_id": "review-evidence-1"})).status_code == 403
+            assert (await client.post(path, headers=headers, json={
+                "kind": "qualified_texas_legal", "reviewer": "TX counsel",
+                "evidence_artifact_id": "missing-artifact"})).status_code == 404
+            assert (await client.post(path, headers=headers, json={
+                "kind": "not_a_kind", "reviewer": "TX counsel",
+                "evidence_artifact_id": "review-evidence-1"})).status_code == 400
+            assert (await client.post(path, headers=headers, json={
+                "kind": "qualified_texas_legal", "reviewer": "TX counsel",
+                "evidence_artifact_id": "review-evidence-1",
+                "contract_sha256": "0" * 64})).status_code == 409
+
+            legal = await client.post(path, headers=headers, json={
+                "kind": "qualified_texas_legal", "reviewer": "TX counsel",
+                "evidence_artifact_id": "review-evidence-1"})
+            assert legal.status_code == 200, legal.text
+            assert legal.json()["review"]["contract_sha256"] == digest(contract())
+            assert "qualified_texas_legal_required" not in legal.json()["launch_blockers"]
+            assert "operational_acceptance_required" in legal.json()["launch_blockers"]
+
+            replay = await client.post(path, headers=headers, json={
+                "kind": "qualified_texas_legal", "reviewer": "TX counsel",
+                "evidence_artifact_id": "review-evidence-1"})
+            assert replay.json()["replayed"] is True
+
+            ops = await client.post(path, headers=headers, json={
+                "kind": "operational_acceptance", "reviewer": "Ops lead",
+                "evidence_artifact_id": "review-evidence-1"})
+            assert ops.status_code == 200
+            assert "operational_acceptance_required" not in ops.json()["launch_blockers"]
+
+            review_id = ops.json()["review"]["id"]
+            revoked = await client.post(f"{path}/{review_id}/revoke", headers=headers)
+            assert revoked.status_code == 200
+            assert "operational_acceptance_required" in revoked.json()["launch_blockers"]
+
+        rows = (await db.execute(select(PilotLaunchReview))).scalars().all()
+        assert {row.kind for row in rows} == {"qualified_texas_legal", "operational_acceptance"}
     asyncio.run(scenario(check))
 
 

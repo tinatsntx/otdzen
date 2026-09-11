@@ -859,7 +859,7 @@ export default function PublicQuoteAuditWorkbench() {
         {errorMessage ? (
           <div
             id="audit-error"
-            className="mt-4 rounded-lg border border-[rgba(220,38,38,0.18)] bg-[rgba(239,68,68,0.08)] px-4 py-3 text-sm leading-6 text-[#991b1b]"
+            className="mt-4 rounded-lg border border-[rgba(220,38,38,0.18)] bg-[rgba(239,68,68,0.08)] px-4 py-3 text-sm leading-6 text-[var(--red-deep)]"
             aria-live="polite"
           >
             <div className="flex items-start gap-2">
@@ -883,7 +883,7 @@ export default function PublicQuoteAuditWorkbench() {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-navy)] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#102d63] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(15,23,42,0.32)] disabled:cursor-not-allowed disabled:opacity-55 sm:mt-5"
+          className="mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-navy)] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-ocean)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(15,23,42,0.32)] disabled:cursor-not-allowed disabled:opacity-55 sm:mt-5"
         >
           {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
           {rawText.trim() && !file ? "Audit pasted quote" : hasSelectedInput ? "Audit selected quote" : "Audit this quote"}
@@ -1180,7 +1180,7 @@ function AuditResult({
           <Link
             href={createWorkspaceHref}
             onClick={onTrackCreateWorkspace}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[var(--brand-navy)] px-4 text-sm font-semibold text-white transition hover:bg-[#102d63]"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[var(--brand-navy)] px-4 text-sm font-semibold text-white transition hover:bg-[var(--ink-ocean)]"
           >
             Create workspace
             <ArrowRight className="h-4 w-4" />

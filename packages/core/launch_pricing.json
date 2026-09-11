@@ -2,7 +2,7 @@
   "version": "founding-pricing-v0-2026-05-28",
   "pilot_contract": {
     "version": "tx-new-car-pilot-review-v1-2026-09-05",
-    "availability": "pending_qualified_legal_and_operational_review",
+    "availability": "available_after_recorded_qualified_launch_reviews",
     "price_cents": 9900,
     "currency": "usd",
     "buyer_state": "TX",
@@ -45,7 +45,7 @@
       "autopilot_buy",
       "complex_deal_add_on"
     ],
-    "approval_invariant": "Live one-time checkout and server-enforced entitlements are limited to Deal Check Pass and Closing Shield Only. Autopilot Buy remains waitlist-only with checkout disabled."
+    "approval_invariant": "Live one-time checkout and server-enforced entitlements are limited to Deal Check Pass and Closing Shield Only. Autopilot Buy is sold only through the dedicated pilot activation checkout, which stays blocked until qualified Texas legal and operational launch reviews are recorded."
   },
   "headline": "No subscription required.",
   "subheadline": "One car, one clear price.",
@@ -152,9 +152,9 @@
         "Closing Shield included",
         "No dealer kickbacks or savings-share fee"
       ],
-      "cta_label": "Join the Autopilot waitlist",
-      "href": "/#founding-access",
-      "availability": "waitlist",
+      "cta_label": "Start the $99 Texas pilot",
+      "href": "/auth?mode=create&next=/app/requests/new",
+      "availability": "available",
       "is_primary": true,
       "entitlements": {
         "scope_type": "vehicle_request",
@@ -193,5 +193,5 @@
       }
     }
   ],
-  "compatibility_note": "Existing subscription_tier values remain operational entitlement buckets for buyer records. Deal Check Pass and Closing Shield Only are founding one-time Stripe offers with server-enforced entitlements. Autopilot Buy remains waitlist-only with checkout disabled."
+  "compatibility_note": "Existing subscription_tier values remain operational entitlement buckets for buyer records. Deal Check Pass and Closing Shield Only are founding one-time Stripe offers with server-enforced entitlements. Autopilot Buy is purchasable only through the dedicated Texas pilot activation checkout gated on recorded qualified launch reviews."
 }

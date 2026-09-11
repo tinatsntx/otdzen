@@ -79,8 +79,11 @@ async def dispatch_with_reservation(db, *, executor, outreach_run_id, target_env
         raise AutopilotDispatchBlocked(error)
     if replay:
         return replay
+    from services.pilot.metering import ai_metered_scope, drain_events, reconcile_action_usage
+    scope = ai_metered_scope()
     try:
-        result = await executor(db, outreach_run_id=outreach_run_id, target_envelope_id=target_envelope_id, transport=transport, **kwargs)
+        with scope:
+            result = await executor(db, outreach_run_id=outreach_run_id, target_envelope_id=target_envelope_id, transport=transport, **kwargs)
     except Exception as exc:
         if action_id:
             async with db.begin():
@@ -111,5 +114,10 @@ async def dispatch_with_reservation(db, *, executor, outreach_run_id, target_env
                 row.first_outreach_at = row.first_outreach_at or utc_now()
             else:
                 row.status, row.exception_code = "paused", "uncertain_send_requires_reconciliation"
-            # Retain the cost reserve until actual provider billing is reconciled.
+            # Reconcile measured AI usage into PilotUsage and release the
+            # action's cost reserve. Without metered events the reserve stays
+            # until operator billing reconciliation.
+            await reconcile_action_usage(
+                db, engagement=row, action=action, events=drain_events(scope)
+            )
     return result

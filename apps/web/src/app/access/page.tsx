@@ -84,7 +84,7 @@ export default async function AccessPage({
             )}
 
             {hasError ? (
-              <div className="rounded-[1.25rem] border border-[rgba(220,38,38,0.16)] bg-[rgba(239,68,68,0.08)] px-4 py-3 text-sm text-[#991b1b]">
+              <div className="rounded-[1.25rem] border border-[rgba(220,38,38,0.16)] bg-[rgba(239,68,68,0.08)] px-4 py-3 text-sm text-[var(--red-deep)]">
                 {usesNamedAccounts ? "The staff credentials were not accepted." : "The staff passcode was not accepted."}
               </div>
             ) : null}

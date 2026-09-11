@@ -70,7 +70,7 @@ export default function OperatorLaunchInterestSummary({
           type="button"
           onClick={loadSummary}
           disabled={busy}
-          className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-50"
         >
           <RefreshCw className="h-4 w-4" />
           Refresh
@@ -105,7 +105,7 @@ export default function OperatorLaunchInterestSummary({
           value={summary?.idempotent_update_count ?? 0}
           helper="Duplicate email/package submissions updated"
         />
-        <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-5 py-4">
+        <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-5 py-4">
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
             Generated
           </p>
@@ -155,7 +155,7 @@ export default function OperatorLaunchInterestSummary({
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
-              <thead className="bg-[#f8fafc] text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
+              <thead className="bg-[var(--surface-faint)] text-xs font-semibold uppercase tracking-[0.12em] text-[var(--brand-slate)]">
                 <tr>
                   <th className="px-4 py-3">Package</th>
                   <th className="px-4 py-3">Contact</th>
@@ -180,7 +180,7 @@ export default function OperatorLaunchInterestSummary({
 
 function SafetyChip({ label, enabled }: { label: string; enabled: boolean }) {
   return (
-    <div className="flex items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm font-semibold text-[var(--brand-navy)]">
+    <div className="flex items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm font-semibold text-[var(--brand-navy)]">
       <ShieldCheck className={`h-4 w-4 ${enabled ? "text-emerald-700" : "text-rose-700"}`} />
       {label}
     </div>
@@ -228,7 +228,7 @@ function CountList({
   return (
     <div className="rounded-xl border border-[var(--border-soft)] bg-white p-5">
       <div className="mb-4 flex items-center gap-3">
-        <div className="rounded-xl bg-[#f3f6f9] p-3 text-[var(--brand-navy)]">{icon}</div>
+        <div className="rounded-xl bg-[var(--surface-mist)] p-3 text-[var(--brand-navy)]">{icon}</div>
         <h3 className="text-lg font-semibold text-[var(--brand-navy)]">{title}</h3>
       </div>
       {entries.length === 0 ? (
@@ -238,7 +238,7 @@ function CountList({
           {entries.map((entry) => (
             <div
               key={entry.label}
-              className="flex items-center justify-between gap-3 rounded-lg bg-[#f8fafc] px-3 py-2 text-sm"
+              className="flex items-center justify-between gap-3 rounded-lg bg-[var(--surface-faint)] px-3 py-2 text-sm"
             >
               <span className="font-medium text-[var(--brand-navy)]">{entry.label}</span>
               <span className="tabular-nums text-[var(--brand-slate)]">{formatNumber(entry.count)}</span>
@@ -274,7 +274,7 @@ function RecentRow({ submission }: { submission: LaunchInterestRecentSubmissionR
 
 function InlineNote({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-[var(--border-soft)] bg-[#f8fafc] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
+    <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
       {children}
     </div>
   );

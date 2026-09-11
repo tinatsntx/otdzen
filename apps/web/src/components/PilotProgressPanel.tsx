@@ -8,6 +8,7 @@ type PilotRequest = { engagement: Progress | null; contract_sha256: string; laun
 
 export default function PilotProgressPanel({ requestId }: { requestId: number }) {
   const [data, setData] = useState<PilotRequest | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -15,7 +16,17 @@ export default function PilotProgressPanel({ requestId }: { requestId: number })
   useEffect(() => {
     const controller = new AbortController();
     fetch(`/api/pilot/requests/${requestId}`, { signal: controller.signal, cache: "no-store" })
-      .then(async (response) => { if (response.ok) setData(await response.json()); }).catch(() => {});
+      .then(async (response) => {
+        if (response.ok) {
+          setData(await response.json());
+        } else {
+          setLoadError("The pilot status could not be loaded. Refresh to try again.");
+        }
+      })
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setLoadError("The pilot status could not be loaded. Check your connection and refresh.");
+      });
     return () => controller.abort();
   }, [requestId]);
   async function act(action: "eligibility" | "accept" | "cancel") {
@@ -31,7 +42,14 @@ export default function PilotProgressPanel({ requestId }: { requestId: number })
     } catch (error) { setNotice(error instanceof Error ? error.message : "Please try again."); }
     finally { setBusy(false); }
   }
-  if (!data) return null;
+  if (!data) {
+    if (!loadError) return null;
+    return <section className="rounded-2xl border border-[var(--border-soft)] bg-white p-5 sm:p-6" aria-labelledby="pilot-title">
+      <p className="text-xs font-semibold uppercase tracking-widest text-[var(--brand-teal)]">Texas new-car pilot</p>
+      <h2 id="pilot-title" className="mt-2 text-2xl font-semibold text-[var(--brand-navy)]">$99. One configuration. Closing Shield included.</h2>
+      <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950" role="alert">{loadError}</p>
+    </section>;
+  }
   const engagement = data.engagement;
   const deadline = (value: string | null) => value ? new Date(value.endsWith("Z") ? value : `${value}Z`).toLocaleString("en-US", { timeZone: "America/Chicago", timeZoneName: "short" }) : "Starts after payment and outreach approval";
   return <section className="rounded-2xl border border-[var(--border-soft)] bg-white p-5 sm:p-6" aria-labelledby="pilot-title">

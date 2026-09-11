@@ -26,7 +26,8 @@ def test_launch_pricing_defines_founding_one_time_packages():
         "complex_deal_add_on",
     ]
     assert "Deal Check Pass and Closing Shield Only" in checkout_contract["approval_invariant"]
-    assert "Autopilot Buy remains waitlist-only" in checkout_contract["approval_invariant"]
+    assert "dedicated pilot activation checkout" in checkout_contract["approval_invariant"]
+    assert "qualified Texas legal" in checkout_contract["approval_invariant"]
 
     packages = {pricing_package["id"]: pricing_package for pricing_package in payload["packages"]}
 
@@ -45,9 +46,9 @@ def test_launch_pricing_defines_founding_one_time_packages():
         "closing_shield_only"
     ]["included"]
     assert packages["autopilot_buy"]["price_cents"] == 9900
-    assert packages["autopilot_buy"]["availability"] == "waitlist"
-    assert packages["autopilot_buy"]["cta_label"] == "Join the Autopilot waitlist"
-    assert packages["autopilot_buy"]["href"] == "/#founding-access"
+    assert packages["autopilot_buy"]["availability"] == "available"
+    assert packages["autopilot_buy"]["cta_label"] == "Start the $99 Texas pilot"
+    assert packages["autopilot_buy"]["href"] == "/auth?mode=create&next=/app/requests/new"
     assert packages["autopilot_buy"]["buyer_moment"] == "Best when you want OTDZEN to run the written dealer negotiation loop."
     assert any("policy-safe" in item for item in packages["autopilot_buy"]["included"])
 

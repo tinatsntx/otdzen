@@ -130,11 +130,13 @@ def _prepare_final_ready_context(client) -> tuple[int, int, int, int]:
     )
 
 
-def test_execution_provider_registry_exposes_only_noop_capabilities():
+def test_execution_provider_registry_lists_noop_and_manifest_approved_providers():
     capabilities = list_execution_provider_capabilities()
 
-    assert [provider["name"] for provider in capabilities] == [EXECUTION_PROVIDER_NOOP]
+    names = [provider["name"] for provider in capabilities]
+    assert names == ["noop", "private_email", "sendgrid", "webform"]
     noop = capabilities[0]
+    assert noop["name"] == EXECUTION_PROVIDER_NOOP
     assert noop["contract_version"] == EXECUTION_PROVIDER_CONTRACT_VERSION
     assert noop["registered"] is True
     assert noop["enabled"] is True
@@ -149,6 +151,13 @@ def test_execution_provider_registry_exposes_only_noop_capabilities():
     assert "Message" in noop["forbidden_side_effects"]
     assert "EmailDeliveryEvent" in noop["forbidden_side_effects"]
     assert "payment_authorization" in noop["forbidden_side_effects"]
+
+    for provider in capabilities[1:]:
+        assert provider["registered"] is True
+        assert provider["adapter_kind"].startswith("live_")
+        assert provider["live_outbound_enabled"] is True
+        assert provider["external_provider_enabled"] is True
+        assert provider["creates_outbound_records"] is True
 
 
 def test_execution_provider_manifest_approves_wave_two_adapters_only():
@@ -285,13 +294,23 @@ def test_execution_provider_approval_evidence_scores_without_approving_provider(
     assert payload.outbound_record_created is False
 
 
-def test_registered_execution_provider_manifest_validation_passes_for_noop_only():
+def test_registered_execution_provider_manifest_validation_matches_manifest():
     validation = validate_execution_provider_registry()
 
     assert validation["passed"] is True
     assert validation["manifest_version"] == EXECUTION_PROVIDER_MANIFEST_VERSION
-    assert validation["registered_provider_names"] == [EXECUTION_PROVIDER_NOOP]
-    assert validation["approved_registered_provider_names"] == [EXECUTION_PROVIDER_NOOP]
+    assert sorted(validation["registered_provider_names"]) == [
+        "noop",
+        "private_email",
+        "sendgrid",
+        "webform",
+    ]
+    assert sorted(validation["approved_registered_provider_names"]) == [
+        "noop",
+        "private_email",
+        "sendgrid",
+        "webform",
+    ]
     assert validation["blocked_registered_provider_names"] == []
     assert validation["failures"] == []
 
@@ -342,7 +361,25 @@ def test_noop_provider_missing_context_stays_simulated_and_not_allowed():
     assert payload["required_inputs_missing"] == ["template_version", "draft_fingerprint"]
 
 
-@pytest.mark.parametrize("provider_name", ["sendgrid", "private_email", "webform", "twilio_sms", "voice", ""])
+@pytest.mark.parametrize("provider_name", ["sendgrid", "private_email", "webform"])
+def test_live_provider_rehearsal_is_blocked_and_redirected(provider_name):
+    payload = execute_execution_provider(_valid_request(provider_name=provider_name)).to_payload()
+
+    # Manifest-approved providers resolve in the registry but never send
+    # through the rehearsal path — live dispatch runs through the DB-backed
+    # executor/transport.
+    assert payload["adapter"].startswith("live_")
+    assert payload["status"] == EXECUTION_PROVIDER_STATUS_BLOCKED
+    assert payload["allowed"] is False
+    assert payload["provider_registered"] is True
+    assert payload["live_outbound_enabled"] is True
+    assert payload["external_provider_called"] is False
+    assert payload["outbound_record_created"] is False
+    assert payload["forbidden_side_effects_confirmed"] is True
+    assert payload["audit_payload"]["live_transport_path_required"] is True
+
+
+@pytest.mark.parametrize("provider_name", ["twilio_sms", "voice", ""])
 def test_unregistered_or_disallowed_execution_provider_is_blocked(provider_name):
     payload = execute_execution_provider(_valid_request(provider_name=provider_name)).to_payload()
 
@@ -412,7 +449,7 @@ def test_manifest_blocks_registered_provider_with_capability_drift(monkeypatch):
     assert any("flag does not match" in failure for failure in validation.failures)
 
     capabilities = list_execution_provider_capabilities()
-    assert [provider["name"] for provider in capabilities] == [EXECUTION_PROVIDER_NOOP]
+    assert "sendgrid" not in {provider["name"] for provider in capabilities}
 
     payload = execute_execution_provider(_valid_request(provider_name="sendgrid")).to_payload()
     assert payload["adapter"] == EXECUTION_PROVIDER_BLOCKED
@@ -455,11 +492,18 @@ def test_execution_provider_registry_endpoint_is_operator_only(monkeypatch):
     assert operator.status_code == 200, operator.text
     payload = operator.json()
     assert payload["contract_version"] == EXECUTION_PROVIDER_CONTRACT_VERSION
-    assert payload["registered_provider_names"] == [EXECUTION_PROVIDER_NOOP]
+    assert payload["registered_provider_names"] == [
+        "noop",
+        "private_email",
+        "sendgrid",
+        "webform",
+    ]
     assert payload["validation_only"] is True
-    assert payload["live_outbound_enabled"] is False
-    assert payload["external_provider_enabled"] is False
-    assert payload["creates_outbound_records"] is False
+    # Manifest-approved live providers expose their capability flags; actual
+    # sends still run through the dispatch executor's canary/kill-switch gates.
+    assert payload["live_outbound_enabled"] is True
+    assert payload["external_provider_enabled"] is True
+    assert payload["creates_outbound_records"] is True
     assert payload["providers"][0]["name"] == EXECUTION_PROVIDER_NOOP
 
 
@@ -773,7 +817,24 @@ def test_execution_provider_validate_endpoint_blocks_live_names_and_keeps_noop_s
     assert noop_payload["external_provider_called"] is False
     assert noop_payload["outbound_record_created"] is False
 
-    for provider_name in ["sendgrid", "webform", "twilio_sms", "voice", "unknown_provider"]:
+    for provider_name in ["sendgrid", "webform"]:
+        redirected = client.post(
+            "/api/admin/autopilot-execution-providers/validate",
+            headers=_admin_headers(),
+            json={"provider_name": provider_name},
+        )
+        assert redirected.status_code == 200, redirected.text
+        payload = redirected.json()
+        assert payload["provider_name"] == provider_name
+        assert payload["adapter"].startswith("live_")
+        assert payload["status"] == EXECUTION_PROVIDER_STATUS_BLOCKED
+        assert payload["allowed"] is False
+        assert payload["provider_registered"] is True
+        assert payload["external_provider_called"] is False
+        assert payload["outbound_record_created"] is False
+        assert payload["audit_payload"]["live_transport_path_required"] is True
+
+    for provider_name in ["twilio_sms", "voice", "unknown_provider"]:
         blocked = client.post(
             "/api/admin/autopilot-execution-providers/validate",
             headers=_admin_headers(),
@@ -882,8 +943,13 @@ def test_pre_live_runbook_blocks_safely_after_combined_plan_noop_rehearsal(monke
 
         provider_section = next(section for section in payload.sections if section.key == "execution_provider_registry")
         provider_details = provider_section.items[0].details
-        assert provider_details["registered_provider_names"] == [EXECUTION_PROVIDER_NOOP]
-        assert provider_details["live_outbound_enabled"] is False
+        assert provider_details["registered_provider_names"] == [
+            "noop",
+            "private_email",
+            "sendgrid",
+            "webform",
+        ]
+        assert provider_details["live_outbound_enabled"] is True
 
         live_provider_section = next(section for section in payload.sections if section.key == "live_provider_approvals")
         live_details = live_provider_section.items[0].details
@@ -1148,7 +1214,12 @@ def test_pre_live_release_candidate_snapshot_is_operator_only_and_immutable(monk
         assert payload.live_outbound_enabled is False
         assert payload.outreach_triggered is False
         assert payload.forbidden_side_effects_confirmed is True
-        assert payload.provider_registry_json["registered_provider_names"] == [EXECUTION_PROVIDER_NOOP]
+        assert payload.provider_registry_json["registered_provider_names"] == [
+            "noop",
+            "private_email",
+            "sendgrid",
+            "webform",
+        ]
         assert payload.ci_eval_gate_summary_json["gate_count"] >= 1
         assert payload.noop_rehearsal_snapshot_json["item"]["status"] == "blocked"
         assert payload.no_outbound_proof_json["section"]["status"] == "blocked"

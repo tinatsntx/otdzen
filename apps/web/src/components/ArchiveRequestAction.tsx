@@ -14,16 +14,10 @@ export default function ArchiveRequestAction({
 }) {
   const router = useRouter()
   const [status, setStatus] = useState<"idle" | "working">("idle")
+  const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const handleArchive = async () => {
-    const confirmed = window.confirm(
-      "Archive this request? It will be removed from the active workspace but kept in the audit trail.",
-    )
-    if (!confirmed) {
-      return
-    }
-
     setStatus("working")
     setError(null)
     try {
@@ -47,16 +41,33 @@ export default function ArchiveRequestAction({
   }
 
   const buttonClassName = compact
-    ? "inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-60"
-    : "inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[#f3f6f9] disabled:opacity-60"
+    ? "inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-60"
+    : "inline-flex items-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 py-2 text-sm font-medium text-[var(--brand-navy)] transition hover:bg-[var(--surface-mist)] disabled:opacity-60"
 
   return (
     <div className={compact ? "flex flex-col items-start gap-2" : "flex flex-col items-start gap-2"}>
       {error ? <p className="text-xs text-rose-700">{error}</p> : null}
-      <button onClick={handleArchive} disabled={status !== "idle"} className={buttonClassName}>
-        {status === "working" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />}
-        Archive request
-      </button>
+      {confirming ? (
+        <div className="flex items-center gap-2">
+          <button onClick={handleArchive} disabled={status !== "idle"} className={buttonClassName}>
+            {status === "working" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />}
+            Confirm archive
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirming(false)}
+            className={buttonClassName}
+          >
+            Cancel
+          </button>
+          <p className="text-xs text-[var(--brand-slate)]">Removes the request from the active workspace; it stays in the audit trail.</p>
+        </div>
+      ) : (
+        <button onClick={() => setConfirming(true)} className={buttonClassName}>
+          <Archive className="h-4 w-4" />
+          Archive request
+        </button>
+      )}
     </div>
   )
 }

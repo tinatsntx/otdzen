@@ -10,12 +10,8 @@ import { SectionHeader, StatusChip, Surface } from "@otdzen/ui";
 export const dynamic = "force-dynamic";
 
 async function getAuditEvents(limit: number) {
-  try {
-    return await fetchApiJson<AuditEventRecord[]>(`/api/audit-events?limit=${limit}`);
-  } catch (error) {
-    console.error("Failed to fetch audit events:", error);
-    return null;
-  }
+  // Null renders the explicit "could not be loaded" notice below.
+  return fetchApiJson<AuditEventRecord[]>(`/api/audit-events?limit=${limit}`);
 }
 
 export default async function ActivityPage({
@@ -142,15 +138,24 @@ export default async function ActivityPage({
                       </div>
                     ) : null}
 
-                    {Object.keys(event.payload_json ?? {}).length > 0 ? (
-                      <details className="mt-4 rounded-[1.25rem] border border-[var(--border-soft)] bg-white p-4">
-                        <summary className="cursor-pointer text-sm font-medium text-[var(--brand-navy)]">
-                          Technical payload
-                        </summary>
-                        <pre className="mt-3 overflow-x-auto text-xs leading-6 text-[var(--brand-slate)]">
-                          {JSON.stringify(event.payload_json, null, 2)}
-                        </pre>
-                      </details>
+                    {Object.entries(event.payload_json ?? {})
+                      .filter(([, value]) => typeof value === "string" || typeof value === "number")
+                      .slice(0, 6).length > 0 ? (
+                      <dl className="mt-4 grid gap-2 rounded-[1.25rem] border border-[var(--border-soft)] bg-white p-4 sm:grid-cols-2">
+                        {Object.entries(event.payload_json ?? {})
+                          .filter(([, value]) => typeof value === "string" || typeof value === "number")
+                          .slice(0, 6)
+                          .map(([key, value]) => (
+                            <div key={key} className="min-w-0">
+                              <dt className="text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-[var(--brand-slate)]">
+                                {key.replaceAll("_", " ")}
+                              </dt>
+                              <dd className="mt-0.5 truncate text-xs leading-6 text-[var(--brand-navy)]">
+                                {String(value)}
+                              </dd>
+                            </div>
+                          ))}
+                      </dl>
                     ) : null}
                   </Surface>
                 </article>

@@ -119,6 +119,7 @@ class EndpointSpec:
     required_texts: tuple[str, ...] = ()
     expected_json_status: str | None = None
     expected_detail_code: str | None = None
+    expected_json_fields: dict[str, Any] | None = None
 
 
 def _env_first(*names: str) -> str | None:
@@ -182,7 +183,7 @@ def _endpoint_specs(config: ProductionPublicSmokeConfig) -> list[EndpointSpec]:
                 "Upload my quote",
                 "A dealer worksheet goes in. A clean OTD board comes out.",
                 "Run sample teardown",
-                "Join the Autopilot waitlist",
+                "Start the $99 Texas pilot",
                 "Start deal check",
             ),
         ),
@@ -245,6 +246,24 @@ def _endpoint_specs(config: ProductionPublicSmokeConfig) -> list[EndpointSpec]:
             ).encode("utf-8"),
         ),
     ]
+    if config.buyer_session_cookie:
+        specs.append(
+            EndpointSpec(
+                name="checkout_availability_for_buyer",
+                url=_url_for(api_base, "/api/checkout-sessions/availability"),
+                expected_status_code=200,
+                headers=(
+                    (
+                        "Cookie",
+                        _buyer_cookie_header(config.buyer_session_cookie or ""),
+                    ),
+                ),
+                expected_json_fields={
+                    "checkout_available": True,
+                    "buyer_allowed": True,
+                },
+            )
+        )
     if config.entitlement_probe_configured:
         specs.append(
             EndpointSpec(
@@ -375,6 +394,17 @@ def _evaluate_endpoint(
     elif spec.expected_json_status is not None:
         if not isinstance(response.payload, dict) or response.payload.get("status") != spec.expected_json_status:
             reason = f"Expected JSON status {spec.expected_json_status!r}."
+    elif spec.expected_json_fields is not None:
+        if not isinstance(response.payload, dict):
+            reason = "Expected a JSON object payload."
+        else:
+            mismatched = {
+                key: response.payload.get(key)
+                for key, expected in spec.expected_json_fields.items()
+                if response.payload.get(key) != expected
+            }
+            if mismatched:
+                reason = f"Expected JSON fields {spec.expected_json_fields!r}; mismatched values: {mismatched!r}."
     elif spec.expected_detail_code is not None:
         detail = (
             response.payload.get("detail")

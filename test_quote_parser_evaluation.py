@@ -13,7 +13,7 @@ def test_golden_quote_evaluation_harness_passes_all_fixtures():
     report = asyncio.run(evaluate_quote_fixtures(FIXTURE_PATH))
 
     assert report.passed is True
-    assert report.fixture_count == 10
+    assert report.fixture_count == 12
     assert report.field_extraction_correctness == 1
     assert report.total_otd_correctness == 1
     assert report.fee_line_classification_correctness == 1

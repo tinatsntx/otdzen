@@ -2,37 +2,22 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import CompareBoard from "@/components/CompareBoard";
 import { isInternalRequestRecord } from "@/lib/internal-records";
-import { fetchApiJson } from "@/lib/server-api";
+import { fetchApiJsonStrict } from "@/lib/server-api";
 import type { CompareBoardRow, VehicleRequestSummary } from "@/lib/types";
 import { SectionHeader, Surface } from "@otdzen/ui";
 
 export const dynamic = "force-dynamic";
 
 async function getRequests() {
-  try {
-    return (await fetchApiJson<VehicleRequestSummary[]>("/api/vehicle-requests")) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch requests for compare board:", error);
-    return [];
-  }
+  return (await fetchApiJsonStrict<VehicleRequestSummary[]>("/api/vehicle-requests")) ?? [];
 }
 
 async function getCompareBoard() {
-  try {
-    return (await fetchApiJson<CompareBoardRow[]>("/api/compare-board")) ?? [];
-  } catch (error) {
-    console.error("Failed to fetch compare board:", error);
-    return [];
-  }
+  return (await fetchApiJsonStrict<CompareBoardRow[]>("/api/compare-board")) ?? [];
 }
 
 async function getRequestCompareBoard(requestId: number) {
-  try {
-    return (await fetchApiJson<CompareBoardRow[]>(`/api/vehicle-requests/${requestId}/compare-table`)) ?? [];
-  } catch (error) {
-    console.error(`Failed to fetch compare board for request ${requestId}:`, error);
-    return [];
-  }
+  return (await fetchApiJsonStrict<CompareBoardRow[]>(`/api/vehicle-requests/${requestId}/compare-table`)) ?? [];
 }
 
 export default async function CompareTablePage({

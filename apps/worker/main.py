@@ -358,6 +358,33 @@ async def run_worker(*, once: bool = False, max_messages: int = 20) -> None:
                 json.dumps({"loop": "voice_contact_escalation", "reason": "disabled"}),
             )
 
+    async def run_data_retention_loop_iteration() -> dict[str, Any]:
+        from services.privacy.retention import run_data_retention_iteration
+
+        async with AsyncSessionLocal() as session:
+            return await run_data_retention_iteration(session)
+
+    enabled_loops.append("data_retention")
+    if once:
+        retention_result = await run_data_retention_loop_iteration()
+        logger.info(
+            "worker.run_once_result %s",
+            json.dumps({"loop": "data_retention", "result": retention_result}, sort_keys=True, default=str),
+        )
+    else:
+        tasks.append(
+            asyncio.create_task(
+                _run_loop(
+                    loop_name="data_retention",
+                    stop_event=stop_event,
+                    interval_seconds=lambda: float(
+                        os.getenv("OTDZEN_RETENTION_LOOP_SECONDS", "86400") or 86400
+                    ),
+                    iteration=run_data_retention_loop_iteration,
+                )
+            )
+        )
+
     if worker_autopilot_loop_enabled():
         enabled_loops.append("autopilot_stub_loop")
         if once:
@@ -428,6 +455,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     configure_logging()
+    from services.observability import init_sentry
+
+    init_sentry("worker")
     parser = build_arg_parser()
     args = parser.parse_args()
     asyncio.run(run_worker(once=bool(args.once), max_messages=max(int(args.max_messages), 1)))

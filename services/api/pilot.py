@@ -4,11 +4,16 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from packages.core.time import utc_now
 from packages.db.database import get_db
-from packages.db.models import Artifact, AutopilotActivationPayment, PilotAction, PilotEngagement, PilotRefund, PilotReport, PilotUsage, VehicleRequest
+from packages.db.models import Artifact, AutopilotActivationPayment, PilotAction, PilotEngagement, PilotLaunchReview, PilotRefund, PilotReport, PilotUsage, VehicleRequest
+from services.ingest.artifact_storage import load_artifact_blob
 from services.pilot.contract import contract, digest
 from services.pilot.lifecycle import PilotBlocked, accept_contract, cancel, eligibility, launch_blockers, locked_engagement
 from services.pilot.reports import report_lines
+
+
+LAUNCH_REVIEW_KINDS = {"qualified_texas_legal", "operational_acceptance"}
 
 
 class Intake(BaseModel):
@@ -23,6 +28,28 @@ class UsageInput(BaseModel):
     action_id: int | None = None
     cost_cents: int = Field(default=0, ge=0, le=100000)
     owner_minutes: int = Field(default=0, ge=0, le=1440)
+
+
+class LaunchReviewInput(BaseModel):
+    kind: str = Field(min_length=3, max_length=80)
+    determination: str = Field(default="approved", min_length=3, max_length=40)
+    reviewer: str = Field(min_length=3, max_length=200)
+    evidence_artifact_id: str = Field(min_length=3, max_length=120)
+    contract_sha256: str | None = Field(default=None, min_length=64, max_length=64)
+
+
+def _serialize_launch_review(row: PilotLaunchReview) -> dict:
+    return {
+        "id": row.id,
+        "kind": row.kind,
+        "contract_sha256": row.contract_sha256,
+        "determination": row.determination,
+        "reviewer": row.reviewer,
+        "evidence_artifact_id": row.evidence_artifact_id,
+        "reviewed_at": row.reviewed_at.isoformat() if row.reviewed_at else None,
+        "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
+        "active": row.revoked_at is None,
+    }
 
 
 async def progress(db, row):
@@ -114,7 +141,101 @@ def build_pilot_router(require_buyer, require_operator):
         artifact = await db.get(Artifact, report.artifact_id)
         if not artifact or artifact.buyer_id != report.buyer_id:
             raise HTTPException(404, "Report not available")
-        return Response(artifact.blob_bytes, media_type="application/pdf", headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="otdzen-pilot-{engagement_id}.pdf"'})
+        return Response(load_artifact_blob(artifact), media_type="application/pdf", headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="otdzen-pilot-{engagement_id}.pdf"'})
+
+    @router.get("/operator/launch-reviews")
+    async def list_launch_reviews(request: Request, db=Depends(get_db)):
+        require_operator(request)
+        current_sha = digest(contract())
+        rows = (await db.execute(select(PilotLaunchReview).order_by(PilotLaunchReview.id))).scalars().all()
+        return {
+            "contract_sha256": current_sha,
+            "required_kinds": sorted(LAUNCH_REVIEW_KINDS),
+            "launch_blockers": await launch_blockers(db),
+            "reviews": [_serialize_launch_review(row) for row in rows],
+        }
+
+    @router.post("/operator/launch-reviews")
+    async def record_launch_review(payload: LaunchReviewInput, request: Request, db=Depends(get_db)):
+        operator_email, operator_name, _role = require_operator(request)
+        kind = payload.kind.strip()
+        if kind not in LAUNCH_REVIEW_KINDS:
+            raise HTTPException(400, f"kind must be one of {sorted(LAUNCH_REVIEW_KINDS)}")
+        determination = payload.determination.strip().lower()
+        if determination not in {"approved", "rejected"}:
+            raise HTTPException(400, "determination must be approved or rejected")
+        current_sha = digest(contract())
+        if payload.contract_sha256 and payload.contract_sha256 != current_sha:
+            raise HTTPException(409, "contract_sha256 does not match the current pilot contract digest")
+        artifact = await db.get(Artifact, payload.evidence_artifact_id)
+        if artifact is None:
+            raise HTTPException(404, "Evidence artifact not found")
+
+        existing = (await db.execute(select(PilotLaunchReview).where(
+            PilotLaunchReview.kind == kind,
+            PilotLaunchReview.contract_sha256 == current_sha,
+            PilotLaunchReview.determination == determination,
+            PilotLaunchReview.reviewer == payload.reviewer.strip(),
+            PilotLaunchReview.evidence_artifact_id == payload.evidence_artifact_id,
+            PilotLaunchReview.revoked_at.is_(None),
+        ))).scalar_one_or_none()
+        if existing is not None:
+            return {"review": _serialize_launch_review(existing), "replayed": True, "launch_blockers": await launch_blockers(db)}
+
+        row = PilotLaunchReview(
+            kind=kind,
+            contract_sha256=current_sha,
+            determination=determination,
+            reviewer=payload.reviewer.strip(),
+            evidence_artifact_id=payload.evidence_artifact_id,
+            reviewed_at=utc_now(),
+        )
+        db.add(row)
+        await db.flush()
+        from services.api.audit import record_audit_event
+        await record_audit_event(
+            db,
+            actor_type="operator",
+            actor_id=operator_email or operator_name,
+            event_type="pilot.launch_review_recorded",
+            entity_type="pilot_launch_review",
+            entity_id=str(row.id),
+            payload={
+                "kind": kind,
+                "determination": determination,
+                "reviewer": row.reviewer,
+                "evidence_artifact_id": row.evidence_artifact_id,
+                "contract_sha256": current_sha,
+                "external_provider_called": False,
+            },
+        )
+        await db.commit()
+        return {"review": _serialize_launch_review(row), "replayed": False, "launch_blockers": await launch_blockers(db)}
+
+    @router.post("/operator/launch-reviews/{review_id}/revoke")
+    async def revoke_launch_review(review_id: int, request: Request, db=Depends(get_db)):
+        operator_email, operator_name, _role = require_operator(request)
+        row = await db.get(PilotLaunchReview, review_id)
+        if row is None:
+            raise HTTPException(404, "Launch review not found")
+        if row.revoked_at is None:
+            row.revoked_at = utc_now()
+            from services.api.audit import record_audit_event
+            await record_audit_event(
+                db,
+                actor_type="operator",
+                actor_id=operator_email or operator_name,
+                event_type="pilot.launch_review_revoked",
+                entity_type="pilot_launch_review",
+                entity_id=str(row.id),
+                payload={
+                    "kind": row.kind,
+                    "contract_sha256": row.contract_sha256,
+                    "external_provider_called": False,
+                },
+            )
+            await db.commit()
+        return {"review": _serialize_launch_review(row), "launch_blockers": await launch_blockers(db)}
 
     @router.get("/operator/exceptions")
     async def exceptions(request: Request, db=Depends(get_db)):

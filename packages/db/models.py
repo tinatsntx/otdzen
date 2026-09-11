@@ -124,6 +124,10 @@ class BuyerNotificationPreference(Base):
     new_quote_enabled = Column(Boolean, nullable=False, default=True)
     pending_approval_enabled = Column(Boolean, nullable=False, default=True)
     run_completion_enabled = Column(Boolean, nullable=False, default=True)
+    dealer_reply_enabled = Column(Boolean, nullable=False, default=True)
+    report_ready_enabled = Column(Boolean, nullable=False, default=True)
+    email_suppressed_at = Column(DateTime, nullable=True)
+    email_suppression_reason = Column(String, nullable=True)
     unsubscribe_token_version = Column(Integer, nullable=False, default=1)
     unsubscribed_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
@@ -147,7 +151,9 @@ class BuyerNotificationDelivery(Base):
         ),
         CheckConstraint(
             "notification_type IN "
-            "('new_quote', 'pending_approval', 'run_completion')",
+            "('new_quote', 'pending_approval', 'run_completion', "
+            "'payment_receipt', 'refund_issued', 'pilot_cancelled', "
+            "'dealer_reply_no_quote', 'report_ready')",
             name="ck_buyer_notification_deliveries_type",
         ),
         CheckConstraint(

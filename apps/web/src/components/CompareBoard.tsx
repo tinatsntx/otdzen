@@ -64,7 +64,47 @@ export default function CompareBoard({ rows }: { rows: CompareBoardRow[] }) {
           />
 
           <div className="mt-8 overflow-hidden rounded-[1.5rem] border border-[var(--border-soft)]">
-            <div className="overflow-x-auto">
+            <div className="space-y-3 p-3 lg:hidden">
+              {rows.map((row, index) => {
+                const selected = row.quote_id === selectedRow?.quote_id;
+                return (
+                  <button
+                    key={`card-${row.conversation_id}-${row.quote_id}`}
+                    type="button"
+                    onClick={() => setSelectedQuoteId(row.quote_id)}
+                    className={`block w-full rounded-[1.25rem] border px-4 py-4 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-teal)] ${
+                      selected
+                        ? "border-[rgba(18,181,203,0.35)] bg-[rgba(18,181,203,0.08)]"
+                        : "border-[var(--border-soft)] bg-white"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[var(--brand-navy)]">{row.dealer_name}</p>
+                        <p className="mt-1 truncate text-xs text-[var(--brand-slate)]">{row.request_label}</p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-lg font-semibold text-[var(--brand-navy)]">{formatMoney(row.clean_otd)}</p>
+                        <p className="text-xs text-[var(--brand-slate)]">clean OTD</p>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {index === 0 ? <StatusChip tone="success">Best clean offer</StatusChip> : null}
+                      {row.has_suspicious_fees ? (
+                        <StatusChip tone="warning">{formatMoney(row.suspicious_fees_total)} flagged</StatusChip>
+                      ) : (
+                        <StatusChip tone="success">Clear</StatusChip>
+                      )}
+                      <ConfidencePill value={row.parse_confidence} />
+                      <span className="text-xs text-[var(--brand-slate)]">
+                        {formatDelta(row.delta_to_target)} vs target
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="hidden overflow-x-auto lg:block">
               <table className="w-full min-w-[64rem] border-collapse text-left">
                 <thead className="bg-[var(--surface-muted)] text-[0.72rem] uppercase tracking-[0.18em] text-[var(--brand-slate)]">
                   <tr>
@@ -152,7 +192,7 @@ export default function CompareBoard({ rows }: { rows: CompareBoardRow[] }) {
           </div>
         </Surface>
 
-        <Surface tone="accent" padding="lg" className="self-start xl:sticky xl:top-6">
+        <Surface tone="accent" padding="lg" className="self-start xl:sticky xl:top-6" id="compare-quote-detail">
           {selectedRow ? (
             <>
               <SectionHeader
@@ -200,7 +240,7 @@ export default function CompareBoard({ rows }: { rows: CompareBoardRow[] }) {
                 <button
                   type="button"
                   onClick={() => openZenGuideForQuote(selectedRow.quote_id, "Explain this quote in plain English")}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[rgba(18,181,203,0.45)] hover:bg-[#f7fdfe]"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[rgba(18,181,203,0.25)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[rgba(18,181,203,0.45)] hover:bg-[var(--surface-ice-soft)]"
                 >
                   <Sparkles className="h-4 w-4 text-[var(--brand-teal)]" />
                   Ask ZenGuide
@@ -208,7 +248,7 @@ export default function CompareBoard({ rows }: { rows: CompareBoardRow[] }) {
                 <button
                   type="button"
                   onClick={() => openZenGuideForQuote(selectedRow.quote_id, "Recommend a safe counter using verified data")}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[rgba(18,181,203,0.35)] hover:bg-[#f7fdfe]"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[var(--border-soft)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[rgba(18,181,203,0.35)] hover:bg-[var(--surface-ice-soft)]"
                 >
                   <Sparkles className="h-4 w-4 text-[var(--brand-teal)]" />
                   Safe counter

@@ -15,12 +15,8 @@ export const metadata: Metadata = {
 };
 
 async function getStats() {
-  try {
-    return await fetchApiJson<DashboardStats>("/api/dashboard/stats");
-  } catch (error) {
-    console.error("Failed to fetch dashboard stats for shell:", error);
-    return null;
-  }
+  // Shell stats are decorative; failures are announced on the dashboard page.
+  return fetchApiJson<DashboardStats>("/api/dashboard/stats");
 }
 
 export default async function BuyerLayout({
