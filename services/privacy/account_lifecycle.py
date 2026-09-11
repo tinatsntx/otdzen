@@ -112,7 +112,11 @@ def _scope_predicate(table_name: str, buyer_id: int, _seen: frozenset[str] = fro
                 continue
             sub = _scope_predicate(parent.name, buyer_id, seen)
             if sub is not None:
-                parent_scopes.append(c.in_(select(parent.c[fk.column.name]).where(sub)))
+                # Hoist each ownership step into a CTE instead of nesting the
+                # full FK graph inside IN expressions. Older SQLite parsers
+                # overflow on deep paths through messages/quotes/approvals.
+                parent_rows = select(parent.c[fk.column.name]).where(sub).cte()
+                parent_scopes.append(c.in_(select(parent_rows.c[fk.column.name])))
     inherited = or_(*parent_scopes) if parent_scopes else None
     if "buyer_id" in t.c:
         direct = t.c.buyer_id == buyer_id

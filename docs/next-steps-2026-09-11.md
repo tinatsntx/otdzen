@@ -27,6 +27,11 @@ is recorded separately from local test results.
   NULL ownership, and transaction rollback with foreign keys enabled. The same
   deletion scenario is now part of the PostgreSQL CI gate.
 
+The first published commit passed local tests and PostgreSQL CI, but Linux SQLite
+reported a parser stack overflow on deeply nested ownership queries. The follow-up
+uses common table expressions to flatten those queries without dropping ownership
+paths. Its release must pass the complete CI gate as well as PostgreSQL.
+
 Unresolved work from the broader acceptance plan remains below: offer retraction
 and alternate-VIN handling, a reviewed financial/audit retention process and external
 blob erasure, operational configuration reconciliation, and real buyer/provider
