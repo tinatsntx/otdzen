@@ -39,7 +39,7 @@ def test_production_public_smoke_passes_get_only_public_and_denial_probes() -> N
             "api.example.test/health": PublicSmokeHttpResponse(status_code=200, payload={"status": "ok"}, text='{"status":"ok"}'),
             "www.example.test/": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Start the $99 Texas pilot Start deal check</html>",
+                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Apply for the $99 Texas pilot Start deal check</html>",
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
@@ -161,7 +161,7 @@ def test_production_public_smoke_fails_on_missing_public_copy() -> None:
         "Upload my quote",
         "A dealer worksheet goes in. A clean OTD board comes out.",
         "Run sample teardown",
-        "Start the $99 Texas pilot",
+        "Apply for the $99 Texas pilot",
         "Start deal check",
     ]
     assert any("public_home" in failure for failure in report.failures)
@@ -173,7 +173,7 @@ def test_production_public_smoke_fails_when_admin_endpoint_is_public() -> None:
             "api.example.test/health": PublicSmokeHttpResponse(status_code=200, payload={"status": "ok"}, text='{"status":"ok"}'),
             "www.example.test/": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Start the $99 Texas pilot Start deal check</html>",
+                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Apply for the $99 Texas pilot Start deal check</html>",
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
@@ -238,7 +238,7 @@ def test_production_public_smoke_optionally_probes_unpaid_entitlement_without_wr
             ),
             "www.example.test/": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Start the $99 Texas pilot Start deal check</html>",
+                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Apply for the $99 Texas pilot Start deal check</html>",
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,
@@ -381,7 +381,7 @@ def test_production_public_smoke_rejects_wrong_entitlement_denial_code() -> None
             ),
             "www.example.test/": PublicSmokeHttpResponse(
                 status_code=200,
-                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Start the $99 Texas pilot Start deal check</html>",
+                text="<html>Upload my quote A dealer worksheet goes in. A clean OTD board comes out. Run sample teardown Apply for the $99 Texas pilot Start deal check</html>",
             ),
             "www.example.test/audit": PublicSmokeHttpResponse(
                 status_code=200,

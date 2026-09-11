@@ -183,7 +183,7 @@ def _endpoint_specs(config: ProductionPublicSmokeConfig) -> list[EndpointSpec]:
                 "Upload my quote",
                 "A dealer worksheet goes in. A clean OTD board comes out.",
                 "Run sample teardown",
-                "Start the $99 Texas pilot",
+                "Apply for the $99 Texas pilot",
                 "Start deal check",
             ),
         ),

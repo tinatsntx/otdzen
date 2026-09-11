@@ -67,7 +67,7 @@ export default async function LandingPage() {
           <div className="rounded-2xl border border-[var(--brand-teal)]/30 bg-[var(--brand-teal)]/5 p-5 text-[var(--brand-navy)]">
             <p className="text-lg font-semibold">$99 Texas new-car pilot. Closing Shield included.</p>
             <p className="mt-2 text-sm leading-6">Up to ten dealers in your approved radius, one coordinated counteroffer round, and a report in five business days. Pilot activation stays gated on recorded qualified Texas legal and operational launch reviews. Free audit, $19 Deal Check, and $29 Closing Shield remain available.</p>
-            <Link href="/auth?mode=create&next=/app/requests/new" className="mt-3 inline-block text-sm font-semibold underline">Start the $99 Texas pilot</Link>
+            <Link href="/auth?mode=create&next=/app/requests/new" className="mt-3 inline-block text-sm font-semibold underline">Apply for the $99 Texas pilot</Link>
           </div>
         </section>
         <section className="mx-auto grid max-w-[80rem] gap-10 px-4 pb-10 pt-10 sm:px-6 lg:grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] lg:px-8 lg:pb-14 lg:pt-14">

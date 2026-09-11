@@ -203,11 +203,60 @@ All three GitHub checks passed on the pushed commit: **CI Verification**
 | Pilot PostgreSQL Proof (run 34556337215) | success |
 | iPhone unsigned IPA (run 34556337222) | success |
 
+## Post-review fixes (independent review follow-up)
+
+An independent review of `e1eb545` found issues; the following fixes were
+applied on top:
+
+- **Unguarded dealer send path closed.** The worker outbound-retry loop was
+  live (`OTDZEN_WORKER_ENABLE_OUTBOUND_RETRY`) and the API background task
+  `source_created_vehicle_request_background` also auto-sends sourcing
+  drafts. Dealer outreach is now paid-pilot only:
+  - `auto_send_bootstrapped_messages` skips messages whose request lacks a
+    qualifying `autopilot_request` entitlement (when enforcement is live)
+    and caps auto-send at 3 attempts per message.
+  - `POST /api/messages/{id}/send` requires the `autopilot_request`
+    entitlement.
+  - `render.yaml`: `OTDZEN_WORKER_ENABLE_OUTBOUND_RETRY=false`.
+- **Meta Pixel scoped to public pages.** `MetaPixel.tsx` no longer renders
+  on `/auth`, `/app`, or `/api` paths — PageView sends the full URL
+  (including `?token=`) to Meta, which previously leaked password-reset
+  tokens.
+- **Operator identity fails closed in production.** Header-only operator
+  assertions (no signed token) are now rejected when `RENDER`/
+  `OTDZEN_ENV=production` is set and `OTDZEN_OPERATOR_SESSION_SECRET` is
+  unset. The secret must be set identically on the API and web services.
+- **Stripe Identity enforced on high-risk approvals.** `resolve_gate`
+  re-checks `identity_release_allowed` live before approving gates whose
+  metadata marks `identity_verification_required` (deposit, credit,
+  contract, identity release).
+- **Launch reviews are admin-only.** `build_pilot_router` takes
+  `require_admin_operator`; the launch-review endpoints require the
+  `admin` role.
+- **Account deletion hardened.** Requires `confirm=DELETE`, the current
+  password for password accounts, and refuses while a pilot engagement is
+  active or a purchase is pending.
+- **Retention sweep behind a flag.** `OTDZEN_WORKER_ENABLE_DATA_RETENTION`
+  gates the daily purge (declared `true` in `render.yaml`, default off).
+- **Intake no longer blocks on the paid web-search call** — bounded to
+  `OTDZEN_INTAKE_GUIDANCE_TIMEOUT_SECONDS` (default 8s), falls back to
+  `manual_only`.
+- **Honest $99 CTA.** "Start the $99 Texas pilot" → "Apply for the $99
+  Texas pilot" (checkout remains blocked until launch reviews; Texas-only).
+- **VIN extraction** now validates the VIN check digit — bare 17-char
+  alnum strings no longer count.
+
 ## Known follow-ups / operational notes
 
 - `OTDZEN_OPERATOR_SESSION_SECRET` (API) and `OTDZEN_SENTRY_DSN`
   (API + worker) are `sync: false` in `render.yaml` — values must be set
   in the Render dashboard before the next deploy picks them up
+- AI metering (`services/pilot/metering.py`) is wired around the dispatch
+  path but currently measures zero — no model calls run inside it yet.
+  Wire it to real call sites when AI touch-drafting lands.
+- Check worker/audit logs for `dealer_outreach.auto_sent` events between
+  the `e1eb545` deploy and the retry-loop disable — any sends there were
+  unpaid and ungated.
 - `OTDZEN_ARTIFACT_STORAGE` defaults to `database` (unchanged behavior);
   set `filesystem` + `OTDZEN_ARTIFACT_STORAGE_DIR` to move blobs off the DB
 - `test_parser_timeout_returns_heuristic_result` is timing-flaky on

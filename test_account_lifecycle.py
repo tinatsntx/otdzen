@@ -143,7 +143,18 @@ def test_account_delete_requires_confirmation_and_round_trips():
             unconfirmed = client.request("DELETE", "/api/account", json={"confirm": "nope"})
             assert unconfirmed.status_code == 400
 
-            deleted = client.request("DELETE", "/api/account", json={"confirm": "DELETE"})
+            wrong_password = client.request(
+                "DELETE",
+                "/api/account",
+                json={"confirm": "DELETE", "password": "not-the-password"},
+            )
+            assert wrong_password.status_code == 403
+
+            deleted = client.request(
+                "DELETE",
+                "/api/account",
+                json={"confirm": "DELETE", "password": "pass-word-123"},
+            )
             assert deleted.status_code == 200, deleted.text
             payload = deleted.json()
             assert payload["deleted"] is True

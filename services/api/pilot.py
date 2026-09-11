@@ -70,7 +70,7 @@ async def progress(db, row):
                          "attempts": a.attempts, "failure_code": a.failure_code} for a in actions]}
 
 
-def build_pilot_router(require_buyer, require_operator):
+def build_pilot_router(require_buyer, require_operator, require_admin_operator=None):
     router = APIRouter(prefix="/api/pilot", tags=["pilot"])
 
     async def owned_request(db, request, request_id):
@@ -145,7 +145,7 @@ def build_pilot_router(require_buyer, require_operator):
 
     @router.get("/operator/launch-reviews")
     async def list_launch_reviews(request: Request, db=Depends(get_db)):
-        require_operator(request)
+        (require_admin_operator or require_operator)(request)
         current_sha = digest(contract())
         rows = (await db.execute(select(PilotLaunchReview).order_by(PilotLaunchReview.id))).scalars().all()
         return {
@@ -157,7 +157,7 @@ def build_pilot_router(require_buyer, require_operator):
 
     @router.post("/operator/launch-reviews")
     async def record_launch_review(payload: LaunchReviewInput, request: Request, db=Depends(get_db)):
-        operator_email, operator_name, _role = require_operator(request)
+        operator_email, operator_name, _role = (require_admin_operator or require_operator)(request)
         kind = payload.kind.strip()
         if kind not in LAUNCH_REVIEW_KINDS:
             raise HTTPException(400, f"kind must be one of {sorted(LAUNCH_REVIEW_KINDS)}")

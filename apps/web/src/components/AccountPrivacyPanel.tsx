@@ -9,6 +9,7 @@ export default function AccountPrivacyPanel() {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [confirmationText, setConfirmationText] = useState("");
+  const [password, setPassword] = useState("");
   const [status, setStatus] = useState<"idle" | "working">("idle");
   const [error, setError] = useState<string | null>(null);
 
@@ -20,7 +21,7 @@ export default function AccountPrivacyPanel() {
         method: "DELETE",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirm: confirmationText.trim() }),
+        body: JSON.stringify({ confirm: confirmationText.trim(), password }),
       });
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
@@ -63,7 +64,8 @@ export default function AccountPrivacyPanel() {
         <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-4 py-4">
           <p className="text-sm leading-6 text-rose-900">
             This permanently deletes your requests, conversations, quotes, purchases, and account.
-            Type <span className="font-semibold">DELETE</span> to confirm.
+            Type <span className="font-semibold">DELETE</span> and enter your account password to confirm.
+            If you signed up with Apple or Google, leave the password field empty.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <input
@@ -71,6 +73,14 @@ export default function AccountPrivacyPanel() {
               onChange={(event) => setConfirmationText(event.target.value)}
               placeholder="DELETE"
               className="rounded-full border border-[var(--border-soft)] bg-white px-3 py-1.5 text-sm uppercase"
+            />
+            <input
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="Account password"
+              autoComplete="current-password"
+              className="rounded-full border border-[var(--border-soft)] bg-white px-3 py-1.5 text-sm"
             />
             <button
               type="button"

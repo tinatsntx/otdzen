@@ -332,6 +332,7 @@ from services.api.operator_accounts import (
     normalize_operator_email,
     serialize_operator_user,
     sync_operator_users_from_env,
+    verify_operator_password_hash,
 )
 from services.api.password_reset import (
     create_password_reset_token,
@@ -381,6 +382,7 @@ from services.billing.checkout import (
     serialize_purchase,
 )
 from services.billing.entitlements import (
+    CAPABILITY_AUTOPILOT_REQUEST,
     CAPABILITY_CLOSING_SHIELD,
     CAPABILITY_DOCUMENT_SCAN,
     CAPABILITY_VEHICLE_WORKSPACE,
@@ -3743,7 +3745,7 @@ app.include_router(build_buyer_notification_router())
 from services.api.pilot import build_pilot_router
 from packages.db.pilot_models import PilotEngagement
 from services.pilot.contract import business_deadline as pilot_business_deadline
-app.include_router(build_pilot_router(require_buyer, require_operator))
+app.include_router(build_pilot_router(require_buyer, require_operator, require_admin_operator))
 
 
 async def ensure_request_access(
@@ -8150,6 +8152,30 @@ async def auto_send_bootstrapped_messages(
         conversation = await db.get(Conversation, message.conversation_id)
         if conversation is None:
             continue
+        # Dealer outreach is a paid-pilot capability. When entitlement
+        # enforcement is live, requests without a qualifying Autopilot
+        # purchase keep their drafts unsent.
+        if package_entitlement_enforcement_enabled(
+            buyer_id=conversation.buyer_id
+        ):
+            entitlement = await resolve_entitlement(
+                db,
+                buyer_id=conversation.buyer_id,
+                capability=CAPABILITY_AUTOPILOT_REQUEST,
+                vehicle_request_id=conversation.vehicle_request_id,
+            )
+            if entitlement.purchase is None or not entitlement.enabled:
+                continue
+        message_payload = (
+            message.raw_payload if isinstance(message.raw_payload, dict) else {}
+        )
+        auto_send_attempts = int(message_payload.get("auto_send_attempts") or 0)
+        if auto_send_attempts >= 3:
+            continue
+        message.raw_payload = {
+            **message_payload,
+            "auto_send_attempts": auto_send_attempts + 1,
+        }
         dealer = await db.get(Dealer, conversation.dealer_id)
         channel_name = (
             message.channel.value
@@ -9168,6 +9194,51 @@ async def delete_buyer_account(
             status_code=400,
             detail="Account deletion requires confirm='DELETE' in the request body.",
         )
+    # Re-authenticate: password accounts must prove the current password so a
+    # hijacked session cookie cannot destroy the account.
+    if buyer.password_hash:
+        supplied_password = str(body.get("password", ""))
+        if not supplied_password or not verify_operator_password_hash(
+            supplied_password, buyer.password_hash
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Account deletion requires your current password.",
+            )
+    # Refuse deletion while money or a pilot engagement is still in motion;
+    # those flows must resolve or be cancelled first so refunds and records
+    # stay consistent.
+    active_engagement = (
+        await db.execute(
+            select(PilotEngagement.id)
+            .where(
+                PilotEngagement.buyer_id == buyer.id,
+                PilotEngagement.cancelled_at.is_(None),
+                PilotEngagement.completed_at.is_(None),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if active_engagement is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="An active pilot engagement must be cancelled before the account can be deleted.",
+        )
+    pending_money = (
+        await db.execute(
+            select(Purchase.id)
+            .where(
+                Purchase.buyer_id == buyer.id,
+                Purchase.status.in_(["pending", "checkout_open", "processing"]),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if pending_money is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="A pending purchase must resolve before the account can be deleted.",
+        )
     from services.privacy.account_lifecycle import delete_buyer_account_data
 
     counts = await delete_buyer_account_data(db, int(buyer.id))
@@ -9667,15 +9738,25 @@ async def create_vehicle_request(
     target_otd = req.target_otd
     buyer_defined_pricing = msrp_cap is not None and target_otd is not None
     if not buyer_defined_pricing:
-        guidance = await intake_pricing_guidance_service.get_guidance(
-            purchase_state=purchase_state,
-            year=req.year_range,
-            make=req.make,
-            model=req.model,
-            trim=resolved_trim,
-            radius_miles=radius_miles,
-            finance_mode=finance_mode,
-        )
+        # The guidance call is a paid web-search model call — bound it so a
+        # slow provider can't hold request creation open.
+        try:
+            guidance = await asyncio.wait_for(
+                intake_pricing_guidance_service.get_guidance(
+                    purchase_state=purchase_state,
+                    year=req.year_range,
+                    make=req.make,
+                    model=req.model,
+                    trim=resolved_trim,
+                    radius_miles=radius_miles,
+                    finance_mode=finance_mode,
+                ),
+                timeout=float(
+                    os.getenv("OTDZEN_INTAKE_GUIDANCE_TIMEOUT_SECONDS", "8") or 8
+                ),
+            )
+        except Exception:  # guidance is best-effort; a slow provider must not block intake
+            guidance = VehiclePricingGuidanceOut(source="manual_only")
         if msrp_cap is None:
             msrp_cap = guidance.suggested_msrp_cap
         if target_otd is None:
@@ -25887,6 +25968,24 @@ async def resolve_gate(
         and buyer is None
     ):
         raise HTTPException(status_code=401, detail="Buyer authentication required")
+    # High-risk approvals (deposit, credit, contract, identity release) carry
+    # a live Stripe Identity requirement recorded on the gate. Re-check it at
+    # decision time rather than trusting the stored snapshot.
+    if (
+        req.action == "approve"
+        and gate_metadata.get("identity_verification_required")
+        and gate.vehicle_request_id
+    ):
+        identity_record = await get_identity_verification(
+            db,
+            buyer_id=gate.buyer_id,
+            vehicle_request_id=gate.vehicle_request_id,
+        )
+        if not identity_gate_summary(identity_record)["identity_release_allowed"]:
+            raise HTTPException(
+                status_code=409,
+                detail="Identity verification must pass before this approval can be granted.",
+            )
 
     gate.status = (
         GateStatus.APPROVED if req.action == "approve" else GateStatus.REJECTED
@@ -26173,6 +26272,12 @@ async def send_draft_message(
 
     vehicle_request = await ensure_request_access(
         db, request, conversation.vehicle_request_id
+    )
+    await require_package_entitlement(
+        db,
+        buyer_id=vehicle_request.buyer_id,
+        capability=CAPABILITY_AUTOPILOT_REQUEST,
+        vehicle_request_id=vehicle_request.id,
     )
     dealer = await db.get(Dealer, conversation.dealer_id)
     if dealer is None or not resolve_conversation_email_target(conversation, dealer):

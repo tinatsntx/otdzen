@@ -30,7 +30,7 @@ def test_autopilot_buy_is_sold_only_through_the_dedicated_activation_checkout():
 
     assert '"id": "autopilot_buy"' in pricing
     assert '"availability": "available"' in pricing
-    assert '"cta_label": "Start the $99 Texas pilot"' in pricing
+    assert '"cta_label": "Apply for the $99 Texas pilot"' in pricing
     assert '"autopilot_buy"' in pricing  # stays in blocked_current_phase for generic checkout
     assert "dedicated pilot activation checkout" in pricing
     assert 'availability: "available" | "waitlist" | "later"' in launch_pricing

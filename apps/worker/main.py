@@ -358,32 +358,33 @@ async def run_worker(*, once: bool = False, max_messages: int = 20) -> None:
                 json.dumps({"loop": "voice_contact_escalation", "reason": "disabled"}),
             )
 
-    async def run_data_retention_loop_iteration() -> dict[str, Any]:
-        from services.privacy.retention import run_data_retention_iteration
+    if _env_flag("OTDZEN_WORKER_ENABLE_DATA_RETENTION", default=False):
+        async def run_data_retention_loop_iteration() -> dict[str, Any]:
+            from services.privacy.retention import run_data_retention_iteration
 
-        async with AsyncSessionLocal() as session:
-            return await run_data_retention_iteration(session)
+            async with AsyncSessionLocal() as session:
+                return await run_data_retention_iteration(session)
 
-    enabled_loops.append("data_retention")
-    if once:
-        retention_result = await run_data_retention_loop_iteration()
-        logger.info(
-            "worker.run_once_result %s",
-            json.dumps({"loop": "data_retention", "result": retention_result}, sort_keys=True, default=str),
-        )
-    else:
-        tasks.append(
-            asyncio.create_task(
-                _run_loop(
-                    loop_name="data_retention",
-                    stop_event=stop_event,
-                    interval_seconds=lambda: float(
-                        os.getenv("OTDZEN_RETENTION_LOOP_SECONDS", "86400") or 86400
-                    ),
-                    iteration=run_data_retention_loop_iteration,
+        enabled_loops.append("data_retention")
+        if once:
+            retention_result = await run_data_retention_loop_iteration()
+            logger.info(
+                "worker.run_once_result %s",
+                json.dumps({"loop": "data_retention", "result": retention_result}, sort_keys=True, default=str),
+            )
+        else:
+            tasks.append(
+                asyncio.create_task(
+                    _run_loop(
+                        loop_name="data_retention",
+                        stop_event=stop_event,
+                        interval_seconds=lambda: float(
+                            os.getenv("OTDZEN_RETENTION_LOOP_SECONDS", "86400") or 86400
+                        ),
+                        iteration=run_data_retention_loop_iteration,
+                    )
                 )
             )
-        )
 
     if worker_autopilot_loop_enabled():
         enabled_loops.append("autopilot_stub_loop")

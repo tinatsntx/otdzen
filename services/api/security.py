@@ -273,6 +273,14 @@ def _operator_session_secret() -> str:
     return os.getenv("OTDZEN_OPERATOR_SESSION_SECRET", "").strip()
 
 
+def _is_production_environment() -> bool:
+    environment = (
+        os.getenv("OTDZEN_ENV", "").strip().lower()
+        or os.getenv("ENVIRONMENT", "").strip().lower()
+    )
+    return environment in {"prod", "production"} or bool(os.getenv("RENDER"))
+
+
 def _decode_operator_session_token(token: str) -> dict | None:
     """Verify a Next-minted ``payload.signature`` operator token.
 
@@ -344,7 +352,11 @@ async def _authorize_operator_identity(request: Request) -> bool:
     else:
         # Internal service assertions predate browser session versions. They
         # remain inside the internal-key boundary when no session secret is
-        # configured; every browser-issued session is versioned.
+        # configured; every browser-issued session is versioned. In production
+        # the shared secret is mandatory — header-only assertions are denied
+        # rather than trusted.
+        if _is_production_environment():
+            return False
         if not raw_version:
             request.state.operator_identity_authorized = True
             return True

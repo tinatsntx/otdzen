@@ -9,7 +9,7 @@ export const homePageCopy = {
       href: "/audit",
     },
     secondaryCta: {
-      label: "Start the $99 Texas pilot",
+      label: "Apply for the $99 Texas pilot",
       href: "/auth?mode=create&next=/app/requests/new",
     },
     tertiaryCta: {
@@ -220,7 +220,7 @@ export const homePageCopy = {
       href: "/audit",
     },
     secondaryCta: {
-      label: "Start the $99 Texas pilot",
+      label: "Apply for the $99 Texas pilot",
       href: "/auth?mode=create&next=/app/requests/new",
     },
     trustMicrocopy:

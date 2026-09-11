@@ -47,7 +47,7 @@ def test_launch_pricing_defines_founding_one_time_packages():
     ]["included"]
     assert packages["autopilot_buy"]["price_cents"] == 9900
     assert packages["autopilot_buy"]["availability"] == "available"
-    assert packages["autopilot_buy"]["cta_label"] == "Start the $99 Texas pilot"
+    assert packages["autopilot_buy"]["cta_label"] == "Apply for the $99 Texas pilot"
     assert packages["autopilot_buy"]["href"] == "/auth?mode=create&next=/app/requests/new"
     assert packages["autopilot_buy"]["buyer_moment"] == "Best when you want OTDZEN to run the written dealer negotiation loop."
     assert any("policy-safe" in item for item in packages["autopilot_buy"]["included"])

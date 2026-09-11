@@ -1,6 +1,14 @@
+"use client";
+
+import { usePathname } from "next/navigation";
 import Script from "next/script";
 
 const DEFAULT_META_PIXEL_ID = "1051729634182882";
+
+// Paths that carry credentials, session state, or buyer-private data in the
+// URL (e.g. /auth/reset?token=…) must never fire the pixel — PageView sends
+// the full URL, including the query string, to Meta.
+const PIXEL_EXCLUDED_PREFIXES = ["/auth", "/app", "/api"];
 
 function getMetaPixelId() {
   const candidate = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() || DEFAULT_META_PIXEL_ID;
@@ -8,9 +16,13 @@ function getMetaPixelId() {
 }
 
 export function MetaPixel() {
+  const pathname = usePathname() ?? "";
   const metaPixelId = getMetaPixelId();
 
-  if (!metaPixelId) {
+  if (
+    !metaPixelId ||
+    PIXEL_EXCLUDED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
+  ) {
     return null;
   }
 

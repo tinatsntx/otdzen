@@ -40,7 +40,7 @@ def test_public_launch_conversion_uses_canonical_pricing_ctas():
     assert entrypoint_check.passed
     assert entrypoint_check.details["pricing_ctas"] == {
         "autopilot_buy": {
-            "cta_label": "Start the $99 Texas pilot",
+            "cta_label": "Apply for the $99 Texas pilot",
             "href": "/auth?mode=create&next=/app/requests/new",
         },
         "closing_shield_only": {

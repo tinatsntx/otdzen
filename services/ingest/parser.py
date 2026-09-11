@@ -266,12 +266,36 @@ def _build_fee(
     )
 
 
+_VIN_TRANSLITERATION = {
+    "A": 1, "B": 2, "C": 3, "D": 4, "E": 5, "F": 6, "G": 7, "H": 8,
+    "J": 1, "K": 2, "L": 3, "M": 4, "N": 5, "P": 7, "R": 9,
+    "S": 2, "T": 3, "U": 4, "V": 5, "W": 6, "X": 7, "Y": 8, "Z": 9,
+    **{digit: int(digit) for digit in "0123456789"},
+}
+_VIN_WEIGHTS = (8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2)
+
+
+def _vin_checksum_valid(candidate: str) -> bool:
+    if len(candidate) != 17 or any(ch not in _VIN_TRANSLITERATION for ch in candidate):
+        return False
+    total = sum(_VIN_TRANSLITERATION[ch] * weight for ch, weight in zip(candidate, _VIN_WEIGHTS))
+    expected = "X" if total % 11 == 10 else str(total % 11)
+    return candidate[8] == expected
+
+
 def _extract_vin(raw_text: str) -> str | None:
     labeled = VIN_LABEL_PATTERN.search(raw_text)
     if labeled:
-        return labeled.group(1).upper()
-    match = VIN_PATTERN.search(raw_text)
-    return match.group(1).upper() if match else None
+        candidate = labeled.group(1).upper()
+        if _vin_checksum_valid(candidate):
+            return candidate
+    # Unlabeled candidates must pass the VIN check digit — a bare 17-char
+    # alphanumeric word (order numbers, confirmation codes) is not enough.
+    for match in VIN_PATTERN.finditer(raw_text):
+        candidate = match.group(1).upper()
+        if _vin_checksum_valid(candidate):
+            return candidate
+    return None
 
 
 def _normalize_validity_date(value: str) -> str | None:

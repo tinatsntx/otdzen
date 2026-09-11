@@ -152,7 +152,7 @@
         "Closing Shield included",
         "No dealer kickbacks or savings-share fee"
       ],
-      "cta_label": "Start the $99 Texas pilot",
+      "cta_label": "Apply for the $99 Texas pilot",
       "href": "/auth?mode=create&next=/app/requests/new",
       "availability": "available",
       "is_primary": true,
