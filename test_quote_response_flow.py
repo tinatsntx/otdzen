@@ -83,21 +83,13 @@ async def _seed_quote(session):
     return request, conversation, quote
 
 
-def test_quote_counter_reply_explains_fee_flags_and_auto_sends(monkeypatch):
+def test_quote_counter_reply_explains_fee_flags_and_stays_draft(monkeypatch):
     async def scenario():
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
 
         async def fake_send_outbound(**kwargs):
-            return OutboundSendResult(
-                provider="sendgrid",
-                reply_to="quotes@otdzen.com",
-                provider_message_id="provider-counter-1",
-                internet_message_id="internet-counter-1",
-                request_payload={"to": kwargs["to_address"], "subject": kwargs["subject"]},
-                response_payload={"status": "queued"},
-                status_code=202,
-            )
+            pytest.fail("An unapproved counter must not reach the email transport")
 
         try:
             async with engine.begin() as conn:
@@ -127,11 +119,10 @@ def test_quote_counter_reply_explains_fee_flags_and_auto_sends(monkeypatch):
                 rows = await build_compare_rows(session, request)
                 event = (await session.get(EmailDeliveryEvent, 1))
 
-                assert sent is True
-                assert draft.sent_at is not None
-                assert draft.delivery_status == "queued"
-                assert draft.to_address == "sales@toyota.example"
-                assert event is not None
+                assert sent is False
+                assert draft.sent_at is None
+                assert draft.delivery_status == "draft"
+                assert event is None
                 assert rows[0]["suspicious_fee_lines"][0]["label"] == "Vehicle Protection Premium Package"
                 assert "Protection products" in rows[0]["suspicious_fee_lines"][0]["flag_reason"]
         finally:

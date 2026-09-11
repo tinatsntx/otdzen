@@ -190,7 +190,7 @@ async def _seed_basic_thread(session) -> None:
     await session.flush()
 
 
-def test_send_message_allowed_and_persisted(monkeypatch):
+def test_legacy_manual_send_keeps_message_draft(monkeypatch):
     async def scenario():
         engine = create_async_engine(
             "sqlite+aiosqlite://",
@@ -204,15 +204,7 @@ def test_send_message_allowed_and_persisted(monkeypatch):
                 yield session
 
         async def fake_send_outbound(**_kwargs):
-            return OutboundSendResult(
-                provider="sendgrid",
-                reply_to="dealer+1@reply.otdzen.com",
-                provider_message_id="provider-1",
-                internet_message_id="internet-1",
-                request_payload={"mock": True},
-                response_payload={"headers": {"X-Message-Id": "provider-1"}},
-                status_code=202,
-            )
+            raise AssertionError("Legacy manual sends must not call the provider")
 
         try:
             async with engine.begin() as conn:
@@ -238,24 +230,21 @@ def test_send_message_allowed_and_persisted(monkeypatch):
             client = _client()
             response = client.post("/api/messages/1/send", headers=_buyer_headers())
 
-            assert response.status_code == 200
-            payload = response.json()
-            assert payload["provider_message_id"] == "provider-1"
-            assert payload["internet_message_id"] == "internet-1"
+            assert response.status_code == 409
+            assert "buyer-approved outreach dispatcher" in response.json()["detail"]
 
             async with session_factory() as session:
                 message = await session.get(Message, 1)
                 assert message is not None
-                assert message.sent_at is not None
-                assert message.provider_message_id == "provider-1"
-                assert message.delivery_status == "queued"
-                assert message.raw_payload_path is not None
-                assert "OTDZEN Buying Desk" in (message.body_text or "")
+                assert message.sent_at is None
+                assert message.provider_message_id is None
+                assert message.delivery_status == "draft"
+                assert message.raw_payload_path is None
+                assert message.body_text == "Please send your best itemized out-the-door quote."
 
                 event_result = await session.execute(select(EmailDeliveryEvent))
                 events = event_result.scalars().all()
-                assert len(events) == 1
-                assert events[0].event_type == "queued"
+                assert events == []
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()

@@ -8,6 +8,7 @@ from packages.core.time import utc_now
 from packages.db.models import Artifact, FeeLine, Message, Quote, VehicleIdentitySnapshot
 from services.pilot.lifecycle import enum_value
 from services.pricing.clean_otd import compute_clean_otd
+from services.ingest.conditions import offer_conditions, unresolved_condition_reasons
 
 
 async def assess_quote(db, row, quote: Quote, *, now=None) -> dict:
@@ -23,6 +24,8 @@ async def assess_quote(db, row, quote: Quote, *, now=None) -> dict:
     if any(getattr(quote, field) is None for field in ("vehicle_price", "tax", "registration", "doc_fee")):
         reasons.append("itemization_incomplete")
     metadata = quote.raw_parser_output or {}
+    conditions = offer_conditions(metadata.get("conditions"))
+    reasons.extend(unresolved_condition_reasons(conditions))
     validity = metadata.get("valid_until")
     if not quote.created_at or quote.created_at > now or (not validity and quote.created_at < now - timedelta(hours=48)):
         reasons.append("quote_not_current")
@@ -76,7 +79,7 @@ async def assess_quote(db, row, quote: Quote, *, now=None) -> dict:
             "disputed_fees_cents": financials.suspicious_fees_cents,
             "validity_stated": bool(validity), "valid_until": str(validity)[:50] if validity else None,
             "identity_snapshot_id": identity.id if identity and identity.vehicle_request_id == row.vehicle_request_id else None,
-            "conditions": sorted(set(reasons)), "received_at": quote.created_at.isoformat() if quote.created_at else None}
+            "conditions": conditions, "received_at": quote.created_at.isoformat() if quote.created_at else None}
 
 
 async def quote_evidence(db, row, *, now=None) -> list[dict]:

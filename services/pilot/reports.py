@@ -27,7 +27,8 @@ def report_lines(snapshot: dict) -> list[str]:
         lines.append(f"Dealer {action['dealer_id']}: {action['kind']} / {action['status']}")
     for offer in snapshot["quotes"]:
         lines.extend([f"Quote {offer['quote_id']} / Dealer {offer['dealer_id']}: ${offer['written_otd_cents']/100:,.2f}",
-                      f"Usable: {offer['usable']}; conditions: {', '.join(offer['reasons']) or 'none identified'}",
+                      f"Usable: {offer['usable']}; review reasons: {', '.join(offer['reasons']) or 'none identified'}",
+                      f"Dealer conditions: {'; '.join(offer.get('conditions', [])) or 'none stated'}",
                       f"Source: {offer['source']}; stated validity: {offer['valid_until'] or 'not stated'}"])
     lines.extend(snapshot["next_steps"])
     return lines

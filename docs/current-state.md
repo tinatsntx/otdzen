@@ -1,5 +1,9 @@
 # OTDZEN Current State
 
+See the [September 11 review and remediation](next-steps-2026-09-11.md) for the
+verified baseline, fixes, and remaining acceptance work. The feature inventory below
+does not by itself establish provider verification or launch approval.
+
 ## Baseline
 
 OTDZEN is a working buyer-side platform: public launch pricing, package
@@ -26,7 +30,8 @@ parsing, closing audits, and a buyer workspace — deployed on Render
   empty states), route-level error/loading boundaries, tokenized palette,
   mobile navigation, and mobile compare cards.
 - **Privacy**: `/api/account/export` (JSON export) and `DELETE /api/account`
-  (confirm-gated cascade delete across all buyer-scoped tables).
+  (confirmed, buyer-scoped deletion with foreign-key enforcement; payment and
+  launch-review records require a reviewed retention process).
 - **Observability**: Sentry on API/web/worker (`OTDZEN_SENTRY_DSN`), real
   `/health` (DB probe + Alembic revision + git SHA), scheduled post-deploy
   production smoke cron.

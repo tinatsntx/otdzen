@@ -14,6 +14,34 @@ from services.pilot.lifecycle import PilotBlocked, locked_engagement, reserve_ac
 from test_pilot_lifecycle import engagement
 
 
+def test_postgres_buyer_deletion_with_foreign_keys():
+    url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
+    if not url:
+        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; CI provides isolated PostgreSQL")
+    parsed = urlsplit(url.replace("postgresql+asyncpg", "postgresql"))
+    if parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path != "/pilot_test":
+        pytest.fail("Refusing deletion test outside local pilot_test database")
+
+    async def run():
+        from test_account_lifecycle import _assert_deletion_preserves_other_buyer
+
+        schema = "account_delete_test_" + uuid.uuid4().hex
+        admin = create_async_engine(url)
+        async with admin.begin() as conn:
+            await conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            await _assert_deletion_preserves_other_buyer(async_sessionmaker(engine, expire_on_commit=False))
+        finally:
+            await engine.dispose()
+            async with admin.begin() as conn:
+                await conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+            await admin.dispose()
+    asyncio.run(run())
+
+
 def test_postgres_concurrent_lifetime_slot_reservations():
     url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
     if not url:

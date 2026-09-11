@@ -543,18 +543,21 @@ def _explicit_total_override(parsed: QuoteParseResult, raw_text: str) -> float |
 
 
 def _apply_quote_guardrails(parsed: QuoteParseResult, raw_text: str) -> QuoteParseResult:
-    explicit_total = _explicit_total_override(parsed, raw_text)
-    if explicit_total is None:
-        return parsed
+    from services.ingest.conditions import offer_conditions, unresolved_condition_reasons
 
-    return parsed.model_copy(
-        update={
+    conditions = offer_conditions(parsed.conditions + _extract_conditions(raw_text))
+    explicit_total = _explicit_total_override(parsed, raw_text)
+    updates = {"conditions": conditions}
+    if explicit_total is not None:
+        updates.update({
             "out_the_door_total": round(explicit_total, 2),
             "parse_confidence": max(parsed.parse_confidence, 0.85),
             "comparable_score": max(parsed.comparable_score, 0.85),
             "is_ambiguous": False,
-        }
-    )
+        })
+    if unresolved_condition_reasons(conditions):
+        updates["is_ambiguous"] = True
+    return parsed.model_copy(update=updates)
 
 
 async def parse_quote_text(raw_text: str) -> QuoteParseResult:

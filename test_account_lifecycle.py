@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -16,11 +16,14 @@ from packages.db.database import Base, get_db
 from packages.core.enums import ConversationChannel, MessageDirection
 from packages.db.models import (
     AuthenticatedWebhookReceipt,
+    Artifact,
     Buyer,
     Conversation,
     Dealer,
     EmailDeliveryEvent,
     Message,
+    MessageAttachment,
+    Purchase,
     VehicleRequest,
 )
 from services.api.buyer_accounts import create_buyer_account
@@ -33,6 +36,10 @@ def _make_session_factory():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+    @event.listens_for(engine.sync_engine, "connect")
+    def enable_foreign_keys(connection, _record):
+        connection.execute("PRAGMA foreign_keys=ON")
+
     return engine, async_sessionmaker(bind=engine, expire_on_commit=False)
 
 
@@ -84,6 +91,110 @@ async def _seed_buyer_with_data(session_factory):
         session.add(message)
         await session.commit()
         return buyer.id, vehicle_request.id
+
+
+async def _assert_deletion_preserves_other_buyer(session_factory):
+    """Shared by SQLite and the isolated PostgreSQL check."""
+    from services.privacy.account_lifecycle import delete_buyer_account_data, export_buyer_account_data
+
+    buyer_id, request_id = await _seed_buyer_with_data(session_factory)
+    async with session_factory() as session:
+        first_conversation = (await session.execute(select(Conversation).where(Conversation.buyer_id == buyer_id))).scalar_one()
+        other = Buyer(email="keepme@example.test", home_state="TX")
+        session.add(other)
+        await session.flush()
+        other_request = VehicleRequest(buyer_id=other.id, year_range="2026", make="Toyota", model="Camry", purchase_state="TX")
+        session.add(other_request)
+        await session.flush()
+        other_conversation = Conversation(buyer_id=other.id, vehicle_request_id=other_request.id,
+            dealer_id=first_conversation.dealer_id, subject_line="Keep this conversation")
+        session.add(other_conversation)
+        await session.flush()
+        # Legacy rows rely on the conversation for ownership. One nullable FK
+        # is absent while another is present, exercising the old AND bug.
+        legacy_message = Message(conversation_id=first_conversation.id, buyer_id=None,
+            direction=MessageDirection.INBOUND, channel=ConversationChannel.EMAIL, body_text="Private first-buyer reply")
+        other_message = Message(conversation_id=other_conversation.id, buyer_id=other.id,
+            direction=MessageDirection.INBOUND, channel=ConversationChannel.EMAIL, body_text="Keep this reply")
+        session.add_all([legacy_message, other_message])
+        await session.flush()
+        artifact = Artifact(id="review-delete-artifact", buyer_id=None, vehicle_request_id=None,
+            conversation_id=first_conversation.id, filename="synthetic.txt", content_type="text/plain",
+            sha256="synthetic-sha", blob_bytes=b"private", size_bytes=7)
+        session.add(artifact)
+        await session.flush()
+        attachment = MessageAttachment(message_id=legacy_message.id, artifact_id=artifact.id,
+            filename="synthetic.txt", content_type="text/plain", sha256="synthetic-sha", size_bytes=7, storage_path=artifact.id)
+        session.add(attachment)
+        await session.commit()
+        keep_ids = other.id, other_request.id, other_conversation.id, other_message.id
+        remove_ids = first_conversation.id, legacy_message.id, attachment.id
+
+    async with session_factory() as session:
+        export = await export_buyer_account_data(session, buyer_id)
+        assert {r["body_text"] for r in export["tables"]["messages"]} == {"Here is your quote", "Private first-buyer reply"}
+        assert len(export["tables"]["artifacts"]) == 1
+        await delete_buyer_account_data(session, buyer_id)
+        await session.rollback()
+        assert await session.get(Buyer, buyer_id) is not None
+        assert await session.get(Artifact, "review-delete-artifact") is not None
+
+    async with session_factory() as session:
+        counts = await delete_buyer_account_data(session, buyer_id)
+        await session.commit()
+        assert counts["messages"] == 2
+        assert counts["artifacts"] == counts["message_attachments"] == 1
+        for model, identifier in ((Buyer, buyer_id), (VehicleRequest, request_id),
+            (Conversation, remove_ids[0]), (Message, remove_ids[1]), (MessageAttachment, remove_ids[2]),
+            (Artifact, "review-delete-artifact")):
+            assert await session.get(model, identifier) is None
+        for model, identifier in zip((Buyer, VehicleRequest, Conversation, Message), keep_ids):
+            assert await session.get(model, identifier) is not None
+        assert (await session.execute(select(Dealer))).scalars().all()
+
+
+def test_deletion_keeps_scope_after_nullable_links_are_cleared():
+    async def run():
+        engine, factory = _make_session_factory()
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            await _assert_deletion_preserves_other_buyer(factory)
+        finally:
+            await engine.dispose()
+    asyncio.run(run())
+
+
+def test_account_deletion_preserves_financial_history(monkeypatch):
+    monkeypatch.setenv("ALLOW_PASSWORD_AUTH", "true")
+
+    async def run():
+        engine, factory = _make_session_factory()
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            buyer_id, request_id = await _seed_buyer_with_data(factory)
+            async with factory() as db:
+                db.add(Purchase(buyer_id=buyer_id, vehicle_request_id=request_id,
+                    package_id="deal_check_pass", package_catalog_version="synthetic",
+                    amount_cents=1900, idempotency_key="retained-payment", status="refunded",
+                    entitlement_status="revoked", mode="test"))
+                await db.commit()
+            app.dependency_overrides[get_db] = _override_db(factory)
+            client = TestClient(app, base_url="https://api.otdzen.app")
+            assert client.post("/api/auth/login", json={"email":"deleteme@example.com", "password":"pass-word-123"}).status_code == 200
+            result = client.request("DELETE", "/api/account", json={"confirm":"DELETE", "password":"pass-word-123"})
+            assert result.status_code == 409
+            assert "retained" in result.json()["detail"]
+            async with factory() as db:
+                assert await db.get(Buyer, buyer_id) is not None
+                assert await db.get(VehicleRequest, request_id) is not None
+                assert (await db.execute(select(Purchase))).scalar_one().status == "refunded"
+                assert (await db.execute(select(Message))).scalar_one().body_text == "Here is your quote"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+    asyncio.run(run())
 
 
 def test_account_export_returns_buyer_scoped_data_without_secrets():

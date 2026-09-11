@@ -844,7 +844,7 @@ def test_twilio_outbound_sms_prefers_messaging_service(monkeypatch):
     assert result.provider_message_id == "SM999"
 
 
-def test_auto_send_bootstrapped_messages_supports_sms(monkeypatch):
+def test_legacy_sms_drafts_cannot_bypass_approved_dispatcher(monkeypatch):
     async def scenario():
         engine = create_async_engine(
             "sqlite+aiosqlite://",
@@ -918,14 +918,14 @@ def test_auto_send_bootstrapped_messages_supports_sms(monkeypatch):
 
             async with session_factory() as session:
                 sent_count = await auto_send_bootstrapped_messages(session, request=None, request_id=None)
-                assert sent_count == 1
+                assert sent_count == 0
 
             async with session_factory() as session:
                 message = await session.get(Message, 1)
                 assert message is not None
-                assert message.provider_message_id == "SM-AUTO-1"
-                assert message.delivery_status == "queued"
-                assert message.sent_at is not None
+                assert message.provider_message_id is None
+                assert message.delivery_status == "draft"
+                assert message.sent_at is None
         finally:
             await engine.dispose()
 

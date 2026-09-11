@@ -38,7 +38,7 @@ jobs:
       - run: pip install --require-hashes -r requirements.txt
       - name: Verify PostgreSQL migrations
         run: python -m alembic upgrade head
-      - name: Verify concurrent reservations
+      - name: Verify concurrent reservations and buyer deletion
         run: python -m pytest test_pilot_postgres.py -q
       - name: Restore isolated synthetic database
         env:

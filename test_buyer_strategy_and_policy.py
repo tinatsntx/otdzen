@@ -656,7 +656,7 @@ def test_strategy_endpoint_returns_deterministic_thresholds(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_send_message_policy_blocks_and_creates_gate(monkeypatch):
+def test_legacy_send_cannot_create_a_separate_approval_path(monkeypatch):
     async def scenario():
         engine = create_async_engine(
             "sqlite+aiosqlite://",
@@ -738,15 +738,16 @@ def test_send_message_policy_blocks_and_creates_gate(monkeypatch):
                     "x-otdzen-buyer-name": "Buyer",
                 },
             )
-            assert response.status_code == 403
-            assert response.json()["detail"]["gate_required"] == "deposit"
+            assert response.status_code == 409
+            assert "buyer-approved outreach dispatcher" in response.json()["detail"]
 
             async with session_factory() as session:
                 result = await session.execute(select(ApprovalGate))
                 gates = result.scalars().all()
-                assert len(gates) == 1
-                assert gates[0].status == GateStatus.PENDING
-                assert gates[0].message_id == 1
+                assert gates == []
+                message = await session.get(Message, 1)
+                assert message.sent_at is None
+                assert message.delivery_status == "draft"
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
