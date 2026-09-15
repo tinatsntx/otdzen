@@ -1,0 +1,25 @@
+{
+  "environment": "local-disposable-postgresql-restore",
+  "source_environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T19:14:00.838419+00:00",
+  "archive_sha256": "784bb44ddd3e5f4e35c2438a6502125cc6e436a2a9eed7bf21e7ead57ef9e8e8",
+  "archive_bytes": 641468,
+  "archive_name": "private-acceptance-20260915.dump",
+  "restore_exit_code": 0,
+  "server_version": "15.17",
+  "schema_revision": "c0d1e2f3a4b5",
+  "table_count": 92,
+  "all_table_counts_match": true,
+  "network": "none",
+  "published_ports": [],
+  "record_counts": {
+    "buyers": 6,
+    "vehicle_requests": 6,
+    "purchases": 5,
+    "purchase_provider_events": 8,
+    "entitlement_usages": 8,
+    "closing_audits": 4
+  },
+  "status": "passed"
+}

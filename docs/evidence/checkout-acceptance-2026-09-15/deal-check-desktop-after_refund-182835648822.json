@@ -1,0 +1,11 @@
+{
+  "status_code": 402,
+  "error_code": "entitlement_required",
+  "passed": true,
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:28:35.648822+00:00",
+  "scenario_id": "deal-check-desktop",
+  "buyer_id": 3,
+  "scenario_vehicle_request_id": 3
+}

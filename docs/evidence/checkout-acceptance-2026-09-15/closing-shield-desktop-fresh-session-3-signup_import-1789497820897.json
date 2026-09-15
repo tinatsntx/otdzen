@@ -1,0 +1,18 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:43:40.897Z",
+  "scenario_id": "closing-shield-desktop",
+  "viewport": {
+    "height": 900,
+    "width": 1440,
+    "mobile_emulation": false
+  },
+  "summary": "The fresh desktop buyer imported the public audit into request 5.",
+  "screenshot": {
+    "path": "closing-shield-desktop-fresh-session-3-signup_import-1789497820897.png",
+    "sha256": "2dc3ea9e2557b79a956f4c1dfd61c125ecfe9789004de03ea3d18a91a4a5006b"
+  },
+  "vehicle_request_id": 5,
+  "public_audit_id": "pa_UAQZ_wRxf2tmEO1k"
+}

@@ -1,0 +1,18 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:39:47.177Z",
+  "scenario_id": "deal-check-mobile",
+  "viewport": {
+    "height": 844,
+    "width": 390,
+    "mobile_emulation": true
+  },
+  "summary": "The mobile buyer uploaded synthetic text and saw the $1,500 closing-total increase and added protection package with approval gates.",
+  "screenshot": {
+    "path": "deal-check-mobile-fresh-session-2-useful_result-1789497587177.png",
+    "sha256": "1deaf7ae813e2bf521e658732ad5c8a76c9a995f8f42796ba2a2ad352a1eadce"
+  },
+  "closing_audit_id": 2,
+  "material_delta": 1500
+}

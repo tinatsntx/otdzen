@@ -1,0 +1,20 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:27:23.772Z",
+  "scenario_id": "deal-check-desktop",
+  "viewport": {
+    "height": 900,
+    "width": 1440,
+    "mobile_emulation": false
+  },
+  "summary": "The paid buyer uploaded synthetic text and saw a durable Closing Shield review showing the $1,500 total increase and added protection package, with approval gates retained.",
+  "screenshot": {
+    "path": "deal-check-desktop-fresh-desktop-v3-useful_result-1789496843772.png",
+    "sha256": "7a3f6f6d5591f95263a50a0f43c60c67edb15d51f36855eb79f0c351cfe7538c"
+  },
+  "closing_audit_id": 1,
+  "expected_total": 34539.06,
+  "observed_total": 36039.06,
+  "material_delta": 1500
+}

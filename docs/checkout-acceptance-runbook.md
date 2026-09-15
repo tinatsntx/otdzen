@@ -84,6 +84,15 @@ Receipts contain counts/record IDs, fixed check names and evidence hashes; raw
 provider bodies, customer details, secret values and exception messages are
 excluded. Missing evidence is never passing.
 
+Observed Render limitation, September 15, 2026: the isolated private PostgreSQL
+connection uses a self-signed certificate and the strict verifier cannot establish
+certificate trust. The external allowlist is empty. Keep this result unverified;
+do not disable TLS verification or broaden network access to make a receipt green.
+Render's [internal TLS documentation](https://render.com/docs/postgresql-creating-connecting#ssl-modes-for-internal-connections)
+describes this limitation. A separately labeled protected-shell coordinator
+reconciliation can preserve bounded application/provider observations, but it is
+not a passing strict-verifier receipt. See the dated ledger and evidence package.
+
 ## Four independent browser journeys
 
 Use a fresh synthetic buyer and separate browser session for each package at

@@ -1,0 +1,18 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:42:57.842Z",
+  "scenario_id": "closing-shield-desktop",
+  "viewport": {
+    "height": 900,
+    "width": 1440,
+    "mobile_emulation": false
+  },
+  "summary": "The desktop public quote form produced the synthetic clean OTD teardown.",
+  "screenshot": {
+    "path": "closing-shield-desktop-fresh-session-3-public_audit-1789497777842.png",
+    "sha256": "3de6fd101dadb95973148b79307d93e603fa70329426a7daf33754176f002ad4"
+  },
+  "public_audit_id": "pa_UAQZ_wRxf2tmEO1k",
+  "clean_otd": 34539.06
+}

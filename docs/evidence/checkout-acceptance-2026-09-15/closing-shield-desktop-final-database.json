@@ -1,0 +1,77 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:52:59.429832+00:00",
+  "source": "protected acceptance API shell, read-only transaction, 5 second timeout",
+  "purchases": [
+    {
+      "id": 4,
+      "buyer_id": 5,
+      "vehicle_request_id": 5,
+      "package_id": "closing_shield_only",
+      "mode": "test",
+      "expected_livemode": false,
+      "status": "refunded",
+      "entitlement_status": "revoked",
+      "amount_cents": 2900,
+      "currency": "usd",
+      "checkout_session_id": "cs_test_a1erRMQP7a9HvkzmJePjXebUPGKL37sCa5n6BI6v0JxGRJxIpi4xGQESch",
+      "payment_intent_id": "pi_3UG1LcKGmlcG4pMG1OZzlB9A",
+      "paid_at": "2026-09-15 18:44:53.662304",
+      "refunded_at": "2026-09-15 18:51:52.293274"
+    }
+  ],
+  "events": [
+    {
+      "id": 5,
+      "purchase_id": 4,
+      "event_id": "evt_1UG1LdKGmlcG4pMGiYj2IGWj",
+      "event_type": "checkout.session.completed",
+      "status": "processed",
+      "livemode": "false",
+      "created_at": "2026-09-15 18:44:53.660909",
+      "processed_at": "2026-09-15 18:44:53.662304"
+    },
+    {
+      "id": 6,
+      "purchase_id": 4,
+      "event_id": "evt_3UG1LcKGmlcG4pMG1dBVgKOV",
+      "event_type": "charge.refunded",
+      "status": "processed",
+      "livemode": "false",
+      "created_at": "2026-09-15 18:51:52.290915",
+      "processed_at": "2026-09-15 18:51:52.293274"
+    }
+  ],
+  "usages": [
+    {
+      "id": 5,
+      "purchase_id": 4,
+      "buyer_id": 5,
+      "vehicle_request_id": 5,
+      "capability": "closing_shield",
+      "units": 1,
+      "resource_type": "closing_audit",
+      "resource_id": "3"
+    },
+    {
+      "id": 6,
+      "purchase_id": 4,
+      "buyer_id": 5,
+      "vehicle_request_id": 5,
+      "capability": "document_scan",
+      "units": 1,
+      "resource_type": "closing_audit",
+      "resource_id": "3"
+    }
+  ],
+  "audits": [
+    {
+      "id": 3,
+      "buyer_id": 5,
+      "vehicle_request_id": 5,
+      "status": "DRIFT_DETECTED",
+      "material_drift": true
+    }
+  ]
+}

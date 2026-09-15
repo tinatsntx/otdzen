@@ -1,0 +1,19 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:45:24.162Z",
+  "scenario_id": "closing-shield-desktop",
+  "viewport": {
+    "height": 900,
+    "width": 1440,
+    "mobile_emulation": false
+  },
+  "summary": "Actual Stripe Sandbox checkout charged the $29 test amount and returned a payment-confirmed message.",
+  "screenshot": {
+    "path": "closing-shield-desktop-fresh-session-3-browser_checkout-1789497924162.png",
+    "sha256": "8b38d27f1fbdfe2bb81390286797127d3878d482f218e7c40b46aa6ac9ce4df4"
+  },
+  "checkout_session_id": "cs_test_a1erRMQP7a9HvkzmJePjXebUPGKL37sCa5n6BI6v0JxGRJxIpi4xGQESch",
+  "amount_cents": 2900,
+  "currency": "usd"
+}

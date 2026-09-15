@@ -1,0 +1,19 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:56:24.762Z",
+  "scenario_id": "closing-shield-mobile",
+  "viewport": {
+    "height": 844,
+    "width": 390,
+    "mobile_emulation": true
+  },
+  "summary": "Fresh synthetic buyer created request 6 and imported its public audit into a quote-parsed workspace.",
+  "screenshot": {
+    "path": "closing-shield-mobile-fresh-session-4-signup_import-1789498584762.png",
+    "sha256": "ec9621cef6f14c037dec4a927dabe74445344a60d436712733eb39b5d8afc928"
+  },
+  "buyer_id": 6,
+  "vehicle_request_id": 6,
+  "public_audit_id": "pa_OQRzQxDM8CX_BI5P"
+}

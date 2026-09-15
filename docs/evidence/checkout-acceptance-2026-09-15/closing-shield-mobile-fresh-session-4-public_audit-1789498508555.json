@@ -1,0 +1,17 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:55:08.555Z",
+  "scenario_id": "closing-shield-mobile",
+  "viewport": {
+    "height": 844,
+    "width": 390,
+    "mobile_emulation": true
+  },
+  "summary": "Synthetic public text quote returned a clean OTD teardown at 390 by 844 mobile emulation.",
+  "screenshot": {
+    "path": "closing-shield-mobile-fresh-session-4-public_audit-1789498508555.png",
+    "sha256": "3761a81562baf7a66ad09d886e48d01e8100a9059afc4854870e1dba6b650b13"
+  },
+  "public_audit_id": "pa_OQRzQxDM8CX_BI5P"
+}

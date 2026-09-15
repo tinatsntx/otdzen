@@ -1,0 +1,11 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:30:01.020Z",
+  "source": "Stripe Test mode Workbench Shell events resend response",
+  "event_id": "evt_3UG11yKGmlcG4pMG0jmBV6NI",
+  "webhook_endpoint_id": "we_1UG0E1KGmlcG4pMGK120ge8q",
+  "livemode": false,
+  "operation": "resend_actual_event",
+  "delivery_reconciliation": "See final provider delivery and database records"
+}

@@ -1,0 +1,18 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:22:56.112Z",
+  "scenario_id": "deal-check-desktop",
+  "viewport": {
+    "height": 900,
+    "width": 1440,
+    "mobile_emulation": false
+  },
+  "summary": "A fresh synthetic account imported its public quote into request 3. The workspace renders with no target price.",
+  "screenshot": {
+    "path": "deal-check-desktop-fresh-desktop-v3-signup_import-1789496576112.png",
+    "sha256": "a562fe5cb20cb92aed31f6919e798b1e9c6cfe0f50abdb79a05fe7db1de6fa06"
+  },
+  "vehicle_request_id": 3,
+  "public_audit_id": "pa_qBcbHHY-UINH4gWR"
+}

@@ -1,0 +1,9 @@
+{
+  "environment": "acceptance",
+  "commit": "2826258c73f5d00fbb1955d5b7d17d0f890e3b33",
+  "observed_at": "2026-09-15T17:46:14.079183+00:00",
+  "certificate_verification_required": true,
+  "pg_dump_available": true,
+  "verified_tls": "unavailable",
+  "error_type": "SSLCertVerificationError"
+}

@@ -1,0 +1,21 @@
+{
+  "id": 4,
+  "buyer_id": 5,
+  "vehicle_request_id": 5,
+  "package_id": "closing_shield_only",
+  "provider": "stripe",
+  "status": "refunded",
+  "entitlement_status": "revoked",
+  "mode": "test",
+  "amount_cents": 2900,
+  "currency": "usd",
+  "paid_at": "2026-09-15T18:44:53.662304",
+  "updated_at": "2026-09-15T18:51:52.293274",
+  "status_code": 200,
+  "passed": true,
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:52:02.147344+00:00",
+  "scenario_id": "closing-shield-desktop",
+  "scenario_vehicle_request_id": 5
+}

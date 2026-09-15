@@ -1,0 +1,21 @@
+{
+  "id": 3,
+  "buyer_id": 4,
+  "vehicle_request_id": null,
+  "package_id": "deal_check_pass",
+  "provider": "stripe",
+  "status": "paid",
+  "entitlement_status": "available",
+  "mode": "test",
+  "amount_cents": 1900,
+  "currency": "usd",
+  "paid_at": "2026-09-15T18:38:15.904462",
+  "updated_at": "2026-09-15T18:38:15.904462",
+  "status_code": 200,
+  "passed": true,
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:38:56.596017+00:00",
+  "scenario_id": "deal-check-mobile",
+  "scenario_vehicle_request_id": 4
+}

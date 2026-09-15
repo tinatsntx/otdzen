@@ -1,0 +1,21 @@
+{
+  "id": 2,
+  "buyer_id": 3,
+  "vehicle_request_id": 3,
+  "package_id": "deal_check_pass",
+  "provider": "stripe",
+  "status": "refunded",
+  "entitlement_status": "revoked",
+  "mode": "test",
+  "amount_cents": 1900,
+  "currency": "usd",
+  "paid_at": "2026-09-15T18:24:36.277752",
+  "updated_at": "2026-09-15T18:28:03.623305",
+  "status_code": 200,
+  "passed": true,
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:28:34.706697+00:00",
+  "scenario_id": "deal-check-desktop",
+  "scenario_vehicle_request_id": 3
+}

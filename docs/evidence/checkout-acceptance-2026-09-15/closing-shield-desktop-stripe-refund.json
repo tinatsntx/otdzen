@@ -1,0 +1,11 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:52:16.298Z",
+  "refund_id": "re_3UG1LcKGmlcG4pMG1Rxpc1Bz",
+  "payment_intent_id": "pi_3UG1LcKGmlcG4pMG1OZzlB9A",
+  "amount": 2900,
+  "currency": "usd",
+  "status": "succeeded",
+  "source": "Authenticated Stripe Sandbox shell actual refund response"
+}

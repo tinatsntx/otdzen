@@ -1,0 +1,29 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "scenario_id": "deal-check-mobile",
+  "source": "Render application logs, POST /api/webhooks/stripe/checkout",
+  "pagination_complete": true,
+  "deliveries": [
+    {
+      "observed_at": "2026-09-15T18:38:15.912081171Z",
+      "status_code": 200
+    },
+    {
+      "observed_at": "2026-09-15T18:39:51.148366296Z",
+      "status_code": 200
+    },
+    {
+      "observed_at": "2026-09-15T18:40:33.747113121Z",
+      "status_code": 200
+    },
+    {
+      "observed_at": "2026-09-15T18:40:57.978297673Z",
+      "status_code": 200
+    },
+    {
+      "observed_at": "2026-09-15T18:41:09.202610267Z",
+      "status_code": 200
+    }
+  ]
+}

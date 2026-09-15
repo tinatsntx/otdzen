@@ -1,0 +1,10 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "status": "live",
+  "service_name": "otdzen-acceptance-web",
+  "url": "https://otdzen-acceptance-web.onrender.com",
+  "deployment_id": "dep-dakolk7f3r2c73bfbaa0",
+  "observed_at": "2026-09-15T18:17:43.289337+00:00",
+  "source": "Render deployment live at 2026-09-15T18:15:07.865958Z"
+}

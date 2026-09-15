@@ -1,0 +1,11 @@
+{
+  "status_code": 402,
+  "error_code": "entitlement_required",
+  "passed": true,
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:41:34.349417+00:00",
+  "scenario_id": "deal-check-mobile",
+  "buyer_id": 4,
+  "scenario_vehicle_request_id": 4
+}

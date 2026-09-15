@@ -1,0 +1,689 @@
+{
+  "version": "checkout-acceptance-v1",
+  "receipt_id": "05dd995f-2305-4c24-a5b6-6c7a7f24d1c0",
+  "phase": "coordinator-protected-shell-reconciliation",
+  "observed_at": "2026-09-15T19:06:57.910950+00:00",
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "read_only": true,
+  "production_payment_verified": false,
+  "checks": [
+    {
+      "name": "strict_database_certificate_verification",
+      "status": "unverified"
+    },
+    {
+      "name": "runtime_identity",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ENV",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_PACKAGE_CHECKOUT_MODE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_PACKAGE_ENTITLEMENT_ROLLOUT_MODE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_PILOT_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_DISABLE_BACKGROUND_WORKERS",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_DISABLE_DEALER_DISCOVERY",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_COMMS_PROVIDER",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_EXECUTION_PROVIDER",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_EMAIL_LIVE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_SMS_LIVE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_WEBFORM_LIVE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_CHAT_LIVE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_VOICE_CONTACT_ACQUISITION_LIVE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_SMS_OUTBOUND_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "TWILIO_VOICE_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "VOICE_AGENT_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ENABLE_LLM_PARSER",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ZENGUIDE_PROVIDER",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ENABLE_AI_CATALOG_MODELS",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ENABLE_AI_CATALOG_TRIMS",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ENABLE_AI_CATALOG_COLORS",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ENABLE_AI_PRICING_GUIDANCE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "INVENTORY_ENABLE_PUBLIC_VDP",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "checkout_configured",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "catalog_amounts",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "web_deployment",
+      "status": "passed",
+      "evidence_sha256": "3b565640605166ac78835bb4ae4c8e38dbf1103e7f5c1d4d74bad04c1d25d539",
+      "observed_at": "2026-09-15T18:17:43.289337+00:00"
+    },
+    {
+      "name": "api_health_and_sha",
+      "status": "passed"
+    },
+    {
+      "name": "buyer_checkout_available",
+      "status": "passed"
+    },
+    {
+      "name": "protected_database_identity",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_1/public_audit",
+      "status": "passed",
+      "evidence_sha256": "5ffb5890458d271bcd1898839996a5913c9a238dc1b84a8a1887dfa0f0cb0bd0",
+      "observed_at": "2026-09-15T18:22:04.713000+00:00"
+    },
+    {
+      "name": "scenario_1/signup_import",
+      "status": "passed",
+      "evidence_sha256": "a975ef5b1626e077d52d1c974f1960e7fa21b6bbd91846c56c17e0334862a1d7",
+      "observed_at": "2026-09-15T18:22:56.112000+00:00"
+    },
+    {
+      "name": "scenario_1/before_purchase",
+      "status": "passed",
+      "evidence_sha256": "85c91436f42dc547ee6dce8fa7b1eb2dd393bc01ecfb419c72065237c2298170",
+      "observed_at": "2026-09-15T18:23:04.244138+00:00"
+    },
+    {
+      "name": "scenario_1/browser_checkout",
+      "status": "passed",
+      "evidence_sha256": "d7bb66f6002946408a2e59a72c5f31ba9b3d891e7f1a2fa9d44d095c2fab5a4c",
+      "observed_at": "2026-09-15T18:25:30.161000+00:00"
+    },
+    {
+      "name": "scenario_1/paid_entitlement",
+      "status": "passed",
+      "evidence_sha256": "76eb4ed5bb373691f570070bcbf07e891ca32c44c7a636b61512df32d256a599",
+      "observed_at": "2026-09-15T18:26:19.332324+00:00"
+    },
+    {
+      "name": "scenario_1/useful_result",
+      "status": "passed",
+      "evidence_sha256": "ad5c8a85a8f5a0f9f4a1ed7c2d6a086b24b521efff636755b9a342470857a83f",
+      "observed_at": "2026-09-15T18:27:23.772000+00:00"
+    },
+    {
+      "name": "scenario_1/full_refund",
+      "status": "passed",
+      "evidence_sha256": "93f0c9c3c01f96c13672db2a2868e54065b31b9b46f6b4deada139b611197322",
+      "observed_at": "2026-09-15T18:28:34.706697+00:00"
+    },
+    {
+      "name": "scenario_1/after_refund",
+      "status": "passed",
+      "evidence_sha256": "4fcf072dcf25533d0f3765e0257ab8f28001b4daf1849bd89d867d03aa926574",
+      "observed_at": "2026-09-15T18:28:35.648822+00:00"
+    },
+    {
+      "name": "scenario_1/replay_paid",
+      "status": "passed",
+      "evidence_sha256": "d013ef76d6a405fd4e798dcea2e7ea70df51f2ae7ccd8b66f40758bcdf49708e",
+      "observed_at": "2026-09-15T18:29:45.845000+00:00"
+    },
+    {
+      "name": "scenario_1/replay_refund",
+      "status": "passed",
+      "evidence_sha256": "4b7a0e9d253c987709d553711825c31d96ad5ca9b8e8d8c1b3abf1c8721c0f06",
+      "observed_at": "2026-09-15T18:30:01.020000+00:00"
+    },
+    {
+      "name": "scenario_1/paid_after_refund",
+      "status": "passed",
+      "evidence_sha256": "6204258e303cacc0e7d0a1fd336940f46eeef548148206c5855d56860ab6bdb0",
+      "observed_at": "2026-09-15T18:30:16.424000+00:00"
+    },
+    {
+      "name": "scenario_1/after_replays",
+      "status": "passed",
+      "evidence_sha256": "88fd6a45a19971b6831da25bcb74d51f559e46fc44a6c1ea97ad93673cf5f6b6",
+      "observed_at": "2026-09-15T18:30:30.713287+00:00"
+    },
+    {
+      "name": "scenario_1/single_buyer_purchase",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_1/purchase_refunded_and_revoked",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_1/paid_receipt_unique",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_1/refund_receipt_unique",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_1/durable_useful_result",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_1/scoped_usage",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_1/stripe_paid",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_1/stripe_refund",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_2/public_audit",
+      "status": "passed",
+      "evidence_sha256": "9c9e6f9abc0a2a09d36b38459d37fcc495dbabbb1aa630fe78c98a4b6b9c7ab7",
+      "observed_at": "2026-09-15T18:35:32.255000+00:00"
+    },
+    {
+      "name": "scenario_2/signup_import",
+      "status": "passed",
+      "evidence_sha256": "4340a45543d3c4188ef2a851de7c0aec251d7a77af4358567d3f5d033e1c164f",
+      "observed_at": "2026-09-15T18:36:25.250000+00:00"
+    },
+    {
+      "name": "scenario_2/before_purchase",
+      "status": "passed",
+      "evidence_sha256": "efdbcfef0f304c212828aee108ace339906916a8fcd117194e5b71cb35eb8fbe",
+      "observed_at": "2026-09-15T18:36:32.901963+00:00"
+    },
+    {
+      "name": "scenario_2/browser_checkout",
+      "status": "passed",
+      "evidence_sha256": "6a8410fc7928b42a9d2aa304a85eb41f03ca303d997f868ab675b6d5eca14c86",
+      "observed_at": "2026-09-15T18:38:47.813000+00:00"
+    },
+    {
+      "name": "scenario_2/paid_entitlement",
+      "status": "passed",
+      "evidence_sha256": "084b8f0286d741ce6e703d065e6aeadda5e6d193a64af21b8521902aeda57324",
+      "observed_at": "2026-09-15T18:38:56.596017+00:00"
+    },
+    {
+      "name": "scenario_2/useful_result",
+      "status": "passed",
+      "evidence_sha256": "ad63c4d32a5e3762ecc6576211ca44e7f2ae6f62854894df22c9c2c9fb8f60f9",
+      "observed_at": "2026-09-15T18:39:47.177000+00:00"
+    },
+    {
+      "name": "scenario_2/full_refund",
+      "status": "passed",
+      "evidence_sha256": "8d9698498290c76bc0f29a831af82a5c3e978a999c06686dbe8a8aa4d5f27a3b",
+      "observed_at": "2026-09-15T18:40:15.547409+00:00"
+    },
+    {
+      "name": "scenario_2/after_refund",
+      "status": "passed",
+      "evidence_sha256": "d3109c90365d3e25f79f6b3d05814d380f154efe5b2fd683c33547e0dff64fc8",
+      "observed_at": "2026-09-15T18:40:16.547748+00:00"
+    },
+    {
+      "name": "scenario_2/replay_paid",
+      "status": "passed",
+      "evidence_sha256": "b3f2a606168097f16d378f938cde7c55ebb65bd24e053ec0faacbf9548c90b9b",
+      "observed_at": "2026-09-15T18:40:55.353000+00:00"
+    },
+    {
+      "name": "scenario_2/replay_refund",
+      "status": "passed",
+      "evidence_sha256": "3167ca9b3a3fa98394d799d919878c6aac5d267095fe22be8a2470652d4855a5",
+      "observed_at": "2026-09-15T18:41:06.479000+00:00"
+    },
+    {
+      "name": "scenario_2/paid_after_refund",
+      "status": "passed",
+      "evidence_sha256": "890bc30d420798cf7610cb32be9cda80fa1d809879394a789a9d112adc953e16",
+      "observed_at": "2026-09-15T18:41:21.911000+00:00"
+    },
+    {
+      "name": "scenario_2/after_replays",
+      "status": "passed",
+      "evidence_sha256": "397ff28274c766eaf39404717e1f524b1b6ae06573e695f0ee3bc95328712724",
+      "observed_at": "2026-09-15T18:41:34.349417+00:00"
+    },
+    {
+      "name": "scenario_2/single_buyer_purchase",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_2/purchase_refunded_and_revoked",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_2/paid_receipt_unique",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_2/refund_receipt_unique",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_2/durable_useful_result",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_2/scoped_usage",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_2/stripe_paid",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_2/stripe_refund",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_3/public_audit",
+      "status": "passed",
+      "evidence_sha256": "458e72370a777330122625b7684eaa217a7fee7f571420c43ad15a467ec3eeef",
+      "observed_at": "2026-09-15T18:42:57.842000+00:00"
+    },
+    {
+      "name": "scenario_3/signup_import",
+      "status": "passed",
+      "evidence_sha256": "6888ac06acad7b629ab962e75d0baac8dae35039e132046f53d0c9448bce9a4e",
+      "observed_at": "2026-09-15T18:43:40.897000+00:00"
+    },
+    {
+      "name": "scenario_3/before_purchase",
+      "status": "passed",
+      "evidence_sha256": "da0e73f2cc6bc7c8c6f93a4cf3521a9dddd1611b69c337863195e48a6b418fd5",
+      "observed_at": "2026-09-15T18:43:47.608244+00:00"
+    },
+    {
+      "name": "scenario_3/browser_checkout",
+      "status": "passed",
+      "evidence_sha256": "12021bc1f9094b5c0aaf73515d27d9411682073df2c750184c460164da72040f",
+      "observed_at": "2026-09-15T18:45:24.162000+00:00"
+    },
+    {
+      "name": "scenario_3/paid_entitlement",
+      "status": "passed",
+      "evidence_sha256": "c4280a574d80c7e7aa59329666009d34860cee89793cf9786def3a95e0bb2f30",
+      "observed_at": "2026-09-15T18:51:20.114455+00:00"
+    },
+    {
+      "name": "scenario_3/useful_result",
+      "status": "passed",
+      "evidence_sha256": "e2862585c8bae54a136acd2f28a6f68bdd1c972bdc54c5c07a21ebf96047aed7",
+      "observed_at": "2026-09-15T18:51:48.274000+00:00"
+    },
+    {
+      "name": "scenario_3/full_refund",
+      "status": "passed",
+      "evidence_sha256": "7c3c6a48bf436dd3c8b212857d15c41c13c68149c625a43ae6a3e74dc716c51f",
+      "observed_at": "2026-09-15T18:52:02.147344+00:00"
+    },
+    {
+      "name": "scenario_3/after_refund",
+      "status": "passed",
+      "evidence_sha256": "d89d68bc2a9142e504d0738b34525c84423cfef20758f2c5ee86562f95020d65",
+      "observed_at": "2026-09-15T18:52:04.098005+00:00"
+    },
+    {
+      "name": "scenario_3/replay_paid",
+      "status": "passed",
+      "evidence_sha256": "e36e9c65a95bf2d9928a7b79abf9434732b0ad3b2851ade6cc78bfcaa7a01172",
+      "observed_at": "2026-09-15T18:52:27.925000+00:00"
+    },
+    {
+      "name": "scenario_3/replay_refund",
+      "status": "passed",
+      "evidence_sha256": "53c1b5af688bbd7764f26acff167e7db7c7714ccb15222fa7638fed6b3f74112",
+      "observed_at": "2026-09-15T18:52:47.783000+00:00"
+    },
+    {
+      "name": "scenario_3/paid_after_refund",
+      "status": "passed",
+      "evidence_sha256": "c9f68c4f3abd04a3f3ed15fdd20c1b160109bb0dcaa8a179ffac34491920526e",
+      "observed_at": "2026-09-15T18:52:57.097000+00:00"
+    },
+    {
+      "name": "scenario_3/after_replays",
+      "status": "passed",
+      "evidence_sha256": "116ed35a22e7e50dfba7de52a04cdda12b5d3dd633f65d33cec28e1c68cfa74e",
+      "observed_at": "2026-09-15T18:53:15.781149+00:00"
+    },
+    {
+      "name": "scenario_3/single_buyer_purchase",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_3/purchase_refunded_and_revoked",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_3/paid_receipt_unique",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_3/refund_receipt_unique",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_3/durable_useful_result",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_3/scoped_usage",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_3/stripe_paid",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_3/stripe_refund",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_4/public_audit",
+      "status": "passed",
+      "evidence_sha256": "ac3a6c57b1382da04e3e6b835275c5005d339b06bd2c2334054d3fbe4bf9deac",
+      "observed_at": "2026-09-15T18:55:08.555000+00:00"
+    },
+    {
+      "name": "scenario_4/signup_import",
+      "status": "passed",
+      "evidence_sha256": "0518b822e47ca9cb76e892f2c3f35cba504b05491f3272e9e987dbc5caa6abeb",
+      "observed_at": "2026-09-15T18:56:24.762000+00:00"
+    },
+    {
+      "name": "scenario_4/before_purchase",
+      "status": "passed",
+      "evidence_sha256": "225e30bea4b94038c4e1635fa63a6e0bbeefb5ab2877984351e40ee3a8b37228",
+      "observed_at": "2026-09-15T18:56:41.640684+00:00"
+    },
+    {
+      "name": "scenario_4/browser_checkout",
+      "status": "passed",
+      "evidence_sha256": "c507289c14e2368e5627b1e368e675d6cc9fd085f959938e513bd9a29cd7c988",
+      "observed_at": "2026-09-15T18:59:02.955000+00:00"
+    },
+    {
+      "name": "scenario_4/paid_entitlement",
+      "status": "passed",
+      "evidence_sha256": "c5fd5397e2d211c38000c8df37a7956b4c1c0219c944b4be8340ffde3e123fee",
+      "observed_at": "2026-09-15T18:59:11.030737+00:00"
+    },
+    {
+      "name": "scenario_4/useful_result",
+      "status": "passed",
+      "evidence_sha256": "b1a90b1c1f17e12f7665fadaf29ecedf886e160d010a196593181a3b069d4955",
+      "observed_at": "2026-09-15T19:01:18.881000+00:00"
+    },
+    {
+      "name": "scenario_4/full_refund",
+      "status": "passed",
+      "evidence_sha256": "b0f56e99f6f8f4703fd964c0a1a1f3aa9ce43a3bdaabc61617da415ff47c8a7e",
+      "observed_at": "2026-09-15T19:02:11.842025+00:00"
+    },
+    {
+      "name": "scenario_4/after_refund",
+      "status": "passed",
+      "evidence_sha256": "fc55e48ad8204ce6ccb092caab139e9c5494f700cacd5c04914485dbb7d701b6",
+      "observed_at": "2026-09-15T19:02:13.806874+00:00"
+    },
+    {
+      "name": "scenario_4/replay_paid",
+      "status": "passed",
+      "evidence_sha256": "873fff3abbc9d80702dccdc33fca9e5d49df3407572d09e7dfb858ac5c7f2ebf",
+      "observed_at": "2026-09-15T19:03:11.026000+00:00"
+    },
+    {
+      "name": "scenario_4/replay_refund",
+      "status": "passed",
+      "evidence_sha256": "3e9b2f1f54e8097bff25421ca5132b3da17fadc91694b52399124dfcf17e7d9a",
+      "observed_at": "2026-09-15T19:03:24.611000+00:00"
+    },
+    {
+      "name": "scenario_4/paid_after_refund",
+      "status": "passed",
+      "evidence_sha256": "7b393b775ce834948563e56e3b00fd8bee6bcdd83f6513ed7ad83130cb2955f4",
+      "observed_at": "2026-09-15T19:03:34.373000+00:00"
+    },
+    {
+      "name": "scenario_4/after_replays",
+      "status": "passed",
+      "evidence_sha256": "9736cf621bfb435ddeb5ce5a631451bbea4c8face25175fc5678d548dddbd0ee",
+      "observed_at": "2026-09-15T19:03:46.956833+00:00"
+    },
+    {
+      "name": "scenario_4/single_buyer_purchase",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_4/purchase_refunded_and_revoked",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_4/paid_receipt_unique",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_4/refund_receipt_unique",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_4/durable_useful_result",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_4/scoped_usage",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_4/stripe_paid",
+      "status": "passed"
+    },
+    {
+      "name": "scenario_4/stripe_refund",
+      "status": "passed"
+    }
+  ],
+  "source": "Protected acceptance API shell and actual Stripe GET requests. Separate from the strict verifier database audit.",
+  "records": {
+    "purchases": {
+      "count": 4,
+      "ids": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "events": {
+      "count": 8,
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    "usages": {
+      "count": 8,
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    "audits": {
+      "count": 4,
+      "ids": [
+        1,
+        2,
+        3,
+        4
+      ]
+    }
+  },
+  "status": "unverified",
+  "counts": {
+    "passed": 115,
+    "failed": 0,
+    "unverified": 1
+  }
+}

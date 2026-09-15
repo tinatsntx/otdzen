@@ -1,0 +1,19 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:25:30.161Z",
+  "scenario_id": "deal-check-desktop",
+  "viewport": {
+    "height": 900,
+    "width": 1440,
+    "mobile_emulation": false
+  },
+  "summary": "Actual Stripe Sandbox card checkout for Deal Check Pass ($19) returned to the buyer UI with payment confirmed.",
+  "screenshot": {
+    "path": "deal-check-desktop-fresh-desktop-v3-browser_checkout-1789496730161.png",
+    "sha256": "34d406a2f5e199708a4c66b8b5f6b344096e58dd45958cc3adac828a39dba98a"
+  },
+  "checkout_session_id": "cs_test_a1a68CLM76ZILL8rvGKxtH7aA5LKlt5Vo4WTvW1VlM26U2GkGftWkrBYKe",
+  "amount_cents": 1900,
+  "currency": "usd"
+}

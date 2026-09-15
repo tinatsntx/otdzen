@@ -1,0 +1,20 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:51:48.274Z",
+  "scenario_id": "closing-shield-desktop",
+  "viewport": {
+    "height": 900,
+    "width": 1440,
+    "mobile_emulation": false
+  },
+  "summary": "Closing Shield persisted review 3 and displayed the synthetic $1,500 total drift and protection add-on with approval gates.",
+  "screenshot": {
+    "path": "closing-shield-desktop-fresh-session-3-useful_result-1789498308274.png",
+    "sha256": "97ba9273de73dba8d9370e684115adb9843e729e5d5db8cd417b65c958f02c59"
+  },
+  "closing_audit_id": 3,
+  "baseline_cents": 3453906,
+  "observed_total_cents": 3603906,
+  "delta_cents": 150000
+}

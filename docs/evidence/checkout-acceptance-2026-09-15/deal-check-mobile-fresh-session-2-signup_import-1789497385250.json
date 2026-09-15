@@ -1,0 +1,18 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:36:25.250Z",
+  "scenario_id": "deal-check-mobile",
+  "viewport": {
+    "height": 844,
+    "width": 390,
+    "mobile_emulation": true
+  },
+  "summary": "Fresh mobile signup imported the synthetic public quote into request 4.",
+  "screenshot": {
+    "path": "deal-check-mobile-fresh-session-2-signup_import-1789497385250.png",
+    "sha256": "ec9621cef6f14c037dec4a927dabe74445344a60d436712733eb39b5d8afc928"
+  },
+  "vehicle_request_id": 4,
+  "public_audit_id": "pa_w6Bey4pZ91H1cfmu"
+}

@@ -1,0 +1,2 @@
+# Preserve the original receipt bytes used by the dated evidence SHA-256 hashes.
+docs/evidence/checkout-acceptance-2026-09-15/*.json -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

@@ -1,0 +1,48 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:16:59.027415+00:00",
+  "controls": {
+    "OTDZEN_ENV": "acceptance",
+    "OTDZEN_PACKAGE_CHECKOUT_MODE": "test",
+    "OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE": "public",
+    "OTDZEN_PACKAGE_ENTITLEMENT_ROLLOUT_MODE": "public",
+    "OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED": "true",
+    "OTDZEN_PILOT_ENABLED": "false",
+    "OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH": "true",
+    "OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED": "false",
+    "OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED": "false",
+    "OTDZEN_DISABLE_BACKGROUND_WORKERS": "true",
+    "OTDZEN_DISABLE_DEALER_DISCOVERY": "true",
+    "OTDZEN_COMMS_PROVIDER": "stub",
+    "OTDZEN_AUTOPILOT_EXECUTION_PROVIDER": "stub",
+    "OTDZEN_AUTOPILOT_EMAIL_LIVE": "false",
+    "OTDZEN_AUTOPILOT_SMS_LIVE": "false",
+    "OTDZEN_AUTOPILOT_WEBFORM_LIVE": "false",
+    "OTDZEN_AUTOPILOT_CHAT_LIVE": "false",
+    "OTDZEN_AUTOPILOT_VOICE_CONTACT_ACQUISITION_LIVE": "false",
+    "OTDZEN_SMS_OUTBOUND_ENABLED": "false",
+    "TWILIO_VOICE_ENABLED": "false",
+    "VOICE_AGENT_ENABLED": "false",
+    "OTDZEN_ENABLE_LLM_PARSER": "false",
+    "OTDZEN_ZENGUIDE_PROVIDER": "fake",
+    "OTDZEN_ENABLE_AI_CATALOG_MODELS": "false",
+    "OTDZEN_ENABLE_AI_CATALOG_TRIMS": "false",
+    "OTDZEN_ENABLE_AI_CATALOG_COLORS": "false",
+    "OTDZEN_ENABLE_AI_PRICING_GUIDANCE": "false",
+    "INVENTORY_ENABLE_PUBLIC_VDP": "false"
+  },
+  "database_host": "dpg-dako5mgu01pc73frnm40-a",
+  "database_name": "otdzen_acceptance",
+  "checkout_available": true,
+  "catalog": {
+    "deal_check_pass": {
+      "amount_cents": 1900,
+      "currency": "usd"
+    },
+    "closing_shield_only": {
+      "amount_cents": 2900,
+      "currency": "usd"
+    }
+  }
+}

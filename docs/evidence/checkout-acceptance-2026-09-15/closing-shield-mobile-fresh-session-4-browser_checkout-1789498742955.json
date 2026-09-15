@@ -1,0 +1,19 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:59:02.955Z",
+  "scenario_id": "closing-shield-mobile",
+  "viewport": {
+    "height": 844,
+    "width": 390,
+    "mobile_emulation": true
+  },
+  "summary": "Actual Stripe Sandbox checkout charged the $29 test amount and returned a payment-confirmed message at mobile dimensions.",
+  "screenshot": {
+    "path": "closing-shield-mobile-fresh-session-4-browser_checkout-1789498742955.png",
+    "sha256": "9fc1490c172435bcaad5b173b63f88b6c403e00373016db4676519c435fc9bdd"
+  },
+  "checkout_session_id": "cs_test_a1Dx8NWckoGbsDRkVBAXMhbAbPcNpUlDUBiiw3FJHOdkCtjBVzZK8ysbTU",
+  "amount_cents": 2900,
+  "currency": "usd"
+}

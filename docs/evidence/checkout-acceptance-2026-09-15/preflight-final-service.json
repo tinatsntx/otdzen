@@ -1,0 +1,218 @@
+{
+  "version": "checkout-acceptance-v1",
+  "receipt_id": "2243e98c-b6e5-438a-a818-0e3d44993c63",
+  "phase": "preflight",
+  "observed_at": "2026-09-15T19:06:57.240677+00:00",
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "read_only": true,
+  "production_payment_verified": false,
+  "checks": [
+    {
+      "name": "runtime_identity",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ENV",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_PACKAGE_CHECKOUT_MODE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_PACKAGE_ENTITLEMENT_ROLLOUT_MODE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_PILOT_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_DISABLE_BACKGROUND_WORKERS",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_DISABLE_DEALER_DISCOVERY",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_COMMS_PROVIDER",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_EXECUTION_PROVIDER",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_EMAIL_LIVE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_SMS_LIVE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_WEBFORM_LIVE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_CHAT_LIVE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_AUTOPILOT_VOICE_CONTACT_ACQUISITION_LIVE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_SMS_OUTBOUND_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "TWILIO_VOICE_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "VOICE_AGENT_ENABLED",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ENABLE_LLM_PARSER",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ZENGUIDE_PROVIDER",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ENABLE_AI_CATALOG_MODELS",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ENABLE_AI_CATALOG_TRIMS",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ENABLE_AI_CATALOG_COLORS",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "OTDZEN_ENABLE_AI_PRICING_GUIDANCE",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "INVENTORY_ENABLE_PUBLIC_VDP",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "checkout_configured",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "catalog_amounts",
+      "status": "passed",
+      "evidence_sha256": "286c38b645a48fcd6b799e61c27bc44394c561a2c0aa70bf5a6fc1519432fb73",
+      "observed_at": "2026-09-15T18:16:59.027415+00:00"
+    },
+    {
+      "name": "web_deployment",
+      "status": "passed",
+      "evidence_sha256": "3b565640605166ac78835bb4ae4c8e38dbf1103e7f5c1d4d74bad04c1d25d539",
+      "observed_at": "2026-09-15T18:17:43.289337+00:00"
+    },
+    {
+      "name": "api_health_and_sha",
+      "status": "passed"
+    },
+    {
+      "name": "buyer_checkout_available",
+      "status": "passed"
+    }
+  ],
+  "status": "passed",
+  "counts": {
+    "passed": 34,
+    "failed": 0,
+    "unverified": 0
+  }
+}

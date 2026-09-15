@@ -1,0 +1,80 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T19:03:36.649180+00:00",
+  "source": "protected acceptance API shell, read-only transaction, 5 second timeout",
+  "purchases": [
+    {
+      "id": 5,
+      "buyer_id": 6,
+      "vehicle_request_id": 6,
+      "package_id": "closing_shield_only",
+      "provider": "stripe",
+      "mode": "test",
+      "expected_livemode": false,
+      "status": "refunded",
+      "entitlement_status": "revoked",
+      "amount_cents": 2900,
+      "currency": "usd",
+      "checkout_session_id": "cs_test_a1Dx8NWckoGbsDRkVBAXMhbAbPcNpUlDUBiiw3FJHOdkCtjBVzZK8ysbTU",
+      "payment_intent_id": "pi_3UG1YeKGmlcG4pMG0Hx9MlQq",
+      "paid_at": "2026-09-15 18:58:21.781737",
+      "refunded_at": "2026-09-15 19:01:23.427446"
+    }
+  ],
+  "events": [
+    {
+      "id": 7,
+      "purchase_id": 5,
+      "provider": "stripe",
+      "event_id": "evt_1UG1YfKGmlcG4pMGe2WPZ7N9",
+      "event_type": "checkout.session.completed",
+      "status": "processed",
+      "livemode": "false",
+      "created_at": "2026-09-15 18:58:21.778800",
+      "processed_at": "2026-09-15 18:58:21.781737"
+    },
+    {
+      "id": 8,
+      "purchase_id": 5,
+      "provider": "stripe",
+      "event_id": "evt_3UG1YeKGmlcG4pMG0NygjfVF",
+      "event_type": "charge.refunded",
+      "status": "processed",
+      "livemode": "false",
+      "created_at": "2026-09-15 19:01:23.424600",
+      "processed_at": "2026-09-15 19:01:23.427446"
+    }
+  ],
+  "usages": [
+    {
+      "id": 7,
+      "purchase_id": 5,
+      "buyer_id": 6,
+      "vehicle_request_id": 6,
+      "capability": "closing_shield",
+      "units": 1,
+      "resource_type": "closing_audit",
+      "resource_id": "4"
+    },
+    {
+      "id": 8,
+      "purchase_id": 5,
+      "buyer_id": 6,
+      "vehicle_request_id": 6,
+      "capability": "document_scan",
+      "units": 1,
+      "resource_type": "closing_audit",
+      "resource_id": "4"
+    }
+  ],
+  "audits": [
+    {
+      "id": 4,
+      "buyer_id": 6,
+      "vehicle_request_id": 6,
+      "status": "DRIFT_DETECTED",
+      "material_drift": true
+    }
+  ]
+}

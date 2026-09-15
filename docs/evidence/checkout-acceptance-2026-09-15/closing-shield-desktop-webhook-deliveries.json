@@ -1,0 +1,29 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "scenario_id": "closing-shield-desktop",
+  "source": "Render application logs, POST /api/webhooks/stripe/checkout",
+  "pagination_complete": true,
+  "deliveries": [
+    {
+      "observed_at": "2026-09-15T18:44:53.676148912Z",
+      "status_code": 200
+    },
+    {
+      "observed_at": "2026-09-15T18:51:52.300295713Z",
+      "status_code": 200
+    },
+    {
+      "observed_at": "2026-09-15T18:52:19.215690771Z",
+      "status_code": 200
+    },
+    {
+      "observed_at": "2026-09-15T18:52:42.249381695Z",
+      "status_code": 200
+    },
+    {
+      "observed_at": "2026-09-15T18:52:50.683580619Z",
+      "status_code": 200
+    }
+  ]
+}

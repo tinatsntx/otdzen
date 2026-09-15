@@ -1,0 +1,19 @@
+{
+  "environment": "acceptance",
+  "commit": "5a99dd71c0a7c52c8d0ffe3ccbd30976ddf78680",
+  "observed_at": "2026-09-15T18:38:47.813Z",
+  "scenario_id": "deal-check-mobile",
+  "viewport": {
+    "height": 844,
+    "width": 390,
+    "mobile_emulation": true
+  },
+  "summary": "Actual $19 Stripe Sandbox checkout completed in mobile emulation and the buyer UI confirmed payment.",
+  "screenshot": {
+    "path": "deal-check-mobile-fresh-session-2-browser_checkout-1789497527813.png",
+    "sha256": "c1c37a1ee6940c2d47445d406d4d7b94ff0f8dbdbd2b72ae3cb347873c0d8866"
+  },
+  "checkout_session_id": "cs_test_a15md6D5O27J0Z6fR5H9OBooeQzZFQznmqtvqxLaEzcgWK8C8zvpI5t9HH",
+  "amount_cents": 1900,
+  "currency": "usd"
+}
