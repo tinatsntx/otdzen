@@ -4,11 +4,11 @@
   "observed_at": "2026-09-15T17:24:01.9802262Z",
   "revision": "uncommitted scoped working tree; file hashes below",
   "checks": {
-    "web_lint": "passed",
+    "web_lint": "Initial observation was stale: final-tree lint failed on CommonJS test imports; corrected to ES module test in follow-up",
     "full_backend_second": "961 passed, 1 timestamp-dependent Identity replay assertion failed, 3 skipped",
     "identity_replay_fix": "reuse original signature for exact replay; targeted suite passed",
     "astra_contract_rerun": "53 passed",
-    "web_build": "passed",
+    "web_build": "Earlier build passed; final-tree rebuild required after test import correction",
     "evaluations": "6 gates passed",
     "targeted": "45 passed",
     "operator_node": "2 passed",

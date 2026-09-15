@@ -1,12 +1,11 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const ts = require('typescript');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
 
 function loadServerApi(operatorSession) {
-  const source = fs.readFileSync(path.join(__dirname, '../src/lib/server-api.ts'), 'utf8');
+  const source = fs.readFileSync(new URL('../src/lib/server-api.ts', import.meta.url), 'utf8');
   const calls = [];
   const exports = {};
   const imports = {

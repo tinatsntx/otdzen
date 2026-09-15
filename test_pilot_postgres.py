@@ -41,7 +41,7 @@ def test_postgres_package_refund_paid_race(monkeypatch):
                 db.add(Buyer(id=1, home_state="TX", email="race@example.test"))
                 await db.commit()
                 created = await create_checkout_session(db, buyer_id=1, buyer_email="race@example.test",
-                    package_id="deal_check_pass", idempotency_key="race")
+                    package_id="deal_check_pass", idempotency_key="postgres-refund-race")
                 purchase = created["purchase"]
                 await db.commit()
             paid = _checkout_event(purchase, event_id="evt_pg_paid")

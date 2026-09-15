@@ -1,0 +1,20 @@
+{
+  "environment": "local-synthetic",
+  "base_commit": "e8997fd11e2b6df530101666adf3c4e00ca2e4d0",
+  "observed_at": "2026-09-15T17:31:15.0542733Z",
+  "changes": [
+    "PostgreSQL fixture idempotency key meets 8-character minimum",
+    "Node regression uses ES module imports accepted by ESLint"
+  ],
+  "checks": {
+    "node_tests": "2 passed",
+    "web_build": "passed",
+    "backend_ci_prior_commit": "success",
+    "web_lint": "passed",
+    "postgres": "new commit CI required"
+  },
+  "evidence": {
+    "backend_ci": "https://github.com/tinatsntx/otdzen/actions/runs/35001114264/job/104489448518",
+    "local_combined_command_exit_code": 0
+  }
+}
