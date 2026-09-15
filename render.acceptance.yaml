@@ -1,0 +1,184 @@
+# Temporary Stripe TEST acceptance only. Deploy a reviewed green SHA manually.
+# Supply independent secrets in Render; never attach a production env group.
+services:
+  - type: web
+    name: otdzen-acceptance-api
+    runtime: python
+    plan: starter
+    region: oregon
+    branch: main
+    autoDeploy: false
+    buildCommand: pip install --require-hashes -r requirements.txt
+    preDeployCommand: alembic upgrade head
+    startCommand: uvicorn services.api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0
+      - key: PYTHON_DOTENV_DISABLED
+        value: "1"
+      - key: OTDZEN_ENV
+        value: acceptance
+      - key: DATABASE_URL
+        fromDatabase:
+          name: otdzen-acceptance-postgres
+          property: connectionString
+      - key: OTDZEN_ALLOWED_HOSTS
+        value: otdzen-acceptance-api.onrender.com,localhost,127.0.0.1
+      - key: OTDZEN_ALLOWED_ORIGINS
+        value: https://otdzen-acceptance-web.onrender.com
+      - key: AUTH_ALLOWED_ORIGINS
+        value: https://otdzen-acceptance-web.onrender.com
+      - key: FRONTEND_URL
+        value: https://otdzen-acceptance-web.onrender.com
+      - key: OTDZEN_APP_URL
+        value: https://otdzen-acceptance-web.onrender.com
+      # Host-only secure cookies through the existing Next.js same-origin proxy.
+      - key: SESSION_COOKIE_DOMAIN
+        value: ""
+      - key: ALLOW_PASSWORD_AUTH
+        value: "true"
+      - key: ALLOW_PASSWORD_SIGNUP
+        value: "true"
+      - key: OTDZEN_API_INTERNAL_KEY
+        sync: false
+      - key: OTDZEN_BUYER_SESSION_SECRET
+        sync: false
+      - key: OTDZEN_OPERATOR_SESSION_SECRET
+        sync: false
+      - key: OTDZEN_PASSWORD_RESET_SECRET
+        sync: false
+      - key: OTDZEN_PACKAGE_CHECKOUT_MODE
+        value: test
+      - key: OTDZEN_PACKAGE_CHECKOUT_ROLLOUT_MODE
+        value: public
+      - key: OTDZEN_PACKAGE_ENTITLEMENT_ENFORCEMENT_ENABLED
+        value: "true"
+      - key: OTDZEN_PACKAGE_ENTITLEMENT_ROLLOUT_MODE
+        value: public
+      - key: OTDZEN_PACKAGE_CHECKOUT_PUBLIC_BASE_URL
+        value: https://otdzen-acceptance-web.onrender.com
+      - key: OTDZEN_PACKAGE_CHECKOUT_STRIPE_SECRET_KEY
+        sync: false
+      - key: OTDZEN_PACKAGE_CHECKOUT_STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: OTDZEN_STRIPE_API_VERSION
+        value: 2026-02-25.clover
+      - key: OTDZEN_PILOT_ENABLED
+        value: "false"
+      - key: OTDZEN_PILOT_REFUNDS_ENABLED
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_STRIPE_MODE
+        value: disabled
+      - key: OTDZEN_STRIPE_IDENTITY_MODE
+        value: disabled
+      - key: OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH
+        value: "true"
+      - key: OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_EXECUTION_PROVIDER
+        value: stub
+      - key: OTDZEN_AUTOPILOT_EMAIL_LIVE
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_SMS_LIVE
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_WEBFORM_LIVE
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_CHAT_LIVE
+        value: "false"
+      - key: OTDZEN_AUTOPILOT_VOICE_CONTACT_ACQUISITION_LIVE
+        value: "false"
+      - key: OTDZEN_COMMS_PROVIDER
+        value: stub
+      - key: OTDZEN_SMS_OUTBOUND_ENABLED
+        value: "false"
+      - key: TWILIO_VOICE_ENABLED
+        value: "false"
+      - key: VOICE_AGENT_ENABLED
+        value: "false"
+      - key: OTDZEN_DISABLE_BACKGROUND_WORKERS
+        value: "true"
+      - key: OTDZEN_DISABLE_DEALER_DISCOVERY
+        value: "true"
+      - key: OTDZEN_ENABLE_AI_DEALER_DISCOVERY
+        value: "false"
+      - key: OTDZEN_ENABLE_WEBCHAT_DISCOVERY_FALLBACK
+        value: "false"
+      - key: OTDZEN_ENABLE_WEBCHAT_REP_CHAT
+        value: "false"
+      - key: INVENTORY_ENABLE_PUBLIC_VDP
+        value: "false"
+      - key: OTDZEN_ENABLE_LLM_PARSER
+        value: "false"
+      - key: OTDZEN_ZENGUIDE_PROVIDER
+        value: fake
+      - key: OTDZEN_ENABLE_AI_CATALOG_MODELS
+        value: "false"
+      - key: OTDZEN_ENABLE_AI_CATALOG_TRIMS
+        value: "false"
+      - key: OTDZEN_ENABLE_AI_CATALOG_COLORS
+        value: "false"
+      - key: OTDZEN_ENABLE_AI_PRICING_GUIDANCE
+        value: "false"
+      - key: MAIL_ARCHIVE_MODE
+        value: disabled
+      - key: MAIL_APPEND_TO_SENT
+        value: "false"
+
+  - type: web
+    name: otdzen-acceptance-web
+    runtime: node
+    plan: starter
+    region: oregon
+    branch: main
+    autoDeploy: false
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter web build
+    startCommand: corepack enable && pnpm --filter web exec next start --hostname 0.0.0.0 --port $PORT
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: OTDZEN_ENV
+        value: acceptance
+      - key: NEXT_PUBLIC_OTDZEN_API_URL
+        value: https://otdzen-acceptance-api.onrender.com
+      - key: OTDZEN_API_URL
+        value: https://otdzen-acceptance-api.onrender.com
+      - key: NEXT_PUBLIC_SITE_URL
+        value: https://otdzen-acceptance-web.onrender.com
+      - key: OTDZEN_APP_URL
+        value: https://otdzen-acceptance-web.onrender.com
+      - key: SESSION_COOKIE_DOMAIN
+        value: ""
+      - key: ALLOW_PASSWORD_AUTH
+        value: "true"
+      - key: ALLOW_PASSWORD_SIGNUP
+        value: "true"
+      # Same acceptance-only values as API, independently generated from prod.
+      - key: OTDZEN_API_INTERNAL_KEY
+        fromService:
+          type: web
+          name: otdzen-acceptance-api
+          envVarKey: OTDZEN_API_INTERNAL_KEY
+      - key: OTDZEN_BUYER_SESSION_SECRET
+        fromService:
+          type: web
+          name: otdzen-acceptance-api
+          envVarKey: OTDZEN_BUYER_SESSION_SECRET
+      - key: OTDZEN_OPERATOR_SESSION_SECRET
+        fromService:
+          type: web
+          name: otdzen-acceptance-api
+          envVarKey: OTDZEN_OPERATOR_SESSION_SECRET
+
+databases:
+  - name: otdzen-acceptance-postgres
+    databaseName: otdzen_acceptance
+    user: otdzen_acceptance
+    plan: basic_1gb
+    region: oregon
+    postgresMajorVersion: "15"
+    ipAllowList: []

@@ -19,13 +19,17 @@ const getDefaultInternalApiHeaderEntries = cache(async (): Promise<Array<[string
   }
 
   const cookieStore = await cookies();
-  const operatorSession = await getOperatorSession(cookieStore.get(OPERATOR_SESSION_COOKIE)?.value);
+  const operatorToken = cookieStore.get(OPERATOR_SESSION_COOKIE)?.value;
+  const operatorSession = await getOperatorSession(operatorToken);
   if (operatorSession) {
     headers.set("x-otdzen-operator-email", operatorSession.email);
     headers.set("x-otdzen-operator-name", operatorSession.name);
     headers.set("x-otdzen-operator-role", operatorSession.role);
     if (operatorSession.sessionVersion > 0) {
       headers.set("x-otdzen-operator-session-version", String(operatorSession.sessionVersion));
+    }
+    if (operatorToken) {
+      headers.set("x-otdzen-operator-token", operatorToken);
     }
     return Array.from(headers.entries());
   }

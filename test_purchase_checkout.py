@@ -102,6 +102,46 @@ def _post_event(client, event: dict, secret: str):
     )
 
 
+@pytest.mark.parametrize("include_metadata", [True, False])
+@pytest.mark.parametrize("refund_override", [None, {"amount": 1}, {"currency": "eur"}, {"livemode": True}, {"payment_intent": "pi_other_buyer"}])
+def test_refund_before_paid_never_grants_access(monkeypatch, include_metadata, refund_override):
+    secret = "whsec_early_refund_test"
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_MODE", "mock")
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_STRIPE_WEBHOOK_SECRET", secret)
+
+    async def scenario(session_factory):
+        client = _client()
+        created = client.post("/api/checkout-sessions", headers=_buyer_headers(1), json={
+            "package_id": "deal_check_pass", "idempotency_key": "early-refund", "vehicle_request_id": 1,
+        })
+        assert created.status_code == 200
+        async with session_factory() as session:
+            purchase = (await session.execute(select(Purchase))).scalar_one()
+        paid = _checkout_event(purchase, event_id="evt_early_refund_paid")
+        obj = {
+            "object": "charge", "id": "ch_early_refund", "livemode": False,
+            "payment_intent": paid["data"]["object"]["payment_intent"],
+            "amount": purchase.amount_cents, "amount_refunded": purchase.amount_cents,
+            "currency": "usd",
+        }
+        if include_metadata:
+            obj["metadata"] = paid["data"]["object"]["metadata"]
+        obj.update(refund_override or {})
+        refund = {"id": "evt_refund_before_paid", "type": "charge.refunded", "livemode": False, "data": {"object": obj}}
+        assert _post_event(client, refund, secret).status_code == 200
+        response = _post_event(client, paid, secret)
+        assert response.status_code == 200
+        expected_status = "paid" if refund_override else "refunded"
+        expected_entitlement = "active" if refund_override else "revoked"
+        assert response.json()["purchase"]["status"] == expected_status
+        assert response.json()["purchase"]["entitlement_status"] == expected_entitlement
+        assert _post_event(client, refund, secret).status_code == 200
+        late = _post_event(client, _checkout_event(purchase, event_id="evt_another_late_paid"), secret)
+        assert late.json()["purchase"]["entitlement_status"] == expected_entitlement
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
 def test_package_checkout_mode_defaults_disabled_and_supports_all_modes(monkeypatch):
     assert checkout_config().mode == "disabled"
     assert checkout_config().checkout_available is False

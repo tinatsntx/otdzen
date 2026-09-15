@@ -1,0 +1,112 @@
+{
+  "schema": "coordinator-observations-v1",
+  "environment": "production",
+  "commit": "1e0eff0271623bf674dad54155fbe5a5b6e4c228",
+  "application_change_baseline": "3e1e026c07b5c117df451db195efe3cb982010b7",
+  "source": "Codex Render connector and authenticated Render service shells; sanitized transcription",
+  "observations": [
+    {
+      "id": "operator-auth-repair",
+      "observed_at": "2026-09-15T17:22:53.513Z",
+      "deploy_id": "dep-daknp3u1egvs7387jtc0",
+      "deploy_live_at": "2026-09-15T17:15:22.344953Z",
+      "change": "Populated previously missing API operator secret from existing web configuration; web secret preserved",
+      "temporary_transfer_error": "An incorrect value was initially saved in the new API field; corrected and active service equality checked privately before acceptance",
+      "signed_api_status": 200,
+      "invalid_signature_status": 403,
+      "signed_web_proxy_status": 200,
+      "api_read_path": "/api/operator-users",
+      "web_read_path": "/api/admin/messaging/health",
+      "read_only": true,
+      "limit": "Server-rendered forwarding fix remains a separate repository change awaiting publication"
+    },
+    {
+      "id": "health-after-config-repairs",
+      "observed_at": "2026-09-15T17:22:59.541401Z",
+      "url": "https://api.otdzen.app/health",
+      "status": "ok",
+      "database": "ok",
+      "alembic_revision": "c0d1e2f3a4b5"
+    },
+    {
+      "id": "production-command-repair",
+      "observed_at": "2026-09-15T16:42:34.175181Z",
+      "api_service_id": "srv-d6s3ufp4tr6s73cg05og",
+      "worker_service_id": "srv-d76n7dh4tr6s73a9sieg",
+      "before_api_and_worker_build": "pip install -r requirements.txt && python -m playwright install chromium",
+      "after_api_and_worker_build": "pip install --require-hashes -r requirements.txt && python -m playwright install chromium",
+      "before_api_start": "alembic upgrade head && uvicorn services.api.main:app --host 0.0.0.0 --port $PORT",
+      "after_api_predeploy": "alembic upgrade head",
+      "after_api_start": "uvicorn services.api.main:app --host 0.0.0.0 --port $PORT",
+      "worker_build_deploy_id": "dep-dakna78ae00c739pks60",
+      "worker_build_deploy_status": "live",
+      "api_build_deploy_id": "dep-dakn55ou01pc73fnt330",
+      "api_predeploy_change_deploy_id": "dep-dakn6c7qj5pc73d53el0"
+    },
+    {
+      "id": "bounded-send-audit",
+      "observed_at": "2026-09-15T16:45:09.238736Z",
+      "access": "Protected Render API shell using existing private DATABASE_URL; read-only transaction; statement_timeout 5000ms",
+      "database_id": "dpg-d6s3sfia214c73bqbb5g-a",
+      "database_name": "otdzen_postgres",
+      "connection_ssl": true,
+      "external_certificate_verified_connection": "unavailable; connection closed; TLS/network settings unchanged",
+      "window_start_inclusive": "2026-09-11T02:53:00Z",
+      "window_end_exclusive": "2026-09-11T22:58:00Z",
+      "audit_event_types": ["dealer_outreach.auto_sent", "message.auto_reply_sent", "message.sent"],
+      "audit_event_counts": [],
+      "outbound_messages_by_sent_at_counts": [],
+      "email_delivery_events_by_created_at_counts": [],
+      "launch_review_counts_by_kind_determination_revocation": [],
+      "limit": "Bounded evidence in retained application records, not proof about all historical activity or provider-side records"
+    },
+    {
+      "id": "bounded-send-audit-refinement",
+      "observed_at": "2026-09-15T17:13:56.032546Z",
+      "access": "Protected Render worker shell; existing private DATABASE_URL; read-only transaction; statement_timeout 5000ms; result limit 101",
+      "window_start_inclusive": "2026-09-11T02:53:00Z",
+      "window_end_exclusive": "2026-09-11T22:58:00Z",
+      "outbound_messages_by_created_at_record_refs": [],
+      "email_delivery_events_by_occurred_at_counts": [],
+      "classification_counts": {"authorized": 0, "unauthorized": 0, "indeterminate": 0},
+      "classification_reason": "No matching retained application records found in the bounded window"
+    },
+    {
+      "id": "secret-presence-api-before",
+      "observed_at": "2026-09-15T16:44:08.601295Z",
+      "operator_session_secret_present": false,
+      "sentry_dsn_present": false
+    },
+    {
+      "id": "secret-presence-web",
+      "observed_at": "2026-09-15T16:46:10.209Z",
+      "operator_session_secret_present": true,
+      "next_public_sentry_dsn_present": false
+    },
+    {
+      "id": "secret-presence-worker",
+      "observed_at": "2026-09-15T17:09:56.854554Z",
+      "sentry_dsn_present": false
+    },
+    {
+      "id": "scheduled-smoke",
+      "observed_at": "2026-09-15T17:01:30.723416Z",
+      "service_id": "crn-dakn5qjl550s73eqklig",
+      "service_name": "otdzen-production-smoke",
+      "before": "No deployed smoke cron found in workspace inventory",
+      "created_at": "2026-09-15T16:31:39.480522Z",
+      "schedule": "*/30 * * * *",
+      "deploy_id": "dep-dakn5r3l550s73eqkmgg",
+      "instance": "crn-dakn5qjl550s73eqklig-74tkb",
+      "scheduled_run_started_at": "2026-09-15T17:00:38.028522Z",
+      "report_at": "2026-09-15T17:01:25.774568Z",
+      "status": "passed",
+      "endpoint_count": 8,
+      "passed_count": 8,
+      "failed_count": 0
+    }
+  ],
+  "stripe_test_mode_acceptance": "unverified",
+  "production_payment_acceptance": "unverified",
+  "launch_approved": false
+}

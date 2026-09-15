@@ -14,6 +14,65 @@ from services.pilot.lifecycle import PilotBlocked, locked_engagement, reserve_ac
 from test_pilot_lifecycle import engagement
 
 
+def test_postgres_package_refund_paid_race(monkeypatch):
+    url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
+    if not url:
+        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; CI provides isolated PostgreSQL")
+    parsed = urlsplit(url.replace("postgresql+asyncpg", "postgresql"))
+    if parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path != "/pilot_test":
+        pytest.fail("Refusing checkout test outside local pilot_test database")
+    monkeypatch.setenv("OTDZEN_PACKAGE_CHECKOUT_MODE", "mock")
+
+    async def run():
+        from packages.db.models import Buyer, Purchase, PurchaseProviderEvent
+        from services.billing.checkout import create_checkout_session, apply_stripe_checkout_event
+        from test_purchase_checkout import _checkout_event
+
+        schema = "checkout_race_" + uuid.uuid4().hex
+        admin = create_async_engine(url)
+        async with admin.begin() as conn:
+            await conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with factory() as db:
+                db.add(Buyer(id=1, home_state="TX", email="race@example.test"))
+                await db.commit()
+                created = await create_checkout_session(db, buyer_id=1, buyer_email="race@example.test",
+                    package_id="deal_check_pass", idempotency_key="race")
+                purchase = created["purchase"]
+                await db.commit()
+            paid = _checkout_event(purchase, event_id="evt_pg_paid")
+            refund = {"id": "evt_pg_refund", "type": "charge.refunded", "livemode": False,
+                "data": {"object": {"id": "ch_pg_refund", "object": "charge", "livemode": False,
+                    "payment_intent": paid["data"]["object"]["payment_intent"],
+                    "amount": 1900, "amount_refunded": 1900, "currency": "usd"}}}
+
+            async def deliver(event):
+                async with factory() as db:
+                    await apply_stripe_checkout_event(db, event)
+                    await db.commit()
+
+            # Concurrent signed-event handler calls, including duplicate IDs.
+            await asyncio.gather(deliver(refund), deliver(paid), deliver(refund), deliver(paid))
+            await deliver(_checkout_event(purchase, event_id="evt_pg_late_paid"))
+            async with factory() as db:
+                row = await db.get(Purchase, purchase.id)
+                assert row.status == "refunded" and row.entitlement_status == "revoked"
+                events = (await db.execute(select(PurchaseProviderEvent))).scalars().all()
+                assert len(events) == 3
+                assert all(e.status == "processed" and e.purchase_id == purchase.id for e in events)
+        finally:
+            await engine.dispose()
+            async with admin.begin() as conn:
+                await conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+            await admin.dispose()
+
+    asyncio.run(run())
+
+
 def test_postgres_buyer_deletion_with_foreign_keys():
     url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
     if not url:

@@ -585,6 +585,8 @@ def _event_summary(
         "object": str(obj.get("object") or ""),
         "object_id": str(obj.get("id") or ""),
         "livemode": event.get("livemode"),
+        "object_livemode": obj.get("livemode"),
+        "payment_intent": str(obj.get("payment_intent") or ""),
         "amount_total": _safe_int(obj.get("amount_total")),
         "amount": _safe_int(obj.get("amount")),
         "amount_refunded": _safe_int(obj.get("amount_refunded")),
@@ -750,6 +752,15 @@ async def apply_stripe_checkout_event(
             "purchase": None,
         }
 
+    # Serialize the refund/paid race even before a purchase knows its Stripe
+    # PaymentIntent. Purchase row locks alone cannot lock an unmatched refund.
+    payment_intent = str(obj.get("payment_intent") or "").strip()
+    if payment_intent and db.get_bind().dialect.name == "postgresql":
+        from sqlalchemy import text
+        await db.execute(text(
+            "SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"
+        ), {"key": "package-checkout:" + payment_intent})
+
     existing_event = (
         await db.execute(
             select(PurchaseProviderEvent).where(
@@ -864,6 +875,45 @@ async def apply_stripe_checkout_event(
             else "available"
         )
         purchase.paid_at = purchase.paid_at or now
+        # A signed refund may arrive before Checkout's paid event, when its
+        # PaymentIntent cannot yet be mapped. Reconcile its redacted receipt
+        # only after the paid event establishes that exact provider identity.
+        earlier_refunds = (await db.execute(
+            select(PurchaseProviderEvent).where(
+                PurchaseProviderEvent.provider == "stripe",
+                PurchaseProviderEvent.event_type == "charge.refunded",
+                PurchaseProviderEvent.status == "rejected",
+                PurchaseProviderEvent.payload_summary_json["payment_intent"].as_string()
+                == purchase.payment_intent_id,
+                or_(PurchaseProviderEvent.purchase_id.is_(None),
+                    PurchaseProviderEvent.purchase_id == purchase.id),
+            ).order_by(PurchaseProviderEvent.id).limit(101)
+        )).scalars().all()
+        if len(earlier_refunds) > 100:
+            raise CheckoutError("Refund reconciliation requires review")
+        for receipt in earlier_refunds:
+            summary = receipt.payload_summary_json or {}
+            refund_object = {
+                "object": summary.get("object"),
+                "id": summary.get("object_id"),
+                "livemode": summary.get("object_livemode"),
+                "payment_intent": summary.get("payment_intent"),
+                "amount": summary.get("amount"),
+                "amount_refunded": summary.get("amount_refunded"),
+                "currency": summary.get("currency"),
+            }
+            if _validate_checkout_event(
+                purchase, event={"livemode": summary.get("livemode")},
+                event_type="charge.refunded", obj=refund_object,
+            ) is None:
+                purchase.status = "refunded"
+                purchase.entitlement_status = "revoked"
+                purchase.refunded_at = purchase.refunded_at or receipt.created_at
+                receipt.purchase_id = purchase.id
+                receipt.status = "processed"
+                receipt.processed_at = now
+                receipt.payload_summary_json = {**summary, "reason": "early_refund_reconciled"}
+                transition_reason = "permanent_revocation_preserved"
     elif event_type == "checkout.session.expired" and purchase.status != "paid":
         purchase.status = "expired"
         purchase.entitlement_status = "pending"

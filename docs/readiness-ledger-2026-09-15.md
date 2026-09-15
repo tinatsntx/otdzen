@@ -1,102 +1,61 @@
-# OTDZEN Readiness Ledger — September 15, 2026
+# OTDZEN readiness ledger — September 15, 2026
 
-Single reconciled status ledger, per `docs/next-steps-2026-09-11.md`.
-Deployed code: `main` / `origin/main` at `3e1e026` (CI Verification +
-Pilot PostgreSQL Proof green; API, worker, and web live on this SHA).
+This is the dated status of record. Historical feature inventories are not current provider acceptance evidence. Observation references below point to [sanitized coordinator records](evidence/readiness-2026-09-15.json); each record identifies its environment, full commit, UTC observation time and source.
 
-Status tiers used here:
+The application-change baseline is `3e1e026c07b5c117df451db195efe3cb982010b7`. Production API, worker and web were running the later documentation commit `1e0eff0271623bf674dad54155fbe5a5b6e4c228` during these September 15 observations. Do not substitute the application baseline for the deployed commit.
 
-- **Implemented** — code exists and is wired.
-- **Locally verified** — tests/evals prove the behavior on synthetic data.
-- **Deployed** — present in the running production services.
-- **Provider-verified** — proven end-to-end against the real provider
-  (Stripe, SendGrid, IMAP, Twilio, Stripe Identity) in production.
-- **Launch-approved** — the corresponding recorded gate/review is complete.
+## Five status tiers
 
-## Package checkout and entitlements
+- **Implemented:** code exists and is wired; this alone proves no runtime result.
+- **Locally verified:** named automated checks passed on a stated revision.
+- **Deployed:** the stated commit is present in the named running environment.
+- **Provider-verified:** actual provider/browser evidence reconciles with durable application records. Stripe test-mode verification is a separate claim from production payment verification.
+- **Launch-approved:** required legal/operational reviews are recorded and valid.
 
-| Capability | Implemented | Locally verified | Deployed | Provider-verified |
-|---|---|---|---|---|
-| Free Quote Audit intake | yes | yes | yes | n/a (no provider) |
-| $19 / $29 Stripe checkout + entitlements | yes | yes | yes | **not yet** — fresh-buyer journey pending |
-| Refund → entitlement revocation | yes | yes | yes | not yet |
-| $99 activation checkout (blocked until reviews) | yes | yes | yes | intentionally closed |
-| Webhook replay receipts (Stripe ×3, Twilio ×4) | yes | yes | yes | partially — real deliveries untested |
+Missing evidence stays unverified. A gate passing locally does not imply the corresponding provider or launch tier has passed.
 
-## Auth and operator access
+## Production observations
 
-| Capability | Status |
-|---|---|
-| Email/password register, login, reset | deployed; reset tokens bound to password hash + session version |
-| Apple / Google OIDC | deployed |
-| Operator HMAC session tokens | deployed; **fails closed in production when the secret is unset** |
-| `OTDZEN_OPERATOR_SESSION_SECRET` | `sync:false` — must be the **same value on API and web** services; confirm in Render dashboard |
+All entries concern production commit `1e0eff0271623bf674dad54155fbe5a5b6e4c228` on September 15, 2026.
 
-## Dealer outreach safety
+| Item | Dated observation and evidence | Current implication |
+|---|---|---|
+| API/worker build drift | 16:42:34 UTC, `production-command-repair`: dashboard installs lacked `--require-hashes`; API migrations ran in the start command. Commands corrected to match `render.yaml`, migrations in pre-deploy. | Configuration repaired; code baseline unchanged. |
+| Smoke cron | 17:01:30 UTC, `scheduled-smoke`: no deployed cron existed; `crn-dakn5qjl550s73eqklig` provisioned after duplicate check. Actual 17:00 scheduled run passed 8/8 checks. | Deployed and scheduled execution verified; public smoke coverage does not prove a purchase journey. |
+| Operator secret | 16:44:08 / 16:46:10 UTC: API missing, web present. At 17:22:53 UTC, `operator-auth-repair`: API populated from existing web secret; valid signature 200, invalid 403, signed web proxy 200. | Shared-secret configuration repaired and verified; web secret preserved. SSR forwarding fix separately awaits publication. |
+| Health after corrections | 17:22:59 UTC, `health-after-config-repairs`: status/database `ok`, Alembic `c0d1e2f3a4b5`. | Production API healthy at the recorded deployed commit. |
+| Sentry | API 16:44:08, web 16:46:10, worker 17:09:56 UTC, corresponding `secret-presence-*` records: DSN absent on all three. | Confirmed gap; no source identified. Owner does not know of an existing project. Configuration open; no secret values recorded. |
+| Launch reviews | 16:45:09 UTC, `bounded-send-audit`: no launch-review records in the database. | No qualified Texas legal or operational acceptance review established; launch approval closed. |
+| Canary targets | Not inspected in this pass. | Unverified; unchanged and outside checkout acceptance scope. |
 
-| Guardrail | Status |
-|---|---|
-| Legacy non-pilot send path | **disabled** — worker retry loop off; API auto-sends + manual send require `autopilot_request` entitlement; 3-attempt cap; messages stay drafts |
-| Pilot dispatcher | gated on paid engagement, approval, suppression, caps, canary allowlist (fails closed when unset), kill switch |
-| `resolve_gate` high-risk approvals | live Stripe Identity re-check (`identity_release_allowed`) |
-| Inbound reply handling | ingests into conversations/quotes; auto-reply send path shares the retired legacy sender → replies land, auto-responses don't send |
+## Historical send audit
 
-**Open audit item:** inspect `dealer_outreach.auto_sent` audit events between
-the `e1eb545` deploy (~02:53 UTC Sep 11) and the `287063a`/`bc1b7d1`
-deploys — the only window where unpaid ungated sends were possible.
+The audited window is **September 11, 02:53:00 inclusive to 22:58:00 exclusive UTC**. This is a bounded audit, not a claim that sends were possible only in this window or proof about all historical activity.
 
-## Quote evidence and pilot engine
+At 16:45:09 UTC on September 15, protected production API-shell read-only queries found zero matching `dealer_outreach.auto_sent`, `message.auto_reply_sent`, and `message.sent` events; zero outbound messages by `sent_at`; and zero email-delivery records by `created_at`. Database identity was `otdzen_postgres`; the private connection reported TLS enabled. External certificate-verified access failed; TLS and network restrictions were not weakened (`bounded-send-audit`).
 
-| Capability | Status |
-|---|---|
-| Parser enrichment (VIN check-digit validated, validity windows, conditions) | implemented + golden-verified; unresolved conditions now block usable counts |
-| Report conditions separated from review reasons | done in web + PDF |
-| Real dealer-reply extraction end-to-end | **not provider-verified** — synthetic fixtures only |
-| Usage metering against the $10 engagement budget | wired around dispatch; **measures zero — no model calls inside the scope yet** |
-| Offer retraction / alternate-VIN / expired-offer handling | partially open per next-steps acceptance |
+At 17:13:56 UTC, protected worker-shell read-only queries also found zero outbound records created in the window, including unsent/provider-linked rows, and zero delivery records by `occurred_at` (`bounded-send-audit-refinement`). There were no matching records to classify: authorized 0, unauthorized 0, indeterminate 0. The bounded application-record audit is complete; absence in retained records does not establish provider-wide or all-history absence.
 
-## Buyer privacy and data lifecycle
+## Repository implementation and acceptance
 
-| Capability | Status |
-|---|---|
-| `GET /api/account/export` | deployed; secrets/blob bytes stripped |
-| `DELETE /api/account` | deployed; `confirm=DELETE` + password re-auth; **409s when payment, activation-payment, or launch-review records exist** — those require a reviewed retention process |
-| Retention sweep (delivery events 90d, receipts 30d) | deployed, `OTDZEN_WORKER_ENABLE_DATA_RETENTION=true` |
-| External blob erasure (artifact storage `filesystem` mode) | not implemented — DB blob mode only for now |
+The **legacy non-pilot sender is unconditionally retired**. It is not reopened by an entitlement, retry cap, or configuration flag. The separately gated pilot dispatcher retains policy and approval requirements. Implementation source: `services/api/main.py`, `send_message_via_policy`; baseline `3e1e026` inherited by `1e0eff0`. This is an implementation statement, not a dealer-delivery test.
 
-## Observability and deployment
+Current local work based on `1e0eff0` adds the isolated acceptance Blueprint, read-only verifier and coordinator runbook. Targeted reproduced fixes cover an early refund arriving before the paid webhook and server-rendered operator requests omitting the signed token. Local verification is recorded at 09/15/2026 17:24:01 for environment local-synthetic, base commit 1e0eff0271623bf674dad54155fbe5a5b6e4c228 plus scoped file hashes in [checkout-local-2026-09-15.json](evidence/checkout-local-2026-09-15.json). Targeted tests, web lint/build and evaluation gates passed. Full runs exposed two timing-sensitive test failures; the exact-replay fixture was corrected and its targeted suite passed. Exact-commit full CI and PostgreSQL proof remain required. These changes are not yet provider-verified.
 
-| Item | Status |
-|---|---|
-| `/health` (DB probe, Alembic revision, git SHA) | deployed; verified reporting `3e1e026` |
-| Sentry | wired API/worker/web; **`OTDZEN_SENTRY_DSN` `sync:false` — set in dashboard or it stays a no-op** |
-| `alembic upgrade head` pre-deploy + hash-locked pip | in `render.yaml`; **dashboard build/start commands reportedly diverge from portions of render.yaml — reconcile** |
-| Production smoke cron (30 min) | configured; 8/8 checks reported passing on the final commit |
+| Capability | Implemented | Locally verified | Deployed | Provider-verified | Launch-approved |
+|---|---|---|---|---|---|
+| Existing $19/$29 checkout and entitlement interfaces | Present at `1e0eff0` | Local receipt above; exact-commit full CI pending | Production `1e0eff0` | Stripe test mode: unverified; production payments: unverified | No |
+| Early-refund reconciliation and signed operator SSR forwarding | Local changes based on `1e0eff0` | Targeted regressions passed; local receipt above; CI pending | Pending publication | Unverified | No |
+| Four package/viewport acceptance journeys | Verifier and runbook prepared locally | Verifier fixtures are synthetic tests only | Temporary stack pending | 0/4 accepted | No |
+| Dealer-reply extraction and inbox round trip | Prior implementation inventory | Synthetic evidence only | No fresh provider claim | Unverified; deferred until checkout milestone | No |
+| $99 engagement and live outreach | Separate existing gated implementation | Outside this milestone | Existing gates remain | Unverified | No reviews recorded |
 
-## Launch gates (closed by design)
+The acceptance milestone requires all four real Stripe **test-mode** browser journeys plus required production operational checks. It remains open while service evidence or the Sentry configuration source is missing. No real-money purchase, dealer message, inbox canary, or launch approval follows from a local test result.
 
-| Gate | State |
-|---|---|
-| `qualified_texas_legal` review | not recorded — blocks $99 checkout + live outreach |
-| `operational_acceptance` review | not recorded — same block |
-| Internal-canary provider round trip | requires `OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON` (dashboard-only) pointing at an OTDZEN-owned dealer inbox |
-| Measured first paid Texas engagement | after canary evidence |
-| Isolated restore of a production backup | not yet performed |
+## Next execution and document map
 
-## Next acceptance path (requires live services — owner action)
+Use [checkout-acceptance-runbook.md](checkout-acceptance-runbook.md) for the separate API/web/PostgreSQL stack, exact manifests, four fresh buyers, required 402 checks, useful results, real webhook replay/refund proof and private archive/restore before cleanup. Never copy production credentials wholesale.
 
-Fresh non-canary buyer: signup → quote audit import → **test-mode** $19
-purchase → entitlement granted → result visible → operator-signed refund →
-access revoked. Then repeat/reorder webhook deliveries. Run on desktop and
-mobile web. Do **not** run a $99 engagement until the canary path above is
-proven.
-
-## Document map (after this ledger)
-
-- `docs/next-steps-2026-09-11.md` — the controlling review/remediation record.
-- `docs/codex-review.md`, `docs/launch-readiness-review.md` — implementation
-  history for the `e1eb545` + `287063a` work.
-- `docs/current-state.md`, `docs/pilot-implementation-status.md` — feature
-  inventory and pilot gates; this ledger is the dated status of record.
-- Older handoffs (`CHATGPT_CODEX_HANDOFF.md`, `codex_review/*`,
-  `CODEX_LAUNCH_HANDOFF.md`) — historical; don't rebuild features from them.
+- [next-steps-2026-09-11.md](next-steps-2026-09-11.md): controlling earlier review.
+- `current-state.md`, `pilot-implementation-status.md`: feature inventory and historical context; not substitutes for dated evidence.
+- Older Claude/SWE-2/Codex handoffs: implementation history, not current launch approval or provider receipts.

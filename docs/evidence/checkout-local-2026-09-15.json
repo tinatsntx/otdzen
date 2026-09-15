@@ -1,0 +1,56 @@
+{
+  "environment": "local-synthetic",
+  "base_commit": "1e0eff0271623bf674dad54155fbe5a5b6e4c228",
+  "observed_at": "2026-09-15T17:24:01.9802262Z",
+  "revision": "uncommitted scoped working tree; file hashes below",
+  "checks": {
+    "web_lint": "passed",
+    "full_backend_second": "961 passed, 1 timestamp-dependent Identity replay assertion failed, 3 skipped",
+    "identity_replay_fix": "reuse original signature for exact replay; targeted suite passed",
+    "astra_contract_rerun": "53 passed",
+    "web_build": "passed",
+    "evaluations": "6 gates passed",
+    "targeted": "45 passed",
+    "operator_node": "2 passed",
+    "full_backend_first": "960 passed, 1 timing-sensitive Astra test failed, 3 skipped",
+    "postgres": "CI pending"
+  },
+  "files": [
+    {
+      "sha256": "9c46358b0701d6b576cb8b78c9559112872a85baca8fd80dcbbfc13a16902274",
+      "path": "render.acceptance.yaml"
+    },
+    {
+      "sha256": "d9db19b7bcd23aeda8e9fc811c5737f3876d1fe844d8985fb39f43a12c8a38b8",
+      "path": "services/evaluation/checkout_acceptance.py"
+    },
+    {
+      "sha256": "bb88d4f95ab336c75323fefb68a53c6e2c5248674e5781920337780652344d16",
+      "path": "services/billing/checkout.py"
+    },
+    {
+      "sha256": "9f1a5ed921a711f131deb1c78cef469c03eca9b24ad795ca5f66437e2465ac5f",
+      "path": "apps/web/src/lib/server-api.ts"
+    },
+    {
+      "sha256": "eb21eb67a57064c8ed40bdc3b45cc15631d8c49b6d53d56edae87c44f79957e0",
+      "path": "test_checkout_acceptance.py"
+    },
+    {
+      "sha256": "f5377d1e7d51bb59b73593ab5742c9801784b087a7f80e9b6056c06a1dca5b4d",
+      "path": "test_purchase_checkout.py"
+    },
+    {
+      "sha256": "b9871784d34be59400819b71480924190f724d5984efadbb62412b44d08f0587",
+      "path": "test_pilot_postgres.py"
+    },
+    {
+      "sha256": "43c770d9b6f02b867100bd1e1c34d9d028386bc5ebe29d46f21107597b1178e0",
+      "path": "test_stripe_identity_autopilot_gate.py"
+    },
+    {
+      "sha256": "8f235e7f231cd9fbaa1dffe82bdce2fb2247a1fbd9a44191280bd5e90ae69d7c",
+      "path": "apps/web/tests/operator-server-api.test.cjs"
+    }
+  ]
+}

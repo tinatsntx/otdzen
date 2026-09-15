@@ -1,0 +1,16 @@
+{
+  "environment": "acceptance",
+  "expected_sha": "0000000000000000000000000000000000000000",
+  "api_url": "https://otdzen-acceptance-api.onrender.com",
+  "web_url": "https://otdzen-acceptance-web.onrender.com",
+  "database_host": "dpg-replace-with-acceptance-id-a.oregon-postgres.render.com",
+  "database_name": "otdzen_acceptance",
+  "runtime_evidence": null,
+  "web_deploy_evidence": null,
+  "scenarios": [
+    {"scenario_id": "deal-check-desktop", "package_id": "deal_check_pass", "viewport": "desktop", "width": 1440, "height": 900, "mobile_emulation": false, "session_id": "fresh-session-1", "steps": {}},
+    {"scenario_id": "deal-check-mobile", "package_id": "deal_check_pass", "viewport": "mobile", "width": 390, "height": 844, "mobile_emulation": true, "session_id": "fresh-session-2", "steps": {}},
+    {"scenario_id": "closing-shield-desktop", "package_id": "closing_shield_only", "viewport": "desktop", "width": 1440, "height": 900, "mobile_emulation": false, "session_id": "fresh-session-3", "steps": {}},
+    {"scenario_id": "closing-shield-mobile", "package_id": "closing_shield_only", "viewport": "mobile", "width": 390, "height": 844, "mobile_emulation": true, "session_id": "fresh-session-4", "steps": {}}
+  ]
+}

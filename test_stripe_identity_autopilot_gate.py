@@ -170,15 +170,18 @@ def test_identity_webhook_verifies_signature_updates_gate_and_stores_safe_summar
         )
         assert bad_signature.status_code == 400
 
+        # An exact delivery replay includes the original signature timestamp.
+        # Re-signing across a second boundary instead exercises event dedupe.
+        signature = _stripe_signature(body, webhook_secret)
         first = client.post(
             "/api/webhooks/stripe/identity",
             content=body,
-            headers={"Stripe-Signature": _stripe_signature(body, webhook_secret), "content-type": "application/json"},
+            headers={"Stripe-Signature": signature, "content-type": "application/json"},
         )
         duplicate = client.post(
             "/api/webhooks/stripe/identity",
             content=body,
-            headers={"Stripe-Signature": _stripe_signature(body, webhook_secret), "content-type": "application/json"},
+            headers={"Stripe-Signature": signature, "content-type": "application/json"},
         )
 
         assert first.status_code == 200, first.text
