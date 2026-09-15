@@ -108,8 +108,8 @@ jobs:
       - name: Lint web app
         run: pnpm --dir apps/web lint
 
-      - name: Verify server-rendered operator authentication
-        run: pnpm --dir apps/web exec node --test tests/*.test.mjs
+      - name: Verify server-rendered web regressions
+        run: pnpm --dir apps/web exec node --test tests/operator-server-api.test.mjs tests/request-detail.test.mjs
 
       - name: Build web app
         run: pnpm --dir apps/web build
