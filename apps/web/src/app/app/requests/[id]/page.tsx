@@ -225,7 +225,7 @@ export default async function RequestDetailPage({
             {requestLabel}
           </h1>
           <p className="text-base text-[var(--brand-slate)] sm:text-lg">
-            Target OTD: <span className="text-[var(--brand-navy)]">${request.target_otd.toLocaleString()}</span> | Mode:{" "}
+            Target OTD: <span className="text-[var(--brand-navy)]">{formatMoney(request.target_otd)}</span> | Mode:{" "}
             <span className="capitalize text-[var(--brand-navy)]">{request.finance_mode}</span>
           </p>
           <p className="mt-2 text-sm text-[var(--brand-slate)]">

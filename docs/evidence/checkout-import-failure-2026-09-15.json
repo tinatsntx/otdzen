@@ -1,0 +1,28 @@
+{
+  "environment": "acceptance",
+  "commit": "2826258c73f5d00fbb1955d5b7d17d0f890e3b33",
+  "observed_at": "2026-09-15T17:52:04.049298Z",
+  "scenario": "deal-check-desktop",
+  "viewport": {"width": 1440, "height": 900, "mobile_emulation": false},
+  "public_audit_id": "pa_W4l45iea5CPA5Qb1",
+  "vehicle_request_id": 1,
+  "reproduction": [
+    "Submit synthetic public quote text, create a fresh buyer and import the audit.",
+    "Select cash and change the trim, which clears the optional target price.",
+    "Create the request while deterministic pricing guidance is disabled."
+  ],
+  "expected": "The created request workspace renders with an unset target price.",
+  "observed": "Request creation and detail GET returned 200, but the web page displayed its error boundary.",
+  "source": "Render API and web application logs, 2026-09-15 17:49-17:53 UTC; actual desktop browser observation",
+  "web_log": {"error": "TypeError: Cannot read properties of null (reading 'toLocaleString')", "digest": "3081315753"},
+  "private_screenshot_reference": "output/checkout-acceptance-2026-09-15/deal-check-desktop-import-failure.png",
+  "local_regression": {
+    "environment": "local-synthetic",
+    "observed_at": "2026-09-15T18:01:00Z",
+    "base_commit": "2826258c73f5d00fbb1955d5b7d17d0f890e3b33",
+    "test": "apps/web/tests/request-detail.test.mjs",
+    "before": "Null target case fails with the same TypeError; numeric target passes.",
+    "after": "Both cases pass after reusing the existing null-safe money formatter; all four web regression tests, lint and production build pass."
+  },
+  "provider_verification": "unverified"
+}
