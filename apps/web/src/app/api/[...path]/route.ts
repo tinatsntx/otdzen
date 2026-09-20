@@ -70,6 +70,7 @@ const ALLOWED_PATCH_PROXY_PATHS = [
   /^vehicle-requests\/\d+$/,
 ];
 const ALLOWED_GET_PROXY_PATHS = [
+  /^user-reports\/[a-f0-9-]+\/screenshot$/,
   /^account\/export$/,
   /^public\/notification-unsubscribe$/,
   /^audit-events$/,
@@ -177,6 +178,11 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
   });
 
   const responseHeaders = new Headers();
+  if (path[0] === "user-reports") {
+    responseHeaders.set("cache-control", "private, no-store");
+    responseHeaders.set("x-content-type-options", "nosniff");
+    responseHeaders.set("content-security-policy", "default-src 'none'; sandbox");
+  }
   const contentType = upstreamRes.headers.get("content-type");
 
   if (contentType) {

@@ -214,6 +214,7 @@ _EXPORT_TABLES = (
     "buyer_communication_consents",
     "buyer_identity_verifications",
     "buyer_notification_preferences",
+    "user_reports",
     "auth_identities",
     "zenguide_sessions",
     "zenguide_messages",
@@ -225,6 +226,7 @@ _EXPORT_TABLES = (
 _EXPORT_SKIP_COLUMNS = {
     "buyers": {"password_hash"},
     "artifacts": {"blob_bytes"},
+    "user_reports": {"screenshot_bytes"},
     "auth_identities": {"access_token", "refresh_token", "id_token"},
 }
 

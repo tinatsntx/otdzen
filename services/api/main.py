@@ -720,6 +720,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=[
         "Content-Type",
+        "Idempotency-Key",
         "Authorization",
         "X-OTDZEN-Internal-Key",
         "X-OTDZEN-Webhook-Secret",
@@ -3742,6 +3743,8 @@ app.include_router(build_zenguide_router(require_buyer))
 from services.api.mobile_auth import native_login_response, router as mobile_auth_router
 app.include_router(mobile_auth_router)
 app.include_router(build_buyer_notification_router())
+from services.api.user_reports import build_user_report_router
+app.include_router(build_user_report_router(require_buyer, require_operator))
 from services.api.pilot import build_pilot_router
 from packages.db.pilot_models import PilotEngagement
 from services.pilot.contract import business_deadline as pilot_business_deadline
