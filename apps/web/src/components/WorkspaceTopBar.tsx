@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import BuyerSignOutButton from "@/components/BuyerSignOutButton";
 import SignOutButton from "@/components/SignOutButton";
+import ReportProblem from "@/components/ReportProblem";
 import type { DashboardStats } from "@/lib/types";
 import { ButtonLink, TopStatusBar } from "@otdzen/ui";
 
@@ -10,6 +11,7 @@ type WorkspaceTopBarProps = {
   mode: "buyer" | "operator";
   operatorRole?: string;
   buyerSessionPresent?: boolean;
+  reportingEnabled?: boolean;
   stats: DashboardStats | null;
 };
 
@@ -17,6 +19,7 @@ export default function WorkspaceTopBar({
   mode,
   operatorRole,
   buyerSessionPresent = false,
+  reportingEnabled = false,
   stats,
 }: WorkspaceTopBarProps) {
   const pathname = usePathname();
@@ -32,6 +35,7 @@ export default function WorkspaceTopBar({
           <SignOutButton />
         ) : buyerSessionPresent ? (
           <>
+            {reportingEnabled && <ReportProblem />}
             <ButtonLink href="/app/account" tone="secondary" size="sm">
               Account
             </ButtonLink>

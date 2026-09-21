@@ -54,7 +54,7 @@ export default async function BuyerLayout({
           sessionLabel={buyerSession ? `${buyerSession.legalName} • ${buyerSession.email}` : null}
         />
       }
-      topBar={<WorkspaceTopBar mode="buyer" buyerSessionPresent={Boolean(buyerSession)} stats={stats} />}
+      topBar={<WorkspaceTopBar mode="buyer" buyerSessionPresent={Boolean(buyerSession)} reportingEnabled={process.env.OTDZEN_USER_REPORTS_ENABLED === "true"} stats={stats} />}
     >
       {children}
       <ZenGuideDrawer buyerSessionPresent={Boolean(buyerSession)} />

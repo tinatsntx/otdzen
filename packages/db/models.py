@@ -2503,3 +2503,4 @@ from packages.db.pilot_models import (  # noqa: E402,F401
 )
 
 from packages.db.mobile_models import MobileLoginGrant  # noqa: E402,F401
+from packages.db.user_report_models import UserReport  # noqa: E402,F401

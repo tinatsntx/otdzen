@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  env: {
+    // Explicit local/release version or Render's immutable build commit. Empty
+    // stays empty so reporting fails closed rather than inventing a version.
+    NEXT_PUBLIC_OTDZEN_APP_VERSION: process.env.OTDZEN_APP_VERSION?.trim() || process.env.RENDER_GIT_COMMIT?.trim() || "",
+  },
   async headers() {
     const securityHeaders = [
       {
