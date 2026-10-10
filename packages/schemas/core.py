@@ -700,6 +700,13 @@ class PurchaseOut(BaseModel):
     updated_at: datetime | None = None
 
 
+class PurchaseCheckoutStatusOut(BaseModel):
+    id: int
+    package_id: str
+    status: str
+    entitlement_status: str
+
+
 class CheckoutSessionOut(BaseModel):
     purchase: PurchaseOut
     checkout_url: str | None = None

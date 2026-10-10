@@ -1,5 +1,7 @@
 # CHATGPT_CODEX_HANDOFF.md
 
+Writer: Codex (GPT-6; exact model ID unavailable) | task: paid checkout recovery and failed-extraction allowances | scope: isolated local branch codex/otdzen-paid-recovery-20261010; synthetic validation only | UTC: 2026-10-10T14:15:53Z | state: active; no publish, deployment, provider calls or financial transactions authorized.
+
 This file is the coordination ledger for the autonomous Codex ↔ ChatGPT Pro development loop.
 
 Codex should create or update this file at the root of the active project repository.

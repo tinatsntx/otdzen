@@ -351,6 +351,24 @@ def serialize_purchase(purchase: Purchase) -> dict[str, Any]:
     }
 
 
+async def get_buyer_checkout_purchase(
+    db: AsyncSession,
+    *,
+    buyer_id: int,
+    checkout_session_id: str,
+) -> Purchase | None:
+    # A return URL is a lookup hint, never proof of payment or ownership.
+    result = await db.execute(
+        select(Purchase).where(
+            Purchase.buyer_id == buyer_id,
+            Purchase.provider == "stripe",
+            Purchase.checkout_session_id == checkout_session_id,
+            Purchase.package_id.in_(GENERIC_CHECKOUT_PACKAGE_IDS),
+        )
+    )
+    return result.scalar_one_or_none()
+
+
 async def get_buyer_purchase(
     db: AsyncSession,
     *,

@@ -206,6 +206,7 @@ from packages.schemas.core import (
     PolicyEvalRequest,
     ProductEventSummaryOut,
     PurchaseOut,
+    PurchaseCheckoutStatusOut,
     PurchaseStripeWebhookOut,
     QuoteParseResult,
     LaunchInterestCreate,
@@ -377,6 +378,7 @@ from services.billing.checkout import (
     checkout_config,
     create_checkout_session,
     get_buyer_purchase,
+    get_buyer_checkout_purchase,
     package_checkout_buyer_allowed,
     package_checkout_rollout_mode,
     serialize_purchase,
@@ -11185,6 +11187,28 @@ async def package_checkout_availability(
         "rollout_mode": package_checkout_rollout_mode(config),
         "checkout_mode": config.mode,
     }
+
+
+@app.get("/api/checkout-sessions/purchase", response_model=PurchaseCheckoutStatusOut)
+async def get_checkout_return_purchase(
+    request: Request,
+    response: Response,
+    session_id: str = Query(min_length=4, max_length=255, pattern=r"^cs_[A-Za-z0-9_]+$"),
+    db: AsyncSession = Depends(get_db),
+) -> PurchaseCheckoutStatusOut:
+    buyer = await require_buyer(request, db)
+    purchase = await get_buyer_checkout_purchase(
+        db, buyer_id=buyer.id, checkout_session_id=session_id,
+    )
+    if purchase is None:
+        raise HTTPException(status_code=404, detail="Purchase not found")
+    response.headers["Cache-Control"] = "private, no-store"
+    return PurchaseCheckoutStatusOut(
+        id=purchase.id,
+        package_id=purchase.package_id,
+        status=purchase.status,
+        entitlement_status=purchase.entitlement_status,
+    )
 
 
 @app.get("/api/purchases/{purchase_id}", response_model=PurchaseOut)
