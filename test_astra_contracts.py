@@ -520,9 +520,11 @@ def test_parser_timeout_returns_heuristic_result(monkeypatch, caplog):
     from services.ingest import parser
 
     original = openai.AsyncOpenAI
+    entered = []
     cancelled = []
 
     async def handler(request):
+        entered.append(True)
         try:
             await asyncio.sleep(10)
         finally:
@@ -542,8 +544,57 @@ def test_parser_timeout_returns_heuristic_result(monkeypatch, caplog):
     start = time.monotonic()
     result = asyncio.run(parser.parse_quote_text(text))
     assert result == parser._heuristic_parse_quote(text)
-    assert time.monotonic() - start < 1 and cancelled
+    assert time.monotonic() - start < 1
+    # The deadline may expire during SDK setup, before dispatch. Any request
+    # that does enter the transport must still be cancelled exactly once.
+    assert len(entered) <= 1 and cancelled == entered
     assert "timeout" in caplog.text
+
+
+def test_parser_timeout_cancels_inflight_request(monkeypatch, caplog):
+    from services.ingest import parser
+
+    original = openai.AsyncOpenAI
+    entered = []
+    cancelled = []
+    warming = True
+
+    async def handler(request):
+        if warming:
+            return httpx.Response(200, json=response_body())
+        entered.append(True)
+        try:
+            await asyncio.sleep(10)
+        finally:
+            cancelled.append(True)
+
+    def factory(**kwargs):
+        return original(
+            **kwargs,
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        )
+
+    monkeypatch.setattr(openai, "AsyncOpenAI", factory)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("OTDZEN_ENABLE_LLM_PARSER", "true")
+    text = "Vehicle price $31,000; taxes pending."
+    # Warm lazy SDK setup on the hermetic transport and allow enough time for
+    # dispatch. This separately verifies cancellation of an in-flight request.
+    async def scenario():
+        nonlocal warming
+        monkeypatch.setenv("OTDZEN_PARSER_TIMEOUT_SECONDS", "5")
+        assert await parser._llm_parse_quote(text) is not None
+        warming = False
+        monkeypatch.setenv("OTDZEN_PARSER_TIMEOUT_SECONDS", "0.2")
+        caplog.clear()
+        start = time.monotonic()
+        result = await parser.parse_quote_text(text)
+        assert result == parser._heuristic_parse_quote(text)
+        assert time.monotonic() - start < 1
+        assert entered == [True] and cancelled == [True]
+        assert "timeout" in caplog.text
+
+    asyncio.run(scenario())
 
 
 def test_high_confidence_quotes_skip_llm(monkeypatch):

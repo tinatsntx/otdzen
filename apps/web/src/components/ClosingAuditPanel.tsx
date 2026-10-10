@@ -261,6 +261,7 @@ export default function ClosingAuditPanel({
             />
             <p className="text-xs leading-6 text-[var(--brand-slate)]">
               Upload the buyer worksheet, purchase order, menu, finance sheet, or screenshot.
+              {" "}PDFs need selectable text. For scanned paperwork, try a clear JPG/PNG photo instead.
             </p>
           </label>
 

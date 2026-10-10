@@ -85,6 +85,7 @@ const ALLOWED_GET_PROXY_PATHS = [
   /^pilot\/engagements\/\d+\/report$/,
   /^pilot\/engagements\/\d+\/report\.pdf$/,
   /^checkout-sessions\/availability$/,
+  /^checkout-sessions\/purchase$/,
   /^vehicle-requests\/\d+\/artifacts$/,
   /^vehicle-requests\/\d+\/closing-audits$/,
   /^vehicle-requests\/\d+\/price-plan$/,
@@ -178,6 +179,9 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
   });
 
   const responseHeaders = new Headers();
+  if (path[0] === "checkout-sessions" && path[1] === "purchase") {
+    responseHeaders.set("cache-control", "private, no-store");
+  }
   if (path[0] === "user-reports") {
     responseHeaders.set("cache-control", "private, no-store");
     responseHeaders.set("x-content-type-options", "nosniff");

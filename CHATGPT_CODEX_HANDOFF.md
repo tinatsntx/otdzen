@@ -1,5 +1,11 @@
 # CHATGPT_CODEX_HANDOFF.md
 
+Writer: Codex (GPT-6; exact model ID unavailable) | task: paid checkout recovery and failed-extraction allowances | scope: isolated local branch codex/otdzen-paid-recovery-20261010; synthetic validation only | UTC: 2026-10-10T14:50:03Z | state: released; complete and locally parked at tested code 5f2510437fefcd1538a5545b192c430e3993a09e; no publish, deployment, provider calls or financial transactions performed.
+
+Local paid-recovery completion: commits `1bf8829` and `ce6b6e0` recover buyer-owned durable checkout returns and preserve allowance on closing extraction failure. Validation correction `5f25104` preserves the raw-JSON guard and separates 20ms timeout fallback from 200ms in-flight cancellation. Final checks: 1,019 Python tests passed with zero skips (including disposable PostgreSQL); 27 Node tests, web lint/build, seven evaluation gates and 11 synthetic built-app browser groups passed. Existing framework warnings remain. No pricing, refund policy, authentication or $99 pilot gate changes.
+
+Independent fresh-context reviewer `/root/review_paid_recovery` (`gpt-6.1-sol`) found no actionable issues across the exact 12-file code patch, independently obtaining 72 backend/contract and 18 web passes. Writer exact model unavailable: named-reviewer fallback, cross-model independence unverified. Original main and its two modified files remain preserved. Full local evidence, first-paid-buyer limitations and rollback: `../otdzen-paid-recovery-results-2026-10-10.md`; detailed logs/screenshots: `output/paid-recovery-evidence/` and `output/playwright/`. No live payment, payout, customer-document or production acceptance is claimed. Current task authorization stops at this local handoff; historical main-shipping language below does not authorize publishing this branch.
+
 This file is the coordination ledger for the autonomous Codex ↔ ChatGPT Pro development loop.
 
 Codex should create or update this file at the root of the active project repository.
