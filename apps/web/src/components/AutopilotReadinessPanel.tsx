@@ -165,8 +165,10 @@ export default function AutopilotReadinessPanel({
         return;
       }
       setStatusMessage(
-        payload.blocked_reasons[0] ??
-          "Payment is not available for this request yet.",
+        payload.blocked_reasons[0] === "pilot_contract_acceptance_required"
+          ? "Accept the Texas pilot contract before starting payment."
+          : payload.blocked_reasons[0] ??
+            "Payment is not available for this request yet.",
       );
     } catch (error) {
       console.error(error);
