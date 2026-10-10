@@ -12520,24 +12520,8 @@ async def create_request_closing_audit(
         )
         db.add(closing_audit)
         await db.flush()
-        await consume_package_entitlement(
-            db,
-            buyer_id=vehicle_request.buyer_id,
-            capability=CAPABILITY_CLOSING_SHIELD,
-            idempotency_key=f"closing_shield:closing_audit:{closing_audit.id}",
-            vehicle_request_id=vehicle_request.id,
-            resource_type="closing_audit",
-            resource_id=str(closing_audit.id),
-        )
-        await consume_package_entitlement(
-            db,
-            buyer_id=vehicle_request.buyer_id,
-            capability=CAPABILITY_DOCUMENT_SCAN,
-            idempotency_key=f"document_scan:closing_audit:{closing_audit.id}",
-            vehicle_request_id=vehicle_request.id,
-            resource_type="closing_audit",
-            resource_id=str(closing_audit.id),
-        )
+        # Keep the failure durable, but do not spend an allowance on a document
+        # we could not read. Access checks and write rate limits still apply.
         await record_product_event(
             db,
             event_name="closing_audit_created",
@@ -12572,7 +12556,11 @@ async def create_request_closing_audit(
         await db.commit()
         raise HTTPException(
             status_code=400,
-            detail="Could not read usable text from the uploaded closing document.",
+            detail=(
+                "Could not read usable text from the uploaded closing document. "
+                "No scan allowance was used. Try a text-based PDF or a clear JPG/PNG photo. "
+                "Scanned PDFs are not supported."
+            ),
         )
 
     latest_quote: Quote | None = None
