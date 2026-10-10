@@ -22,7 +22,7 @@ export function PurchaseCheckoutStatus() {
   const packageId = searchParams.get("package");
   return (
     <CheckoutReturn
-      key={JSON.stringify([checkout, sessionId, packageId])}
+      key={searchParams.toString()}
       checkout={checkout}
       sessionId={sessionId}
       packageId={packageId}
