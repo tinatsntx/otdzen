@@ -167,6 +167,10 @@ export default function AutopilotReadinessPanel({
       setStatusMessage(
         payload.blocked_reasons[0] === "pilot_contract_acceptance_required"
           ? "Accept the Texas pilot contract before starting payment."
+          : payload.blocked_reasons[0] === "pilot_contract_version_stale"
+            ? "The Texas pilot terms changed. Review and accept the current terms before paying."
+          : payload.blocked_reasons[0] === "checkout_session_contract_unchecked"
+            ? "An earlier payment session was closed. Start payment again to use the accepted terms."
           : payload.blocked_reasons[0] ??
             "Payment is not available for this request yet.",
       );

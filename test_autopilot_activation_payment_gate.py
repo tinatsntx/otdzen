@@ -12,11 +12,16 @@ from packages.core.enums import ConversationChannel, ConversationState, MessageD
 from packages.core.time import utc_now
 from packages.db.models import (
     AutopilotActivationPayment,
+    AuditEvent,
+    AutopilotOutreachRun,
     AutopilotDealerTarget,
     AutopilotDispatch,
     Buyer,
     Conversation,
     DealerContactPoint,
+    BuyerNotificationDelivery,
+    PilotEngagement,
+    Purchase,
     EmailDeliveryEvent,
     Message,
     Quote,
@@ -83,6 +88,16 @@ async def _accept_checkout_contract(session_factory, monkeypatch):
             contract_sha256=digest(contract()),
             purchase_within_days=30,
         )
+        await session.commit()
+
+
+async def _add_verified_pilot_contact(session_factory):
+    async with session_factory() as session:
+        session.add(DealerContactPoint(
+            dealer_id=1, channel="email", contact_value="sales@austintoyota.example",
+            is_active=True, last_verified_at=utc_now(), discovery_source="dealer_website",
+            metadata_json={"source_url": "https://austintoyota.example/contact"},
+        ))
         await session.commit()
 
 
@@ -424,6 +439,8 @@ def test_signed_stripe_events_require_exact_scope_amount_currency_and_livemode(m
         request_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
         assert request_response.status_code == 200, request_response.text
 
+        await _accept_checkout_contract(session_factory, monkeypatch)
+
         async with session_factory() as session:
             payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
             payment.payment_intent_id = "pi_autopilot_strict"
@@ -499,6 +516,61 @@ def test_signed_stripe_events_require_exact_scope_amount_currency_and_livemode(m
         assert valid_response.json()["processed"] is True
         assert valid_response.json()["payment_gate"]["status"] == PAYMENT_STATUS_PAID
         assert valid_response.json()["payment_gate"]["eligible_for_live_outreach"] is True
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+@pytest.mark.parametrize("stale_contract", [False, True])
+def test_paid_webhook_without_accepted_contract_requires_refund_review(monkeypatch, stale_contract):
+    secret = "whsec_unaccepted_pilot"
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "test")
+    monkeypatch.setenv("OTDZEN_STRIPE_WEBHOOK_SECRET", secret)
+
+    async def scenario(session_factory):
+        client = _client()
+        requested = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
+        assert requested.status_code == 200, requested.text
+        if stale_contract:
+            await _accept_checkout_contract(session_factory, monkeypatch)
+        async with session_factory() as session:
+            if stale_contract:
+                engagement = (await session.execute(select(PilotEngagement))).scalar_one()
+                engagement.contract_version = "outdated-pilot-version"
+            payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
+            payment.checkout_session_id = "cs_test_unaccepted"
+            payment.payment_intent_id = "pi_test_unaccepted"
+            payment.status = "checkout_created"
+            payment.mode = "test"
+            await session.commit()
+            event = {"id": "evt_unaccepted_paid", "type": "checkout.session.completed", "livemode": False,
+                "data": {"object": {"object": "checkout.session", "id": payment.checkout_session_id,
+                    "mode": "payment", "payment_status": "paid", "payment_intent": payment.payment_intent_id,
+                    "amount_total": payment.amount_cents, "currency": payment.currency,
+                    "metadata": {"activation_payment_id": str(payment.id),
+                        "activation_request_id": str(payment.activation_request_id),
+                        "vehicle_request_id": str(payment.vehicle_request_id), "buyer_id": str(payment.buyer_id),
+                        "beta_policy_version": payment.beta_policy_version}}}}
+        body = json.dumps(event, separators=(",", ":")).encode()
+        timestamp = int(time.time())
+        signature = hmac.new(secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
+        response = client.post("/api/webhooks/stripe/autopilot-activation", content=body,
+            headers={"Stripe-Signature": f"t={timestamp},v1={signature}", "content-type": "application/json"})
+        assert response.status_code == 200, response.text
+        expected = "pilot_contract_version_stale" if stale_contract else "pilot_contract_acceptance_required"
+        assert response.json()["reason"] == f"{expected}_refund_review"
+        assert response.json()["payment_gate"]["eligible_for_live_outreach"] is False
+        assert response.json()["payment_gate"]["label"] == "Paid — refund review required"
+        async with session_factory() as session:
+            payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
+            audits = (await session.execute(select(AuditEvent))).scalars().all()
+            notifications = (await session.execute(select(BuyerNotificationDelivery))).scalars().all()
+            runs = (await session.execute(select(AutopilotOutreachRun))).scalars().all()
+            grants = (await session.execute(select(Purchase).where(Purchase.provider == "autopilot_entitlement_grant"))).scalars().all()
+        assert payment.refund_credit_eligibility_status == "operator_refund_review_required"
+        assert any(event.event_type == "autopilot.activation_payment_refund_review_required" for event in audits)
+        assert not notifications
+        assert not runs
+        assert not grants
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
@@ -585,6 +657,7 @@ def test_live_execution_gate_blocks_unpaid_run_without_side_effects(monkeypatch)
 
     async def scenario(session_factory):
         client = _client()
+        await _add_verified_pilot_contact(session_factory)
         plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
             payment = (
@@ -625,6 +698,7 @@ def test_live_execution_gate_blocks_terminal_payment_states_without_side_effects
 
     async def scenario(session_factory):
         client = _client()
+        await _add_verified_pilot_contact(session_factory)
         plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
             payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
@@ -657,6 +731,7 @@ def test_authorized_but_uncaptured_payment_cannot_dispatch(monkeypatch):
 
     async def scenario(session_factory):
         client = _client()
+        await _add_verified_pilot_contact(session_factory)
         plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
             payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
@@ -691,6 +766,7 @@ def test_live_execution_retries_send_once_and_replay_without_new_side_effects(mo
 
     async def scenario(session_factory):
         client = _client()
+        await _add_verified_pilot_contact(session_factory)
         plan = _prepare_paid_outreach_plan(client, approve=True)
         async with session_factory() as session:
             payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()

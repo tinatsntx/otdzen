@@ -61,3 +61,10 @@ def test_checkout_ui_surfaces_unavailable_and_return_status_without_claiming_ena
     assert 'checkout === "cancelled"' in status
     assert "clearLatestCheckoutAttempt();" in status
     assert '"paid", "refunded", "failed", "expired"' in status
+
+
+def test_stale_pilot_terms_prompt_current_acceptance():
+    readiness = (REPO_ROOT / "apps/web/src/components/AutopilotReadinessPanel.tsx").read_text(encoding="utf-8")
+    assert '"pilot_contract_version_stale"' in readiness
+    assert "The Texas pilot terms changed. Review and accept the current terms before paying." in readiness
+    assert "An earlier payment session was closed. Start payment again to use the accepted terms." in readiness

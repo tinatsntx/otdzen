@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from packages.db.models import Purchase, PurchaseProviderEvent
 from services.api.security import reset_rate_limit_store
+from services.api.main import app
 from services.billing.checkout import (
     checkout_config,
     package_checkout_buyer_allowed,
@@ -24,6 +25,9 @@ from test_autopilot_activation_queue import (
 
 @pytest.fixture(autouse=True)
 def _isolate_checkout_environment(monkeypatch):
+    # API dependency overrides are process-wide; another route test can leave
+    # a database or auth override behind before this test runs.
+    app.dependency_overrides.clear()
     reset_rate_limit_store()
     for name in (
         "OTDZEN_PACKAGE_CHECKOUT_MODE",
@@ -40,6 +44,7 @@ def _isolate_checkout_environment(monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
     yield
+    app.dependency_overrides.clear()
     reset_rate_limit_store()
 
 

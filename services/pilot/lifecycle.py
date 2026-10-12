@@ -238,12 +238,15 @@ async def bind_authorization(db: AsyncSession, row: PilotEngagement, gate_id: in
     await synchronize_payment(db, row)
 
 
-async def checkout_blockers(db: AsyncSession, activation_id: int, payment: AutopilotActivationPayment) -> list[str]:
+async def checkout_blockers(db: AsyncSession, activation_id: int, payment: AutopilotActivationPayment,
+                            *, reserve: bool = True) -> list[str]:
     row = (await db.execute(select(PilotEngagement).where(PilotEngagement.activation_request_id == activation_id).with_for_update())).scalar_one_or_none()
+    contract_reason = engagement_contract_blocker(row, payment)
     if row is None:
-        return ["pilot_contract_acceptance_required"]
-    blockers = await launch_blockers(db)
-    if row.cancelled_at or row.completed_at:
+        return [contract_reason]
+    blockers = [contract_reason] if contract_reason else []
+    blockers.extend(await launch_blockers(db))
+    if (row.cancelled_at or row.completed_at) and contract_reason != "engagement_closed":
         blockers.append("engagement_closed")
     request = await db.get(VehicleRequest, row.vehicle_request_id)
     buyer = await db.get(Buyer, row.buyer_id)
@@ -257,7 +260,7 @@ async def checkout_blockers(db: AsyncSession, activation_id: int, payment: Autop
     occupied = (await db.execute(select(PilotEngagement.id).where(PilotEngagement.active_slot == 1, PilotEngagement.id != row.id))).first()
     if occupied:
         blockers.append("pilot_capacity_full")
-    if not blockers:
+    if not blockers and reserve:
         # Unique active_slot is the final concurrent-checkout capacity guard.
         row.active_slot = 1
         row.payment_id = payment.id
@@ -266,6 +269,20 @@ async def checkout_blockers(db: AsyncSession, activation_id: int, payment: Autop
                                  "pilot_engagement_id": row.id}
         await db.flush()
     return blockers
+
+
+def engagement_contract_blocker(row: PilotEngagement | None, payment: AutopilotActivationPayment) -> str | None:
+    if row is None or row.accepted_at is None:
+        return "pilot_contract_acceptance_required"
+    if (row.activation_request_id != payment.activation_request_id or row.buyer_id != payment.buyer_id
+            or row.vehicle_request_id != payment.vehicle_request_id):
+        return "pilot_contract_acceptance_required"
+    current = contract()
+    if row.contract_version != current["version"] or digest(row.contract_snapshot) != digest(current):
+        return "pilot_contract_version_stale"
+    if row.cancelled_at or row.completed_at:
+        return "engagement_closed"
+    return None
 
 
 async def stop_runs(db: AsyncSession, row: PilotEngagement) -> None:

@@ -367,6 +367,7 @@ from services.billing.autopilot_activation import (
     issue_internal_comp_autopilot_activation,
     payment_event_payload,
     payment_gate_summary,
+    payment_gate_summary_for_db,
     verify_stripe_webhook_signature,
 )
 from services.billing.checkout import (
@@ -9852,7 +9853,7 @@ async def serialize_autopilot_activation(
             vehicle_request
         ),
         payment_gate=AutopilotActivationPaymentGateOut.model_validate(
-            payment_gate_summary(payment)
+            await payment_gate_summary_for_db(db, payment)
         ),
         identity_gate=AutopilotIdentityGateOut.model_validate(identity_gate),
     )
@@ -10021,7 +10022,7 @@ async def build_autopilot_readiness_response(
         readiness.activation = AutopilotActivationSummaryOut.model_validate(
             serialize_autopilot_activation_summary(
                 activation,
-                payment_gate=payment_gate_summary(activation_payment),
+                payment_gate=await payment_gate_summary_for_db(db, activation_payment),
                 identity_gate=activation_identity_gate,
             )
         )
@@ -10666,7 +10667,7 @@ async def request_autopilot(
             readiness.activation = AutopilotActivationSummaryOut.model_validate(
                 serialize_autopilot_activation_summary(
                     activation,
-                    payment_gate=payment_gate_summary(payment),
+                    payment_gate=await payment_gate_summary_for_db(db, payment),
                     identity_gate=identity_gate,
                 )
             )
@@ -10707,7 +10708,7 @@ async def request_autopilot(
     requested_readiness.activation = AutopilotActivationSummaryOut.model_validate(
         serialize_autopilot_activation_summary(
             activation,
-            payment_gate=payment_gate_summary(payment),
+            payment_gate=await payment_gate_summary_for_db(db, payment),
             identity_gate=identity_gate,
         )
     )
@@ -10824,7 +10825,7 @@ async def get_vehicle_request_autopilot_payment_gate(
     payment = await ensure_autopilot_activation_payment(db, activation=activation)
     await db.commit()
     return AutopilotActivationPaymentGateOut.model_validate(
-        payment_gate_summary(payment)
+        await payment_gate_summary_for_db(db, payment)
     )
 
 
@@ -11406,8 +11407,20 @@ async def stripe_autopilot_activation_webhook(
     )
     payment = result.get("payment")
     if isinstance(payment, AutopilotActivationPayment):
+        refund_review_required = bool((payment.metadata_json or {}).get("pilot_contract_payment_review_required"))
+        if result.get("refund_review_required"):
+            await record_audit_event(
+                db, actor_type="system", actor_id="stripe",
+                event_type="autopilot.activation_payment_refund_review_required",
+                entity_type="autopilot_activation_payment", entity_id=str(payment.id),
+                payload={"buyer_id": payment.buyer_id, "vehicle_request_id": payment.vehicle_request_id,
+                    "activation_request_id": payment.activation_request_id,
+                    "payment_intent_id": (payment.refund_credit_basis_json or {}).get("provider_payment_intent_id"),
+                    "reason": (payment.metadata_json or {}).get("pilot_contract_payment_review_required"),
+                    "webhook_event_id": event.get("id"), "external_provider_called": False},
+            )
         pilot = (await db.execute(select(PilotEngagement).where(PilotEngagement.activation_request_id == payment.activation_request_id).with_for_update())).scalar_one_or_none()
-        if pilot is not None:
+        if pilot is not None and not refund_review_required:
             from services.pilot.lifecycle import synchronize_payment, queue_refund
             await synchronize_payment(db, pilot)
             if pilot.cancelled_at and not pilot.first_outreach_at:
@@ -11419,6 +11432,7 @@ async def stripe_autopilot_activation_webhook(
             result.get("previous_status") != "paid"
             and payment.status == "paid"
             and payment.refunded_at is None
+            and not refund_review_required
         ):
             from services.messaging.buyer_notifications import (
                 enqueue_payment_receipt_notification,
@@ -11466,6 +11480,8 @@ async def stripe_autopilot_activation_webhook(
         and payment.paid_at is not None
         and payment.refunded_at is None
         and payment.credit_issued_at is None
+        and not (payment.metadata_json or {}).get("pilot_contract_payment_review_required")
+        and (await payment_gate_summary_for_db(db, payment))["eligible_for_live_outreach"]
     ):
         try:
             activation = await db.get(
@@ -11530,7 +11546,7 @@ async def stripe_autopilot_activation_webhook(
         reason=str(result.get("reason") or "unknown"),
         payment_gate=(
             AutopilotActivationPaymentGateOut.model_validate(
-                payment_gate_summary(payment)
+                await payment_gate_summary_for_db(db, payment)
             )
             if isinstance(payment, AutopilotActivationPayment)
             else None
@@ -18516,7 +18532,7 @@ async def issue_admin_autopilot_internal_comp(
     await db.commit()
     await db.refresh(payment)
     return AutopilotActivationPaymentGateOut.model_validate(
-        payment_gate_summary(payment)
+        await payment_gate_summary_for_db(db, payment)
     )
 
 
@@ -23947,6 +23963,7 @@ async def get_vehicle_request_autopilot_outreach_plan(
             and payment.paid_at is not None
             and payment.refunded_at is None
             and payment.credit_issued_at is None
+            and (await payment_gate_summary_for_db(db, payment))["eligible_for_live_outreach"]
         ):
             context = await ensure_paid_autopilot_outreach_plan(
                 db,

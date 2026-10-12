@@ -7,10 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.db.models import AutopilotActivationRequest, AutopilotOutreachRun, VehicleRequest
 from services.billing.autopilot_activation import (
-    PAYMENT_LIVE_ELIGIBLE_STATUSES,
     autopilot_stripe_config,
     ensure_autopilot_activation_payment,
-    payment_gate_summary,
+    payment_gate_summary_for_db,
 )
 from services.identity.stripe_identity import (
     SMS_CONSENT_OPTED_IN,
@@ -107,7 +106,7 @@ async def evaluate_autopilot_live_execution_gate(
         return None
     vehicle_request = await db.get(VehicleRequest, run.vehicle_request_id)
     payment = await ensure_autopilot_activation_payment(db, activation=activation, config=config)
-    payment_gate = payment_gate_summary(payment, config=config)
+    payment_gate = await payment_gate_summary_for_db(db, payment, config=config)
     identity_record = await get_identity_verification(
         db,
         buyer_id=activation.buyer_id,
@@ -129,7 +128,7 @@ async def evaluate_autopilot_live_execution_gate(
     elif final_readiness.get("status") != READY_STATUS or final_readiness.get("ready") is not True:
         blocking_reasons.append("Final outreach readiness must pass immediately before live execution.")
 
-    if payment.status not in PAYMENT_LIVE_ELIGIBLE_STATUSES:
+    if not payment_gate["eligible_for_live_outreach"]:
         blocking_reasons.append("Stripe activation payment must be authorized or paid before live Autopilot outreach.")
     blocking_reasons.extend(identity_gate.get("blocked_reasons") or [])
     if "sms" in channels and identity_gate.get("sms_consent_status") != SMS_CONSENT_OPTED_IN:
