@@ -1,6 +1,8 @@
 import asyncio
+import json
 from datetime import datetime, timedelta
 from io import BytesIO
+from unittest.mock import Mock
 
 import pytest
 from pypdf import PdfReader
@@ -19,6 +21,7 @@ from services.pilot.lifecycle import (PilotBlocked, accept_contract, cancel, eli
 from services.pilot.evidence import assess_quote, usable_offers
 from services.pilot.reports import complete_report
 from services.pilot.refunds import process_refund
+from services.billing.autopilot_activation import create_autopilot_activation_checkout
 
 
 async def scenario(fn):
@@ -73,6 +76,63 @@ def test_intake_without_quote_and_default_launch_gate():
         replay = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
         assert row.id == replay.id
         assert row.started_at is None
+    asyncio.run(scenario(check))
+
+
+def test_checkout_requires_accepted_pilot_contract_before_stripe_call(monkeypatch):
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "test")
+    monkeypatch.setenv("OTDZEN_STRIPE_SECRET_KEY", "sk_test_pilot")
+    monkeypatch.setenv("OTDZEN_STRIPE_AUTOPILOT_PRICE_ID", "price_test_pilot")
+    stripe_http = Mock(side_effect=AssertionError("Stripe HTTP must not be called"))
+    monkeypatch.setattr("services.billing.autopilot_activation.request.urlopen", stripe_http)
+
+    async def check(db, buyer, request, _factory):
+        buyer.home_state = "CA"
+        activation = AutopilotActivationRequest(buyer_id=buyer.id, vehicle_request_id=request.id, status="requested")
+        db.add(activation)
+        await db.flush()
+        checkout = await create_autopilot_activation_checkout(db, activation=activation, buyer_email=buyer.email)
+        assert checkout["checkout_available"] is False
+        assert checkout["external_provider_called"] is False
+        assert "pilot_contract_acceptance_required" in checkout["blocked_reasons"]
+        assert checkout["checkout_url"] is None
+        stripe_http.assert_not_called()
+
+    asyncio.run(scenario(check))
+
+
+def test_accepted_pilot_contract_still_creates_stripe_checkout(monkeypatch):
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "test")
+    monkeypatch.setenv("OTDZEN_STRIPE_SECRET_KEY", "sk_test_pilot")
+    monkeypatch.setenv("OTDZEN_STRIPE_AUTOPILOT_PRICE_ID", "price_test_pilot")
+
+    async def no_launch_blockers(_db):
+        return []
+
+    monkeypatch.setattr("services.pilot.lifecycle.launch_blockers", no_launch_blockers)
+    response = Mock()
+    response.read.return_value = json.dumps({
+        "object": "checkout.session", "id": "cs_test_pilot", "url": "https://checkout.stripe.com/c/pay/cs_test_pilot",
+        "mode": "payment", "livemode": False, "status": "open", "payment_status": "unpaid",
+        "amount_total": 9900, "currency": "usd", "payment_intent": "pi_test_pilot",
+    }).encode()
+    stripe_http = Mock()
+    stripe_http.return_value.__enter__ = Mock(return_value=response)
+    stripe_http.return_value.__exit__ = Mock(return_value=False)
+    monkeypatch.setattr("services.billing.autopilot_activation.request.urlopen", stripe_http)
+
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        checkout = await create_autopilot_activation_checkout(db, activation=activation, buyer_email=buyer.email)
+        assert checkout["checkout_available"] is True
+        assert checkout["external_provider_called"] is True
+        assert checkout["checkout_url"] == "https://checkout.stripe.com/c/pay/cs_test_pilot"
+        assert checkout["blocked_reasons"] == []
+        stripe_http.assert_called_once()
+
     asyncio.run(scenario(check))
 
 

@@ -241,7 +241,7 @@ async def bind_authorization(db: AsyncSession, row: PilotEngagement, gate_id: in
 async def checkout_blockers(db: AsyncSession, activation_id: int, payment: AutopilotActivationPayment) -> list[str]:
     row = (await db.execute(select(PilotEngagement).where(PilotEngagement.activation_request_id == activation_id).with_for_update())).scalar_one_or_none()
     if row is None:
-        return []
+        return ["pilot_contract_acceptance_required"]
     blockers = await launch_blockers(db)
     if row.cancelled_at or row.completed_at:
         blockers.append("engagement_closed")

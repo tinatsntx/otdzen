@@ -14,10 +14,13 @@ from packages.db.models import (
     AutopilotActivationPayment,
     AutopilotDealerTarget,
     AutopilotDispatch,
+    Buyer,
     Conversation,
+    DealerContactPoint,
     EmailDeliveryEvent,
     Message,
     Quote,
+    VehicleRequest,
 )
 from services.api.security import reset_rate_limit_store
 from services.billing.autopilot_activation import (
@@ -34,6 +37,8 @@ from services.billing.autopilot_activation import (
     update_autopilot_activation_payment_status,
     verify_stripe_webhook_signature,
 )
+from services.pilot.contract import contract, digest
+from services.pilot.lifecycle import accept_contract
 from test_autopilot_activation_queue import (
     _admin_headers,
     _buyer_headers,
@@ -52,6 +57,33 @@ def _isolate_rate_limit_store():
     reset_rate_limit_store()
     yield
     reset_rate_limit_store()
+
+
+async def _accept_checkout_contract(session_factory, monkeypatch):
+    async def ready(_db):
+        return []
+
+    monkeypatch.setattr("services.pilot.lifecycle.launch_blockers", ready)
+    async with session_factory() as session:
+        session.add(DealerContactPoint(
+            dealer_id=1,
+            channel="email",
+            contact_value="sales@austintoyota.example",
+            is_active=True,
+            last_verified_at=utc_now(),
+            discovery_source="dealer_website",
+            metadata_json={"source_url": "https://austintoyota.example/contact"},
+        ))
+        buyer = await session.get(Buyer, 1)
+        vehicle = await session.get(VehicleRequest, 1)
+        await accept_contract(
+            session,
+            buyer,
+            vehicle,
+            contract_sha256=digest(contract()),
+            purchase_within_days=30,
+        )
+        await session.commit()
 
 
 def test_autopilot_request_creates_disabled_payment_gate_record(monkeypatch):
@@ -92,6 +124,7 @@ def test_mock_checkout_creates_checkout_state_without_external_provider(monkeypa
         client = _client()
         request_response = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
         assert request_response.status_code == 200, request_response.text
+        await _accept_checkout_contract(session_factory, monkeypatch)
 
         response = client.post("/api/vehicle-requests/1/autopilot-payment-gate/checkout", headers=_buyer_headers(1), json={})
 
@@ -175,6 +208,7 @@ def test_provider_checkout_validates_session_and_summarizes_references(monkeypat
             headers=_buyer_headers(1),
         )
         assert request_response.status_code == 200, request_response.text
+        await _accept_checkout_contract(session_factory, monkeypatch)
 
         response = client.post(
             "/api/vehicle-requests/1/autopilot-payment-gate/checkout",
@@ -243,6 +277,7 @@ def test_provider_checkout_rejects_mismatched_session_without_persisting_url(
             headers=_buyer_headers(1),
         )
         assert request_response.status_code == 200, request_response.text
+        await _accept_checkout_contract(session_factory, monkeypatch)
 
         response = client.post(
             "/api/vehicle-requests/1/autopilot-payment-gate/checkout",
