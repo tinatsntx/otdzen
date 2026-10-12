@@ -19,7 +19,7 @@ async def grant_is_paid(db, purchase):
 async def synchronize_benefits(db, row, payment):
     key = f"pilot-included-benefits:{row.id}"
     grant = (await db.execute(select(Purchase).where(Purchase.buyer_id == row.buyer_id, Purchase.idempotency_key == key).with_for_update())).scalar_one_or_none()
-    if (payment.metadata_json or {}).get("pilot_contract_payment_review_required"):
+    if row.cancelled_at or (payment.metadata_json or {}).get("pilot_contract_payment_review_required"):
         if grant:
             grant.entitlement_status = "revoked"
         return

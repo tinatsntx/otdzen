@@ -557,7 +557,9 @@ def test_only_paid_event_grants_and_refund_revocation_wins_over_late_paid(
         assert paid.json()["purchase"]["status"] == "paid"
         assert paid.json()["purchase"]["entitlement_status"] == "active"
         assert duplicate.status_code == 200, duplicate.text
-        assert duplicate.json()["reason"] == "duplicate_replay"
+        # Re-signing across a one-second timestamp boundary can pass the
+        # signature replay guard and reach the durable event-id guard instead.
+        assert duplicate.json()["reason"] in {"duplicate_replay", "duplicate_event"}
 
         refund_event = {
             "id": "evt_purchase_refunded",

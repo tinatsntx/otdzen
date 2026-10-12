@@ -143,8 +143,11 @@ async def accept_contract(db: AsyncSession, buyer: Buyer, request: VehicleReques
     if not ready["eligible"]:
         raise PilotBlocked(",".join(ready["reasons"]))
     scope = frozen_scope(request, purchase_within_days=purchase_within_days, new_vehicle=new_vehicle)
-    existing = (await db.execute(select(PilotEngagement).where(PilotEngagement.vehicle_request_id == request.id).with_for_update())).scalar_one_or_none()
+    existing = (await db.execute(select(PilotEngagement).where(PilotEngagement.vehicle_request_id == request.id))).scalar_one_or_none()
     if existing:
+        # The executor and webhook acquire run, payment, then engagement locks.
+        # Re-acceptance must follow the same order when it expires a checkout.
+        existing = await locked_engagement(db, existing.id, buyer.id)
         payment = (await db.execute(select(AutopilotActivationPayment).where(
             AutopilotActivationPayment.activation_request_id == existing.activation_request_id
         ).with_for_update())).scalar_one_or_none()

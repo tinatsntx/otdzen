@@ -1,0 +1,225 @@
+"""Checkout expiry, webhook, and buyer-action matrix; all Stripe calls are mocked."""
+import asyncio
+
+import pytest
+from sqlalchemy import select
+
+from packages.db.models import AutopilotActivationRequest, PilotRefund, Purchase
+from services.billing.autopilot_activation import (
+    _invalidate_blocked_checkout, apply_stripe_autopilot_activation_webhook_event,
+    autopilot_stripe_config, create_autopilot_activation_checkout, payment_gate_summary_for_db,
+)
+from services.pilot.contract import contract, digest
+from services.pilot.lifecycle import PilotBlocked, accept_contract, cancel, synchronize_payment
+from test_pilot_lifecycle import scenario
+from test_pilot_review_followups import _mock_real_checkout, _stripe_event
+
+
+STATES = ("none", "expire_succeeded", "expire_uncertain_open",
+    "expire_uncertain_unknown", "expire_found_complete")
+ACTIONS = ("expired", "completed", "completed_duplicate", "completed_unpaid_then_intent",
+    "intent_succeeded",
+    "async_succeeded", "async_failed", "cancel", "cancel_then_late_paid",
+    "reaccept", "retry")
+
+
+@pytest.mark.parametrize("expiry_state", STATES)
+@pytest.mark.parametrize("action", ACTIONS)
+def test_checkout_expiry_action_matrix(monkeypatch, expiry_state, action):
+    _mock_real_checkout(monkeypatch, [("cs_test_matrix_old", "pi_test_matrix_old"),
+        ("cs_test_matrix_new", None)])
+
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request,
+            contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+        assert row.active_slot == 1 and payment.checkout_url
+        provider_status = {
+            "expire_succeeded": "expired", "expire_uncertain_open": "open",
+            "expire_uncertain_unknown": "unknown", "expire_found_complete": "complete",
+        }.get(expiry_state)
+        if provider_status:
+            monkeypatch.setattr("services.billing.autopilot_activation._expire_stripe_checkout_session",
+                lambda *_args: provider_status)
+            await _invalidate_blocked_checkout(db, payment, autopilot_stripe_config())
+        uncertain = expiry_state in {"expire_uncertain_open", "expire_uncertain_unknown", "expire_found_complete"}
+        assert payment.status == ("expired" if expiry_state == "expire_succeeded" else "checkout_created")
+        assert bool(payment.metadata_json.get("checkout_expiration_requires_review")) == uncertain
+        assert row.active_slot == (None if expiry_state == "expire_succeeded" else 1)
+
+        def event(kind, suffix):
+            if kind == "expired":
+                return _stripe_event(payment, f"evt_matrix_{suffix}", "checkout.session.expired",
+                    "cs_test_matrix_old", payment_intent="pi_test_matrix_old")
+            if kind == "intent_succeeded":
+                return _stripe_event(payment, f"evt_matrix_{suffix}", "payment_intent.succeeded",
+                    "pi_test_matrix_old")
+            return _stripe_event(payment, f"evt_matrix_{suffix}", "checkout.session.completed",
+                "cs_test_matrix_old", payment_intent="pi_test_matrix_old")
+
+        if action == "expired":
+            result = await apply_stripe_autopilot_activation_webhook_event(db, event("expired", "expired"))
+            assert result["processed"] is True
+            assert payment.status == "expired"
+            assert not payment.metadata_json.get("checkout_expiration_requires_review")
+            assert row.active_slot is None and payment.checkout_session_id is None
+        elif action in {"completed", "completed_duplicate", "completed_unpaid_then_intent", "intent_succeeded"}:
+            kind = "intent_succeeded" if action == "intent_succeeded" else "completed"
+            first = event(kind, "paid")
+            if action == "completed_unpaid_then_intent":
+                first["data"]["object"]["payment_status"] = "unpaid"
+                unpaid = await apply_stripe_autopilot_activation_webhook_event(db, first)
+                assert unpaid["processed"] is True
+                assert payment.status == ("expired" if expiry_state == "expire_succeeded" else "checkout_created")
+                first = event("intent_succeeded", "async_intent_paid")
+            result = await apply_stripe_autopilot_activation_webhook_event(db, first)
+            assert result["processed"] is True and payment.status == "paid"
+            if action == "completed_duplicate":
+                duplicate = await apply_stripe_autopilot_activation_webhook_event(db, first)
+                assert duplicate["reason"] == "duplicate_event"
+                second = await apply_stripe_autopilot_activation_webhook_event(db,
+                    event("intent_succeeded", "paid_out_of_order"))
+                assert second["processed"] is True
+            await synchronize_payment(db, row)
+            review = expiry_state != "none"
+            assert bool(payment.metadata_json.get("pilot_contract_payment_review_required")) == review
+            assert row.active_slot == (None if review else 1)
+            assert len((await db.execute(select(Purchase).where(
+                Purchase.provider == "autopilot_entitlement_grant"))).scalars().all()) == (0 if review else 1)
+        elif action in {"async_succeeded", "async_failed"}:
+            # These event names are not handled by the synchronous payment gate.
+            unsupported = event("completed", action)
+            unsupported["type"] = "checkout.session.async_payment_" + action.removeprefix("async_")
+            result = await apply_stripe_autopilot_activation_webhook_event(db, unsupported)
+            assert result["processed"] is False and result["reason"] == "unsupported_event"
+        elif action in {"cancel", "cancel_then_late_paid"}:
+            await cancel(db, row)
+            assert row.cancelled_at is not None and row.active_slot is None
+            if action == "cancel_then_late_paid":
+                result = await apply_stripe_autopilot_activation_webhook_event(db,
+                    event("completed", "cancelled_paid"))
+                assert result["reason"] == "cancelled_before_outreach_refund_queued"
+                assert payment.status == "paid" and payment.payment_intent_id == "pi_test_matrix_old"
+                assert not payment.metadata_json.get("pilot_contract_payment_review_required")
+                again = await apply_stripe_autopilot_activation_webhook_event(db,
+                    event("intent_succeeded", "cancelled_paid_again"))
+                assert again["processed"] is True
+                await synchronize_payment(db, row)
+                assert not (await db.execute(select(Purchase).where(
+                    Purchase.provider == "autopilot_entitlement_grant"))).scalars().all()
+        elif action == "reaccept":
+            bumped = {**contract(), "version": "matrix-new-terms"}
+            monkeypatch.setattr("services.pilot.lifecycle.contract", lambda: bumped)
+            if uncertain:
+                with pytest.raises(PilotBlocked, match="checkout_expiration_requires_review"):
+                    await accept_contract(db, buyer, request,
+                        contract_sha256=digest(bumped), purchase_within_days=30)
+            else:
+                await accept_contract(db, buyer, request,
+                    contract_sha256=digest(bumped), purchase_within_days=30)
+                assert row.contract_version == "matrix-new-terms"
+                assert row.active_slot is None
+        elif action == "retry":
+            result = await create_autopilot_activation_checkout(db, activation=activation)
+            assert result["checkout_available"] is (not uncertain)
+            if expiry_state == "expire_succeeded":
+                assert payment.checkout_session_id == "cs_test_matrix_new" and row.active_slot == 1
+            elif expiry_state == "none":
+                assert payment.checkout_session_id == "cs_test_matrix_old" and row.active_slot == 1
+            else:
+                assert payment.checkout_session_id == "cs_test_matrix_old" and row.active_slot == 1
+
+        refunds = (await db.execute(select(PilotRefund))).scalars().all()
+        assert len(refunds) == (1 if action == "cancel_then_late_paid" else 0)
+        if refunds:
+            assert refunds[0].reason == "cancelled_before_outreach"
+            assert refunds[0].provider_payment_intent_id == "pi_test_matrix_old"
+        paid_event = action in {"completed", "completed_duplicate", "completed_unpaid_then_intent", "intent_succeeded"}
+        if paid_event or action == "cancel_then_late_paid":
+            expected_status = "paid"
+        elif action == "expired" or (action == "cancel" and not uncertain) or (
+                action == "reaccept" and not uncertain) or (
+                expiry_state == "expire_succeeded" and action not in {"retry"}):
+            expected_status = "expired"
+        else:
+            expected_status = "checkout_created"
+        expected_uncertain = uncertain and action not in {"expired", "cancel_then_late_paid"}
+        expected_slot = (1 if (paid_event and expiry_state == "none")
+            or action == "retry" or (uncertain and action in {
+                "async_succeeded", "async_failed", "reaccept"})
+            or (expiry_state == "none" and action in {"async_succeeded", "async_failed"}) else None)
+        expected_grants = int(paid_event and expiry_state == "none")
+        assert payment.status == expected_status
+        assert bool(payment.metadata_json.get("checkout_expiration_requires_review")) == expected_uncertain
+        assert bool(payment.metadata_json.get("pilot_contract_payment_review_required")) == (
+            paid_event and expiry_state != "none")
+        assert row.active_slot == expected_slot
+        assert len((await db.execute(select(Purchase).where(
+            Purchase.provider == "autopilot_entitlement_grant"))).scalars().all()) == expected_grants
+        gate = await payment_gate_summary_for_db(db, payment)
+        exposed = action == "retry" and not uncertain or (
+            expiry_state == "none" and action in {"async_succeeded", "async_failed"})
+        assert bool(gate["checkout_url"]) == exposed
+        assert gate["eligible_for_live_outreach"] is (action in {
+            "completed", "completed_duplicate", "completed_unpaid_then_intent", "intent_succeeded"} and expiry_state == "none")
+
+    asyncio.run(scenario(check))
+
+
+def test_reaccept_locks_payment_before_engagement(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_lock_order", "pi_test_lock_order")])
+
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request,
+            contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        await create_autopilot_activation_checkout(db, activation=activation)
+        order = []
+        execute = db.execute
+
+        async def recording_execute(statement, *args, **kwargs):
+            if getattr(statement, "_for_update_arg", None) is not None:
+                sql = str(statement)
+                if "autopilot_activation_payments" in sql:
+                    order.append("payment")
+                elif "pilot_engagements" in sql:
+                    order.append("engagement")
+            return await execute(statement, *args, **kwargs)
+
+        db.execute = recording_execute
+        bumped = {**contract(), "version": "lock-order-terms"}
+        monkeypatch.setattr("services.pilot.lifecycle.contract", lambda: bumped)
+        await accept_contract(db, buyer, request,
+            contract_sha256=digest(bumped), purchase_within_days=30)
+        assert "payment" in order and "engagement" in order
+        assert order.index("payment") < order.index("engagement"), order
+
+    asyncio.run(scenario(check))
+
+
+def test_repeated_late_charge_after_refund_does_not_restore_review(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_refunded_late", "pi_test_refunded_late")])
+
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request,
+            contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+        monkeypatch.setattr("services.billing.autopilot_activation._expire_stripe_checkout_session",
+            lambda *_args: "open")
+        await cancel(db, row)
+        first = _stripe_event(payment, "evt_refunded_late_first", "checkout.session.completed",
+            "cs_test_refunded_late", payment_intent="pi_test_refunded_late")
+        assert (await apply_stripe_autopilot_activation_webhook_event(db, first))["reason"] == (
+            "cancelled_before_outreach_refund_queued")
+        payment.status = "refunded"  # Simulate a confirmed refund without calling Stripe.
+        repeated = _stripe_event(payment, "evt_refunded_late_repeated", "payment_intent.succeeded",
+            "pi_test_refunded_late")
+        result = await apply_stripe_autopilot_activation_webhook_event(db, repeated)
+        assert result["reason"] == "refunded_charge_duplicate_ignored"
+        assert payment.status == "refunded"
+        assert not payment.metadata_json.get("pilot_contract_payment_review_required")
+        assert len((await db.execute(select(PilotRefund))).scalars().all()) == 1
+
+    asyncio.run(scenario(check))

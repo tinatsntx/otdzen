@@ -1382,6 +1382,23 @@ async def apply_stripe_autopilot_activation_webhook_event(
         payment.payment_intent_id = str(obj.get("payment_intent") or "") or payment.payment_intent_id
 
     new_status = _status_for_stripe_event(event_type, obj)
+    # An inconclusive expire call can be followed by Stripe's definitive
+    # expiry event for the same session. It is still invalidated for payment,
+    # but its expiry must retire the current reservation.
+    if (event_type == "checkout.session.expired" and invalidated_session
+            and payment.status == PAYMENT_STATUS_CHECKOUT_CREATED
+            and str(obj.get("id") or "") == payment.checkout_session_id
+            and _metadata(payment).get("checkout_expiration_requires_review")):
+        previous_status, _status, changed = update_autopilot_activation_payment_status(
+            payment, status=PAYMENT_STATUS_EXPIRED, reason=event_type,
+            provider_event_id=event_id,
+            provider_summary=_stripe_webhook_object_summary(event_type, obj))
+        metadata = _metadata(payment)
+        metadata.pop("checkout_expiration_requires_review", None)
+        metadata.pop("checkout_expiration_review_status", None)
+        await _release_expired_checkout(db, payment, metadata)
+        return {"processed": True, "reason": "status_changed" if changed else "status_recorded",
+            "payment": payment, "previous_status": previous_status}
     if (invalidated_session or invalidated_payment_intent) and new_status != PAYMENT_STATUS_PAID:
         _remember_processed_event(payment, event_id)
         return {"processed": True, "reason": "invalidated_event_ignored", "payment": payment,
@@ -1413,12 +1430,46 @@ async def apply_stripe_autopilot_activation_webhook_event(
                 _remember_processed_event(payment, event_id)
                 return {"processed": True, "reason": "duplicate_charge_refund_queued", "payment": payment,
                     "previous_status": payment.status}
-        from packages.db.models import PilotEngagement
+            same_refunded_intent = str(obj.get("id") if obj.get("object") == "payment_intent"
+                else obj.get("payment_intent") or "") == payment.payment_intent_id
+            if payment.status == PAYMENT_STATUS_REFUNDED and same_refunded_intent:
+                _remember_processed_event(payment, event_id)
+                return {"processed": True, "reason": "refunded_charge_duplicate_ignored",
+                    "payment": payment, "previous_status": payment.status}
+        from packages.db.models import PilotAction, PilotEngagement
         from services.pilot.lifecycle import paid_engagement_contract_blocker
         engagement = (await db.execute(select(PilotEngagement).where(
             PilotEngagement.activation_request_id == payment.activation_request_id
         ).with_for_update())).scalar_one_or_none()
         contract_reason = paid_engagement_contract_blocker(engagement, payment)
+        candidate_intent = str(obj.get("id") if obj.get("object") == "payment_intent"
+            else obj.get("payment_intent") or "")
+        if (engagement and engagement.cancelled_at and not engagement.first_outreach_at
+                and not contract_reason and candidate_intent.startswith("pi_")
+                and (payment.status not in {PAYMENT_STATUS_PAID, PAYMENT_STATUS_REFUNDED}
+                    or candidate_intent == payment.payment_intent_id)):
+            uncertain_send = (await db.execute(select(PilotAction.id).where(
+                PilotAction.engagement_id == engagement.id,
+                PilotAction.status.in_(["sending", "unknown"])))).first()
+            if not uncertain_send:
+                from services.pilot.lifecycle import queue_refund
+                previous_status, _status, _changed = update_autopilot_activation_payment_status(
+                    payment, status=PAYMENT_STATUS_PAID, reason="cancelled_before_outreach_late_charge",
+                    provider_event_id=event_id,
+                    provider_summary=_stripe_webhook_object_summary(event_type, obj))
+                payment.payment_intent_id = candidate_intent
+                payment.checkout_url = None
+                metadata = _metadata(payment)
+                metadata.pop("checkout_expiration_requires_review", None)
+                metadata.pop("checkout_expiration_review_status", None)
+                metadata.pop("pilot_contract_payment_review_required", None)
+                payment.metadata_json = metadata
+                engagement.active_slot = None
+                engagement.payment_id = payment.id
+                refund = await queue_refund(db, engagement, "cancelled_before_outreach")
+                if refund:
+                    return {"processed": True, "reason": "cancelled_before_outreach_refund_queued",
+                        "payment": payment, "previous_status": previous_status}
         already_valid_paid = (payment.status == PAYMENT_STATUS_PAID
             and not _metadata(payment).get("pilot_contract_payment_review_required")
             and contract_reason is None and not invalidated_session and not invalidated_payment_intent)
@@ -1441,6 +1492,8 @@ async def apply_stripe_autopilot_activation_webhook_event(
             payment.refund_credit_basis_json = {"reason": reason,
                 "provider_payment_intent_id": str(obj.get("payment_intent") or obj.get("id") or ""),
                 "operator_refund_review_required": True}
+            if engagement and not engagement.started_at:
+                engagement.active_slot = None
             return {"processed": True, "reason": f"{reason}_refund_review", "payment": payment,
                 "previous_status": previous_status, "refund_review_required": True}
 
