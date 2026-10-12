@@ -15,6 +15,7 @@ from packages.db.models import (
     PilotAction, PilotEngagement, PilotLaunchReview, PilotRefund,
     AutopilotApprovalDigest, AutopilotTargetEnvelope, AutopilotTargetEnvelopeSet,
 )
+from services.billing.autopilot_activation import payment_hold_reason, payment_on_hold
 from services.orchestrator.sourcing import dealer_within_search_area, brand_matches_make
 from services.pilot.contract import business_deadline, contract, digest
 
@@ -133,9 +134,19 @@ async def locked_engagement(db: AsyncSession, engagement_id: int, buyer_id: int 
 
 
 async def accept_contract(db: AsyncSession, buyer: Buyer, request: VehicleRequest, *, contract_sha256: str, purchase_within_days: int, new_vehicle: bool = True) -> PilotEngagement:
-    await db.execute(select(VehicleRequest).where(VehicleRequest.id == request.id).with_for_update())
     if buyer.id != request.buyer_id:
         raise PilotBlocked("request_not_found")
+    existing = (await db.execute(select(PilotEngagement).where(
+        PilotEngagement.vehicle_request_id == request.id))).scalar_one_or_none()
+    if existing:
+        existing = await locked_engagement(db, existing.id, buyer.id)
+    # Dispatch locks run, payment and engagement before VehicleRequest.
+    locked_request = (await db.execute(select(VehicleRequest).where(
+        VehicleRequest.id == request.id).with_for_update()
+        .execution_options(populate_existing=True))).scalar_one_or_none()
+    if locked_request is None or locked_request.buyer_id != buyer.id:
+        raise PilotBlocked("request_not_found")
+    request = locked_request
     c = contract()
     if digest(c) != contract_sha256:
         raise PilotBlocked("contract_changed_review_again")
@@ -143,17 +154,41 @@ async def accept_contract(db: AsyncSession, buyer: Buyer, request: VehicleReques
     if not ready["eligible"]:
         raise PilotBlocked(",".join(ready["reasons"]))
     scope = frozen_scope(request, purchase_within_days=purchase_within_days, new_vehicle=new_vehicle)
-    existing = (await db.execute(select(PilotEngagement).where(PilotEngagement.vehicle_request_id == request.id).with_for_update())).scalar_one_or_none()
+    if existing is None:
+        # Another acceptance may have committed while we waited for the
+        # vehicle lock. Never acquire its run lock under this vehicle lock.
+        appeared = (await db.execute(select(PilotEngagement).where(
+            PilotEngagement.vehicle_request_id == request.id))).scalar_one_or_none()
+        if appeared:
+            if (appeared.buyer_id == buyer.id and not appeared.cancelled_at
+                    and appeared.contract_version == c["version"]
+                    and digest(appeared.contract_snapshot) == digest(c)
+                    and appeared.scope_sha256 == digest(scope)):
+                return appeared
+            raise PilotBlocked("contract_accept_retry")
     if existing:
-        if existing.contract_version != c["version"]:
-            raise PilotBlocked("new_contract_requires_explicit_review")
-        if existing.scope_sha256 == digest(scope) and existing.contract_version == c["version"] and not existing.cancelled_at:
+        payment = (await db.execute(select(AutopilotActivationPayment).where(
+            AutopilotActivationPayment.activation_request_id == existing.activation_request_id
+        ).with_for_update())).scalar_one_or_none()
+        same_terms = existing.contract_version == c["version"] and digest(existing.contract_snapshot) == digest(c)
+        if existing.scope_sha256 == digest(scope) and same_terms and not existing.cancelled_at:
             return existing
-        if existing.first_outreach_at or existing.completed_at or existing.cancelled_at:
+        if (existing.started_at or existing.first_outreach_at or existing.completed_at or existing.cancelled_at
+                or (payment and payment.status in {"paid", "captured", "authorized", "refunded", "credit_issued"})):
             raise PilotBlocked("new_engagement_required")
+        # Close the old Stripe link before replacing the accepted terms. A
+        # checkout still open for the old snapshot must never pay against the
+        # newly accepted engagement.
+        if payment and payment.status == "checkout_created" and payment.checkout_session_id:
+            from services.billing.autopilot_activation import _invalidate_blocked_checkout, autopilot_stripe_config
+            await _invalidate_blocked_checkout(db, payment, autopilot_stripe_config())
+            if payment.status != "expired":
+                raise PilotBlocked("checkout_expiration_requires_review")
         # The old digest remains in the existing approval/audit records. The
         # paid scope may not change silently; terminate old outreach runs first.
         await stop_runs(db, existing)
+        existing.contract_version = c["version"]
+        existing.contract_snapshot = c
         existing.scope_snapshot = scope
         existing.scope_sha256 = digest(scope)
         existing.accepted_at = utc_now()
@@ -161,7 +196,7 @@ async def accept_contract(db: AsyncSession, buyer: Buyer, request: VehicleReques
         existing.approval_gate_id = None
         existing.authorized_dealer_ids = []
         existing.started_at = existing.collection_due_at = existing.delivery_due_at = None
-        existing.status = "awaiting_authorization" if existing.payment_id else "awaiting_payment"
+        existing.status = "awaiting_payment"
         return existing
     activation = (await db.execute(select(AutopilotActivationRequest).where(AutopilotActivationRequest.vehicle_request_id == request.id))).scalar_one_or_none()
     if activation is None:
@@ -195,6 +230,22 @@ async def synchronize_payment(db: AsyncSession, row: PilotEngagement) -> None:
     row.payment_id = payment.id
     from services.pilot.benefits import synchronize_benefits
     await synchronize_benefits(db, row, payment)
+    hold_reason = payment_hold_reason(payment)
+    if hold_reason:
+        if not row.cancelled_at and not row.completed_at:
+            row.status, row.exception_code = "paused", hold_reason
+        return
+    if row.exception_code in {"pilot_contract_payment_review_required",
+                              "checkout_expiration_requires_review", "pilot_refund_queued"}:
+        row.exception_code = None
+        if (row.status == "paused" and row.started_at and row.authorized_at
+                and payment.status in {"paid", "captured"}):
+            row.status = "collecting"
+    if payment.status in {"refunded", "credit_issued"}:
+        row.active_slot = None
+        if not row.cancelled_at and not row.completed_at:
+            row.status, row.exception_code = "paused", "activation_payment_revoked"
+        return
     if row.cancelled_at or row.completed_at:
         return
     if payment.status not in {"paid", "captured"}:
@@ -212,6 +263,12 @@ async def synchronize_payment(db: AsyncSession, row: PilotEngagement) -> None:
 
 
 async def bind_authorization(db: AsyncSession, row: PilotEngagement, gate_id: int, dealer_ids: list[int]) -> None:
+    payment = (await db.execute(select(AutopilotActivationPayment).where(
+        AutopilotActivationPayment.activation_request_id == row.activation_request_id
+    ))).scalar_one_or_none()
+    hold_reason = payment_hold_reason(payment)
+    if hold_reason:
+        raise PilotBlocked(hold_reason)
     if row.cancelled_at or row.completed_at or row.first_outreach_at:
         raise PilotBlocked("authorization_scope_frozen")
     gate = await db.get(ApprovalGate, gate_id)
@@ -238,12 +295,22 @@ async def bind_authorization(db: AsyncSession, row: PilotEngagement, gate_id: in
     await synchronize_payment(db, row)
 
 
-async def checkout_blockers(db: AsyncSession, activation_id: int, payment: AutopilotActivationPayment) -> list[str]:
+async def checkout_blockers(db: AsyncSession, activation_id: int, payment: AutopilotActivationPayment,
+                            *, reserve: bool = True) -> list[str]:
+    # Checkout creation holds the payment row before this engagement lock.
+    await db.execute(select(AutopilotOutreachRun.id).where(
+        AutopilotOutreachRun.activation_request_id == activation_id
+    ).order_by(AutopilotOutreachRun.id).with_for_update())
+    await db.execute(select(AutopilotActivationPayment.id).where(
+        AutopilotActivationPayment.id == payment.id
+    ).with_for_update())
     row = (await db.execute(select(PilotEngagement).where(PilotEngagement.activation_request_id == activation_id).with_for_update())).scalar_one_or_none()
+    contract_reason = engagement_contract_blocker(row, payment)
     if row is None:
-        return ["pilot_contract_acceptance_required"]
-    blockers = await launch_blockers(db)
-    if row.cancelled_at or row.completed_at:
+        return [contract_reason]
+    blockers = [contract_reason] if contract_reason else []
+    blockers.extend(await launch_blockers(db))
+    if (row.cancelled_at or row.completed_at) and contract_reason != "engagement_closed":
         blockers.append("engagement_closed")
     request = await db.get(VehicleRequest, row.vehicle_request_id)
     buyer = await db.get(Buyer, row.buyer_id)
@@ -257,7 +324,7 @@ async def checkout_blockers(db: AsyncSession, activation_id: int, payment: Autop
     occupied = (await db.execute(select(PilotEngagement.id).where(PilotEngagement.active_slot == 1, PilotEngagement.id != row.id))).first()
     if occupied:
         blockers.append("pilot_capacity_full")
-    if not blockers:
+    if not blockers and reserve:
         # Unique active_slot is the final concurrent-checkout capacity guard.
         row.active_slot = 1
         row.payment_id = payment.id
@@ -266,6 +333,38 @@ async def checkout_blockers(db: AsyncSession, activation_id: int, payment: Autop
                                  "pilot_engagement_id": row.id}
         await db.flush()
     return blockers
+
+
+def engagement_contract_blocker(row: PilotEngagement | None, payment: AutopilotActivationPayment) -> str | None:
+    if row is None or row.accepted_at is None:
+        return "pilot_contract_acceptance_required"
+    if (row.activation_request_id != payment.activation_request_id or row.buyer_id != payment.buyer_id
+            or row.vehicle_request_id != payment.vehicle_request_id):
+        return "pilot_contract_acceptance_required"
+    current = contract()
+    if row.contract_version != current["version"] or digest(row.contract_snapshot) != digest(current):
+        return "pilot_contract_version_stale"
+    if row.cancelled_at or row.completed_at:
+        return "engagement_closed"
+    return None
+
+
+def paid_engagement_contract_blocker(row: PilotEngagement | None, payment: AutopilotActivationPayment) -> str | None:
+    """Check settled payments against the terms frozen when checkout was reserved."""
+    metadata = payment.metadata_json if isinstance(payment.metadata_json, dict) else {}
+    bound = metadata.get("pilot_contract")
+    bound_digest = metadata.get("pilot_contract_sha256")
+    if bound is None and bound_digest is None:
+        reason = engagement_contract_blocker(row, payment)
+        return None if reason == "engagement_closed" else reason
+    if not isinstance(bound, dict) or not isinstance(bound_digest, str):
+        return "pilot_contract_version_stale"
+    if row is None or row.accepted_at is None or (row.activation_request_id, row.buyer_id, row.vehicle_request_id) != (
+            payment.activation_request_id, payment.buyer_id, payment.vehicle_request_id):
+        return "pilot_contract_acceptance_required"
+    if metadata.get("pilot_engagement_id") != row.id or digest(bound) != bound_digest or digest(row.contract_snapshot) != bound_digest or row.contract_version != bound.get("version"):
+        return "pilot_contract_version_stale"
+    return None
 
 
 async def stop_runs(db: AsyncSession, row: PilotEngagement) -> None:
@@ -293,13 +392,16 @@ async def queue_refund(db: AsyncSession, row: PilotEngagement, reason: str) -> P
     if existing:
         return existing
     payment = await db.get(AutopilotActivationPayment, row.payment_id)
-    if not payment or payment.status not in {"paid", "captured"}:
+    if not payment or payment_on_hold(payment) or payment.status not in {"paid", "captured"}:
         return None
     refund = PilotRefund(engagement_id=row.id, payment_id=payment.id, reason=reason, amount_cents=payment.amount_cents,
                          provider_payment_intent_id=payment.payment_intent_id,
                          idempotency_key=f"pilot-refund:{payment.id}")
     db.add(refund)
     await db.flush()
+    payment.refund_credit_eligibility_status = "refund_queued"
+    from services.pilot.benefits import synchronize_benefits
+    await synchronize_benefits(db, row, payment)
     return refund
 
 
@@ -307,6 +409,12 @@ async def cancel(db: AsyncSession, row: PilotEngagement) -> None:
     if row.cancelled_at:
         return
     await synchronize_payment(db, row)
+    payment = (await db.execute(select(AutopilotActivationPayment).where(
+        AutopilotActivationPayment.activation_request_id == row.activation_request_id
+    ).with_for_update())).scalar_one_or_none()
+    if payment and payment.status == "checkout_created" and payment.checkout_session_id:
+        from services.billing.autopilot_activation import _invalidate_blocked_checkout, autopilot_stripe_config
+        await _invalidate_blocked_checkout(db, payment, autopilot_stripe_config())
     row.cancelled_at = utc_now()
     row.status = "cancelled"
     row.active_slot = None

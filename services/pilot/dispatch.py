@@ -21,7 +21,13 @@ async def dispatch_with_reservation(db, *, executor, outreach_run_id, target_env
             row = await locked_engagement(db, row.id)
             try:
                 from packages.db.models import AutopilotActivationPayment
+                from services.billing.autopilot_activation import payment_hold_reason
                 payment = await db.get(AutopilotActivationPayment, row.payment_id) if row.payment_id else None
+                hold_reason = payment_hold_reason(payment)
+                if hold_reason:
+                    raise PilotBlocked(hold_reason)
+                if not payment or payment.status != "paid" or payment.refunded_at or payment.credit_issued_at:
+                    raise PilotBlocked("activation_payment_not_paid")
                 if not transport.network_delivery and (not payment or payment.mode != "mock"):
                     raise PilotBlocked("stub_cannot_fulfill_provider_paid_engagement")
                 if transport.network_delivery and await launch_blockers(db):
@@ -34,7 +40,9 @@ async def dispatch_with_reservation(db, *, executor, outreach_run_id, target_env
                 target = await db.get(AutopilotDealerTarget, envelope.target_id) if envelope else None
                 if not target:
                     raise PilotBlocked("target_not_found")
-                if envelope.channel not in {"email", "email_draft_review"}:
+                if envelope.channel not in {"email", "email_draft_review", "webform"}:
+                    raise PilotBlocked("dispatch_channel_not_supported")
+                if envelope.channel == "webform":
                     raise PilotBlocked("pilot_email_only")
                 from packages.db.models import Buyer
                 buyer = await db.get(Buyer, row.buyer_id)

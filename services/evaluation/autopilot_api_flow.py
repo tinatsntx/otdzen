@@ -7,6 +7,7 @@ import hmac
 import json
 import os
 import time
+from unittest.mock import patch
 from dataclasses import dataclass
 from typing import Any
 
@@ -35,6 +36,7 @@ from packages.db.models import (
     Buyer,
     Conversation,
     Dealer,
+    DealerContactPoint,
     EmailDeliveryEvent,
     Message,
     ProductEvent,
@@ -43,6 +45,8 @@ from packages.db.models import (
 )
 from services.api.main import app
 from services.api.security import reset_rate_limit_store
+from packages.core.time import utc_now
+from services.pilot.contract import contract, digest
 from services.orchestrator.autopilot_dispatch_executor import (
     StubEmailTransport,
     execute_autopilot_stub_run,
@@ -152,6 +156,11 @@ async def _seed_ready_context(session: AsyncSession) -> None:
                 contact_email="sales@austintoyota.example",
                 response_score=0.8,
                 active=True,
+            ),
+            DealerContactPoint(
+                dealer_id=1, channel="email", contact_value="sales@austintoyota.example",
+                is_active=True, last_verified_at=utc_now(), discovery_source="dealer_website",
+                metadata_json={"source_url": "https://austintoyota.example/contact"},
             ),
             VehicleRequest(
                 id=1,
@@ -337,6 +346,12 @@ async def _pay(ctx: _FlowContext) -> tuple[int, AutopilotApiFlowStep]:
     activation_id = int(
         activation_response.json()["activation"]["id"]
     )
+    accepted = ctx.client.post("/api/pilot/requests/1/accept", headers=_buyer_headers(),
+        json={"purchase_within_days": 30, "new_vehicle": True, "contract_sha256": digest(contract())})
+    if accepted.status_code != 200:
+        after_events, after_outbound = await _snapshot(ctx.session_factory)
+        return activation_id, _step(name="pay", response=accepted, before_events=before_events,
+            after_events=after_events, before_outbound=before_outbound, after_outbound=after_outbound)
     checkout_response = ctx.client.post(
         "/api/vehicle-requests/1/autopilot-payment-gate/checkout",
         headers=_buyer_headers(),
@@ -740,17 +755,16 @@ async def _with_context(
             os.environ[key] = value
         reset_rate_limit_store()
         app.dependency_overrides[get_db] = override_db
-        return await _run_scenario(
-            _FlowContext(
-                client=TestClient(
-                    app,
-                    base_url="https://api.otdzen.app",
-                ),
-                session_factory=session_factory,
-            ),
-            name=name,
-            mutate_after_approval=mutate_after_approval,
-        )
+        async def pilot_launch_ready(_db):
+            return []
+
+        with patch("services.pilot.lifecycle.launch_blockers", new=pilot_launch_ready):
+            return await _run_scenario(
+                _FlowContext(
+                    client=TestClient(app, base_url="https://api.otdzen.app"),
+                    session_factory=session_factory,
+                ), name=name, mutate_after_approval=mutate_after_approval,
+            )
     except Exception as exc:  # pragma: no cover - serialized evaluator failure.
         return AutopilotApiFlowScenarioResult(
             name=name,

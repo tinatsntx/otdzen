@@ -53,11 +53,16 @@ def _serialize_launch_review(row: PilotLaunchReview) -> dict:
 
 
 async def progress(db, row):
-    payment = await db.get(AutopilotActivationPayment, row.payment_id) if row.payment_id else None
+    payment = await db.get(AutopilotActivationPayment, row.payment_id) if row.payment_id else (
+        await db.execute(select(AutopilotActivationPayment).where(
+            AutopilotActivationPayment.activation_request_id == row.activation_request_id
+        ).order_by(AutopilotActivationPayment.id.desc()).limit(1))
+    ).scalar_one_or_none()
     refunds = (await db.execute(select(PilotRefund).where(PilotRefund.engagement_id == row.id).order_by(PilotRefund.id))).scalars().all()
     report = (await db.execute(select(PilotReport).where(PilotReport.engagement_id == row.id))).scalar_one_or_none()
     actions = (await db.execute(select(PilotAction).where(PilotAction.engagement_id == row.id).order_by(PilotAction.id))).scalars().all()
     return {"id": row.id, "vehicle_request_id": row.vehicle_request_id, "status": row.status,
+            "contract_current": row.contract_version == contract()["version"] and digest(row.contract_snapshot) == digest(contract()),
             "scope": row.scope_snapshot, "contract": row.contract_snapshot,
             "collection_due_at": row.collection_due_at, "delivery_due_at": row.delivery_due_at,
             "completion_reason": row.completion_reason, "exception_code": row.exception_code,
@@ -101,12 +106,20 @@ def build_pilot_router(require_buyer, require_operator, require_admin_operator=N
     @router.post("/requests/{request_id}/accept")
     async def accept(request_id: int, payload: Intake, request: Request, db=Depends(get_db)):
         buyer, vehicle = await owned_request(db, request, request_id)
-        try:
-            row = await accept_contract(db, buyer, vehicle, **payload.model_dump())
-            await db.commit()
-            return await progress(db, row)
-        except PilotBlocked as exc:
-            raise HTTPException(409, str(exc)) from exc
+        for attempt in range(2):
+            try:
+                row = await accept_contract(db, buyer, vehicle, **payload.model_dump())
+                await db.commit()
+                return await progress(db, row)
+            except PilotBlocked as exc:
+                if str(exc) == "contract_accept_retry" and attempt == 0:
+                    await db.rollback()
+                    buyer, vehicle = await owned_request(db, request, request_id)
+                    continue
+                if str(exc) == "checkout_expiration_requires_review":
+                    # Preserve the provider reconciliation audit and review gate.
+                    await db.commit()
+                raise HTTPException(409, str(exc)) from exc
 
     @router.get("/engagements/{engagement_id}")
     async def get_progress(engagement_id: int, request: Request, db=Depends(get_db)):

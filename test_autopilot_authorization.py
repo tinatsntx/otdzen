@@ -10,6 +10,8 @@ from typing import NamedTuple
 from unittest.mock import patch
 
 from sqlalchemy import select
+from packages.core.time import utc_now
+from services.pilot.contract import contract, digest
 
 from packages.core.enums import GateStatus, GateType
 from packages.db.models import (
@@ -24,6 +26,7 @@ from packages.db.models import (
     BuyerNotificationDelivery,
     ContactDiscoveryAttempt,
     Conversation,
+    DealerContactPoint,
     EmailDeliveryEvent,
     MaskedNumberBinding,
     Message,
@@ -47,6 +50,17 @@ class PaidOutreachPlanFixture(NamedTuple):
     target_set_id: int
     envelope_set_id: int
     approval_gate_id: int
+
+
+async def _seed_verified_pilot_context(session) -> None:
+    """The pilot send checks require a current dealer-owned email contact."""
+    await _seed_ready_context(session)
+    session.add(DealerContactPoint(
+        dealer_id=1, channel="email", contact_value="sales@austintoyota.example",
+        is_active=True, last_verified_at=utc_now(), discovery_source="dealer_website",
+        metadata_json={"source_url": "https://austintoyota.example/contact"},
+    ))
+    await session.flush()
 
 
 async def _channel_record_counts(session) -> dict[str, int]:
@@ -96,13 +110,26 @@ def _prepare_paid_outreach_plan(
         "OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH": "false",
         "OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED": "false",
     }
-    with patch.dict(os.environ, env, clear=False):
+    async def pilot_eligible(_db, _buyer, _request, **_kwargs):
+        return {"eligible": True, "reasons": []}
+
+    async def pilot_launch_ready(_db):
+        return []
+
+    with patch.dict(os.environ, env, clear=False), \
+            patch("services.pilot.lifecycle.eligibility", new=pilot_eligible), \
+            patch("services.pilot.lifecycle.launch_blockers", new=pilot_launch_ready):
         activation_response = client.post(
             f"/api/vehicle-requests/{request_id}/request-autopilot",
             headers=_buyer_headers(buyer_id),
         )
         assert activation_response.status_code == 200, activation_response.text
         activation_id = int(activation_response.json()["activation"]["id"])
+
+        accepted = client.post(f"/api/pilot/requests/{request_id}/accept",
+            headers=_buyer_headers(buyer_id),
+            json={"purchase_within_days": 30, "new_vehicle": True, "contract_sha256": digest(contract())})
+        assert accepted.status_code == 200, accepted.text
 
         checkout_response = client.post(
             f"/api/vehicle-requests/{request_id}/autopilot-payment-gate/checkout",

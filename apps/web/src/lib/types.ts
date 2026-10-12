@@ -732,6 +732,8 @@ export interface AutopilotPaymentGateRecord {
   beta_policy_version: string;
   required_for_live_outreach: boolean;
   eligible_for_live_outreach: boolean;
+  pilot_contract_payment_review_required: boolean;
+  payment_hold_reason: string | null;
   checkout_available: boolean;
   checkout_url: string | null;
   refund_or_credit_window_hours: number | null;

@@ -396,6 +396,7 @@ async def build_autopilot_quote_yield_summary(
         refund_eligible = bool(
             payment is not None
             and payment.status in PAYMENT_LIVE_ELIGIBLE_STATUSES
+            and not (payment.metadata_json or {}).get("pilot_contract_payment_review_required")
             and deadline <= until
             and first_response_at is None
             and not usable_quotes
