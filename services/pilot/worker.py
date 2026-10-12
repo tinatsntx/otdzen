@@ -5,6 +5,7 @@ from packages.core.time import utc_now
 from packages.db.models import AutopilotActivationPayment, AutopilotOutreachRun, PilotEngagement, PilotRefund, PilotAction, Quote
 from services.pilot.evidence import quote_evidence, usable_offers
 from services.pilot.lifecycle import locked_engagement, synchronize_payment
+from services.billing.autopilot_activation import payment_on_hold
 from services.pilot.reports import complete_report
 from services.pilot.refunds import process_refund
 
@@ -69,7 +70,8 @@ async def pilot_target_may_progress(db, run, target, now):
     if row is None:
         return True
     payment = await db.get(AutopilotActivationPayment, row.payment_id) if row.payment_id else None
-    if payment and (payment.metadata_json or {}).get("pilot_contract_payment_review_required"):
+    if (not payment or payment.status != "paid" or payment.refunded_at is not None
+            or payment.credit_issued_at is not None or payment_on_hold(payment)):
         return False
     if row.status == "collecting" and not row.cancelled_at and not row.completed_at and row.collection_due_at and now < row.collection_due_at:
         has_quote = (await db.execute(select(Quote.id).where(Quote.vehicle_request_id == row.vehicle_request_id, Quote.buyer_id == row.buyer_id, Quote.dealer_id == target.dealer_id))).first()
@@ -83,6 +85,17 @@ async def pilot_target_may_progress(db, run, target, now):
         PilotAction.dealer_id == target.dealer_id, PilotAction.kind == "counter",
         PilotAction.status.in_(["sent", "sending", "unknown"])))).first()
     return not bool(counter)
+
+
+async def pilot_payment_allows_progress(db, run) -> bool:
+    row = (await db.execute(select(PilotEngagement).where(
+        PilotEngagement.activation_request_id == run.activation_request_id
+    ))).scalar_one_or_none()
+    if row is None:
+        return True
+    payment = await db.get(AutopilotActivationPayment, row.payment_id) if row.payment_id else None
+    return bool(payment and payment.status == "paid" and payment.refunded_at is None
+        and payment.credit_issued_at is None and not payment_on_hold(payment))
 
 
 async def run_pilot_kickoffs(db, transport):
@@ -100,7 +113,7 @@ async def run_pilot_kickoffs(db, transport):
             payment = (await db.execute(select(AutopilotActivationPayment).where(
                 AutopilotActivationPayment.activation_request_id == run.activation_request_id
             ))).scalar_one_or_none()
-            review_required = bool(payment and (payment.metadata_json or {}).get("pilot_contract_payment_review_required"))
+            review_required = payment_on_hold(payment)
         if review_required:
             continue
         await execute_autopilot_run(db, outreach_run_id=run_id, transport=transport)

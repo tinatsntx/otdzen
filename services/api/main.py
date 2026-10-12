@@ -368,6 +368,7 @@ from services.billing.autopilot_activation import (
     payment_event_payload,
     payment_gate_summary,
     payment_gate_summary_for_db,
+    payment_on_hold,
     verify_stripe_webhook_signature,
 )
 from services.billing.checkout import (
@@ -11434,6 +11435,8 @@ async def stripe_autopilot_activation_webhook(
             and payment.status == "paid"
             and payment.refunded_at is None
             and not refund_review_required
+            and not result.get("refund_queued")
+            and not payment_on_hold(payment)
         ):
             from services.messaging.buyer_notifications import (
                 enqueue_payment_receipt_notification,
@@ -11483,6 +11486,7 @@ async def stripe_autopilot_activation_webhook(
         and payment.refunded_at is None
         and payment.credit_issued_at is None
         and not (payment.metadata_json or {}).get("pilot_contract_payment_review_required")
+        and not payment_on_hold(payment)
         and (await payment_gate_summary_for_db(db, payment))["eligible_for_live_outreach"]
     ):
         try:
@@ -20840,6 +20844,7 @@ async def ensure_paid_autopilot_outreach_plan(
         or payment.paid_at is None
         or payment.refunded_at is not None
         or payment.credit_issued_at is not None
+        or payment_on_hold(payment)
     ):
         raise HTTPException(
             status_code=409,

@@ -8,13 +8,18 @@ import pytest
 from sqlalchemy import select
 
 from packages.core.time import utc_now
-from packages.db.models import AutopilotActivationPayment, AutopilotActivationRequest, AuditEvent, PilotRefund, Purchase
+from packages.db.models import (ApprovalGate, AutopilotActivationPayment, AutopilotActivationRequest,
+    AutopilotOutreachRun, AuditEvent, PilotRefund, Purchase)
+from packages.core.enums import GateStatus, GateType
+from services.messaging.buyer_notifications import (enqueue_payment_receipt_notification,
+    enqueue_pending_approval_notification, enqueue_run_completion_notification, _render_delivery)
 from services.billing.autopilot_activation import (
     apply_stripe_autopilot_activation_webhook_event,
     create_autopilot_activation_checkout, payment_event_payload, payment_gate_summary_for_db,
 )
 from services.pilot.contract import contract, digest
 from services.pilot.lifecycle import PilotBlocked, accept_contract, cancel, synchronize_payment
+from services.pilot.benefits import grant_is_paid
 from services.pilot.worker import run_pilot_delivery_iteration
 from test_pilot_lifecycle import scenario
 
@@ -377,6 +382,108 @@ def _payment(row, *, status="paid", metadata=None):
         paid_at=utc_now() if status == "paid" else None,
         metadata_json=metadata or {},
     )
+
+
+@pytest.mark.parametrize("hold", ["review", "expiry", "refund_queued", "refunded"])
+def test_queued_payment_receipt_cannot_send_after_payment_is_held(monkeypatch, hold):
+    _ready_mock(monkeypatch)
+
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request,
+            contract_sha256=digest(contract()), purchase_within_days=30)
+        payment = _payment(row)
+        db.add(payment)
+        await db.flush()
+        delivery, created = await enqueue_payment_receipt_notification(db, payment=payment)
+        assert created
+        if hold == "review":
+            payment.metadata_json = {"pilot_contract_payment_review_required": "contract_stale"}
+        elif hold == "expiry":
+            payment.metadata_json = {"checkout_expiration_requires_review": True}
+        elif hold == "refund_queued":
+            payment.refund_credit_eligibility_status = "refund_queued"
+        else:
+            payment.status = "refunded"
+        with pytest.raises(ValueError, match="receipt"):
+            await enqueue_payment_receipt_notification(db, payment=payment)
+        with pytest.raises(ValueError, match="receipt"):
+            await _render_delivery(db, delivery=delivery, buyer=buyer,
+                preference_url="https://otdzen.example/preferences")
+
+    asyncio.run(scenario(check))
+
+
+@pytest.mark.parametrize("hold", ["review", "expiry", "refund_queued", "refunded"])
+def test_pilot_approval_and_progress_notices_cannot_send_after_payment_hold(monkeypatch, hold):
+    _ready_mock(monkeypatch)
+
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request,
+            contract_sha256=digest(contract()), purchase_within_days=30)
+        payment = _payment(row)
+        db.add(payment)
+        await db.flush()
+        row.payment_id = payment.id
+        run = AutopilotOutreachRun(buyer_id=buyer.id, vehicle_request_id=request.id,
+            activation_request_id=row.activation_request_id, preflight_report_id=1,
+            status="sent", idempotency_key=f"pilot-notice-{hold}",
+            side_effect_counts_json={"dispatches_sent": 1})
+        db.add(run)
+        await db.flush()
+        gate = ApprovalGate(buyer_id=buyer.id, vehicle_request_id=request.id,
+            gate_type=GateType.OTHER, summary="Pilot approval", status=GateStatus.PENDING,
+            metadata_json={"outreach_run_id": run.id})
+        db.add(gate)
+        await db.flush()
+        approval, _ = await enqueue_pending_approval_notification(db, approval_gate=gate)
+        progress, _ = await enqueue_run_completion_notification(db, outreach_run=run)
+        for delivery in (approval, progress):
+            rendered = await _render_delivery(db, delivery=delivery, buyer=buyer,
+                preference_url="https://otdzen.example/preferences")
+            assert rendered.subject
+        if hold == "review":
+            payment.metadata_json = {"pilot_contract_payment_review_required": "contract_stale"}
+        elif hold == "expiry":
+            payment.metadata_json = {"checkout_expiration_requires_review": True}
+        elif hold == "refund_queued":
+            payment.refund_credit_eligibility_status = "refund_queued"
+        else:
+            payment.status = "refunded"
+        for delivery in (approval, progress):
+            with pytest.raises(ValueError, match="pilot payment"):
+                await _render_delivery(db, delivery=delivery, buyer=buyer,
+                    preference_url="https://otdzen.example/preferences")
+
+    asyncio.run(scenario(check))
+
+
+@pytest.mark.parametrize("hold", ["review", "expiry", "refund_queued", "refunded"])
+def test_pilot_purchase_grant_revokes_on_payment_hold(monkeypatch, hold):
+    _ready_mock(monkeypatch)
+
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request,
+            contract_sha256=digest(contract()), purchase_within_days=30)
+        payment = _payment(row)
+        db.add(payment)
+        await db.flush()
+        await synchronize_payment(db, row)
+        grant = (await db.execute(select(Purchase).where(
+            Purchase.provider == "autopilot_entitlement_grant"))).scalar_one()
+        assert await grant_is_paid(db, grant)
+        if hold == "review":
+            payment.metadata_json = {"pilot_contract_payment_review_required": "contract_stale"}
+        elif hold == "expiry":
+            payment.metadata_json = {"checkout_expiration_requires_review": True}
+        elif hold == "refund_queued":
+            payment.refund_credit_eligibility_status = "refund_queued"
+        else:
+            payment.status = "refunded"
+        assert not await grant_is_paid(db, grant)
+        await synchronize_payment(db, row)
+        assert grant.entitlement_status == "revoked"
+
+    asyncio.run(scenario(check))
 
 
 def test_paid_contract_stays_eligible_after_catalog_change_and_late_webhook(monkeypatch):

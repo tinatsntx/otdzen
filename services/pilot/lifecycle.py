@@ -15,6 +15,7 @@ from packages.db.models import (
     PilotAction, PilotEngagement, PilotLaunchReview, PilotRefund,
     AutopilotApprovalDigest, AutopilotTargetEnvelope, AutopilotTargetEnvelopeSet,
 )
+from services.billing.autopilot_activation import payment_on_hold
 from services.orchestrator.sourcing import dealer_within_search_area, brand_matches_make
 from services.pilot.contract import business_deadline, contract, digest
 
@@ -215,6 +216,11 @@ async def synchronize_payment(db: AsyncSession, row: PilotEngagement) -> None:
         if not row.cancelled_at and not row.completed_at:
             row.status, row.exception_code = "paused", "pilot_contract_payment_review_required"
         return
+    if payment.status in {"refunded", "credit_issued"}:
+        row.active_slot = None
+        if not row.cancelled_at and not row.completed_at:
+            row.status, row.exception_code = "paused", "activation_payment_revoked"
+        return
     if row.cancelled_at or row.completed_at:
         return
     if payment.status not in {"paid", "captured"}:
@@ -265,6 +271,13 @@ async def bind_authorization(db: AsyncSession, row: PilotEngagement, gate_id: in
 
 async def checkout_blockers(db: AsyncSession, activation_id: int, payment: AutopilotActivationPayment,
                             *, reserve: bool = True) -> list[str]:
+    # Checkout creation holds the payment row before this engagement lock.
+    await db.execute(select(AutopilotOutreachRun.id).where(
+        AutopilotOutreachRun.activation_request_id == activation_id
+    ).order_by(AutopilotOutreachRun.id).with_for_update())
+    await db.execute(select(AutopilotActivationPayment.id).where(
+        AutopilotActivationPayment.id == payment.id
+    ).with_for_update())
     row = (await db.execute(select(PilotEngagement).where(PilotEngagement.activation_request_id == activation_id).with_for_update())).scalar_one_or_none()
     contract_reason = engagement_contract_blocker(row, payment)
     if row is None:
@@ -311,8 +324,7 @@ def engagement_contract_blocker(row: PilotEngagement | None, payment: AutopilotA
 
 
 def payment_review_required(payment: AutopilotActivationPayment | None) -> bool:
-    return bool(payment and isinstance(payment.metadata_json, dict)
-                and payment.metadata_json.get("pilot_contract_payment_review_required"))
+    return payment_on_hold(payment)
 
 
 def paid_engagement_contract_blocker(row: PilotEngagement | None, payment: AutopilotActivationPayment) -> str | None:
@@ -365,6 +377,9 @@ async def queue_refund(db: AsyncSession, row: PilotEngagement, reason: str) -> P
                          idempotency_key=f"pilot-refund:{payment.id}")
     db.add(refund)
     await db.flush()
+    payment.refund_credit_eligibility_status = "refund_queued"
+    from services.pilot.benefits import synchronize_benefits
+    await synchronize_benefits(db, row, payment)
     return refund
 
 

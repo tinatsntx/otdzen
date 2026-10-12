@@ -2,6 +2,7 @@
 from sqlalchemy import select
 from packages.db.models import Purchase, AutopilotActivationPayment
 from services.billing.catalog import load_launch_pricing_catalog
+from services.billing.autopilot_activation import payment_on_hold
 
 PROVIDER = "autopilot_entitlement_grant"
 
@@ -10,7 +11,7 @@ async def grant_is_paid(db, purchase):
     if purchase.provider != PROVIDER:
         return True
     payment = await db.get(AutopilotActivationPayment, (purchase.metadata_json or {}).get("activation_payment_id"))
-    return bool(payment and not (payment.metadata_json or {}).get("pilot_contract_payment_review_required")
+    return bool(payment and not payment_on_hold(payment)
         and payment.status == "paid" and payment.amount_cents == 9900
         and payment.currency == "usd" and payment.buyer_id == purchase.buyer_id
         and payment.vehicle_request_id == purchase.vehicle_request_id)
@@ -19,7 +20,7 @@ async def grant_is_paid(db, purchase):
 async def synchronize_benefits(db, row, payment):
     key = f"pilot-included-benefits:{row.id}"
     grant = (await db.execute(select(Purchase).where(Purchase.buyer_id == row.buyer_id, Purchase.idempotency_key == key).with_for_update())).scalar_one_or_none()
-    if row.cancelled_at or (payment.metadata_json or {}).get("pilot_contract_payment_review_required"):
+    if row.cancelled_at or payment_on_hold(payment):
         if grant:
             grant.entitlement_status = "revoked"
         return

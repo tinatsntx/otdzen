@@ -21,6 +21,7 @@ from packages.db.models import (
     DealerContactPoint,
     BuyerNotificationDelivery,
     PilotEngagement,
+    PilotRefund,
     Purchase,
     EmailDeliveryEvent,
     Message,
@@ -43,7 +44,7 @@ from services.billing.autopilot_activation import (
     verify_stripe_webhook_signature,
 )
 from services.pilot.contract import contract, digest
-from services.pilot.lifecycle import accept_contract
+from services.pilot.lifecycle import accept_contract, cancel
 from test_autopilot_activation_queue import (
     _admin_headers,
     _buyer_headers,
@@ -571,6 +572,63 @@ def test_paid_webhook_without_accepted_contract_requires_refund_review(monkeypat
         assert not notifications
         assert not runs
         assert not grants
+
+    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+
+
+def test_cancelled_late_charge_queues_refund_without_payment_receipt(monkeypatch):
+    secret = "whsec_cancelled_late_receipt"
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "test")
+    monkeypatch.setenv("OTDZEN_STRIPE_WEBHOOK_SECRET", secret)
+    monkeypatch.setattr("services.billing.autopilot_activation._expire_stripe_checkout_session",
+        lambda *_args: "open")
+
+    async def scenario(session_factory):
+        client = _client()
+        requested = client.post("/api/vehicle-requests/1/request-autopilot", headers=_buyer_headers(1))
+        assert requested.status_code == 200
+        await _accept_checkout_contract(session_factory, monkeypatch)
+        async with session_factory() as session:
+            row = (await session.execute(select(PilotEngagement))).scalar_one()
+            payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
+            payment.status = "checkout_created"
+            payment.mode = "test"
+            payment.checkout_session_id = "cs_test_cancelled_late_receipt"
+            payment.payment_intent_id = "pi_test_cancelled_late_receipt"
+            payment.checkout_url = "https://checkout.stripe.com/test"
+            row.payment_id = payment.id
+            row.active_slot = 1
+            await cancel(session, row)
+            assert payment.metadata_json.get("checkout_expiration_requires_review")
+            await session.commit()
+            event = {"id": "evt_cancelled_late_receipt", "type": "checkout.session.completed",
+                "livemode": False, "data": {"object": {"object": "checkout.session",
+                    "id": payment.checkout_session_id, "mode": "payment", "payment_status": "paid",
+                    "payment_intent": payment.payment_intent_id, "amount_total": payment.amount_cents,
+                    "currency": payment.currency, "metadata": {
+                        "activation_payment_id": str(payment.id),
+                        "activation_request_id": str(payment.activation_request_id),
+                        "vehicle_request_id": str(payment.vehicle_request_id),
+                        "buyer_id": str(payment.buyer_id),
+                        "beta_policy_version": payment.beta_policy_version}}}}
+        body = json.dumps(event, separators=(",", ":")).encode()
+        timestamp = int(time.time())
+        signature = hmac.new(secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
+        response = client.post("/api/webhooks/stripe/autopilot-activation", content=body,
+            headers={"Stripe-Signature": f"t={timestamp},v1={signature}",
+                "content-type": "application/json"})
+        assert response.status_code == 200, response.text
+        assert response.json()["reason"] == "cancelled_before_outreach_refund_queued"
+        assert response.json()["payment_gate"]["eligible_for_live_outreach"] is False
+        async with session_factory() as session:
+            payment = (await session.execute(select(AutopilotActivationPayment))).scalar_one()
+            refunds = (await session.execute(select(PilotRefund))).scalars().all()
+            receipts = (await session.execute(select(BuyerNotificationDelivery).where(
+                BuyerNotificationDelivery.notification_type == "payment_receipt"))).scalars().all()
+            grants = (await session.execute(select(Purchase).where(
+                Purchase.provider == "autopilot_entitlement_grant"))).scalars().all()
+        assert payment.status == "paid" and payment.refund_credit_eligibility_status == "refund_queued"
+        assert len(refunds) == 1 and not receipts and not grants
 
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 

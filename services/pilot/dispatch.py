@@ -21,9 +21,12 @@ async def dispatch_with_reservation(db, *, executor, outreach_run_id, target_env
             row = await locked_engagement(db, row.id)
             try:
                 from packages.db.models import AutopilotActivationPayment
+                from services.billing.autopilot_activation import payment_on_hold
                 payment = await db.get(AutopilotActivationPayment, row.payment_id) if row.payment_id else None
-                if payment and (payment.metadata_json or {}).get("pilot_contract_payment_review_required"):
+                if payment_on_hold(payment):
                     raise PilotBlocked("pilot_contract_payment_review_required")
+                if not payment or payment.status != "paid" or payment.refunded_at or payment.credit_issued_at:
+                    raise PilotBlocked("activation_payment_not_paid")
                 if not transport.network_delivery and (not payment or payment.mode != "mock"):
                     raise PilotBlocked("stub_cannot_fulfill_provider_paid_engagement")
                 if transport.network_delivery and await launch_blockers(db):

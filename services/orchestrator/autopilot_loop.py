@@ -679,6 +679,10 @@ async def _prepare_target_work(
         if gate_type_raw or (
             prior_counter and _ACCEPTANCE_PATTERN.search(body)
         ):
+            from services.pilot.worker import pilot_payment_allows_progress
+            if not await pilot_payment_allows_progress(db, run):
+                touch.source_message_id = None
+                return None, int(scheduled), 0, 0
             try:
                 gate_type = GateType(gate_type_raw or GateType.CONTRACT.value)
             except ValueError:
