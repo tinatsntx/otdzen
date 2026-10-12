@@ -628,9 +628,12 @@ async def _deliver_claimed_notification(
     return "sent"
 
 
-async def _pilot_notice_payment_ready(db: AsyncSession, activation_request_id: int) -> bool:
-    from packages.db.models import PilotEngagement
-    from services.billing.autopilot_activation import payment_on_hold
+async def _pilot_notice_payment_ready(db: AsyncSession, activation_request_id: int,
+                                      *, allow_contract_refund: bool = False) -> bool:
+    """A completed pilot outcome remains deliverable after its own automatic refund."""
+    from packages.db.models import PilotEngagement, PilotRefund
+    from services.billing.autopilot_activation import (
+        is_internal_comp_activation_payment, payment_on_hold)
 
     engagement = (await db.execute(select(PilotEngagement).where(
         PilotEngagement.activation_request_id == activation_request_id
@@ -640,11 +643,31 @@ async def _pilot_notice_payment_ready(db: AsyncSession, activation_request_id: i
     payment = (await db.execute(select(AutopilotActivationPayment).where(
         AutopilotActivationPayment.activation_request_id == activation_request_id
     ))).scalar_one_or_none()
-    return bool(payment and payment.buyer_id == engagement.buyer_id
+    paid_charge = bool(payment and payment.buyer_id == engagement.buyer_id
         and payment.vehicle_request_id == engagement.vehicle_request_id
-        and payment.status == "paid" and payment.paid_at
-        and payment.refunded_at is None and payment.credit_issued_at is None
-        and not payment_on_hold(payment))
+        and payment.paid_at and payment.amount_cents == engagement.contract_snapshot["price_cents"]
+        and payment.currency == "usd" and payment.credit_issued_at is None
+        and ((payment.provider == "stripe" and str(payment.payment_intent_id or "").startswith("pi_"))
+             or is_internal_comp_activation_payment(payment)))
+    if not paid_charge:
+        return False
+    metadata = payment.metadata_json if isinstance(payment.metadata_json, dict) else {}
+    if metadata.get("pilot_contract_payment_review_required") or metadata.get("checkout_expiration_requires_review"):
+        return False
+    if payment.status == "paid" and payment.refunded_at is None and not payment_on_hold(payment):
+        return True
+    if not allow_contract_refund or not engagement.completed_at or engagement.payment_id != payment.id:
+        return False
+    if payment.status not in {"paid", "refunded"}:
+        return False
+    refunds = (await db.execute(select(PilotRefund).where(
+        PilotRefund.engagement_id == engagement.id, PilotRefund.payment_id == payment.id
+    ))).scalars().all()
+    automatic = set(engagement.contract_snapshot.get("automatic_refunds") or [])
+    return any(refund.reason in automatic and (
+        refund.reason == engagement.completion_reason
+        or refund.reason == "cancelled_before_outreach" and engagement.cancelled_at
+    ) for refund in refunds)
 
 
 async def _render_delivery(
@@ -717,7 +740,8 @@ async def _render_delivery(
             engagement = await db.get(PilotEngagement, report.engagement_id)
             if not engagement or engagement.buyer_id != buyer.id:
                 raise LookupError("engagement unavailable")
-            if not await _pilot_notice_payment_ready(db, engagement.activation_request_id):
+            if not await _pilot_notice_payment_ready(db, engagement.activation_request_id,
+                                                     allow_contract_refund=True):
                 raise ValueError("pilot payment is not available for a completion notice")
             vehicle_request = await db.get(VehicleRequest, engagement.vehicle_request_id)
             return render_run_completion_notification(
@@ -730,7 +754,8 @@ async def _render_delivery(
             raise LookupError("run unavailable")
         if run.status not in TERMINAL_RUN_STATUSES:
             raise ValueError("run is not complete")
-        if not await _pilot_notice_payment_ready(db, run.activation_request_id):
+        if not await _pilot_notice_payment_ready(db, run.activation_request_id,
+                                                 allow_contract_refund=True):
             raise ValueError("pilot payment is not available for a completion notice")
         vehicle_request = await db.get(VehicleRequest, run.vehicle_request_id)
         side_effects = dict(run.side_effect_counts_json or {})
@@ -743,7 +768,6 @@ async def _render_delivery(
             preference_url=preference_url,
         )
     if delivery.notification_type == NOTIFICATION_PAYMENT_RECEIPT:
-        from packages.db.models import AutopilotActivationPayment
         from services.billing.autopilot_activation import payment_on_hold
         payment = await db.get(AutopilotActivationPayment, source_id)
         if payment is None or payment.buyer_id != buyer.id:
@@ -821,7 +845,8 @@ async def _render_delivery(
         engagement = await db.get(PilotEngagement, report.engagement_id)
         if engagement is None or engagement.buyer_id != buyer.id:
             raise LookupError("engagement unavailable")
-        if not await _pilot_notice_payment_ready(db, engagement.activation_request_id):
+        if not await _pilot_notice_payment_ready(db, engagement.activation_request_id,
+                                                 allow_contract_refund=True):
             raise ValueError("pilot payment is not available for a report notice")
         vehicle_request = await db.get(VehicleRequest, engagement.vehicle_request_id)
         return render_report_ready_notification(

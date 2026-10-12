@@ -85,6 +85,8 @@ async def complete_report(db, row, *, now=None):
     await db.flush()
     row.completed_at, row.completion_reason = now, reason
     row.status, row.active_slot = "cancelled" if row.cancelled_at else "completed", None
+    if row.exception_code == "pilot_refund_queued":
+        row.exception_code = None
     if not row.cancelled_at and not usable:
         await queue_refund(db, row, "zero_usable_quotes")
     from services.messaging.buyer_notifications import enqueue_report_ready_notification

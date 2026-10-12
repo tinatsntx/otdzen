@@ -48,7 +48,8 @@ async def run_pilot_delivery_iteration(db) -> dict:
             if row.completed_at:
                 continue
             await synchronize_payment(db, row)
-            if row.exception_code == "pilot_contract_payment_review_required":
+            if row.exception_code in {"pilot_contract_payment_review_required",
+                                      "checkout_expiration_requires_review"}:
                 continue
             now = utc_now()
             if row.cancelled_at or (row.delivery_due_at and now >= row.delivery_due_at):

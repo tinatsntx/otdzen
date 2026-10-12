@@ -403,23 +403,37 @@ function PaymentPanel({
   onStart: () => void;
 }) {
   const paid = payment.status === "paid";
+  const contractReview = payment.payment_hold_reason === "pilot_contract_payment_review_required";
+  const expiryReview = payment.payment_hold_reason === "checkout_expiration_requires_review";
+  const refundPending = payment.payment_hold_reason === "pilot_refund_queued";
+  const refunded = payment.status === "refunded";
+  const settled = paid || refunded;
 
   return (
     <div className="mt-4 rounded-xl border border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/5 p-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="font-semibold text-[var(--brand-navy)]">
-            {paid ? "Payment complete" : "Autopilot payment"}
+            {contractReview ? "Payment review required"
+              : expiryReview ? "Checkout review required"
+              : refundPending ? "Refund in progress"
+              : refunded ? "Refunded" : paid ? "Payment complete" : "Autopilot payment"}
           </p>
           <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
-            {paid
-              ? payment.pilot_contract_payment_review_required
-                ? "Payment received. Operator review is required before dealer outreach."
-                : "Your one-time purchase is linked to this request."
+            {contractReview
+              ? "Payment received. Operator review is required before dealer outreach."
+              : expiryReview
+                ? "Checkout expiration requires review before dealer outreach."
+              : refundPending
+                ? "Your contractual refund is being processed. You can still view your completed report."
+              : refunded
+                ? "Your payment was refunded. You can still view your completed report."
+              : paid
+                ? "Your one-time purchase is linked to this request."
               : `${payment.amount_label ?? "Price unavailable"} for this vehicle request. Payment does not approve dealer outreach.`}
           </p>
         </div>
-        {!paid ? (
+        {!settled ? (
           <button
             type="button"
             data-autopilot-buyer-action="pay"
@@ -431,7 +445,8 @@ function PaymentPanel({
             {payment.checkout_available ? "Pay for Autopilot" : "Payment unavailable"}
           </button>
         ) : (
-          <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-600" />
+          refundPending ? <CircleAlert className="h-6 w-6 shrink-0 text-amber-600" />
+            : <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-600" />
         )}
       </div>
     </div>

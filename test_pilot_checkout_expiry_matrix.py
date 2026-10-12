@@ -182,10 +182,14 @@ def test_reaccept_locks_payment_before_engagement(monkeypatch):
         async def recording_execute(statement, *args, **kwargs):
             if getattr(statement, "_for_update_arg", None) is not None:
                 sql = str(statement)
-                if "autopilot_activation_payments" in sql:
+                if "autopilot_outreach_runs" in sql:
+                    order.append("run")
+                elif "autopilot_activation_payments" in sql:
                     order.append("payment")
                 elif "pilot_engagements" in sql:
                     order.append("engagement")
+                elif "vehicle_requests" in sql:
+                    order.append("vehicle")
             return await execute(statement, *args, **kwargs)
 
         db.execute = recording_execute
@@ -193,8 +197,9 @@ def test_reaccept_locks_payment_before_engagement(monkeypatch):
         monkeypatch.setattr("services.pilot.lifecycle.contract", lambda: bumped)
         await accept_contract(db, buyer, request,
             contract_sha256=digest(bumped), purchase_within_days=30)
-        assert "payment" in order and "engagement" in order
-        assert order.index("payment") < order.index("engagement"), order
+        assert all(name in order for name in ("run", "payment", "engagement", "vehicle"))
+        assert [order.index(name) for name in ("run", "payment", "engagement", "vehicle")] == sorted(
+            order.index(name) for name in ("run", "payment", "engagement", "vehicle")), order
 
     asyncio.run(scenario(check))
 

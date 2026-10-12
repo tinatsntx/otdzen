@@ -106,15 +106,20 @@ def build_pilot_router(require_buyer, require_operator, require_admin_operator=N
     @router.post("/requests/{request_id}/accept")
     async def accept(request_id: int, payload: Intake, request: Request, db=Depends(get_db)):
         buyer, vehicle = await owned_request(db, request, request_id)
-        try:
-            row = await accept_contract(db, buyer, vehicle, **payload.model_dump())
-            await db.commit()
-            return await progress(db, row)
-        except PilotBlocked as exc:
-            if str(exc) == "checkout_expiration_requires_review":
-                # Preserve the provider reconciliation audit and review gate.
+        for attempt in range(2):
+            try:
+                row = await accept_contract(db, buyer, vehicle, **payload.model_dump())
                 await db.commit()
-            raise HTTPException(409, str(exc)) from exc
+                return await progress(db, row)
+            except PilotBlocked as exc:
+                if str(exc) == "contract_accept_retry" and attempt == 0:
+                    await db.rollback()
+                    buyer, vehicle = await owned_request(db, request, request_id)
+                    continue
+                if str(exc) == "checkout_expiration_requires_review":
+                    # Preserve the provider reconciliation audit and review gate.
+                    await db.commit()
+                raise HTTPException(409, str(exc)) from exc
 
     @router.get("/engagements/{engagement_id}")
     async def get_progress(engagement_id: int, request: Request, db=Depends(get_db)):

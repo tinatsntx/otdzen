@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException
 from sqlalchemy import select
 
 from packages.db.database import get_db
+from packages.core.time import utc_now
 from packages.db.models import Artifact, Buyer, PilotLaunchReview, PilotRefund
 from services.api.pilot import build_pilot_router
 from services.billing.autopilot_activation import autopilot_stripe_config
@@ -156,6 +157,8 @@ def test_buyer_report_http_scope_and_operator_usage():
         row, payment = await engagement(db, buyer, vehicle)
         await cancel(db, row)
         await complete_report(db, row)
+        payment.status = "refunded"
+        payment.refunded_at = utc_now()
         db.add(Buyer(id=2, email="other@example.test", home_state="TX"))
         await db.commit()
         app = FastAPI()

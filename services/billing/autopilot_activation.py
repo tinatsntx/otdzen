@@ -44,15 +44,21 @@ PAYMENT_REVOCATION_STATUSES = frozenset(
 )
 
 
-def payment_on_hold(payment: AutopilotActivationPayment | None) -> bool:
+def payment_hold_reason(payment: AutopilotActivationPayment | None) -> str | None:
     if payment is None:
-        return False
+        return None
     metadata = payment.metadata_json if isinstance(payment.metadata_json, dict) else {}
-    return bool(
-        metadata.get("pilot_contract_payment_review_required")
-        or metadata.get("checkout_expiration_requires_review")
-        or payment.refund_credit_eligibility_status == "refund_queued"
-    )
+    if metadata.get("pilot_contract_payment_review_required"):
+        return "pilot_contract_payment_review_required"
+    if metadata.get("checkout_expiration_requires_review"):
+        return "checkout_expiration_requires_review"
+    if payment.refund_credit_eligibility_status == "refund_queued":
+        return "pilot_refund_queued"
+    return None
+
+
+def payment_on_hold(payment: AutopilotActivationPayment | None) -> bool:
+    return payment_hold_reason(payment) is not None
 
 AUTOPILOT_BETA_POLICY_VERSION = "founding-autopilot-beta-v1"
 DEFAULT_AUTOPILOT_BETA_AMOUNT_CENTS = 9900
@@ -424,7 +430,8 @@ def payment_gate_summary(
     currency = payment.currency if payment is not None else config.currency
     internal_comp_activation = is_internal_comp_activation_payment(payment)
     review_required = bool(isinstance(payment.metadata_json, dict) and payment.metadata_json.get("pilot_contract_payment_review_required")) if payment is not None else False
-    held = payment_on_hold(payment)
+    hold_reason = payment_hold_reason(payment)
+    held = hold_reason is not None
     eligible = status in PAYMENT_LIVE_ELIGIBLE_STATUSES and not held and (engagement_valid or internal_comp_activation) and (
         payment is None
         or payment.provider != AUTOPILOT_INTERNAL_COMP_PROVIDER
@@ -446,11 +453,19 @@ def payment_gate_summary(
         and status != PAYMENT_STATUS_AUTHORIZED
         and status not in {PAYMENT_STATUS_REFUNDED, PAYMENT_STATUS_CREDIT_ISSUED}
     )
+    if hold_reason == "pilot_contract_payment_review_required" and status == PAYMENT_STATUS_PAID:
+        label = "Paid — refund review required"
+    elif hold_reason == "checkout_expiration_requires_review":
+        label = "Checkout review required"
+    elif hold_reason == "pilot_refund_queued" and status == PAYMENT_STATUS_PAID:
+        label = "Refund in progress"
+    else:
+        label = format_payment_status_label(status)
     return {
         "activation_payment_id": payment.id if payment is not None else None,
         "provider": payment.provider if payment is not None else "stripe",
         "status": status,
-        "label": "Paid — refund review required" if review_required and status == PAYMENT_STATUS_PAID else format_payment_status_label(status),
+        "label": label,
         "mode": payment.mode if payment is not None else config.mode,
         "amount_cents": amount_cents,
         "amount_label": format_amount_label(amount_cents, currency),
@@ -459,6 +474,7 @@ def payment_gate_summary(
         "required_for_live_outreach": True,
         "eligible_for_live_outreach": eligible,
         "pilot_contract_payment_review_required": review_required,
+        "payment_hold_reason": hold_reason,
         "checkout_expiration_requires_review": bool(payment is not None and _metadata(payment).get("checkout_expiration_requires_review")),
         "internal_comp_activation": internal_comp_activation,
         "revenue_eligible": not internal_comp_activation,
@@ -1036,8 +1052,7 @@ async def create_autopilot_activation_checkout(
             "checkout_url": None,
             "checkout_available": False,
             "external_provider_called": False,
-            "blocked_reasons": (["pilot_contract_payment_review_required"]
-                if _metadata(payment).get("pilot_contract_payment_review_required") else []),
+            "blocked_reasons": ([payment_hold_reason(payment)] if payment_hold_reason(payment) else []),
         }
 
     if payment.status == PAYMENT_STATUS_AUTHORIZED:
@@ -1337,7 +1352,12 @@ def _validate_stripe_event_scope(
         if payment.payment_intent_id and object_id != payment.payment_intent_id:
             return "scope_mismatch"
     else:
-        if not payment.payment_intent_id or object_payment_intent_id != payment.payment_intent_id:
+        bound_charge = str((getattr(payment, "refund_credit_basis_json", None) or {}).get("provider_charge_id") or "")
+        event_charge = str(obj.get("charge") or (
+            object_id if expected_object_type == "charge" else "") or "")
+        charge_matches = bool(bound_charge.startswith("ch_") and event_charge == bound_charge)
+        if (not payment.payment_intent_id or object_payment_intent_id != payment.payment_intent_id) and not (
+                charge_matches and not object_payment_intent_id):
             return "scope_mismatch"
 
     return None
@@ -1430,6 +1450,16 @@ async def apply_stripe_autopilot_activation_webhook_event(
         payment.payment_intent_id = str(obj.get("payment_intent") or "") or payment.payment_intent_id
 
     new_status = _status_for_stripe_event(event_type, obj)
+    if new_status == PAYMENT_STATUS_PAID and not (invalidated_session or invalidated_payment_intent):
+        paid_intent = str(obj.get("id") if obj.get("object") == "payment_intent"
+            else obj.get("payment_intent") or "")
+        charge = _stripe_reference_id(obj.get("latest_charge"), prefix="ch_")
+        if charge and paid_intent.startswith("pi_") and paid_intent == payment.payment_intent_id:
+            payment.refund_credit_basis_json = {
+                **dict(payment.refund_credit_basis_json or {}),
+                "provider_payment_intent_id": paid_intent,
+                "provider_charge_id": charge,
+            }
     referenced_intent = str(obj.get("payment_intent") or (
         (payment.refund_credit_basis_json or {}).get("provider_payment_intent_id")
         if reviewed_charge_match else "") or "")

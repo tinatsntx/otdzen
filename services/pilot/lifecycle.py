@@ -15,7 +15,7 @@ from packages.db.models import (
     PilotAction, PilotEngagement, PilotLaunchReview, PilotRefund,
     AutopilotApprovalDigest, AutopilotTargetEnvelope, AutopilotTargetEnvelopeSet,
 )
-from services.billing.autopilot_activation import payment_on_hold
+from services.billing.autopilot_activation import payment_hold_reason, payment_on_hold
 from services.orchestrator.sourcing import dealer_within_search_area, brand_matches_make
 from services.pilot.contract import business_deadline, contract, digest
 
@@ -134,9 +134,19 @@ async def locked_engagement(db: AsyncSession, engagement_id: int, buyer_id: int 
 
 
 async def accept_contract(db: AsyncSession, buyer: Buyer, request: VehicleRequest, *, contract_sha256: str, purchase_within_days: int, new_vehicle: bool = True) -> PilotEngagement:
-    await db.execute(select(VehicleRequest).where(VehicleRequest.id == request.id).with_for_update())
     if buyer.id != request.buyer_id:
         raise PilotBlocked("request_not_found")
+    existing = (await db.execute(select(PilotEngagement).where(
+        PilotEngagement.vehicle_request_id == request.id))).scalar_one_or_none()
+    if existing:
+        existing = await locked_engagement(db, existing.id, buyer.id)
+    # Dispatch locks run, payment and engagement before VehicleRequest.
+    locked_request = (await db.execute(select(VehicleRequest).where(
+        VehicleRequest.id == request.id).with_for_update()
+        .execution_options(populate_existing=True))).scalar_one_or_none()
+    if locked_request is None or locked_request.buyer_id != buyer.id:
+        raise PilotBlocked("request_not_found")
+    request = locked_request
     c = contract()
     if digest(c) != contract_sha256:
         raise PilotBlocked("contract_changed_review_again")
@@ -144,11 +154,19 @@ async def accept_contract(db: AsyncSession, buyer: Buyer, request: VehicleReques
     if not ready["eligible"]:
         raise PilotBlocked(",".join(ready["reasons"]))
     scope = frozen_scope(request, purchase_within_days=purchase_within_days, new_vehicle=new_vehicle)
-    existing = (await db.execute(select(PilotEngagement).where(PilotEngagement.vehicle_request_id == request.id))).scalar_one_or_none()
+    if existing is None:
+        # Another acceptance may have committed while we waited for the
+        # vehicle lock. Never acquire its run lock under this vehicle lock.
+        appeared = (await db.execute(select(PilotEngagement).where(
+            PilotEngagement.vehicle_request_id == request.id))).scalar_one_or_none()
+        if appeared:
+            if (appeared.buyer_id == buyer.id and not appeared.cancelled_at
+                    and appeared.contract_version == c["version"]
+                    and digest(appeared.contract_snapshot) == digest(c)
+                    and appeared.scope_sha256 == digest(scope)):
+                return appeared
+            raise PilotBlocked("contract_accept_retry")
     if existing:
-        # The executor and webhook acquire run, payment, then engagement locks.
-        # Re-acceptance must follow the same order when it expires a checkout.
-        existing = await locked_engagement(db, existing.id, buyer.id)
         payment = (await db.execute(select(AutopilotActivationPayment).where(
             AutopilotActivationPayment.activation_request_id == existing.activation_request_id
         ).with_for_update())).scalar_one_or_none()
@@ -212,10 +230,17 @@ async def synchronize_payment(db: AsyncSession, row: PilotEngagement) -> None:
     row.payment_id = payment.id
     from services.pilot.benefits import synchronize_benefits
     await synchronize_benefits(db, row, payment)
-    if payment_review_required(payment):
+    hold_reason = payment_hold_reason(payment)
+    if hold_reason:
         if not row.cancelled_at and not row.completed_at:
-            row.status, row.exception_code = "paused", "pilot_contract_payment_review_required"
+            row.status, row.exception_code = "paused", hold_reason
         return
+    if row.exception_code in {"pilot_contract_payment_review_required",
+                              "checkout_expiration_requires_review", "pilot_refund_queued"}:
+        row.exception_code = None
+        if (row.status == "paused" and row.started_at and row.authorized_at
+                and payment.status in {"paid", "captured"}):
+            row.status = "collecting"
     if payment.status in {"refunded", "credit_issued"}:
         row.active_slot = None
         if not row.cancelled_at and not row.completed_at:
@@ -241,8 +266,9 @@ async def bind_authorization(db: AsyncSession, row: PilotEngagement, gate_id: in
     payment = (await db.execute(select(AutopilotActivationPayment).where(
         AutopilotActivationPayment.activation_request_id == row.activation_request_id
     ))).scalar_one_or_none()
-    if payment_review_required(payment):
-        raise PilotBlocked("pilot_contract_payment_review_required")
+    hold_reason = payment_hold_reason(payment)
+    if hold_reason:
+        raise PilotBlocked(hold_reason)
     if row.cancelled_at or row.completed_at or row.first_outreach_at:
         raise PilotBlocked("authorization_scope_frozen")
     gate = await db.get(ApprovalGate, gate_id)
@@ -323,10 +349,6 @@ def engagement_contract_blocker(row: PilotEngagement | None, payment: AutopilotA
     return None
 
 
-def payment_review_required(payment: AutopilotActivationPayment | None) -> bool:
-    return payment_on_hold(payment)
-
-
 def paid_engagement_contract_blocker(row: PilotEngagement | None, payment: AutopilotActivationPayment) -> str | None:
     """Check settled payments against the terms frozen when checkout was reserved."""
     metadata = payment.metadata_json if isinstance(payment.metadata_json, dict) else {}
@@ -370,7 +392,7 @@ async def queue_refund(db: AsyncSession, row: PilotEngagement, reason: str) -> P
     if existing:
         return existing
     payment = await db.get(AutopilotActivationPayment, row.payment_id)
-    if not payment or payment_review_required(payment) or payment.status not in {"paid", "captured"}:
+    if not payment or payment_on_hold(payment) or payment.status not in {"paid", "captured"}:
         return None
     refund = PilotRefund(engagement_id=row.id, payment_id=payment.id, reason=reason, amount_cents=payment.amount_cents,
                          provider_payment_intent_id=payment.payment_intent_id,

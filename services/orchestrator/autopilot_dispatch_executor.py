@@ -50,7 +50,7 @@ from services.billing.autopilot_activation import (
     PAYMENT_STATUS_PAID,
     autopilot_stripe_config,
     is_internal_comp_activation_payment,
-    payment_on_hold,
+    payment_hold_reason,
 )
 from services.api.internal_records import is_internal_comp_buyer_record
 from services.messaging.templates import (
@@ -274,8 +274,9 @@ def _validate_payment(
         _blocked("activation_payment_scope_mismatch")
     if _status(payment.status) != PAYMENT_STATUS_PAID or payment.paid_at is None:
         _blocked("activation_payment_not_paid")
-    if payment_on_hold(payment):
-        _blocked("pilot_contract_payment_review_required")
+    hold_reason = payment_hold_reason(payment)
+    if hold_reason:
+        _blocked(hold_reason)
     stripe_terms_valid = bool(
         payment.provider == "stripe"
         and _status(payment.mode) in {"mock", "test", "live"}

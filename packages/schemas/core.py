@@ -623,6 +623,7 @@ class AutopilotActivationPaymentGateOut(BaseModel):
     required_for_live_outreach: bool = True
     eligible_for_live_outreach: bool = False
     pilot_contract_payment_review_required: bool = False
+    payment_hold_reason: str | None = None
     checkout_expiration_requires_review: bool = False
     internal_comp_activation: bool = False
     revenue_eligible: bool = True
