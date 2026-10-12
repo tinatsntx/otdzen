@@ -68,3 +68,20 @@ def test_stale_pilot_terms_prompt_current_acceptance():
     assert '"pilot_contract_version_stale"' in readiness
     assert "The Texas pilot terms changed. Review and accept the current terms before paying." in readiness
     assert "An earlier payment session was closed. Start payment again to use the accepted terms." in readiness
+
+
+def test_existing_stale_pilot_engagement_can_accept_current_terms():
+    panel = (REPO_ROOT / "apps/web/src/components/PilotProgressPanel.tsx").read_text(encoding="utf-8")
+    assert "engagement.contract_current" in panel
+    assert "engagement.scope.purchase_within_days" in panel
+    assert "Accept current terms and continue" in panel
+    assert 'onClick={() => act("accept")}' in panel
+    assert 'disabled={busy || !confirmed} onClick={() => act("accept")}>Accept current terms' in panel
+    assert "I reviewed the current proposed scope above" in panel
+
+
+def test_autopilot_payment_display_uses_collected_status():
+    panel = (REPO_ROOT / "apps/web/src/components/AutopilotReadinessPanel.tsx").read_text(encoding="utf-8")
+    assert 'payment?.status === "paid"' in panel
+    assert 'const paid = payment.status === "paid";' in panel
+    assert 'const paid = payment.eligible_for_live_outreach;' not in panel

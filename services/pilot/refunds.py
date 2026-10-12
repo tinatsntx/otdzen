@@ -94,16 +94,22 @@ async def queue_confirmed_duplicate(db, payment, *, event, obj, config) -> bool:
     from types import SimpleNamespace
     from packages.db.models import PilotEngagement
     from services.billing.autopilot_activation import _validate_stripe_event_scope
-    candidate = str(obj.get("id") or "")
-    if (event.get("type") != "payment_intent.succeeded" or obj.get("status") != "succeeded"
+    event_type = event.get("type")
+    is_intent = event_type == "payment_intent.succeeded" and obj.get("status") == "succeeded"
+    is_session = event_type == "checkout.session.completed" and obj.get("payment_status") == "paid"
+    candidate = str((obj.get("id") if is_intent else obj.get("payment_intent")) or "")
+    if (not (is_intent or is_session)
             or payment.status not in {"paid", "refunded"} or not payment.payment_intent_id
             or candidate == payment.payment_intent_id or not candidate.startswith("pi_")
-            or type(obj.get("amount_received")) is not int or obj["amount_received"] != payment.amount_cents):
+            or (is_intent and (type(obj.get("amount_received")) is not int
+                or obj["amount_received"] != payment.amount_cents))):
         return False
     shadow = SimpleNamespace(**{key: getattr(payment, key) for key in (
         "id", "activation_request_id", "vehicle_request_id", "buyer_id", "beta_policy_version",
-        "mode", "currency", "amount_cents", "checkout_session_id")}, payment_intent_id=candidate)
-    if _validate_stripe_event_scope(shadow, event=event, event_type=event["type"], obj=obj, config=config):
+        "mode", "currency", "amount_cents")},
+        checkout_session_id=str(obj.get("id")) if is_session else payment.checkout_session_id,
+        payment_intent_id=candidate)
+    if _validate_stripe_event_scope(shadow, event=event, event_type=event_type, obj=obj, config=config):
         return False
     row = (await db.execute(select(PilotEngagement).where(PilotEngagement.activation_request_id == payment.activation_request_id))).scalar_one_or_none()
     if not row or row.buyer_id != payment.buyer_id or row.vehicle_request_id != payment.vehicle_request_id:

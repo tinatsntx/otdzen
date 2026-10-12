@@ -63,6 +63,14 @@ export default function AutopilotReadinessPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActivated, requestId, outreachPlan?.plan_status]);
 
+  useEffect(() => {
+    const refreshAfterAcceptance = () => { void refreshOutreachPlan(); };
+    const eventName = `otdzen:pilot-contract-accepted:${requestId}`;
+    window.addEventListener(eventName, refreshAfterAcceptance);
+    return () => window.removeEventListener(eventName, refreshAfterAcceptance);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestId]);
+
   async function refreshOutreachPlan() {
     setIsRefreshingPlan(true);
     try {
@@ -256,11 +264,11 @@ export default function AutopilotReadinessPanel({
           number="1"
           label="Pay"
           detail={
-            payment?.eligible_for_live_outreach
+            payment?.status === "paid"
               ? "Payment complete"
               : "One-time Autopilot purchase"
           }
-          complete={payment?.eligible_for_live_outreach === true}
+          complete={payment?.status === "paid"}
         />
         <ProgressStep
           number="2"
@@ -394,7 +402,7 @@ function PaymentPanel({
   isStarting: boolean;
   onStart: () => void;
 }) {
-  const paid = payment.eligible_for_live_outreach;
+  const paid = payment.status === "paid";
 
   return (
     <div className="mt-4 rounded-xl border border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/5 p-4">
@@ -405,7 +413,9 @@ function PaymentPanel({
           </p>
           <p className="mt-1 text-sm leading-6 text-[var(--brand-slate)]">
             {paid
-              ? "Your one-time purchase is linked to this request."
+              ? payment.pilot_contract_payment_review_required
+                ? "Payment received. Operator review is required before dealer outreach."
+                : "Your one-time purchase is linked to this request."
               : `${payment.amount_label ?? "Price unavailable"} for this vehicle request. Payment does not approve dealer outreach.`}
           </p>
         </div>

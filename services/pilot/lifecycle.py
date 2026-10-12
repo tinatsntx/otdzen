@@ -154,6 +154,14 @@ async def accept_contract(db: AsyncSession, buyer: Buyer, request: VehicleReques
         if (existing.started_at or existing.first_outreach_at or existing.completed_at or existing.cancelled_at
                 or (payment and payment.status in {"paid", "captured", "authorized", "refunded", "credit_issued"})):
             raise PilotBlocked("new_engagement_required")
+        # Close the old Stripe link before replacing the accepted terms. A
+        # checkout still open for the old snapshot must never pay against the
+        # newly accepted engagement.
+        if payment and payment.status == "checkout_created" and payment.checkout_session_id:
+            from services.billing.autopilot_activation import _invalidate_blocked_checkout, autopilot_stripe_config
+            await _invalidate_blocked_checkout(db, payment, autopilot_stripe_config())
+            if payment.status != "expired":
+                raise PilotBlocked("checkout_expiration_requires_review")
         # The old digest remains in the existing approval/audit records. The
         # paid scope may not change silently; terminate old outreach runs first.
         await stop_runs(db, existing)
@@ -310,7 +318,8 @@ def paid_engagement_contract_blocker(row: PilotEngagement | None, payment: Autop
     bound = metadata.get("pilot_contract")
     bound_digest = metadata.get("pilot_contract_sha256")
     if bound is None and bound_digest is None:
-        return engagement_contract_blocker(row, payment)
+        reason = engagement_contract_blocker(row, payment)
+        return None if reason == "engagement_closed" else reason
     if not isinstance(bound, dict) or not isinstance(bound_digest, str):
         return "pilot_contract_version_stale"
     if row is None or row.accepted_at is None or (row.activation_request_id, row.buyer_id, row.vehicle_request_id) != (
@@ -318,8 +327,6 @@ def paid_engagement_contract_blocker(row: PilotEngagement | None, payment: Autop
         return "pilot_contract_acceptance_required"
     if metadata.get("pilot_engagement_id") != row.id or digest(bound) != bound_digest or digest(row.contract_snapshot) != bound_digest or row.contract_version != bound.get("version"):
         return "pilot_contract_version_stale"
-    if row.cancelled_at or row.completed_at:
-        return "engagement_closed"
     return None
 
 
@@ -362,6 +369,12 @@ async def cancel(db: AsyncSession, row: PilotEngagement) -> None:
     if row.cancelled_at:
         return
     await synchronize_payment(db, row)
+    payment = (await db.execute(select(AutopilotActivationPayment).where(
+        AutopilotActivationPayment.activation_request_id == row.activation_request_id
+    ).with_for_update())).scalar_one_or_none()
+    if payment and payment.status == "checkout_created" and payment.checkout_session_id:
+        from services.billing.autopilot_activation import _invalidate_blocked_checkout, autopilot_stripe_config
+        await _invalidate_blocked_checkout(db, payment, autopilot_stripe_config())
     row.cancelled_at = utc_now()
     row.status = "cancelled"
     row.active_slot = None

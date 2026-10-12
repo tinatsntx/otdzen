@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from packages.core.time import utc_now
-from packages.db.models import AutopilotActivationPayment, AutopilotActivationRequest, AuditEvent, Purchase
+from packages.db.models import AutopilotActivationPayment, AutopilotActivationRequest, AuditEvent, PilotRefund, Purchase
 from services.billing.autopilot_activation import (
     apply_stripe_autopilot_activation_webhook_event,
     create_autopilot_activation_checkout, payment_event_payload, payment_gate_summary_for_db,
@@ -17,6 +17,347 @@ from services.pilot.contract import contract, digest
 from services.pilot.lifecycle import PilotBlocked, accept_contract, cancel, synchronize_payment
 from services.pilot.worker import run_pilot_delivery_iteration
 from test_pilot_lifecycle import scenario
+
+
+def _stripe_event(payment, event_id, event_type, object_id, *, payment_intent=None):
+    scope = {"activation_payment_id": str(payment.id),
+        "activation_request_id": str(payment.activation_request_id),
+        "vehicle_request_id": str(payment.vehicle_request_id),
+        "buyer_id": str(payment.buyer_id),
+        "beta_policy_version": payment.beta_policy_version}
+    if event_type.startswith("checkout.session"):
+        obj = {"object": "checkout.session", "id": object_id, "mode": "payment",
+            "payment_status": "paid" if event_type.endswith("completed") else "unpaid",
+            "amount_total": payment.amount_cents, "currency": payment.currency,
+            "payment_intent": payment_intent, "metadata": scope}
+    else:
+        obj = {"object": "payment_intent", "id": object_id, "status": "succeeded",
+            "amount": payment.amount_cents, "amount_received": payment.amount_cents,
+            "currency": payment.currency, "metadata": scope}
+    return {"id": event_id, "type": event_type, "livemode": False, "data": {"object": obj}}
+
+
+def _mock_real_checkout(monkeypatch, sessions):
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED", "true")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "test")
+    monkeypatch.setenv("OTDZEN_STRIPE_SECRET_KEY", "sk_test_mocked")
+    monkeypatch.setenv("OTDZEN_STRIPE_AUTOPILOT_PRICE_ID", "price_mocked")
+    async def ready(_db):
+        return []
+    monkeypatch.setattr("services.pilot.lifecycle.launch_blockers", ready)
+    payloads = iter({"object": "checkout.session", "id": session_id,
+        "url": f"https://checkout.stripe.com/{session_id}", "mode": "payment",
+        "livemode": False, "status": "open", "payment_status": "unpaid",
+        "amount_total": 9900, "currency": "usd", "payment_intent": intent_id}
+        for session_id, intent_id in sessions)
+    monkeypatch.setattr("services.billing.autopilot_activation._create_stripe_checkout_session",
+        lambda **_kwargs: next(payloads))
+    monkeypatch.setattr("services.billing.autopilot_activation._expire_stripe_checkout_session",
+        lambda *_args: "expired")
+
+
+def test_reaccept_current_contract_expires_open_checkout_before_mutation(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_terms_old", "pi_test_terms_old"),
+        ("cs_test_terms_new", None)])
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        first = await create_autopilot_activation_checkout(db, activation=activation)
+        payment = first["payment"]
+        assert row.active_slot == 1
+        bumped = {**contract(), "version": "new-terms"}
+        monkeypatch.setattr("services.pilot.lifecycle.contract", lambda: bumped)
+        assert (await payment_gate_summary_for_db(db, payment))["checkout_available"] is False
+        fresh = await accept_contract(db, buyer, request, contract_sha256=digest(bumped), purchase_within_days=30)
+        assert fresh.contract_version == "new-terms"
+        assert payment.status == "expired"
+        assert payment.checkout_session_id is None and payment.payment_intent_id is None
+        assert row.active_slot is None and row.payment_id is None
+        assert "cs_test_terms_old" in payment.metadata_json["invalidated_checkout_session_ids"]
+        second = await create_autopilot_activation_checkout(db, activation=activation)
+        assert second["checkout_available"] is True
+        assert payment.checkout_session_id == "cs_test_terms_new" and payment.payment_intent_id is None
+    asyncio.run(scenario(check))
+
+
+def test_expired_webhook_cannot_rebind_replaced_checkout_or_intent(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_stale", "pi_test_stale"),
+        ("cs_test_current", None)])
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+        request.radius_miles = 999
+        await create_autopilot_activation_checkout(db, activation=activation)
+        assert payment.status == "expired" and payment.checkout_session_id is None
+        expired = await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_expired_old", "checkout.session.expired",
+                "cs_test_stale", payment_intent="pi_test_stale"))
+        assert expired["processed"] is True
+        assert payment.checkout_session_id is None and payment.payment_intent_id is None
+        request.radius_miles = 100
+        replacement = await create_autopilot_activation_checkout(db, activation=activation)
+        assert replacement["checkout_available"] is True
+        assert payment.checkout_session_id == "cs_test_current" and payment.payment_intent_id is None
+        paid = await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_paid_current", "checkout.session.completed",
+                "cs_test_current", payment_intent="pi_test_current"))
+        assert paid["processed"] is True and payment.status == "paid"
+        assert payment.payment_intent_id == "pi_test_current"
+        assert not payment.metadata_json.get("pilot_contract_payment_review_required")
+    asyncio.run(scenario(check))
+
+
+@pytest.mark.parametrize("event_kind", ["payment_intent", "checkout_session"])
+def test_late_invalidated_charge_queues_duplicate_without_tainting_valid_payment(monkeypatch, event_kind):
+    _ready_mock(monkeypatch)
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+        old_session, old_intent = payment.checkout_session_id, payment.payment_intent_id
+        request.radius_miles = 999
+        await create_autopilot_activation_checkout(db, activation=activation)
+        request.radius_miles = 100
+        await create_autopilot_activation_checkout(db, activation=activation)
+        current_intent = payment.payment_intent_id
+        result = await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_current_paid", "payment_intent.succeeded", current_intent))
+        assert result["processed"] is True and payment.status == "paid"
+        late = (_stripe_event(payment, "evt_old_paid", "payment_intent.succeeded", old_intent)
+            if event_kind == "payment_intent" else _stripe_event(payment, "evt_old_paid",
+                "checkout.session.completed", old_session, payment_intent=old_intent))
+        result = await apply_stripe_autopilot_activation_webhook_event(db, late)
+        refunds = (await db.execute(select(PilotRefund).where(
+            PilotRefund.provider_payment_intent_id == old_intent))).scalars().all()
+        assert result["reason"] == "duplicate_charge_refund_queued"
+        assert len(refunds) == 1 and refunds[0].reason == "confirmed_duplicate_charge"
+        assert payment.payment_intent_id == current_intent
+        assert not payment.metadata_json.get("pilot_contract_payment_review_required")
+        assert (await payment_gate_summary_for_db(db, payment))["eligible_for_live_outreach"] is True
+    asyncio.run(scenario(check))
+
+
+def test_closed_engagement_late_success_keeps_payment_valid(monkeypatch):
+    _ready_mock(monkeypatch)
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+        session_id, intent_id = payment.checkout_session_id, payment.payment_intent_id
+        paid = await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_closed_first", "payment_intent.succeeded", intent_id))
+        assert paid["processed"] is True and payment.status == "paid"
+        row.completed_at = utc_now()
+        row.status = "completed"
+        repeated = await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_closed_second", "checkout.session.completed",
+                session_id, payment_intent=intent_id))
+        assert repeated["processed"] is True
+        assert not payment.metadata_json.get("pilot_contract_payment_review_required")
+        gate = await payment_gate_summary_for_db(db, payment)
+        assert gate["payment_collected"] is True
+        assert gate["eligible_for_live_outreach"] is False
+    asyncio.run(scenario(check))
+
+
+def test_repeated_checkout_reuses_current_open_session(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_once", None)])
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        first = await create_autopilot_activation_checkout(db, activation=activation)
+        second = await create_autopilot_activation_checkout(db, activation=activation)
+        assert second["checkout_available"] is True
+        assert second["checkout_url"] == first["checkout_url"]
+        assert second["external_provider_called"] is False
+        assert second["payment"].checkout_session_id == "cs_test_once"
+    asyncio.run(scenario(check))
+
+
+def test_natural_expired_webhook_releases_slot_and_allows_fresh_checkout(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_natural_old", "pi_test_natural_old"),
+        ("cs_test_natural_new", None)])
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+        assert row.active_slot == 1
+        result = await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_natural_expired", "checkout.session.expired",
+                "cs_test_natural_old", payment_intent="pi_test_natural_old"))
+        assert result["processed"] is True
+        assert payment.status == "expired" and payment.checkout_session_id is None
+        assert payment.payment_intent_id is None and payment.checkout_url is None
+        assert row.active_slot is None and row.payment_id is None
+        replacement = await create_autopilot_activation_checkout(db, activation=activation)
+        assert replacement["checkout_available"] is True
+        assert payment.checkout_session_id == "cs_test_natural_new" and payment.payment_intent_id is None
+        paid = await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_natural_new_paid", "checkout.session.completed",
+                "cs_test_natural_new", payment_intent="pi_test_natural_new"))
+        assert paid["processed"] is True and payment.status == "paid"
+    asyncio.run(scenario(check))
+
+
+def test_failed_attempt_keeps_open_session_for_retry(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_retry", "pi_test_retry")])
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+        first_url = payment.checkout_url
+        failed = _stripe_event(payment, "evt_retry_failed", "payment_intent.payment_failed", "pi_test_retry")
+        failed["data"]["object"]["status"] = "requires_payment_method"
+        result = await apply_stripe_autopilot_activation_webhook_event(db, failed)
+        assert result["processed"] is True and payment.status == "checkout_created"
+        assert row.active_slot == 1
+        retry = await create_autopilot_activation_checkout(db, activation=activation)
+        assert retry["checkout_url"] == first_url
+        assert retry["external_provider_called"] is False
+        paid = await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_retry_paid", "checkout.session.completed",
+                "cs_test_retry", payment_intent="pi_test_retry"))
+        assert paid["processed"] is True and payment.status == "paid"
+    asyncio.run(scenario(check))
+
+
+def test_reaccept_does_not_replace_terms_when_checkout_expiry_is_uncertain(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_uncertain", "pi_test_uncertain")])
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+        old_version = row.contract_version
+        bumped = {**contract(), "version": "uncertain-new-terms"}
+        monkeypatch.setattr("services.pilot.lifecycle.contract", lambda: bumped)
+        monkeypatch.setattr("services.billing.autopilot_activation._expire_stripe_checkout_session",
+            lambda *_args: "open")
+        with pytest.raises(PilotBlocked, match="checkout_expiration_requires_review"):
+            await accept_contract(db, buyer, request, contract_sha256=digest(bumped), purchase_within_days=30)
+        assert row.contract_version == old_version
+        assert payment.checkout_session_id == "cs_test_uncertain"
+        assert payment.metadata_json["checkout_expiration_requires_review"] is True
+        assert (await payment_gate_summary_for_db(db, payment))["checkout_available"] is False
+    asyncio.run(scenario(check))
+
+
+def test_legacy_paid_charge_does_not_become_contract_invalid_on_closure(monkeypatch):
+    _ready_mock(monkeypatch)
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        payment = _payment(row)
+        db.add(payment)
+        await db.flush()
+        row.completed_at = utc_now()
+        row.status = "completed"
+        result = await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_legacy_closed", "payment_intent.succeeded",
+                payment.payment_intent_id))
+        assert result["processed"] is True
+        assert not payment.metadata_json.get("pilot_contract_payment_review_required")
+        assert (await payment_gate_summary_for_db(db, payment))["eligible_for_live_outreach"] is False
+    asyncio.run(scenario(check))
+
+
+def test_late_invalidated_charge_after_primary_refund_gets_duplicate_refund(monkeypatch):
+    _ready_mock(monkeypatch)
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+        old_intent = payment.payment_intent_id
+        request.radius_miles = 999
+        await create_autopilot_activation_checkout(db, activation=activation)
+        request.radius_miles = 100
+        await create_autopilot_activation_checkout(db, activation=activation)
+        current_intent = payment.payment_intent_id
+        await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_primary_before_refund", "payment_intent.succeeded", current_intent))
+        payment.status = "refunded"
+        result = await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_duplicate_after_refund", "payment_intent.succeeded", old_intent))
+        refunds = (await db.execute(select(PilotRefund).where(
+            PilotRefund.provider_payment_intent_id == old_intent))).scalars().all()
+        assert result["reason"] == "duplicate_charge_refund_queued"
+        assert len(refunds) == 1 and payment.status == "refunded"
+        assert not payment.metadata_json.get("pilot_contract_payment_review_required")
+    asyncio.run(scenario(check))
+
+
+def test_cancelling_unpaid_engagement_expires_open_checkout(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_cancel_open", "pi_test_cancel_open")])
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+        await cancel(db, row)
+        assert row.cancelled_at is not None and row.active_slot is None
+        assert payment.status == "expired"
+        assert payment.checkout_session_id is None and payment.payment_intent_id is None
+        assert "cs_test_cancel_open" in payment.metadata_json["invalidated_checkout_session_ids"]
+        assert (await db.execute(select(PilotRefund))).scalars().all() == []
+    asyncio.run(scenario(check))
+
+
+def test_failed_checkout_attempt_can_succeed_with_new_intent_out_of_order(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_retry_new_intent", "pi_test_retry_failed")])
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+        failed = _stripe_event(payment, "evt_retry_new_failed", "payment_intent.payment_failed",
+            "pi_test_retry_failed")
+        failed["data"]["object"]["status"] = "requires_payment_method"
+        await apply_stripe_autopilot_activation_webhook_event(db, failed)
+        assert payment.status == "checkout_created" and payment.payment_intent_id is None
+        succeeded = await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_retry_new_succeeded", "payment_intent.succeeded",
+                "pi_test_retry_success"))
+        assert succeeded["processed"] is True and payment.status == "paid"
+        completed = await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_retry_new_completed", "checkout.session.completed",
+                "cs_test_retry_new_intent", payment_intent="pi_test_retry_success"))
+        assert completed["processed"] is True and payment.payment_intent_id == "pi_test_retry_success"
+        assert not payment.metadata_json.get("pilot_contract_payment_review_required")
+    asyncio.run(scenario(check))
+
+
+def test_expiry_invalidates_failed_attempt_intent(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_failed_expiry", "pi_test_failed_expiry")])
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+        payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+        failed = _stripe_event(payment, "evt_failed_before_expiry", "payment_intent.payment_failed",
+            "pi_test_failed_expiry")
+        failed["data"]["object"]["status"] = "requires_payment_method"
+        await apply_stripe_autopilot_activation_webhook_event(db, failed)
+        await apply_stripe_autopilot_activation_webhook_event(db,
+            _stripe_event(payment, "evt_expiry_after_failed", "checkout.session.expired",
+                "cs_test_failed_expiry", payment_intent=None))
+        assert "pi_test_failed_expiry" in payment.metadata_json["invalidated_payment_intent_ids"]
+        assert payment.payment_intent_id is None and payment.checkout_session_id is None
+    asyncio.run(scenario(check))
+
+
+def test_closed_paid_audit_payload_uses_actual_outreach_gate(monkeypatch):
+    _ready_mock(monkeypatch)
+    async def check(db, buyer, request, _factory):
+        row = await accept_contract(db, buyer, request, contract_sha256=digest(contract()), purchase_within_days=30)
+        payment = _payment(row, metadata={"pilot_engagement_id": row.id,
+            "pilot_contract": row.contract_snapshot,
+            "pilot_contract_sha256": digest(row.contract_snapshot)})
+        db.add(payment)
+        await db.flush()
+        row.completed_at = utc_now()
+        row.status = "completed"
+        gate = await payment_gate_summary_for_db(db, payment)
+        assert gate["eligible_for_live_outreach"] is False
+        event = payment_event_payload(payment,
+            eligible_for_live_outreach=gate["eligible_for_live_outreach"])
+        assert event["eligible_for_live_outreach"] is False
+    asyncio.run(scenario(check))
 
 
 def _ready_mock(monkeypatch):

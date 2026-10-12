@@ -10877,7 +10877,8 @@ async def create_vehicle_request_autopilot_activation_checkout(
     event_suffix = "created" if checkout.get("checkout_available") else "blocked"
     event_payload = {
         **payment_event_payload(
-            payment, previous_status=checkout.get("previous_status")
+            payment, previous_status=checkout.get("previous_status"),
+            eligible_for_live_outreach=bool(checkout["payment_gate"].get("eligible_for_live_outreach")),
         ),
         "checkout_available": bool(checkout.get("checkout_available")),
         "blocked_reasons": list(checkout.get("blocked_reasons") or []),
@@ -11439,7 +11440,8 @@ async def stripe_autopilot_activation_webhook(
             )
             await enqueue_payment_receipt_notification(db, payment=payment)
         event_payload = payment_event_payload(
-            payment, previous_status=result.get("previous_status")
+            payment, previous_status=result.get("previous_status"),
+            eligible_for_live_outreach=(await payment_gate_summary_for_db(db, payment, config=config))["eligible_for_live_outreach"],
         )
         await record_audit_event(
             db,
