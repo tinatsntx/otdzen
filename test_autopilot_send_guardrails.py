@@ -29,6 +29,7 @@ from test_autopilot_activation_queue import (
 from test_autopilot_authorization import (
     _channel_record_counts,
     _prepare_paid_outreach_plan,
+    _seed_verified_pilot_context,
 )
 
 
@@ -147,7 +148,7 @@ def test_one_combined_approval_is_required_before_executor_side_effects(
         async with session_factory() as session:
             assert await _dispatch_side_effect_counts(session) == after_dispatch
 
-    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+    asyncio.run(_run_with_db(monkeypatch, _seed_verified_pilot_context, scenario))
 
 
 def test_unpaid_plan_preparation_fails_closed_without_outbound_side_effects(
@@ -291,7 +292,7 @@ def test_kill_switch_blocks_send_before_transport(monkeypatch):
         async with session_factory() as session:
             assert await _dispatch_side_effect_counts(session) == before_dispatch
 
-    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+    asyncio.run(_run_with_db(monkeypatch, _seed_verified_pilot_context, scenario))
 
 
 def test_internal_canary_requires_allowlisted_recipient(monkeypatch):

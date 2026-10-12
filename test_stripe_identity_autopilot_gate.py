@@ -32,6 +32,7 @@ from test_autopilot_activation_queue import (
 from test_autopilot_authorization import (
     _channel_record_counts,
     _prepare_paid_outreach_plan,
+    _seed_verified_pilot_context,
 )
 
 
@@ -429,7 +430,7 @@ def test_paid_email_dispatch_does_not_require_identity_or_sms_preference(monkeyp
                 await session.execute(select(BuyerCommunicationConsent))
             ).scalars().all() == []
 
-    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+    asyncio.run(_run_with_db(monkeypatch, _seed_verified_pilot_context, scenario))
 
 
 def test_sms_channel_tamper_cannot_escape_email_only_approval(monkeypatch):

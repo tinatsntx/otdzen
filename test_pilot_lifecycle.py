@@ -223,7 +223,8 @@ def test_blocked_checkout_expiration_failure_requires_operator_review(monkeypatc
         assert payment.checkout_url is None
         assert payment.status == "checkout_created"
         assert payment.metadata_json["checkout_expiration_requires_review"] is True
-        stripe_http.assert_called_once()
+        assert stripe_http.call_count == 2
+        assert [call.args[0].get_method() for call in stripe_http.call_args_list] == ["POST", "GET"]
 
     asyncio.run(scenario(check))
 

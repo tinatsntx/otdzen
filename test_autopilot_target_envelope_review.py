@@ -26,6 +26,7 @@ from test_autopilot_activation_queue import (
 from test_autopilot_authorization import (
     _channel_record_counts,
     _prepare_paid_outreach_plan,
+    _seed_verified_pilot_context,
 )
 
 
@@ -149,7 +150,7 @@ def test_plan_edit_after_approval_invalidates_old_digest(monkeypatch):
         assert gate.status == GateStatus.APPROVED
         assert len(digests) == 1
 
-    asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
+    asyncio.run(_run_with_db(monkeypatch, _seed_verified_pilot_context, scenario))
 
 
 def test_single_plan_approval_persists_one_immutable_digest(monkeypatch):

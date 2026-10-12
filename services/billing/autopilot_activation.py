@@ -5,6 +5,7 @@ from datetime import timedelta
 import hashlib
 import hmac
 import json
+import logging
 import os
 import time
 from typing import Any
@@ -20,6 +21,9 @@ from packages.db.models import (
     Buyer,
 )
 from services.api.internal_records import is_internal_comp_buyer_record
+
+
+logger = logging.getLogger(__name__)
 
 
 PAYMENT_STATUS_NOT_STARTED = "not_started"
@@ -440,6 +444,8 @@ def payment_gate_summary(
         "beta_policy_version": payment.beta_policy_version if payment is not None else AUTOPILOT_BETA_POLICY_VERSION,
         "required_for_live_outreach": True,
         "eligible_for_live_outreach": eligible,
+        "pilot_contract_payment_review_required": review_required,
+        "checkout_expiration_requires_review": bool(payment is not None and _metadata(payment).get("checkout_expiration_requires_review")),
         "internal_comp_activation": internal_comp_activation,
         "revenue_eligible": not internal_comp_activation,
         "payment_collected": bool(
@@ -488,11 +494,12 @@ async def payment_gate_summary_for_db(
         return payment_gate_summary(None, config=config)
     from packages.db.models import PilotEngagement
     from services.pilot.contract import contract, digest
-    from services.pilot.lifecycle import engagement_contract_blocker
+    from services.pilot.lifecycle import engagement_contract_blocker, paid_engagement_contract_blocker
     engagement = (await db.execute(select(PilotEngagement).where(
         PilotEngagement.activation_request_id == payment.activation_request_id
     ))).scalar_one_or_none()
-    engagement_valid = engagement_contract_blocker(engagement, payment) is None
+    blocker = paid_engagement_contract_blocker if payment.status == PAYMENT_STATUS_PAID else engagement_contract_blocker
+    engagement_valid = blocker(engagement, payment) is None
     metadata = _metadata(payment)
     session_valid = bool(engagement_valid and engagement is not None
         and metadata.get("pilot_engagement_id") == engagement.id
@@ -663,7 +670,8 @@ def payment_event_payload(
         "currency": payment.currency,
         "beta_policy_version": payment.beta_policy_version,
         "required_for_live_outreach": True,
-        "eligible_for_live_outreach": payment.status in PAYMENT_LIVE_ELIGIBLE_STATUSES,
+        "eligible_for_live_outreach": payment.status in PAYMENT_LIVE_ELIGIBLE_STATUSES
+        and not _metadata(payment).get("pilot_contract_payment_review_required"),
         "external_provider_called": bool(
             isinstance(payment.provider_payload_summary_json, dict)
             and payment.provider_payload_summary_json.get("external_provider_called") is True
@@ -857,32 +865,47 @@ def _create_stripe_checkout_session(
     )
 
 
-def _expire_stripe_checkout_session(config: AutopilotStripeConfig, session_id: str) -> bool:
+def _expire_stripe_checkout_session(config: AutopilotStripeConfig, session_id: str) -> str:
     if not config.secret_key or not session_id.startswith("cs_") or not session_id.replace("_", "").isalnum():
-        return False
+        return "unknown"
+    url = f"https://api.stripe.com/v1/checkout/sessions/{parse.quote(session_id, safe='')}"
+    headers = {"Authorization": f"Bearer {config.secret_key}", "Stripe-Version": config.api_version}
     stripe_request = request.Request(
-        f"https://api.stripe.com/v1/checkout/sessions/{parse.quote(session_id, safe='')}/expire",
+        f"{url}/expire",
         data=b"", method="POST",
-        headers={"Authorization": f"Bearer {config.secret_key}", "Stripe-Version": config.api_version,
-                 "Content-Type": "application/x-www-form-urlencoded"},
+        headers={**headers, "Content-Type": "application/x-www-form-urlencoded"},
     )
-    with request.urlopen(stripe_request, timeout=15) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-    return payload.get("object") == "checkout.session" and payload.get("id") == session_id and payload.get("status") == "expired"
+    try:
+        with request.urlopen(stripe_request, timeout=15) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        if isinstance(payload, dict) and payload.get("object") == "checkout.session" and payload.get("id") == session_id and payload.get("status") == "expired":
+            return "expired"
+    except Exception as exc:
+        logger.warning("Checkout expiry failed for session %s: %s", session_id, type(exc).__name__)
+    # Stripe can report an already-expired session as an error. Reconcile the
+    # current state before deciding whether the reservation is safe to release.
+    try:
+        with request.urlopen(request.Request(url, headers=headers, method="GET"), timeout=15) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        if isinstance(payload, dict) and payload.get("object") == "checkout.session" and payload.get("id") == session_id:
+            return str(payload.get("status") or "unknown")
+    except Exception as exc:
+        logger.warning("Checkout expiry reconciliation failed for session %s: %s", session_id, type(exc).__name__)
+    return "unknown"
 
 
-def _invalidate_blocked_checkout(payment: AutopilotActivationPayment, config: AutopilotStripeConfig) -> bool:
+async def _invalidate_blocked_checkout(db: AsyncSession, payment: AutopilotActivationPayment, config: AutopilotStripeConfig) -> bool:
     if payment.status != PAYMENT_STATUS_CHECKOUT_CREATED or not payment.checkout_session_id:
         payment.checkout_url = None
         return False
     session_id = payment.checkout_session_id
-    expired = payment.mode == "mock"
+    provider_status = "expired" if payment.mode == "mock" else "unknown"
     external_provider_called = payment.mode in {"test", "live"} and bool(config.secret_key)
     if payment.mode in {"test", "live"}:
         try:
-            expired = _expire_stripe_checkout_session(config, session_id)
-        except Exception:
-            expired = False
+            provider_status = _expire_stripe_checkout_session(config, session_id)
+        except Exception as exc:
+            logger.warning("Checkout expiry reconciliation failed for session %s: %s", session_id, type(exc).__name__)
     payment.checkout_url = None
     metadata = _metadata(payment)
     metadata["invalidated_checkout_session_ids"] = list(dict.fromkeys([
@@ -892,15 +915,36 @@ def _invalidate_blocked_checkout(payment: AutopilotActivationPayment, config: Au
         metadata["invalidated_payment_intent_ids"] = list(dict.fromkeys([
             *metadata.get("invalidated_payment_intent_ids", []), payment.payment_intent_id,
         ]))[-20:]
-    if expired:
+    if provider_status == "expired":
         metadata.pop("checkout_expiration_requires_review", None)
+        metadata.pop("checkout_expiration_review_status", None)
         payment.idempotency_key = "autopilot_activation_renewal:" + hashlib.sha256(
             f"{payment.id}:{session_id}:{payment.idempotency_key}".encode()
         ).hexdigest()[:32]
         update_autopilot_activation_payment_status(payment, status=PAYMENT_STATUS_EXPIRED,
             reason="pilot_checkout_contract_blocked")
+        payment.checkout_session_id = None
+        payment.payment_intent_id = None
+        from packages.db.models import PilotEngagement
+        engagement = (await db.execute(select(PilotEngagement).where(
+            PilotEngagement.activation_request_id == payment.activation_request_id
+        ).with_for_update())).scalar_one_or_none()
+        if engagement and engagement.payment_id == payment.id and not engagement.started_at:
+            engagement.active_slot = None
+            engagement.payment_id = None
+            if not engagement.cancelled_at and not engagement.completed_at:
+                engagement.status = "awaiting_payment"
     else:
         metadata["checkout_expiration_requires_review"] = True
+        if metadata.get("checkout_expiration_review_status") != provider_status:
+            from services.api.audit import record_audit_event
+            await record_audit_event(db, actor_type="system", actor_id="stripe",
+                event_type="autopilot.checkout_expiration_requires_review",
+                entity_type="autopilot_activation_payment", entity_id=str(payment.id),
+                payload={"buyer_id": payment.buyer_id, "activation_request_id": payment.activation_request_id,
+                    "session_id": session_id, "provider_status": provider_status, "external_provider_called": external_provider_called})
+        metadata["checkout_expiration_review_status"] = provider_status
+        logger.warning("Checkout expiration requires review: payment=%s session=%s status=%s", payment.id, session_id, provider_status)
     payment.metadata_json = metadata
     return external_provider_called
 
@@ -925,7 +969,10 @@ async def create_autopilot_activation_checkout(
         and prior_metadata.get("pilot_contract_sha256") == digest(contract()))
     unchecked_session = bool(payment.status == PAYMENT_STATUS_CHECKOUT_CREATED
         and payment.checkout_session_id and not prior_session_bound)
-    blocked_reasons.extend(await checkout_blockers(db, activation.id, payment, reserve=not unchecked_session))
+    blocked_reasons.extend(await checkout_blockers(db, activation.id, payment,
+        reserve=(not unchecked_session
+            and not prior_metadata.get("checkout_expiration_requires_review")
+            and payment.status not in {PAYMENT_STATUS_PAID, PAYMENT_STATUS_AUTHORIZED})))
     if unchecked_session:
         blocked_reasons.append("checkout_session_contract_unchecked")
     if (payment.metadata_json or {}).get("checkout_expiration_requires_review"):
@@ -938,7 +985,8 @@ async def create_autopilot_activation_checkout(
             "checkout_url": None,
             "checkout_available": False,
             "external_provider_called": False,
-            "blocked_reasons": [],
+            "blocked_reasons": (["pilot_contract_payment_review_required"]
+                if _metadata(payment).get("pilot_contract_payment_review_required") else []),
         }
 
     if payment.status == PAYMENT_STATUS_AUTHORIZED:
@@ -960,7 +1008,7 @@ async def create_autopilot_activation_checkout(
     if config.mode in {"test", "live"} and not config.checkout_runtime_configured:
         blocked_reasons.append("Stripe secret key and Autopilot price ID are required before checkout can be created.")
     if blocked_reasons:
-        external_provider_called = _invalidate_blocked_checkout(payment, config)
+        external_provider_called = await _invalidate_blocked_checkout(db, payment, config)
         if (payment.metadata_json or {}).get("checkout_expiration_requires_review"):
             blocked_reasons.append("checkout_expiration_requires_review")
         return {
@@ -973,15 +1021,25 @@ async def create_autopilot_activation_checkout(
         }
 
     if config.mode == "mock":
+        metadata = _metadata(payment)
+        generation = int(metadata.get("mock_checkout_generation") or 0) + 1
+        invalidated = set(metadata.get("invalidated_checkout_session_ids") or [])
+        while True:
+            suffix = f"{payment.id}" if generation == 1 else f"{payment.id}_{generation}"
+            if f"cs_mock_autopilot_{suffix}" not in invalidated:
+                break
+            generation += 1
+        metadata["mock_checkout_generation"] = generation
+        payment.metadata_json = metadata
         mock_session = {
             "object": "checkout.session",
-            "id": f"cs_mock_autopilot_{payment.id}",
+            "id": f"cs_mock_autopilot_{suffix}",
             "mode": "payment",
             "status": "open",
             "payment_status": "unpaid",
             "amount_total": payment.amount_cents,
             "currency": payment.currency,
-            "payment_intent": f"pi_mock_autopilot_{payment.id}",
+            "payment_intent": f"pi_mock_autopilot_{suffix}",
             "customer": None,
         }
         payment.checkout_session_id = mock_session["id"]
@@ -1294,13 +1352,22 @@ async def apply_stripe_autopilot_activation_webhook_event(
 
     if new_status == PAYMENT_STATUS_PAID:
         from packages.db.models import PilotEngagement
-        from services.pilot.lifecycle import engagement_contract_blocker
+        from services.pilot.lifecycle import engagement_contract_blocker, paid_engagement_contract_blocker
         engagement = (await db.execute(select(PilotEngagement).where(
             PilotEngagement.activation_request_id == payment.activation_request_id
         ).with_for_update())).scalar_one_or_none()
-        contract_reason = engagement_contract_blocker(engagement, payment)
-        if contract_reason or invalidated_session or invalidated_payment_intent:
+        contract_reason = (paid_engagement_contract_blocker(engagement, payment)
+            if "pilot_contract_sha256" in _metadata(payment) or "pilot_contract" in _metadata(payment)
+            else engagement_contract_blocker(engagement, payment))
+        already_valid_paid = (payment.status == PAYMENT_STATUS_PAID
+            and not _metadata(payment).get("pilot_contract_payment_review_required")
+            and contract_reason is None)
+        if (contract_reason or invalidated_session or invalidated_payment_intent) and not already_valid_paid:
             reason = contract_reason or ("invalidated_checkout_session" if invalidated_session else "invalidated_payment_intent")
+            if _metadata(payment).get("pilot_contract_payment_review_required"):
+                _remember_processed_event(payment, event_id)
+                return {"processed": True, "reason": "refund_review_already_required", "payment": payment,
+                    "previous_status": payment.status, "refund_review_required": False}
             previous_status, _status, _changed = update_autopilot_activation_payment_status(
                 payment, status=PAYMENT_STATUS_PAID, reason=f"{reason}_refund_review",
                 provider_event_id=event_id,

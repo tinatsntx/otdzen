@@ -145,15 +145,20 @@ async def accept_contract(db: AsyncSession, buyer: Buyer, request: VehicleReques
     scope = frozen_scope(request, purchase_within_days=purchase_within_days, new_vehicle=new_vehicle)
     existing = (await db.execute(select(PilotEngagement).where(PilotEngagement.vehicle_request_id == request.id).with_for_update())).scalar_one_or_none()
     if existing:
-        if existing.contract_version != c["version"]:
-            raise PilotBlocked("new_contract_requires_explicit_review")
-        if existing.scope_sha256 == digest(scope) and existing.contract_version == c["version"] and not existing.cancelled_at:
+        payment = (await db.execute(select(AutopilotActivationPayment).where(
+            AutopilotActivationPayment.activation_request_id == existing.activation_request_id
+        ).with_for_update())).scalar_one_or_none()
+        same_terms = existing.contract_version == c["version"] and digest(existing.contract_snapshot) == digest(c)
+        if existing.scope_sha256 == digest(scope) and same_terms and not existing.cancelled_at:
             return existing
-        if existing.first_outreach_at or existing.completed_at or existing.cancelled_at:
+        if (existing.started_at or existing.first_outreach_at or existing.completed_at or existing.cancelled_at
+                or (payment and payment.status in {"paid", "captured", "authorized", "refunded", "credit_issued"})):
             raise PilotBlocked("new_engagement_required")
         # The old digest remains in the existing approval/audit records. The
         # paid scope may not change silently; terminate old outreach runs first.
         await stop_runs(db, existing)
+        existing.contract_version = c["version"]
+        existing.contract_snapshot = c
         existing.scope_snapshot = scope
         existing.scope_sha256 = digest(scope)
         existing.accepted_at = utc_now()
@@ -161,7 +166,7 @@ async def accept_contract(db: AsyncSession, buyer: Buyer, request: VehicleReques
         existing.approval_gate_id = None
         existing.authorized_dealer_ids = []
         existing.started_at = existing.collection_due_at = existing.delivery_due_at = None
-        existing.status = "awaiting_authorization" if existing.payment_id else "awaiting_payment"
+        existing.status = "awaiting_payment"
         return existing
     activation = (await db.execute(select(AutopilotActivationRequest).where(AutopilotActivationRequest.vehicle_request_id == request.id))).scalar_one_or_none()
     if activation is None:
@@ -195,6 +200,10 @@ async def synchronize_payment(db: AsyncSession, row: PilotEngagement) -> None:
     row.payment_id = payment.id
     from services.pilot.benefits import synchronize_benefits
     await synchronize_benefits(db, row, payment)
+    if payment_review_required(payment):
+        if not row.cancelled_at and not row.completed_at:
+            row.status, row.exception_code = "paused", "pilot_contract_payment_review_required"
+        return
     if row.cancelled_at or row.completed_at:
         return
     if payment.status not in {"paid", "captured"}:
@@ -212,6 +221,11 @@ async def synchronize_payment(db: AsyncSession, row: PilotEngagement) -> None:
 
 
 async def bind_authorization(db: AsyncSession, row: PilotEngagement, gate_id: int, dealer_ids: list[int]) -> None:
+    payment = (await db.execute(select(AutopilotActivationPayment).where(
+        AutopilotActivationPayment.activation_request_id == row.activation_request_id
+    ))).scalar_one_or_none()
+    if payment_review_required(payment):
+        raise PilotBlocked("pilot_contract_payment_review_required")
     if row.cancelled_at or row.completed_at or row.first_outreach_at:
         raise PilotBlocked("authorization_scope_frozen")
     gate = await db.get(ApprovalGate, gate_id)
@@ -285,6 +299,30 @@ def engagement_contract_blocker(row: PilotEngagement | None, payment: AutopilotA
     return None
 
 
+def payment_review_required(payment: AutopilotActivationPayment | None) -> bool:
+    return bool(payment and isinstance(payment.metadata_json, dict)
+                and payment.metadata_json.get("pilot_contract_payment_review_required"))
+
+
+def paid_engagement_contract_blocker(row: PilotEngagement | None, payment: AutopilotActivationPayment) -> str | None:
+    """Check settled payments against the terms frozen when checkout was reserved."""
+    metadata = payment.metadata_json if isinstance(payment.metadata_json, dict) else {}
+    bound = metadata.get("pilot_contract")
+    bound_digest = metadata.get("pilot_contract_sha256")
+    if bound is None and bound_digest is None:
+        return engagement_contract_blocker(row, payment)
+    if not isinstance(bound, dict) or not isinstance(bound_digest, str):
+        return "pilot_contract_version_stale"
+    if row is None or row.accepted_at is None or (row.activation_request_id, row.buyer_id, row.vehicle_request_id) != (
+            payment.activation_request_id, payment.buyer_id, payment.vehicle_request_id):
+        return "pilot_contract_acceptance_required"
+    if metadata.get("pilot_engagement_id") != row.id or digest(bound) != bound_digest or digest(row.contract_snapshot) != bound_digest or row.contract_version != bound.get("version"):
+        return "pilot_contract_version_stale"
+    if row.cancelled_at or row.completed_at:
+        return "engagement_closed"
+    return None
+
+
 async def stop_runs(db: AsyncSession, row: PilotEngagement) -> None:
     runs = (await db.execute(select(AutopilotOutreachRun).where(
         AutopilotOutreachRun.activation_request_id == row.activation_request_id).with_for_update())).scalars().all()
@@ -310,7 +348,7 @@ async def queue_refund(db: AsyncSession, row: PilotEngagement, reason: str) -> P
     if existing:
         return existing
     payment = await db.get(AutopilotActivationPayment, row.payment_id)
-    if not payment or payment.status not in {"paid", "captured"}:
+    if not payment or payment_review_required(payment) or payment.status not in {"paid", "captured"}:
         return None
     refund = PilotRefund(engagement_id=row.id, payment_id=payment.id, reason=reason, amount_cents=payment.amount_cents,
                          provider_payment_intent_id=payment.payment_intent_id,

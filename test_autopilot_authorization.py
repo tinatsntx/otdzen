@@ -10,6 +10,7 @@ from typing import NamedTuple
 from unittest.mock import patch
 
 from sqlalchemy import select
+from packages.core.time import utc_now
 from services.pilot.contract import contract, digest
 
 from packages.core.enums import GateStatus, GateType
@@ -25,6 +26,7 @@ from packages.db.models import (
     BuyerNotificationDelivery,
     ContactDiscoveryAttempt,
     Conversation,
+    DealerContactPoint,
     EmailDeliveryEvent,
     MaskedNumberBinding,
     Message,
@@ -48,6 +50,17 @@ class PaidOutreachPlanFixture(NamedTuple):
     target_set_id: int
     envelope_set_id: int
     approval_gate_id: int
+
+
+async def _seed_verified_pilot_context(session) -> None:
+    """The pilot send checks require a current dealer-owned email contact."""
+    await _seed_ready_context(session)
+    session.add(DealerContactPoint(
+        dealer_id=1, channel="email", contact_value="sales@austintoyota.example",
+        is_active=True, last_verified_at=utc_now(), discovery_source="dealer_website",
+        metadata_json={"source_url": "https://austintoyota.example/contact"},
+    ))
+    await session.flush()
 
 
 async def _channel_record_counts(session) -> dict[str, int]:

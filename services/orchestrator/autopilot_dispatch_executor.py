@@ -273,6 +273,8 @@ def _validate_payment(
         _blocked("activation_payment_scope_mismatch")
     if _status(payment.status) != PAYMENT_STATUS_PAID or payment.paid_at is None:
         _blocked("activation_payment_not_paid")
+    if (payment.metadata_json or {}).get("pilot_contract_payment_review_required"):
+        _blocked("pilot_contract_payment_review_required")
     stripe_terms_valid = bool(
         payment.provider == "stripe"
         and _status(payment.mode) in {"mock", "test", "live"}

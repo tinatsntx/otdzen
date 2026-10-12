@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 from packages.core.time import utc_now
-from packages.db.models import AutopilotOutreachRun, PilotEngagement, PilotRefund, PilotAction, Quote
+from packages.db.models import AutopilotActivationPayment, AutopilotOutreachRun, PilotEngagement, PilotRefund, PilotAction, Quote
 from services.pilot.evidence import quote_evidence, usable_offers
 from services.pilot.lifecycle import locked_engagement, synchronize_payment
 from services.pilot.reports import complete_report
@@ -47,6 +47,8 @@ async def run_pilot_delivery_iteration(db) -> dict:
             if row.completed_at:
                 continue
             await synchronize_payment(db, row)
+            if row.exception_code == "pilot_contract_payment_review_required":
+                continue
             now = utc_now()
             if row.cancelled_at or (row.delivery_due_at and now >= row.delivery_due_at):
                 await complete_report(db, row, now=now)
@@ -66,6 +68,9 @@ async def pilot_target_may_progress(db, run, target, now):
     row = (await db.execute(select(PilotEngagement).where(PilotEngagement.activation_request_id == run.activation_request_id))).scalar_one_or_none()
     if row is None:
         return True
+    payment = await db.get(AutopilotActivationPayment, row.payment_id) if row.payment_id else None
+    if payment and (payment.metadata_json or {}).get("pilot_contract_payment_review_required"):
+        return False
     if row.status == "collecting" and not row.cancelled_at and not row.completed_at and row.collection_due_at and now < row.collection_due_at:
         has_quote = (await db.execute(select(Quote.id).where(Quote.vehicle_request_id == row.vehicle_request_id, Quote.buyer_id == row.buyer_id, Quote.dealer_id == target.dealer_id))).first()
         reminder = (await db.execute(select(PilotAction.id).where(PilotAction.engagement_id == row.id, PilotAction.dealer_id == target.dealer_id, PilotAction.kind == "follow_up"))).first()
@@ -90,4 +95,12 @@ async def run_pilot_kickoffs(db, transport):
                 AutopilotOutreachRun.status.in_(["staged", "partially_sent"]), AutopilotOutreachRun.cancelled_at.is_(None))
             .order_by(AutopilotOutreachRun.id).limit(5))).scalars())
     for run_id in ids:
+        async with db.begin():
+            run = await db.get(AutopilotOutreachRun, run_id)
+            payment = (await db.execute(select(AutopilotActivationPayment).where(
+                AutopilotActivationPayment.activation_request_id == run.activation_request_id
+            ))).scalar_one_or_none()
+            review_required = bool(payment and (payment.metadata_json or {}).get("pilot_contract_payment_review_required"))
+        if review_required:
+            continue
         await execute_autopilot_run(db, outreach_run_id=run_id, transport=transport)
