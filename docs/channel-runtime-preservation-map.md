@@ -54,7 +54,7 @@ intentional.
 | Automation health and recovery | `/api/vehicle-requests/{id}/automation-health`, `/api/admin/automation-health`, `services/automation/health.py`, and operator recovery endpoints | Preserve observational health and narrow recovery controls. Recovery must remain idempotent, audited, and policy-respecting. |
 | Autopilot no-outbound baseline | `services/orchestrator/autopilot_*`, `services/evaluation/autopilot_*`, and operator Autopilot UI copy | Preserve record-only Autopilot readiness, staging, evidence, no-op execution, and side-effect counters until a live-provider milestone is explicitly approved. |
 | Billing and payment | Launch pricing data in `packages/core/launch_pricing.json`; Stripe Checkout sessions, purchases, and entitlement usage; Founding Autopilot Beta activation ledger | Deal Check and Closing Shield use a buyer-scoped canary before public release; preserve server-authoritative catalog prices, direct signature-validated idempotent Stripe webhooks, refund revocation, buyer-scoped purchases, and the disabled separate Autopilot activation gate. |
-| Live email provider design gate | `docs/live-email-provider-design-gate.md`; `services/evaluation/live_email_provider_design_gate.py`; SendGrid and PrivateEmail approval packets | Preserve live email runtime surfaces while keeping `sendgrid` and `private_email` blocked from Autopilot execution-provider registration. |
+| Live email provider design gate | `docs/live-email-provider-design-gate.md`; SendGrid and PrivateEmail approval packets | Preserve live email runtime surfaces while keeping `sendgrid` and `private_email` blocked from Autopilot execution-provider registration. |
 
 ## Policy And Audit Invariants
 
@@ -88,24 +88,6 @@ This boundary prevents two regressions at once:
 
 ## Smoke v1 Checklist
 
-`services.evaluation.channel_runtime_preservation` is the executable version of
-this map. Its first check emits a preserved-surface manifest tying each channel
-family to concrete persistence models, API routes, and source files:
-
-- dealer conversations and messages
-- dealer outreach and inventory sourcing
-- production email
-- dealer webforms
-- SMS bridge
-- voice
-- live chat and contact discovery
-- automation health and recovery
-- Autopilot no-outbound baseline
-
-The remaining checks verify model columns, implementation symbols, registered
-routes, Render/env controls, Autopilot execution-provider blocking, and this
-documentation.
-
 Local verification for this map should include:
 
 ```powershell
@@ -115,10 +97,6 @@ python -m pytest -q
 pytest test_launch_pricing.py
 python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json
 python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json
-python -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
-python -m services.evaluation.autopilot_api_noop_simulation
-python -m services.evaluation.channel_runtime_preservation
-python -m services.evaluation.live_email_provider_design_gate
 python -m services.evaluation.billing_checkout_boundary
 python -m services.evaluation.public_launch_conversion
 python -m services.evaluation.production_public_smoke --compact
