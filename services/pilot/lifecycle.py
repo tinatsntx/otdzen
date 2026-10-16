@@ -367,6 +367,27 @@ def paid_engagement_contract_blocker(row: PilotEngagement | None, payment: Autop
     return None
 
 
+async def paid_engagement_scope_blocker(db: AsyncSession, row: PilotEngagement | None,
+                                       payment: AutopilotActivationPayment) -> str | None:
+    """Recheck checkout's scope under payment, engagement, then request locks."""
+    if row is None:
+        return None  # The contract check handles missing engagements.
+    request = (await db.execute(select(VehicleRequest).where(
+        VehicleRequest.id == row.vehicle_request_id,
+        VehicleRequest.buyer_id == payment.buyer_id).with_for_update()
+        .execution_options(populate_existing=True))).scalar_one_or_none()
+    if request is None:
+        return "pilot_scope_changed_during_checkout"
+    current = frozen_scope(request,
+        purchase_within_days=row.scope_snapshot["purchase_within_days"],
+        new_vehicle=row.scope_snapshot["new_vehicle"])
+    metadata = payment.metadata_json if isinstance(payment.metadata_json, dict) else {}
+    if digest(current) != row.scope_sha256 or ("pilot_scope" in metadata
+            and digest(metadata["pilot_scope"]) != row.scope_sha256):
+        return "pilot_scope_changed_during_checkout"
+    return None
+
+
 async def stop_runs(db: AsyncSession, row: PilotEngagement) -> None:
     runs = (await db.execute(select(AutopilotOutreachRun).where(
         AutopilotOutreachRun.activation_request_id == row.activation_request_id).with_for_update())).scalars().all()

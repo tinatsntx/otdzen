@@ -179,6 +179,95 @@ def test_postgres_package_refund_paid_race(monkeypatch):
     asyncio.run(run())
 
 
+def test_postgres_paid_webhook_waits_for_scope_edit_and_refreshes_cached_request(monkeypatch):
+    url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
+    if not url:
+        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; CI provides isolated PostgreSQL")
+    parsed = urlsplit(url.replace("postgresql+asyncpg", "postgresql"))
+    if parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path != "/pilot_test":
+        pytest.fail("Refusing scope test outside local pilot_test database")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "test")
+
+    async def run():
+        from sqlalchemy import event
+        from packages.core.enums import FinanceMode
+        from packages.db.models import (Buyer, VehicleRequest, AutopilotActivationRequest,
+            AutopilotActivationPayment, PilotEngagement, Purchase)
+        from services.billing.autopilot_activation import apply_stripe_autopilot_activation_webhook_event
+        from services.pilot.contract import contract, digest
+        from services.pilot.lifecycle import frozen_scope
+        from test_pilot_checkout_expiry_matrix import _scope_paid_event
+        schema = "scope_race_" + uuid.uuid4().hex
+        admin = create_async_engine(url)
+        async with admin.begin() as conn:
+            await conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with factory() as db:
+                db.add(Buyer(id=1, home_state="TX", email="scope-race@example.test"))
+                await db.flush()
+                vehicle = VehicleRequest(id=1, buyer_id=1, make="Toyota", model="Camry", trim="LE",
+                    purchase_state="TX", search_city="Austin", radius_miles=100, target_otd=32000,
+                    walk_away_otd=36000, finance_mode=FinanceMode.CASH)
+                db.add(vehicle)
+                await db.flush()
+                await db.refresh(vehicle)
+                scope = frozen_scope(vehicle, purchase_within_days=30)
+                db.add(AutopilotActivationRequest(id=1, buyer_id=1, vehicle_request_id=1, status="requested"))
+                await db.flush()
+                payment = AutopilotActivationPayment(id=1, activation_request_id=1, buyer_id=1,
+                    vehicle_request_id=1, idempotency_key="scope-race", provider="stripe", status="checkout_created",
+                    mode="test", amount_cents=9900, currency="usd", beta_policy_version=contract()["version"],
+                    checkout_session_id="cs_test_scope", payment_intent_id="pi_test_scope",
+                    metadata_json={"pilot_contract": contract(), "pilot_contract_sha256": digest(contract()),
+                        "pilot_engagement_id": 1, "pilot_scope": scope})
+                db.add(payment)
+                await db.flush()
+                db.add(PilotEngagement(id=1, activation_request_id=1, buyer_id=1, vehicle_request_id=1,
+                    payment_id=1, contract_version=contract()["version"], contract_snapshot=contract(),
+                    scope_snapshot=scope, scope_sha256=digest(scope), active_slot=1))
+                await db.commit()
+                paid = _scope_paid_event(payment, "checkout.session.completed", "evt_pg_scope_paid")
+            async with factory() as db, factory() as editor:
+                cached = await db.get(VehicleRequest, 1)
+                edited = await editor.get(VehicleRequest, 1)
+                edited.trim = "XLE"
+                await editor.flush()  # The editor now holds the request's PostgreSQL row lock.
+                attempted = asyncio.Event()
+
+                def request_lock(state):
+                    if (getattr(state.statement, "_for_update_arg", None) is not None
+                            and "vehicle_requests" in str(state.statement)):
+                        attempted.set()
+
+                event.listen(db.sync_session, "do_orm_execute", request_lock)
+                try:
+                    task = asyncio.create_task(apply_stripe_autopilot_activation_webhook_event(db, paid))
+                    await asyncio.wait_for(attempted.wait(), timeout=10)
+                    assert not task.done() and cached.trim == "LE"
+                    await editor.commit()
+                    result = await asyncio.wait_for(task, timeout=10)
+                finally:
+                    event.remove(db.sync_session, "do_orm_execute", request_lock)
+                assert result["reason"] == "pilot_scope_changed_during_checkout_refund_review"
+                assert cached.trim == "XLE"
+                payment = result["payment"]
+                assert payment.status == "paid" and payment.metadata_json["pilot_contract_payment_review_required"]
+                assert (await db.get(PilotEngagement, 1)).active_slot is None
+                assert not (await db.execute(select(Purchase))).scalars().all()
+                await db.commit()
+        finally:
+            await engine.dispose()
+            async with admin.begin() as conn:
+                await conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+            await admin.dispose()
+
+    asyncio.run(run())
+
+
 def test_postgres_buyer_deletion_with_foreign_keys():
     url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
     if not url:

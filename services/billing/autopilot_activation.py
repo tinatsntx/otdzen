@@ -1585,7 +1585,7 @@ async def apply_stripe_autopilot_activation_webhook_event(
                 return {"processed": True, "reason": "refunded_charge_duplicate_ignored",
                     "payment": payment, "previous_status": payment.status}
         from packages.db.models import PilotAction, PilotEngagement
-        from services.pilot.lifecycle import paid_engagement_contract_blocker
+        from services.pilot.lifecycle import paid_engagement_contract_blocker, paid_engagement_scope_blocker
         engagement = (await db.execute(select(PilotEngagement).where(
             PilotEngagement.activation_request_id == payment.activation_request_id
         ).with_for_update())).scalar_one_or_none()
@@ -1622,8 +1622,12 @@ async def apply_stripe_autopilot_activation_webhook_event(
         already_valid_paid = (payment.status == PAYMENT_STATUS_PAID
             and not _metadata(payment).get("pilot_contract_payment_review_required")
             and contract_reason is None and not invalidated_session and not invalidated_payment_intent)
-        if (contract_reason or invalidated_session or invalidated_payment_intent) and not already_valid_paid:
-            reason = contract_reason or ("invalidated_checkout_session" if invalidated_session else "invalidated_payment_intent")
+        scope_reason = None
+        if contract_reason is None and not already_valid_paid and engagement and not engagement.cancelled_at:
+            scope_reason = await paid_engagement_scope_blocker(db, engagement, payment)
+        review_reason = contract_reason or scope_reason
+        if (review_reason or invalidated_session or invalidated_payment_intent) and not already_valid_paid:
+            reason = review_reason or ("invalidated_checkout_session" if invalidated_session else "invalidated_payment_intent")
             if _metadata(payment).get("pilot_contract_payment_review_required"):
                 latest_charge = _stripe_reference_id(obj.get("latest_charge"), prefix="ch_")
                 if (obj.get("object") == "payment_intent" and latest_charge
