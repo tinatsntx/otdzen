@@ -849,15 +849,6 @@ but it never changes provider approval status: `sendgrid`, `private_email`,
 approval implementation exists. Evidence writes are operator-only audit events
 and must not call providers or create outbound channel records.
 
-The Phase 4 live email provider design gate lives at
-`services.evaluation.live_email_provider_design_gate`. It preserves the
-SendGrid and PrivateEmail runtime surfaces, signed webhook routes, worker email
-loops, policy-before-delivery ordering, config/secret boundaries, and email
-approval-packet evidence requirements while confirming `sendgrid` and
-`private_email` are still blocked from Autopilot execution-provider
-registration. It is read-only and does not send email, call SendGrid, connect
-to SMTP/IMAP, approve providers, or create outbound records.
-
 Reports record `autopilot_noop_execution_completed` or
 `autopilot_noop_execution_blocked` product events and matching
 `autopilot.noop_execution_completed` or `autopilot.noop_execution_blocked`
@@ -865,70 +856,6 @@ audit events. Payloads include IDs, counts, adapter name, status,
 template/fingerprint summaries, policy/launch summaries, and side-effect
 deltas only. They must not include message bodies, raw documents, transcripts,
 tokens, secrets, full phone numbers, or full emails.
-
-The golden evaluator in `services/evaluation/autopilot_noop_simulation.py`
-keeps this chain regression-testable without touching the database or invoking
-providers. It reads `tests/fixtures/autopilot/noop_simulations.json`, reuses the
-execution-provider contract, and scores final-readiness status, report status,
-item/provider status, expected blocker text, side-effect deltas, external
-provider calls, and outbound-record creation. Fixtures currently cover:
-
-- happy path no-op rehearsal
-- missing buyer approvals
-- blocked launch eligibility
-- unknown provider
-- expired and cancelled runs
-- missing dealer context
-- forbidden side-effect delta detection
-
-Run it with:
-
-```bash
-.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
-```
-
-CI runs this evaluator as a named Autopilot no-op golden evaluation gate, so
-fixture, provider-contract, or side-effect regressions fail pull requests and
-pushes to `main`.
-
-The API-chain evaluator in
-`services/evaluation/autopilot_api_noop_simulation.py` complements the golden
-fixture harness by exercising the real protected FastAPI endpoints through a
-local test client and isolated in-memory database. It covers readiness,
-activation, kickoff plan/draft, buyer authorization, final preflight, staging,
-dealer target sets, buyer target-set review, target envelope previews, buyer
-target-envelope review, final outreach readiness, provider validation, and
-no-op execution.
-
-Built-in scenarios cover:
-
-- full happy path through completed no-op execution
-- missing buyer authorization blocking final preflight/staging
-- missing target-envelope approval blocking final readiness and no-op execution
-- blocked launch eligibility before staging can become actionable
-- unknown provider validation returning blocked with no external call
-
-Every API call records forbidden outbound/channel table counts before and after
-the request. The evaluator fails if any `Conversation`, `Message`,
-`WebformAttempt`, `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
-`ContactDiscoveryAttempt`, `WebchatTranscript`, or `EmailDeliveryEvent` row is
-created, or if any API payload reports an external provider call or outbound
-record creation.
-
-Run it with:
-
-```bash
-.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation
-```
-
-CI also runs this evaluator as a named Autopilot API-chain no-op gate. This
-makes protected-endpoint regressions visible separately from the full pytest
-suite and from the fixture-only no-op evaluator.
-
-The root `pnpm run eval:autopilot-noop` and
-`pnpm run eval:autopilot-api-noop` helpers use `tools/run-python.cjs`, which
-prefers the active virtualenv or repo-local `.venv` before falling back to
-system Python for local developer runs.
 
 The operator UI labels this as "No-op rehearsal only - no dealer contacted" and
 shows per-target simulated results plus zero-delta proof. It does not expose a

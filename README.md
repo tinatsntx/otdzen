@@ -614,27 +614,6 @@ external providers, create conversations/messages/channel records, contact
 dealers, or launch delivery. The operator console shows this as the RC drift
 panel.
 
-The Autopilot no-op simulation evaluator in
-`services/evaluation/autopilot_noop_simulation.py` scores the pre-outreach
-chain against golden fixtures in
-`tests/fixtures/autopilot/noop_simulations.json`. The fixtures cover the happy
-path, missing buyer approvals, blocked launch eligibility, unknown providers,
-expired/cancelled runs, missing dealer context, and forbidden side-effect
-deltas. The evaluator reuses the execution-provider contract and asserts
-provider status, report status, readiness status, blocking reasons, zero
-external calls, and zero outbound records.
-
-The API-chain-backed evaluator in
-`services/evaluation/autopilot_api_noop_simulation.py` runs the protected
-buyer/operator endpoints through a local test client and in-memory database. It
-covers readiness, activation, kickoff plan/draft, buyer authorizations, final
-preflight, staging, target sets, envelope previews, final outreach readiness,
-provider validation, and no-op execution while checking forbidden outbound table
-deltas after every API call. Scenarios cover the happy path, missing buyer
-authorization, missing target-envelope approval, blocked launch eligibility, and
-unknown provider validation. The evaluator remains no-op only and does not call
-external providers or create outbound records.
-
 The post-deploy operator smoke harness in
 `services/evaluation/operator_smoke.py` probes the live API with read-only GET
 requests. Set `OTDZEN_OPERATOR_SMOKE_BASE_URL`, `OTDZEN_API_INTERNAL_KEY`, and
@@ -997,18 +976,6 @@ surfaces stay visible and preserved, but `sendgrid` and `private_email` remain
 blocked from Autopilot execution-provider registration until a later explicit
 approval milestone.
 
-Run the read-only gate with:
-
-```powershell
-python -m services.evaluation.live_email_provider_design_gate
-pnpm audit:live-email-provider
-```
-
-It verifies that email runtime symbols, signed webhook routes,
-policy-before-delivery ordering, provider config surfaces, secret boundaries,
-blocked provider manifests, and email approval-packet evidence keys remain
-aligned without sending email or requiring provider credentials.
-
 ## Closing shield
 
 OTDZEN can now audit closing paperwork against the negotiated quote on the request detail page.
@@ -1054,40 +1021,10 @@ Closing Shield golden evaluation:
 .\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json
 ```
 
-Autopilot no-op simulation evaluation:
-
-```bash
-.\.venv\Scripts\python.exe -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json
-```
-
-Autopilot API-chain no-op simulation evaluation:
-
-```bash
-.\.venv\Scripts\python.exe -m services.evaluation.autopilot_api_noop_simulation
-```
-
 Launch readiness guardrail audit:
 
 ```bash
 .\.venv\Scripts\python.exe -m services.evaluation.launch_readiness
-```
-
-Channel runtime preservation smoke:
-
-```bash
-.\.venv\Scripts\python.exe -m services.evaluation.channel_runtime_preservation
-```
-
-This smoke verifies the preserved surface manifest, channel persistence models,
-implementation symbols, registered routes, Render/env controls, Autopilot
-execution-provider blocking, and preservation-map documentation without sending
-email, submitting webforms, texting, calling, starting chat, running contact
-discovery, or creating checkout/payment runtime.
-
-Live email provider design gate:
-
-```bash
-.\.venv\Scripts\python.exe -m services.evaluation.live_email_provider_design_gate
 ```
 
 Operator-authenticated post-deploy smoke harness:
@@ -1568,8 +1505,6 @@ CI currently includes:
 - `python -m pytest -q`
 - `python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`
 - `python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`
-- `python -m services.evaluation.autopilot_noop_simulation --fixtures tests/fixtures/autopilot/noop_simulations.json`
-- `python -m services.evaluation.autopilot_api_noop_simulation`
 - `pnpm --dir apps/web lint`
 - `pnpm --dir apps/web build`
 
@@ -1579,8 +1514,6 @@ Root package scripts mirror the main local checks:
 pnpm test
 pnpm run eval:quotes
 pnpm run eval:closing
-pnpm run eval:autopilot-noop
-pnpm run eval:autopilot-api-noop
 pnpm run web:lint
 pnpm run web:build
 ```
