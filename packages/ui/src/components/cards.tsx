@@ -49,19 +49,3 @@ export function FeatureCard({
     </Surface>
   );
 }
-
-export function TrustBanner({
-  title,
-  body,
-  className,
-}: HTMLAttributes<HTMLDivElement> & {
-  title: ReactNode;
-  body: ReactNode;
-}) {
-  return (
-    <Surface className={cn(className)} tone="accent" padding="md">
-      <p className="text-sm font-semibold text-[var(--brand-navy)]">{title}</p>
-      <p className="mt-2 text-sm leading-7 text-[var(--brand-slate)]">{body}</p>
-    </Surface>
-  );
-}

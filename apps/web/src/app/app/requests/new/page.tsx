@@ -145,8 +145,6 @@ export default function NewRequestPage() {
   const [draftRestored, setDraftRestored] = useState(false);
   const draftRestoredRef = useRef(false);
 
-  // Draft autosave: restore once on mount, persist on every change, clear on
-  // successful submit.
   useEffect(() => {
     if (draftRestoredRef.current) return;
     draftRestoredRef.current = true;
@@ -158,7 +156,6 @@ export default function NewRequestPage() {
       setFormData((prev) => ({ ...prev, ...draft }));
       setDraftRestored(true);
     } catch {
-      // A malformed draft is ignored; the form starts empty.
     }
   }, []);
 
@@ -168,7 +165,6 @@ export default function NewRequestPage() {
       try {
         window.localStorage.setItem(REQUEST_DRAFT_STORAGE_KEY, JSON.stringify(formData));
       } catch {
-        // Storage full/blocked — drafting is best-effort.
       }
     }, 400);
     return () => window.clearTimeout(handle);
@@ -780,7 +776,6 @@ export default function NewRequestPage() {
             detail = payload.detail;
           }
         } catch {
-          // Ignore JSON parsing failures and keep the generic message.
         }
         throw new Error(detail);
       }
@@ -788,7 +783,6 @@ export default function NewRequestPage() {
       try {
         window.localStorage.removeItem(REQUEST_DRAFT_STORAGE_KEY);
       } catch {
-        // Best-effort cleanup; the draft is harmless if it lingers.
       }
 
       const responsePayload = (await response.json().catch(() => null)) as { id?: number } | null;
@@ -845,7 +839,6 @@ export default function NewRequestPage() {
                 try {
                   window.localStorage.removeItem(REQUEST_DRAFT_STORAGE_KEY);
                 } catch {
-                  // Best-effort cleanup.
                 }
                 setDraftRestored(false);
                 setFormData({

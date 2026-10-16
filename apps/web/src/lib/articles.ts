@@ -426,10 +426,6 @@ export function formatArticleDate(value: string) {
   }).format(new Date(`${value}T00:00:00Z`));
 }
 
-export async function getAllArticles() {
-  return readArticles();
-}
-
 export async function getAllArticleSummaries() {
   const articles = await readArticles();
   return articles.map(toSummary);

@@ -32,14 +32,8 @@
   :root {
     --brand-navy: #0f172a;
     --brand-teal: #12b5cb;
-    --brand-ice: #eaf6f8;
     --brand-slate: #64748b;
     --brand-success: #22c55e;
-    --otdzen-deep-navy: #0f172a;
-    --otdzen-signal-teal: #12b5cb;
-    --otdzen-ice: #eaf6f8;
-    --otdzen-slate: #64748b;
-    --otdzen-success-green: #22c55e;
     --color-emerald-50: color-mix(in srgb, var(--brand-success) 8%, white);
     --color-emerald-100: color-mix(in srgb, var(--brand-success) 16%, white);
     --color-emerald-200: color-mix(in srgb, var(--brand-success) 28%, white);
@@ -79,8 +73,6 @@
     --border-highlight: #eef9fb;
     --surface-float: #fbfcfe;
     --border-soft: rgba(15, 23, 42, 0.08);
-    --background: 190 25% 97%;
-    --foreground: 222 47% 11%;
   }
 
   * {
