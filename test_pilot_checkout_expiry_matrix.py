@@ -299,7 +299,7 @@ def test_reviewed_refund_reuses_existing_row_and_preserves_provider_reference(mo
 
 
 @pytest.mark.parametrize("conflict", ["intent", "refund_reference"])
-def test_reviewed_refund_reference_conflict_keeps_webhook_processed_without_wrong_notice(monkeypatch, conflict):
+def test_reviewed_refund_reference_conflict_keeps_review_open_without_wrong_notice(monkeypatch, conflict):
     _mock_real_checkout(monkeypatch, [("cs_test_review_record", "pi_test_review_record")])
 
     async def check(db, buyer, request, _factory):
@@ -313,14 +313,13 @@ def test_reviewed_refund_reference_conflict_keeps_webhook_processed_without_wron
         await db.flush()
         result = await apply_stripe_autopilot_activation_webhook_event(db,
             _reviewed_refund_event("evt_review_record_conflict"))
-        assert result["reason"] == "reviewed_refund_confirmed"
-        assert payment.status == "refunded" and other.status == "pending"
+        assert result["reason"] == "reviewed_refund_recording_deferred" and not result["processed"]
+        assert payment.status == "paid" and other.status == "pending"
+        assert payment.metadata_json["pilot_contract_payment_review_required"]
         assert (await db.execute(select(PilotRefund))).scalar_one() is other
         assert not (await db.execute(select(BuyerNotificationDelivery))).scalars().all()
-        audit = (await db.execute(select(AuditEvent).where(
-            AuditEvent.event_type == "autopilot.activation_payment_reviewed_refund_confirmed"))).scalar_one()
-        assert audit.payload_json["pilot_refund_recorded"] is False
-        assert audit.payload_json["pilot_refund_id"] is None
+        assert not (await db.execute(select(AuditEvent).where(
+            AuditEvent.event_type == "autopilot.activation_payment_reviewed_refund_confirmed"))).scalars().all()
 
     asyncio.run(scenario(check))
 

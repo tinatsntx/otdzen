@@ -88,7 +88,8 @@ async def process_refund(db, refund_id: int, *, client=None) -> str:
             return "disabled"
         client = StripeRefundClient(config)
     async with db.begin():
-        refund = (await db.execute(select(PilotRefund).where(PilotRefund.id == refund_id).with_for_update())).scalar_one()
+        refund = (await db.execute(select(PilotRefund).where(PilotRefund.id == refund_id)
+            .with_for_update().execution_options(populate_existing=True))).scalar_one()
         if refund.status not in {"pending", "processing"}:
             return refund.status
         payment = await db.get(AutopilotActivationPayment, refund.payment_id)
@@ -98,6 +99,9 @@ async def process_refund(db, refund_id: int, *, client=None) -> str:
         duplicate = refund.reason == "confirmed_duplicate_charge"
         if payment.status == "refunded" and not duplicate:
             refund.status = "succeeded"
+            refund.failure_code = None
+            from services.messaging.buyer_notifications import enqueue_refund_notification
+            await enqueue_refund_notification(db, refund=refund, buyer_id=payment.buyer_id)
             return refund.status
         if payment.status not in ({"paid", "refunded"} if duplicate else {"paid"}):
             refund.status, refund.failure_code = "review_required", "payment_not_paid"
@@ -119,11 +123,17 @@ async def process_refund(db, refund_id: int, *, client=None) -> str:
             raise ValueError("refund_receipt_mismatch")
     except Exception:
         async with db.begin():
-            refund = await db.get(PilotRefund, refund_id)
+            refund = (await db.execute(select(PilotRefund).where(PilotRefund.id == refund_id)
+                .with_for_update().execution_options(populate_existing=True))).scalar_one()
+            if refund.status == "succeeded":
+                return refund.status
             refund.status, refund.failure_code = "review_required", "refund_outcome_requires_reconciliation"
         return "review_required"
     async with db.begin():
-        refund = (await db.execute(select(PilotRefund).where(PilotRefund.id == refund_id).with_for_update())).scalar_one()
+        refund = (await db.execute(select(PilotRefund).where(PilotRefund.id == refund_id)
+            .with_for_update().execution_options(populate_existing=True))).scalar_one()
+        if refund.status == "succeeded":
+            return refund.status
         refund.provider_refund_id = result["id"]
         refund.status = {"succeeded": "succeeded", "pending": "processing"}.get(result.get("status"), "review_required")
         if refund.status == "succeeded" and not duplicate:

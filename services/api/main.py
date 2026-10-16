@@ -11407,6 +11407,11 @@ async def stripe_autopilot_activation_webhook(
     result = await apply_stripe_autopilot_activation_webhook_event(
         db, event, config=config
     )
+    if result.get("reason") == "reviewed_refund_recording_deferred":
+        # Release the authenticated delivery claim as well as the payment lock.
+        # Stripe can retry this exact event once the refund row is available.
+        await db.rollback()
+        raise HTTPException(status_code=503, detail="Reviewed refund recording deferred")
     payment = result.get("payment")
     if isinstance(payment, AutopilotActivationPayment):
         refund_review_required = bool((payment.metadata_json or {}).get("pilot_contract_payment_review_required"))

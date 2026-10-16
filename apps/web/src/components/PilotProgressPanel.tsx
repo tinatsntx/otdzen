@@ -7,6 +7,19 @@ type Progress = { id: number; status: string; contract_current: boolean; scope: 
 type PilotContract = { version: string; price_cents: number; currency: string; default_radius_miles: number; maximum_radius_miles: number; maximum_dealers: number; maximum_counter_dealers: number; collection_business_days: number; delivery_business_days: number; included: string[]; excluded: string[]; routine_authority: string[]; automatic_refunds: string[]; shortfall_policy: string; scope_changes: string; data_sharing: string; retention: string; calendar: string };
 type PilotRequest = { engagement: Progress | null; contract: PilotContract; contract_sha256: string; launch_blockers: string[] };
 
+const refundLabels: Record<string, string> = {
+  succeeded: "Refunded",
+  pending: "Refund in progress",
+  processing: "Refund in progress",
+  sending: "Refund in progress",
+  reconciling: "Refund in progress",
+  review_required: "Under review",
+};
+
+function refundLabel(status: string): string {
+  return refundLabels[status] ?? status.replaceAll("_", " ");
+}
+
 export default function PilotProgressPanel({ requestId }: { requestId: number }) {
   const [data, setData] = useState<PilotRequest | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -73,7 +86,7 @@ export default function PilotProgressPanel({ requestId }: { requestId: number })
       <p>{data.contract.data_sharing} {data.contract.scope_changes} {data.contract.retention}</p>
     </details>
     {engagement ? <div className="mt-5 space-y-3 text-sm">
-      <p><strong>Service:</strong> {engagement.status.replaceAll("_", " ")} · <strong>Payment:</strong> {engagement.payment_status} · <strong>Refund:</strong> {engagement.refund_status.replaceAll("_", " ")}</p>
+      <p><strong>Service:</strong> {engagement.status.replaceAll("_", " ")} · <strong>Payment:</strong> {engagement.payment_status} · <strong>Refund:</strong> {refundLabel(engagement.refund_status)}</p>
       <p>Collection: {deadline(engagement.collection_due_at)}<br />Report: {deadline(engagement.delivery_due_at)}</p>
       {engagement.exception_code && <p role="status">Needs review: {engagement.exception_code.replaceAll("_", " ")}</p>}
       <p>{engagement.actions.filter((action) => action.kind === "kickoff" && action.status === "sent").length} dealers contacted.</p>

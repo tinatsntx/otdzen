@@ -90,29 +90,27 @@ def test_postgres_reviewed_refund_webhooks_record_one_row_and_notice(monkeypatch
                             updated_at=AutopilotActivationPayment.updated_at)))
                         await asyncio.wait_for(attempted.wait(), timeout=10)
                         result = await asyncio.wait_for(apply_stripe_autopilot_activation_webhook_event(db, refund), timeout=10)
-                        assert result["reason"] == "reviewed_refund_confirmed"
+                        assert result["reason"] == "reviewed_refund_recording_deferred"
+                        assert result["processed"] is False
                         await db.commit()
                         await asyncio.wait_for(task, timeout=10)
                         await worker.commit()
                     finally:
                         event.remove(worker.sync_session, "do_orm_execute", payment_update)
+                await deliver(refund)
             else:
                 await asyncio.gather(*(deliver(event) for event in (charge, refund, charge, refund)))
             async with factory() as db:
                 recorded = (await db.execute(select(PilotRefund))).scalar_one()
                 deliveries = (await db.execute(select(BuyerNotificationDelivery))).scalars().all()
-                if worker_locked:
-                    assert recorded.status == "processing" and recorded.provider_refund_id is None
-                    assert not deliveries
-                else:
-                    assert recorded.status == "succeeded" and recorded.provider_refund_id == "re_test_review_record"
-                    assert len(deliveries) == 1
-                    assert deliveries[0].notification_type == "refund_issued" and deliveries[0].buyer_id == 1
-                    assert deliveries[0].source_entity_id == str(recorded.id)
+                assert recorded.status == "succeeded" and recorded.provider_refund_id == "re_test_review_record"
+                assert len(deliveries) == 1
+                assert deliveries[0].notification_type == "refund_issued" and deliveries[0].buyer_id == 1
+                assert deliveries[0].source_entity_id == str(recorded.id)
                 assert (await db.get(AutopilotActivationPayment, 1)).status == "refunded"
                 audit = (await db.execute(select(AuditEvent).where(
                     AuditEvent.event_type == "autopilot.activation_payment_reviewed_refund_confirmed"))).scalar_one()
-                assert audit.payload_json["pilot_refund_recorded"] is (not worker_locked)
+                assert audit.payload_json["pilot_refund_recorded"] is True
         finally:
             await engine.dispose()
             async with admin.begin() as conn:

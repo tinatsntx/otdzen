@@ -1471,6 +1471,25 @@ async def apply_stripe_autopilot_activation_webhook_event(
             and _metadata(payment).get("pilot_contract_payment_review_required")
             and referenced_intent.startswith("pi_")
             and referenced_intent == reviewed_intent):
+        from packages.db.models import PilotEngagement
+        engagement = (await db.execute(select(PilotEngagement).where(
+            PilotEngagement.activation_request_id == payment.activation_request_id
+        ).with_for_update())).scalar_one_or_none()
+        from services.pilot.refunds import record_reviewed_refund
+        refund_reference = obj.get("id") if obj.get("object") == "refund" else None
+        if obj.get("object") == "charge":
+            refunds = obj.get("refunds")
+            refund_data = refunds.get("data") if isinstance(refunds, dict) else None
+            if isinstance(refund_data, list) and refund_data and isinstance(refund_data[0], dict):
+                refund_reference = refund_data[0].get("id")
+        refund = await record_reviewed_refund(db, payment, engagement,
+            provider_payment_intent_id=referenced_intent,
+            provider_refund_id=_stripe_reference_id(refund_reference, prefix="re_"))
+        if refund is None:
+            # Keep the review marker and event replayable while a worker holds
+            # the refund row (or a provider reference cannot be reconciled).
+            return {"processed": False, "reason": "reviewed_refund_recording_deferred",
+                "payment": payment, "previous_status": payment.status}
         previous_status, _status, changed = update_autopilot_activation_payment_status(
             payment, status=PAYMENT_STATUS_REFUNDED, reason="reviewed_charge_refunded",
             provider_event_id=event_id,
@@ -1482,24 +1501,10 @@ async def apply_stripe_autopilot_activation_webhook_event(
         payment.metadata_json = metadata
         payment.checkout_url = None
         payment.refund_credit_eligibility_status = "refunded"
-        from packages.db.models import PilotEngagement
-        engagement = (await db.execute(select(PilotEngagement).where(
-            PilotEngagement.activation_request_id == payment.activation_request_id
-        ).with_for_update())).scalar_one_or_none()
         if engagement and engagement.payment_id == payment.id:
             engagement.active_slot = None
             from services.pilot.benefits import synchronize_benefits
             await synchronize_benefits(db, engagement, payment)
-        from services.pilot.refunds import record_reviewed_refund
-        refund_reference = obj.get("id") if obj.get("object") == "refund" else None
-        if obj.get("object") == "charge":
-            refunds = obj.get("refunds")
-            refund_data = refunds.get("data") if isinstance(refunds, dict) else None
-            if isinstance(refund_data, list) and refund_data and isinstance(refund_data[0], dict):
-                refund_reference = refund_data[0].get("id")
-        refund = await record_reviewed_refund(db, payment, engagement,
-            provider_payment_intent_id=referenced_intent,
-            provider_refund_id=_stripe_reference_id(refund_reference, prefix="re_"))
         if changed:
             from services.api.audit import record_audit_event
             await record_audit_event(db, actor_type="system", actor_id="stripe",
