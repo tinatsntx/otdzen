@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from packages.db.models import VehicleRequest
-from services.pricing.money import cents_to_float, clamp_cents, money_to_cents
+from services.pricing.money import clamp_cents, money_to_cents
 
 
 @dataclass(frozen=True)
@@ -104,19 +104,3 @@ def build_benchmark_snapshot(
             "median_minus_best_cents": max(median_clean - best_clean, 0),
         },
     )
-
-
-def benchmark_to_payload(snapshot_id: int, request_id: int, values: BenchmarkSnapshotValues) -> dict[str, object]:
-    return {
-        "id": snapshot_id,
-        "vehicle_request_id": request_id,
-        "sample_size": values.sample_size,
-        "best_clean_otd": cents_to_float(values.best_clean_otd_cents),
-        "median_clean_otd": cents_to_float(values.median_clean_otd_cents),
-        "target_low_otd": cents_to_float(values.target_low_otd_cents),
-        "target_high_otd": cents_to_float(values.target_high_otd_cents),
-        "strong_deal_threshold": cents_to_float(values.strong_deal_threshold_cents),
-        "walk_away_threshold": cents_to_float(values.walk_away_threshold_cents),
-        "recommended_next_counter": cents_to_float(values.recommended_next_counter_cents),
-        "summary_json": values.summary,
-    }

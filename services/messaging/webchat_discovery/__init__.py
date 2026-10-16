@@ -4,7 +4,7 @@ from .runner import (
     run_contact_discovery_browser,
 )
 from .models import BrowserArtifact, BrowserDiscoveryResult, DiscoveredEmail, TranscriptEntry
-from .metrics import increment_metric, metric_snapshot, reset_metrics
+from .metrics import increment_metric, metric_snapshot
 from .trust import TrustDecision, evaluate_email_trust, is_rfc_like_email
 
 __all__ = [
@@ -19,6 +19,5 @@ __all__ = [
     "is_rfc_like_email",
     "metric_snapshot",
     "normalize_contact_discovery_navigation_url",
-    "reset_metrics",
     "run_contact_discovery_browser",
 ]

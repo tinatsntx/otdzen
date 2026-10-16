@@ -115,7 +115,6 @@ UNSUPPORTED_SAVINGS_ACTION_TYPES = {
 
 class PolicyService:
     def __init__(self):
-        # Mock policy rules mapping action_type -> required GateType
         self.rules = {
             "credit_app": GateType.CREDIT_APP,
             "credit_application": GateType.CREDIT_APP,
@@ -208,9 +207,6 @@ class PolicyService:
         ]
 
     async def evaluate_action(self, request: PolicyEvalRequest) -> PolicyEvalResponse:
-        """
-        Evaluate if an outbound action or sensitive state change is allowed.
-        """
         logger.info(f"Evaluating policy for {request.action_type} by {request.actor}")
         
         action_type = request.action_type.strip().lower()
@@ -252,11 +248,7 @@ class PolicyService:
         if not required_gate:
             # Safe by default if no restrictive rule exists
             return PolicyEvalResponse(allowed=True, audit_payload={"action_type": request.action_type})
-            
-        # In this MVP, we intercept any gated action and require explicit buyer approval.
-        # We will create a "Pending Approval" (ApprovalGate mockup) conceptually,
-        # but in the API we just return blocked. The calling code (main.py) will create the DB record.
-        
+
         logger.warning(f"Action {action_type} blocked: requires gate {required_gate}")
         return PolicyEvalResponse(
             allowed=False, 
