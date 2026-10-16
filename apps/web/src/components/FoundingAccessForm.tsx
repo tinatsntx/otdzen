@@ -87,10 +87,10 @@ export function FoundingAccessForm({ packages }: FoundingAccessFormProps) {
         <div>
           <StatusChip tone="info">Apply</StatusChip>
           <h3 className="mt-4 text-2xl font-semibold text-[var(--brand-navy)]">
-            Apply for the $99 Texas pilot
+            Request founding access
           </h3>
           <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)]">
-            The packages listed here are not open for checkout yet. This form only records your application. Paid outreach stays off until qualified Texas legal review and operational acceptance are recorded.
+            The packages listed here are not open for checkout yet. This form only records your application.
           </p>
           <div className="mt-5 grid gap-2 text-sm leading-7 text-[var(--brand-slate)]">
             <p>No payment is collected.</p>

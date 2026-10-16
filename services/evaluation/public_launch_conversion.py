@@ -974,7 +974,7 @@ def _check_founding_interest_capture(repo_root: Path) -> PublicLaunchConversionC
         _expect(required in home, failures, f"homepage missing founding access form marker: {required}")
 
     for required in (
-        "Apply for the $99 Texas pilot",
+        "Request founding access\n          </h3>",
         "/api/launch-interest",
         "package_id: packageId",
         "zip_or_state: zipOrState",
@@ -993,6 +993,9 @@ def _check_founding_interest_capture(repo_root: Path) -> PublicLaunchConversionC
         "Card required",
         "Limited time",
         "Guaranteed savings",
+        "Join the waitlist",
+        "on the waitlist",
+        "$99",
     ):
         _expect(forbidden.lower() not in form.lower(), failures, f"founding access form contains pressure/payment copy: {forbidden}")
 
