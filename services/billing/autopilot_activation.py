@@ -1439,6 +1439,22 @@ async def apply_stripe_autopilot_activation_webhook_event(
             "previous_status": payment.status,
         }
 
+    new_status = _status_for_stripe_event(event_type, obj)
+    paid_intent = str((obj.get("id") if obj.get("object") == "payment_intent"
+        else obj.get("payment_intent")) or "")
+    if (new_status == PAYMENT_STATUS_PAID and payment.status == PAYMENT_STATUS_REFUNDED
+            and paid_intent.startswith("pi_") and paid_intent == payment.payment_intent_id):
+        basis = payment.refund_credit_basis_json if isinstance(payment.refund_credit_basis_json, dict) else {}
+        charge = _stripe_reference_id(obj.get("latest_charge"), prefix="ch_")
+        if (obj.get("object") == "payment_intent" and charge
+                and not basis.get("provider_charge_id")
+                and basis.get("provider_payment_intent_id") in {None, paid_intent}):
+            payment.refund_credit_basis_json = {**basis,
+                "provider_payment_intent_id": paid_intent, "provider_charge_id": charge}
+        _remember_processed_event(payment, event_id)
+        return {"processed": True, "reason": "refunded_charge_duplicate_ignored",
+            "payment": payment, "previous_status": payment.status}
+
     if obj.get("object") == "checkout.session" and not invalidated_session:
         payment.checkout_session_id = str(obj.get("id") or "") or payment.checkout_session_id
         payment.payment_intent_id = str(obj.get("payment_intent") or "") or payment.payment_intent_id
@@ -1449,10 +1465,7 @@ async def apply_stripe_autopilot_activation_webhook_event(
     elif obj.get("payment_intent") and not (invalidated_session or invalidated_payment_intent):
         payment.payment_intent_id = str(obj.get("payment_intent") or "") or payment.payment_intent_id
 
-    new_status = _status_for_stripe_event(event_type, obj)
     if new_status == PAYMENT_STATUS_PAID and not (invalidated_session or invalidated_payment_intent):
-        paid_intent = str(obj.get("id") if obj.get("object") == "payment_intent"
-            else obj.get("payment_intent") or "")
         charge = _stripe_reference_id(obj.get("latest_charge"), prefix="ch_")
         if charge and paid_intent.startswith("pi_") and paid_intent == payment.payment_intent_id:
             payment.refund_credit_basis_json = {
@@ -1578,12 +1591,6 @@ async def apply_stripe_autopilot_activation_webhook_event(
                 _remember_processed_event(payment, event_id)
                 return {"processed": True, "reason": "duplicate_charge_refund_queued", "payment": payment,
                     "previous_status": payment.status}
-            same_refunded_intent = str(obj.get("id") if obj.get("object") == "payment_intent"
-                else obj.get("payment_intent") or "") == payment.payment_intent_id
-            if payment.status == PAYMENT_STATUS_REFUNDED and same_refunded_intent:
-                _remember_processed_event(payment, event_id)
-                return {"processed": True, "reason": "refunded_charge_duplicate_ignored",
-                    "payment": payment, "previous_status": payment.status}
         from packages.db.models import PilotAction, PilotEngagement
         from services.pilot.lifecycle import paid_engagement_contract_blocker, paid_engagement_scope_blocker
         engagement = (await db.execute(select(PilotEngagement).where(

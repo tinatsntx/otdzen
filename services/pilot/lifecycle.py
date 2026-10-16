@@ -378,9 +378,14 @@ async def paid_engagement_scope_blocker(db: AsyncSession, row: PilotEngagement |
         .execution_options(populate_existing=True))).scalar_one_or_none()
     if request is None:
         return "pilot_scope_changed_during_checkout"
+    snapshot = row.scope_snapshot
+    if (not isinstance(snapshot, dict)
+            or type(snapshot.get("purchase_within_days")) is not int
+            or type(snapshot.get("new_vehicle")) is not bool):
+        return "pilot_scope_changed_during_checkout"
     current = frozen_scope(request,
-        purchase_within_days=row.scope_snapshot["purchase_within_days"],
-        new_vehicle=row.scope_snapshot["new_vehicle"])
+        purchase_within_days=snapshot["purchase_within_days"],
+        new_vehicle=snapshot["new_vehicle"])
     metadata = payment.metadata_json if isinstance(payment.metadata_json, dict) else {}
     if digest(current) != row.scope_sha256 or ("pilot_scope" in metadata
             and digest(metadata["pilot_scope"]) != row.scope_sha256):

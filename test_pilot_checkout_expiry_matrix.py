@@ -1,5 +1,9 @@
 """Checkout expiry, webhook, and buyer-action matrix; all Stripe calls are mocked."""
 import asyncio
+import hashlib
+import hmac
+import json
+import time
 
 import pytest
 from sqlalchemy import select
@@ -780,5 +784,128 @@ def test_scope_hold_refund_uses_merged_reviewed_refund_record_and_notice(monkeyp
             BuyerNotificationDelivery.notification_type == "refund_issued"))).scalars().all()) == 1
         assert not (await db.execute(select(Purchase).where(
             Purchase.provider == "autopilot_entitlement_grant"))).scalars().all()
+
+    asyncio.run(scenario(check))
+
+
+@pytest.mark.parametrize("late_order", [
+    ("checkout.session.completed", "payment_intent.succeeded"),
+    ("payment_intent.succeeded", "checkout.session.completed"),
+])
+def test_scope_refund_late_paid_events_do_not_restore_review_or_audit(monkeypatch, late_order):
+    from packages.db.database import get_db
+    from services.api.main import app
+    from test_autopilot_activation_queue import _client
+
+    _mock_real_checkout(monkeypatch, [("cs_test_scope", "pi_test_scope")])
+    secret = "whsec_test_scope_refund"
+    monkeypatch.setenv("OTDZEN_STRIPE_WEBHOOK_SECRET", secret)
+
+    async def check(db, buyer, request, factory):
+        row, payment = await _scope_checkout(db, buyer, request)
+        request.trim = "XLE"
+        held = await apply_stripe_autopilot_activation_webhook_event(db,
+            _scope_paid_event(payment, "checkout.session.completed", "evt_scope_hold"))
+        assert held["reason"] == "pilot_scope_changed_during_checkout_refund_review"
+        refund_event = {"id": "evt_scope_refund", "type": "refund.updated", "livemode": False,
+            "data": {"object": {"id": "re_test_scope", "object": "refund", "status": "succeeded",
+                "payment_intent": "pi_test_scope", "amount": 9900, "currency": "usd"}}}
+        assert (await apply_stripe_autopilot_activation_webhook_event(db, refund_event))["reason"] == (
+            "reviewed_refund_confirmed")
+        assert payment.status == "refunded"
+        assert payment.refund_credit_eligibility_status == "refunded"
+        await db.commit()
+
+        async def override_db():
+            async with factory() as session:
+                yield session
+
+        app.dependency_overrides[get_db] = override_db
+        try:
+            client = _client()
+            for index, event_kind in enumerate(late_order):
+                event = _scope_paid_event(payment, event_kind, f"evt_scope_late_{index}")
+                body = json.dumps(event, separators=(",", ":")).encode()
+                stamp = int(time.time())
+                signature = hmac.new(secret.encode(), f"{stamp}.".encode() + body,
+                    hashlib.sha256).hexdigest()
+                response = client.post("/api/webhooks/stripe/autopilot-activation", content=body,
+                    headers={"Stripe-Signature": f"t={stamp},v1={signature}",
+                        "content-type": "application/json"})
+                assert response.status_code == 200, response.text
+                assert response.json()["reason"] == "refunded_charge_duplicate_ignored"
+        finally:
+            app.dependency_overrides.clear()
+
+        await db.refresh(payment)
+        await db.refresh(row)
+        assert payment.status == "refunded"
+        assert payment.refund_credit_eligibility_status == "refunded"
+        assert not payment.metadata_json.get("pilot_contract_payment_review_required")
+        assert row.active_slot is None
+        assert len((await db.execute(select(PilotRefund))).scalars().all()) == 1
+        assert len((await db.execute(select(BuyerNotificationDelivery).where(
+            BuyerNotificationDelivery.notification_type == "refund_issued"))).scalars().all()) == 1
+        assert not (await db.execute(select(Purchase).where(
+            Purchase.provider == "autopilot_entitlement_grant"))).scalars().all()
+        assert not (await db.execute(select(AuditEvent).where(
+            AuditEvent.event_type == "autopilot.activation_payment_refund_review_required"))).scalars().all()
+
+    asyncio.run(scenario(check))
+
+
+def test_scope_refund_late_intent_binds_charge_for_nullable_intent_event(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_scope", "pi_test_scope")])
+
+    async def check(db, buyer, request, _factory):
+        row, payment = await _scope_checkout(db, buyer, request)
+        request.trim = "XLE"
+        assert (await apply_stripe_autopilot_activation_webhook_event(db,
+            _scope_paid_event(payment, "checkout.session.completed", "evt_scope_charge_hold")))[
+                "refund_review_required"] is True
+        refund = {"id": "evt_scope_charge_refund", "type": "refund.updated", "livemode": False,
+            "data": {"object": {"id": "re_test_scope", "object": "refund", "status": "succeeded",
+                "payment_intent": "pi_test_scope", "amount": 9900, "currency": "usd"}}}
+        assert (await apply_stripe_autopilot_activation_webhook_event(db, refund))["reason"] == (
+            "reviewed_refund_confirmed")
+        assert payment.refund_credit_basis_json.get("provider_charge_id") is None
+
+        late = _scope_paid_event(payment, "payment_intent.succeeded", "evt_scope_charge_late")
+        assert (await apply_stripe_autopilot_activation_webhook_event(db, late))["reason"] == (
+            "refunded_charge_duplicate_ignored")
+        assert payment.refund_credit_basis_json["provider_charge_id"] == "ch_test_scope"
+        assert payment.status == "refunded"
+        assert payment.refund_credit_eligibility_status == "refunded"
+        assert not payment.metadata_json.get("pilot_contract_payment_review_required")
+
+        charge_only = {"id": "evt_scope_charge_only", "type": "charge.refunded", "livemode": False,
+            "data": {"object": {"id": "ch_test_scope", "object": "charge",
+                "payment_intent": None, "amount": 9900, "amount_refunded": 9900,
+                "currency": "usd"}}}
+        result = await apply_stripe_autopilot_activation_webhook_event(db, charge_only)
+        assert result["processed"] is True and result["payment"].id == payment.id
+        assert payment.status == "refunded"
+        assert len((await db.execute(select(PilotRefund))).scalars().all()) == 1
+        assert len((await db.execute(select(BuyerNotificationDelivery).where(
+            BuyerNotificationDelivery.notification_type == "refund_issued"))).scalars().all()) == 1
+        assert not (await db.execute(select(Purchase).where(
+            Purchase.provider == "autopilot_entitlement_grant"))).scalars().all()
+
+    asyncio.run(scenario(check))
+
+
+@pytest.mark.parametrize("missing_key", ["purchase_within_days", "new_vehicle"])
+def test_legacy_scope_snapshot_missing_required_field_holds_payment(monkeypatch, missing_key):
+    _mock_real_checkout(monkeypatch, [("cs_test_scope", "pi_test_scope")])
+
+    async def check(db, buyer, request, _factory):
+        row, payment = await _scope_checkout(db, buyer, request)
+        row.scope_snapshot = {key: value for key, value in row.scope_snapshot.items()
+            if key != missing_key}
+        result = await apply_stripe_autopilot_activation_webhook_event(db,
+            _scope_paid_event(payment, "checkout.session.completed", "evt_scope_legacy"))
+        assert result["reason"] == "pilot_scope_changed_during_checkout_refund_review"
+        assert payment.status == "paid"
+        assert row.active_slot is None
 
     asyncio.run(scenario(check))
