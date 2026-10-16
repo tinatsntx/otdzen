@@ -20,7 +20,7 @@ async def record_reviewed_refund(db, payment, engagement, *,
         return None
     reference = provider_refund_id if str(provider_refund_id or "").startswith("re_") else None
     query = select(PilotRefund).where(PilotRefund.payment_id == payment.id,
-        PilotRefund.reason != "confirmed_duplicate_charge").with_for_update()
+        PilotRefund.reason != "confirmed_duplicate_charge").with_for_update(skip_locked=True)
     refund = (await db.execute(query)).scalar_one_or_none()
     intent_refund = (await db.execute(select(PilotRefund).where(
         PilotRefund.provider_payment_intent_id == provider_payment_intent_id))).scalar_one_or_none()
@@ -28,6 +28,8 @@ async def record_reviewed_refund(db, payment, engagement, *,
         PilotRefund.provider_refund_id == reference))).scalar_one_or_none() if reference else None
     if any(other is not None and (refund is None or other.id != refund.id)
            for other in (intent_refund, reference_refund)):
+        # A worker can hold refund then payment locks. Never wait on its row
+        # while the webhook holds payment; leave that reconciliation to it.
         return None
     if refund is not None and (refund.engagement_id != engagement.id
             or refund.amount_cents != payment.amount_cents
