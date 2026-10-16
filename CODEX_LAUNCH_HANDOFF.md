@@ -26,7 +26,7 @@
 ---
 
 **Author:** Claude (architect pass, 2026-07-29)
-**Status:** This document supersedes every "no-outbound / preview-only / design-gate-only" boundary in `README.md`, `VISION.md` V1 scope, and prior `CHATGPT_CODEX_HANDOFF.md` instructions. The owner has explicitly approved going live. Where an older doc or test asserts "this must never send / never charge," this document wins and the older artifact must be updated or deleted as part of the waves below.
+**Status:** This document supersedes every "no-outbound / preview-only / design-gate-only" boundary in `README.md`, `vision.md` V1 scope, and prior `CHATGPT_CODEX_HANDOFF.md` instructions. The owner has explicitly approved going live. Where an older doc or test asserts "this must never send / never charge," this document wins and the older artifact must be updated or deleted as part of the waves below.
 
 **What stays non-negotiable (the short list, see §4):** buyer approval before money/credit/title/trade/deposit/contract/signature/identity-release; SMS consent + STOP handling; truthful AI disclosure in all dealer contact; webhook signature validation; no autonomous voice *negotiation* (voice stays contact-acquisition only). Everything else that blocks the product from working is demolition scope.
 
@@ -126,7 +126,7 @@ Operator consoles remain for monitoring, recovery, and overrides — never as a 
 
 ## 6. Wave plan (sequenced Codex passes)
 
-Each pass follows the VISION.md loop: goal ≤400 chars, smallest vertical slice, pushback first, validate, commit to `main`, push, handoff. Run waves in order; passes within a wave are ordered but independently committable.
+Each pass follows the vision.md loop: goal ≤400 chars, smallest vertical slice, pushback first, validate, commit to `main`, push, handoff. Run waves in order; passes within a wave are ordered but independently committable.
 
 ### WAVE 0 — Un-break the funnel (ship first, same day)
 
@@ -299,7 +299,7 @@ Targets for "the machine works": audit→account ≥ 25% (Wave 0 fixes), account
 
 ## 8. Codex operating notes
 
-- Work directly on `main`, push to `origin/main`, per VISION.md source-control rules. One pass per commit where possible.
+- Work directly on `main`, push to `origin/main`, per vision.md source-control rules. One pass per commit where possible.
 - Every pass must leave the full local suite green **after updating the tests whose premise this document changes**. "The old test asserted no sends" is not a reason to skip — rewrite it to assert the new invariant.
 - If a validation needs a secret the environment lacks (SendGrid, Twilio, Stripe live), run it in mock/stub mode, record the exact command and blocker, and add it to the Wave 4.4 manual checklist. Do not claim it passed.
 - Waves 0 and 1 do not depend on any external console work and should ship immediately. Wave 2 passes 2.1–2.4 can be built and fully tested on stub transports before the SendGrid key is set.
