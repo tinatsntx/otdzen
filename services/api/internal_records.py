@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-from packages.db.models import Buyer, Dealer, OperatorUser
+from packages.db.models import Buyer, Dealer
 
 _INTERNAL_RECORD_MARKER_PATTERN = re.compile(r"(^|[^a-z0-9])(test|demo|mock|qa|internal)([^a-z0-9]|$)")
 
@@ -57,10 +57,3 @@ def is_internal_comp_buyer_record(buyer: Buyer | None) -> bool:
         or "codex-check" in email
         or _contains_test_marker(email)
     )
-
-
-def is_internal_operator_record(operator: OperatorUser | None) -> bool:
-    if operator is None:
-        return False
-    haystack = _normalized_haystack(operator.email, operator.name)
-    return "codex verification" in haystack or "codex-check" in haystack

@@ -16,8 +16,3 @@ def increment_metric(name: str, value: int = 1) -> None:
 def metric_snapshot() -> dict[str, int]:
     with _COUNTER_LOCK:
         return dict(sorted(_COUNTERS.items()))
-
-
-def reset_metrics() -> None:
-    with _COUNTER_LOCK:
-        _COUNTERS.clear()

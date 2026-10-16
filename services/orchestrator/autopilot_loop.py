@@ -166,30 +166,6 @@ def _event(
     )
 
 
-async def _target_envelope(
-    db: AsyncSession,
-    *,
-    run_id: int,
-    target_id: int,
-) -> AutopilotTargetEnvelope | None:
-    result = await db.execute(
-        select(AutopilotTargetEnvelope)
-        .join(
-            AutopilotTargetEnvelopeSet,
-            AutopilotTargetEnvelopeSet.id
-            == AutopilotTargetEnvelope.envelope_set_id,
-        )
-        .where(
-            AutopilotTargetEnvelopeSet.outreach_run_id == run_id,
-            AutopilotTargetEnvelope.target_id == target_id,
-            AutopilotTargetEnvelope.status == "prepared",
-        )
-        .with_for_update()
-        .limit(1)
-    )
-    return result.scalar_one_or_none()
-
-
 async def _sent_count(
     db: AsyncSession,
     *,

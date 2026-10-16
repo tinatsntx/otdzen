@@ -67,10 +67,6 @@ def artifact_storage_backend() -> ArtifactBlobStore:
     return DatabaseBlobStore()
 
 
-def external_blob_storage_enabled() -> bool:
-    return not isinstance(artifact_storage_backend(), DatabaseBlobStore)
-
-
 def persist_artifact_blob(storage_key: str, blob: bytes) -> bytes:
     """Store ``blob`` in the configured backend.
 

@@ -5,7 +5,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, time
-from typing import Any, AsyncIterator, Protocol
+from typing import Any, AsyncIterator
 from zoneinfo import ZoneInfo
 from time import monotonic
 
@@ -304,27 +304,6 @@ class IvrMenuSelection:
     @property
     def send_digits(self) -> str:
         return f"{voice_ivr_digit_wait_prefix()}{self.digit}"
-
-
-@dataclass(frozen=True)
-class VoiceTurnInput:
-    session_id: str
-    call_sid: str
-    language: str
-    caller_text: str
-    conversation_history: list[dict[str, str]]
-    custom_parameters: dict[str, str] | None = None
-
-
-@dataclass(frozen=True)
-class VoiceTurnChunk:
-    token: str
-    is_final: bool = False
-
-
-class VoiceAgentResponder(Protocol):
-    def stream_reply(self, input: VoiceTurnInput, signal: Any | None = None) -> AsyncIterator[VoiceTurnChunk]:
-        ...
 
 
 def _normalize_ivr_label(value: str | None) -> str:

@@ -6,7 +6,7 @@ from typing import Iterable
 from packages.core.enums import FeeLineType
 from packages.db.models import FeeLine, Quote
 from packages.schemas.core import FeeLineOut
-from services.pricing.money import cents_to_float, money_to_cents
+from services.pricing.money import money_to_cents
 
 
 FeeLike = FeeLine | FeeLineOut
@@ -81,16 +81,6 @@ def compute_clean_otd(
         mandatory_fee_cents=mandatory_fee_cents,
         optional_addons_cents=optional_addons_cents,
     )
-
-
-def quote_financials_to_payload(financials: QuoteFinancials) -> dict[str, float]:
-    return {
-        "quoted_otd": cents_to_float(financials.quoted_otd_cents),
-        "clean_otd": cents_to_float(financials.clean_otd_cents),
-        "suspicious_fees_total": cents_to_float(financials.suspicious_fees_cents),
-        "mandatory_fees_total": cents_to_float(financials.mandatory_fee_cents),
-        "optional_addons_total": cents_to_float(financials.optional_addons_cents),
-    }
 
 
 def quote_financials_from_models(quote: Quote, fees: Iterable[FeeLine]) -> QuoteFinancials:
