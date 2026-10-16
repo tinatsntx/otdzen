@@ -372,19 +372,16 @@ def test_plan_only_voice_recovery_does_not_create_voice_attempt(monkeypatch):
 
 
 def test_normalize_recovery_action_type():
-    # Empty values return 'operator_review'
     assert normalize_recovery_action_type(None) == "operator_review"
     assert normalize_recovery_action_type("") == "operator_review"
     assert normalize_recovery_action_type("   ") == "operator_review"
 
-    # Action names are properly formatted
     assert (
         normalize_recovery_action_type(" RETRY-failed-email-or-draft ")
         == "prepare_email_retry_draft"
     )
     assert normalize_recovery_action_type("SOME-action_type") == "some_action_type"
 
-    # Aliases are resolved correctly
     assert (
         normalize_recovery_action_type("retry_failed_email_or_draft")
         == "prepare_email_retry_draft"
