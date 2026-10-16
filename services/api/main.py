@@ -11407,6 +11407,13 @@ async def stripe_autopilot_activation_webhook(
     result = await apply_stripe_autopilot_activation_webhook_event(
         db, event, config=config
     )
+    if result.get("reason") == "reviewed_refund_recording_deferred":
+        # Release the authenticated delivery claim as well as the payment lock.
+        # Stripe can retry this exact event once the refund row is available.
+        logger.warning("Reviewed refund row locked: payment=%s event=%s",
+            getattr(result.get("payment"), "id", None), event.get("id"))
+        await db.rollback()
+        raise HTTPException(status_code=503, detail="Reviewed refund recording deferred")
     payment = result.get("payment")
     if isinstance(payment, AutopilotActivationPayment):
         refund_review_required = bool((payment.metadata_json or {}).get("pilot_contract_payment_review_required"))
@@ -11422,7 +11429,10 @@ async def stripe_autopilot_activation_webhook(
                     "webhook_event_id": event.get("id"), "external_provider_called": False},
             )
         pilot = (await db.execute(select(PilotEngagement).where(PilotEngagement.activation_request_id == payment.activation_request_id).with_for_update())).scalar_one_or_none()
-        if pilot is not None and not refund_review_required:
+        if (pilot is not None and not refund_review_required
+                and (pilot.buyer_id, pilot.vehicle_request_id,
+                    pilot.activation_request_id) == (payment.buyer_id,
+                    payment.vehicle_request_id, payment.activation_request_id)):
             from services.pilot.lifecycle import synchronize_payment, queue_refund
             await synchronize_payment(db, pilot)
             if pilot.cancelled_at and not pilot.first_outreach_at:

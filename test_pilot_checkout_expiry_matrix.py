@@ -168,6 +168,192 @@ def test_checkout_expiry_action_matrix(monkeypatch, expiry_state, action):
     asyncio.run(scenario(check))
 
 
+async def _reviewed_payment(db, buyer, request):
+    row = await accept_contract(db, buyer, request,
+        contract_sha256=digest(contract()), purchase_within_days=30)
+    activation = await db.get(AutopilotActivationRequest, row.activation_request_id)
+    payment = (await create_autopilot_activation_checkout(db, activation=activation))["payment"]
+    await _invalidate_blocked_checkout(db, payment, autopilot_stripe_config())
+    result = await apply_stripe_autopilot_activation_webhook_event(db,
+        _stripe_event(payment, "evt_review_record_paid", "checkout.session.completed",
+            "cs_test_review_record", payment_intent="pi_test_review_record"))
+    assert result["refund_review_required"] is True
+    return row, payment
+
+
+def _reviewed_refund_event(event_id, *, charge=False, amount=9900):
+    obj = {"object": "charge" if charge else "refund",
+        "id": "ch_test_review_record" if charge else "re_test_review_record",
+        "payment_intent": "pi_test_review_record", "amount": amount,
+        "currency": "usd", "status": "succeeded"}
+    if charge:
+        obj.update(amount=9900, amount_refunded=amount,
+            refunds={"data": [{"id": "re_test_review_record", "amount": 9900}]})
+    return {"id": event_id, "type": "charge.refunded" if charge else "refund.updated",
+        "livemode": False, "data": {"object": obj}}
+
+
+@pytest.mark.parametrize("refunds, expected_reference", [
+    ([{"id": "re_full", "amount": 9900}], "re_full"),
+    ([{"id": "re_partial", "amount": 4900}], None),
+    ([{"id": "re_first", "amount": 4900}, {"id": "re_second", "amount": 5000}], None),
+    ([], None),
+])
+def test_reviewed_charge_refund_reference_requires_one_full_refund(
+        monkeypatch, refunds, expected_reference):
+    _mock_real_checkout(monkeypatch, [("cs_test_review_record", "pi_test_review_record")])
+
+    async def check(db, buyer, request, _factory):
+        _row, payment = await _reviewed_payment(db, buyer, request)
+        event = _reviewed_refund_event("evt_charge_reference", charge=True)
+        event["data"]["object"]["refunds"] = {"data": refunds}
+        result = await apply_stripe_autopilot_activation_webhook_event(db, event)
+        assert result["reason"] == "reviewed_refund_confirmed"
+        assert payment.status == "refunded"
+        recorded = (await db.execute(select(PilotRefund))).scalar_one()
+        assert recorded.amount_cents == payment.amount_cents
+        assert recorded.provider_refund_id == expected_reference
+
+    asyncio.run(scenario(check))
+
+
+def test_reviewed_refund_is_durable_visible_renderable_and_never_submitted(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from services.api.pilot import progress
+    from services.messaging.buyer_notifications import _render_delivery, _pilot_notice_payment_ready
+    from services.pilot.refunds import process_refund
+    _mock_real_checkout(monkeypatch, [("cs_test_review_record", "pi_test_review_record")])
+
+    async def check(db, buyer, request, _factory):
+        row, payment = await _reviewed_payment(db, buyer, request)
+        for event in (_reviewed_refund_event("evt_review_record_charge", charge=True),
+                _reviewed_refund_event("evt_review_record_refund")):
+            assert (await apply_stripe_autopilot_activation_webhook_event(db, event))["processed"]
+        refund = (await db.execute(select(PilotRefund))).scalar_one()
+        delivery = (await db.execute(select(BuyerNotificationDelivery).where(
+            BuyerNotificationDelivery.notification_type == "refund_issued"))).scalar_one()
+        assert refund.status == "succeeded" and refund.provider_refund_id == "re_test_review_record"
+        payload = await progress(db, row)
+        assert payload["refund_status"] == "succeeded"
+        assert payload["refunds"] == [{"reason": "payment_review_refund", "status": "succeeded", "amount_cents": 9900}]
+        rendered = await _render_delivery(db, delivery=delivery, buyer=buyer,
+            preference_url="https://otdzen.example/preferences")
+        assert rendered.subject == "Your OTDZEN refund was issued"
+        assert "payment review refund" in rendered.body_text
+        with pytest.raises(LookupError, match="refund unavailable"):
+            await _render_delivery(db, delivery=delivery, buyer=SimpleNamespace(id=2, legal_name=None),
+                preference_url="https://otdzen.example/preferences")
+        row.completed_at = payment.refunded_at
+        row.completion_reason = "payment_review_refund"
+        assert not await _pilot_notice_payment_ready(db, row.activation_request_id, allow_contract_refund=True)
+        assert "payment_review_refund" not in row.contract_snapshot["automatic_refunds"]
+        await db.commit()
+        client = SimpleNamespace(create=AsyncMock(side_effect=AssertionError("no refund POST")),
+            retrieve=AsyncMock(side_effect=AssertionError("no refund GET")))
+        assert await process_refund(db, refund.id, client=client) == "succeeded"
+        client.create.assert_not_called()
+        client.retrieve.assert_not_called()
+        await cancel(db, row)
+        assert len((await db.execute(select(PilotRefund))).scalars().all()) == 1
+        assert len((await db.execute(select(BuyerNotificationDelivery).where(
+            BuyerNotificationDelivery.notification_type == "refund_issued"))).scalars().all()) == 1
+        assert refund.status == "succeeded"
+
+    asyncio.run(scenario(check))
+
+
+@pytest.mark.parametrize("charge", [False, True])
+def test_partial_reviewed_refund_is_rejected_without_record_or_notice(monkeypatch, charge):
+    _mock_real_checkout(monkeypatch, [("cs_test_review_record", "pi_test_review_record")])
+
+    async def check(db, buyer, request, _factory):
+        _row, payment = await _reviewed_payment(db, buyer, request)
+        result = await apply_stripe_autopilot_activation_webhook_event(db,
+            _reviewed_refund_event("evt_review_record_partial", charge=charge, amount=4900))
+        assert result["reason"] == "amount_mismatch" and result["processed"] is False
+        assert payment.status == "paid" and payment.metadata_json["pilot_contract_payment_review_required"]
+        assert not (await db.execute(select(PilotRefund))).scalars().all()
+        assert not (await db.execute(select(BuyerNotificationDelivery))).scalars().all()
+
+    asyncio.run(scenario(check))
+
+
+@pytest.mark.parametrize("mismatch", ["missing", "buyer_id", "vehicle_request_id", "activation_request_id"])
+def test_reviewed_refund_does_not_record_for_mismatched_engagement(monkeypatch, mismatch):
+    from types import SimpleNamespace
+    from services.pilot.refunds import record_reviewed_refund
+    _mock_real_checkout(monkeypatch, [("cs_test_review_record", "pi_test_review_record")])
+
+    async def check(db, buyer, request, _factory):
+        row, payment = await _reviewed_payment(db, buyer, request)
+        scope = {key: getattr(row, key) for key in ("id", "buyer_id", "vehicle_request_id", "activation_request_id")}
+        if mismatch != "missing":
+            scope[mismatch] += 1
+        candidate = None if mismatch == "missing" else SimpleNamespace(**scope)
+        result = await record_reviewed_refund(db, payment, candidate,
+            provider_payment_intent_id="pi_test_review_record")
+        assert result.refund is None
+        assert result.reason == ("engagement_missing" if mismatch == "missing"
+            else "engagement_scope_mismatch")
+        assert not (await db.execute(select(PilotRefund))).scalars().all()
+        assert not (await db.execute(select(BuyerNotificationDelivery))).scalars().all()
+
+    asyncio.run(scenario(check))
+
+
+def test_reviewed_refund_reuses_existing_row_and_preserves_provider_reference(monkeypatch):
+    from services.pilot.refunds import record_reviewed_refund
+    _mock_real_checkout(monkeypatch, [("cs_test_review_record", "pi_test_review_record")])
+
+    async def check(db, buyer, request, _factory):
+        row, payment = await _reviewed_payment(db, buyer, request)
+        existing = PilotRefund(engagement_id=row.id, payment_id=payment.id,
+            provider_payment_intent_id="pi_test_review_record", reason="cancelled_before_outreach",
+            status="review_required", amount_cents=9900, idempotency_key=f"pilot-refund:{payment.id}",
+            failure_code="old_failure")
+        db.add(existing)
+        await db.flush()
+        for reference in ("ch_invalid_refund", "re_test_review_record", "re_other"):
+            result = await record_reviewed_refund(db, payment, row,
+                provider_payment_intent_id="pi_test_review_record", provider_refund_id=reference)
+            assert result.refund is existing and result.reason is None
+        assert existing.status == "succeeded" and existing.failure_code is None
+        assert existing.provider_refund_id == "re_test_review_record"
+        assert len((await db.execute(select(PilotRefund))).scalars().all()) == 1
+        assert len((await db.execute(select(BuyerNotificationDelivery))).scalars().all()) == 1
+
+    asyncio.run(scenario(check))
+
+
+@pytest.mark.parametrize("conflict", ["intent", "refund_reference"])
+def test_reviewed_refund_reference_conflict_confirms_payment_without_wrong_notice(monkeypatch, conflict):
+    _mock_real_checkout(monkeypatch, [("cs_test_review_record", "pi_test_review_record")])
+
+    async def check(db, buyer, request, _factory):
+        row, payment = await _reviewed_payment(db, buyer, request)
+        other = PilotRefund(engagement_id=row.id, payment_id=payment.id,
+            provider_payment_intent_id="pi_test_review_record" if conflict == "intent" else "pi_other",
+            provider_refund_id="re_test_review_record" if conflict == "refund_reference" else None,
+            reason="confirmed_duplicate_charge", status="pending", amount_cents=9900,
+            idempotency_key="other-refund")
+        db.add(other)
+        await db.flush()
+        result = await apply_stripe_autopilot_activation_webhook_event(db,
+            _reviewed_refund_event("evt_review_record_conflict"))
+        assert result["reason"] == "reviewed_refund_confirmed" and result["processed"]
+        assert payment.status == "refunded" and other.status == "pending"
+        assert not payment.metadata_json.get("pilot_contract_payment_review_required")
+        assert (await db.execute(select(PilotRefund))).scalar_one() is other
+        assert not (await db.execute(select(BuyerNotificationDelivery))).scalars().all()
+        audit = (await db.execute(select(AuditEvent).where(
+            AuditEvent.event_type == "autopilot.activation_payment_reviewed_refund_confirmed"))).scalar_one()
+        assert audit.payload_json["pilot_refund_recorded"] is False
+        assert audit.payload_json["pilot_refund_recording_reason"] == "provider_reference_conflict"
+
+    asyncio.run(scenario(check))
+
+
 def test_reaccept_locks_payment_before_engagement(monkeypatch):
     _mock_real_checkout(monkeypatch, [("cs_test_lock_order", "pi_test_lock_order")])
 
@@ -272,6 +458,7 @@ def test_refund_event_expiry_matrix(monkeypatch, expiry_state, refund_event, ref
             "currency": "usd", "status": refund_status}
         if refund_event == "charge.refunded":
             obj["amount_refunded"] = 9900
+            obj["refunds"] = {"data": [{"id": "re_test_refund_matrix", "amount": 9900}]}
         event = {"id": f"evt_refund_{expiry_state}_{refund_event}_{refund_status}",
             "type": refund_event, "livemode": False, "data": {"object": obj}}
         result = await apply_stripe_autopilot_activation_webhook_event(db, event)
@@ -286,7 +473,19 @@ def test_refund_event_expiry_matrix(monkeypatch, expiry_state, refund_event, ref
         assert row.active_slot == (1 if expiry_state == "none" and not succeeded else None)
         if succeeded:
             assert row.status == "paused" and row.exception_code == "activation_payment_revoked"
-        assert len((await db.execute(select(PilotRefund))).scalars().all()) == 0
+        refunds = (await db.execute(select(PilotRefund))).scalars().all()
+        notices = (await db.execute(select(BuyerNotificationDelivery).where(
+            BuyerNotificationDelivery.notification_type == "refund_issued"))).scalars().all()
+        assert len(refunds) == len(notices) == int(review and succeeded)
+        if refunds:
+            refund = refunds[0]
+            assert (refund.reason, refund.status, refund.amount_cents) == ("payment_review_refund", "succeeded", 9900)
+            assert (refund.payment_id, refund.engagement_id) == (payment.id, row.id)
+            assert refund.provider_payment_intent_id == "pi_test_refund_matrix"
+            assert refund.provider_refund_id == "re_test_refund_matrix"
+            assert refund.idempotency_key == f"pilot-refund:{payment.id}"
+            assert notices[0].buyer_id == payment.buyer_id
+            assert notices[0].source_entity_id == str(refund.id)
         grants = (await db.execute(select(Purchase).where(
             Purchase.provider == "autopilot_entitlement_grant"))).scalars().all()
         assert len(grants) == (1 if expiry_state == "none" else 0)
@@ -300,8 +499,14 @@ def test_refund_event_expiry_matrix(monkeypatch, expiry_state, refund_event, ref
         audits = (await db.execute(select(AuditEvent).where(
             AuditEvent.event_type == "autopilot.activation_payment_reviewed_refund_confirmed"))).scalars().all()
         assert len(audits) == (1 if review and succeeded else 0)
+        if audits:
+            assert audits[0].payload_json["pilot_refund_recorded"] is True
+            assert audits[0].payload_json["pilot_refund_id"] == refunds[0].id
         replay = await apply_stripe_autopilot_activation_webhook_event(db, event)
         assert replay["reason"] == "duplicate_event"
+        assert len((await db.execute(select(PilotRefund))).scalars().all()) == len(refunds)
+        assert len((await db.execute(select(BuyerNotificationDelivery).where(
+            BuyerNotificationDelivery.notification_type == "refund_issued"))).scalars().all()) == len(notices)
         assert len((await db.execute(select(AuditEvent).where(
             AuditEvent.event_type == "autopilot.activation_payment_reviewed_refund_confirmed"))).scalars().all()) == len(audits)
 
@@ -332,6 +537,10 @@ def test_reviewed_refund_can_match_a_charge_when_stripe_omits_nullable_intent(mo
         assert payment.status == "refunded" and payment.refunded_at
         assert not payment.metadata_json.get("pilot_contract_payment_review_required")
         assert row.active_slot is None
+        recorded = (await db.execute(select(PilotRefund))).scalar_one()
+        assert recorded.provider_payment_intent_id == "pi_test_charge_only"
+        assert recorded.provider_refund_id == "re_test_charge_only"
+        assert recorded.status == "succeeded"
 
     asyncio.run(scenario(check))
 

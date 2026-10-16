@@ -24,8 +24,20 @@ jobs:
     name: Backend tests and evaluation harnesses
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: pilot
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: pilot_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pilot -d pilot_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: sqlite+aiosqlite:///./otdzen_ci.db
+      PILOT_TEST_POSTGRES_URL: postgresql+asyncpg://pilot:synthetic-ci-only@127.0.0.1:5432/pilot_test
       OTDZEN_API_INTERNAL_KEY: ci-internal-key
       OTDZEN_ALLOWED_HOSTS: localhost,127.0.0.1,api.otdzen.app
       OTDZEN_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000,https://otdzen.app
@@ -58,6 +70,9 @@ jobs:
 
       - name: Run backend tests
         run: python -m pytest -q
+
+      - name: Run PostgreSQL pilot tests and print case results
+        run: python -m pytest test_pilot_postgres.py -q -rA
 
       - name: Run quote parser golden evaluation
         run: python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json
@@ -109,7 +124,7 @@ jobs:
         run: pnpm --dir apps/web lint
 
       - name: Verify server-rendered web regressions
-        run: pnpm --dir apps/web exec node --test tests/operator-server-api.test.mjs tests/request-detail.test.mjs tests/purchase-checkout-status.test.mjs tests/autopilot-payment-status.test.mjs
+        run: pnpm --dir apps/web exec node --test tests/operator-server-api.test.mjs tests/request-detail.test.mjs tests/purchase-checkout-status.test.mjs tests/autopilot-payment-status.test.mjs tests/pilot-progress-refund-labels.test.mjs
 
       - name: Build web app
         run: pnpm --dir apps/web build
