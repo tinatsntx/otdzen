@@ -9,7 +9,7 @@ import type { LaunchInterestResponse } from "@/lib/types";
 import { buttonClassName, StatusChip, Surface } from "@otdzen/ui";
 
 const confirmationMessage =
-  "You're on the waitlist. No payment was collected. No subscription was started. We'll email you when checkout opens.";
+  "Your application is recorded. No payment was collected. No subscription was started. We'll email you when checkout opens.";
 
 type FoundingAccessFormProps = {
   packages: LaunchPricingPackage[];
@@ -85,12 +85,12 @@ export function FoundingAccessForm({ packages }: FoundingAccessFormProps) {
     <Surface id="founding-access" tone="muted" padding="lg" className="mt-8">
       <div className="grid gap-8 lg:grid-cols-[0.86fr_1.14fr]">
         <div>
-          <StatusChip tone="info">Waitlist</StatusChip>
+          <StatusChip tone="info">Apply</StatusChip>
           <h3 className="mt-4 text-2xl font-semibold text-[var(--brand-navy)]">
-            Join the waitlist
+            Apply for the $99 Texas pilot
           </h3>
           <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)]">
-            The packages listed here are not open for checkout yet. This form only records your interest.
+            The packages listed here are not open for checkout yet. This form only records your application. Paid outreach stays off until qualified Texas legal review and operational acceptance are recorded.
           </p>
           <div className="mt-5 grid gap-2 text-sm leading-7 text-[var(--brand-slate)]">
             <p>No payment is collected.</p>

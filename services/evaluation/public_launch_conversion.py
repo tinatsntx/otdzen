@@ -974,7 +974,7 @@ def _check_founding_interest_capture(repo_root: Path) -> PublicLaunchConversionC
         _expect(required in home, failures, f"homepage missing founding access form marker: {required}")
 
     for required in (
-        "Join the waitlist",
+        "Apply for the $99 Texas pilot",
         "/api/launch-interest",
         "package_id: packageId",
         "zip_or_state: zipOrState",
