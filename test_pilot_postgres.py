@@ -14,6 +14,140 @@ from services.pilot.lifecycle import PilotBlocked, locked_engagement, reserve_ac
 from test_pilot_lifecycle import engagement
 
 
+@pytest.mark.parametrize("status", ["pending", "processing"])
+@pytest.mark.parametrize("reason", ["payment_review_refund", "cancelled_before_outreach", "confirmed_duplicate_charge"])
+def test_postgres_refund_worker_waits_for_confirmed_payment(monkeypatch, status, reason):
+    url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
+    if not url:
+        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; requires isolated local pilot_test PostgreSQL")
+    parsed = urlsplit(url.replace("postgresql+asyncpg", "postgresql"))
+    if parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path != "/pilot_test":
+        pytest.fail("Refusing refund test outside local pilot_test database")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "test")
+
+    async def run():
+        from sqlalchemy import event
+        from packages.db.models import (Buyer, VehicleRequest, AutopilotActivationRequest,
+            AutopilotActivationPayment, PilotEngagement, PilotRefund, BuyerNotificationDelivery)
+        from services.pilot.contract import contract, digest
+        from services.pilot.refunds import process_refund
+
+        schema = "refund_worker_" + uuid.uuid4().hex
+        admin = create_async_engine(url)
+        async with admin.begin() as conn:
+            await conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        calls = []
+        duplicate = reason == "confirmed_duplicate_charge"
+        intent = "pi_duplicate" if duplicate else "pi_original"
+
+        class Client:
+            async def create(self, **kwargs):
+                calls.append(("create", kwargs))
+                return await self.receipt()
+
+            async def retrieve(self, reference):
+                calls.append(("retrieve", reference))
+                return await self.receipt()
+
+            async def receipt(self):
+                # The claim transaction must release both locks before HTTP.
+                async with factory() as probe:
+                    for model in (AutopilotActivationPayment, PilotRefund):
+                        await probe.execute(select(model).where(model.id == 1).with_for_update(nowait=True))
+                return {"object": "refund", "id": "re_worker", "payment_intent": intent,
+                    "amount": 9900, "currency": "usd", "status": "succeeded"}
+
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with factory() as db:
+                db.add(Buyer(id=1, home_state="TX", email="worker-race@example.test"))
+                await db.flush()
+                db.add(VehicleRequest(id=1, buyer_id=1))
+                await db.flush()
+                db.add(AutopilotActivationRequest(id=1, buyer_id=1, vehicle_request_id=1, status="requested"))
+                await db.flush()
+                db.add(AutopilotActivationPayment(id=1, activation_request_id=1, buyer_id=1,
+                    vehicle_request_id=1, idempotency_key="worker-race", provider="stripe", status="paid",
+                    mode="test", amount_cents=9900, currency="usd", payment_intent_id="pi_original"))
+                await db.flush()
+                db.add(PilotEngagement(id=1, activation_request_id=1, buyer_id=1, vehicle_request_id=1,
+                    payment_id=1, contract_version=contract()["version"], contract_snapshot=contract(),
+                    scope_snapshot={}, scope_sha256=digest({})))
+                await db.flush()
+                db.add(PilotRefund(id=1, engagement_id=1, payment_id=1,
+                    provider_payment_intent_id=intent, reason=reason, status=status, amount_cents=9900,
+                    provider_refund_id="re_worker" if status == "processing" else None,
+                    idempotency_key="worker-refund"))
+                await db.commit()
+
+            async with factory() as worker, factory() as confirmer:
+                cached = await worker.get(AutopilotActivationPayment, 1)
+                await worker.commit()
+                payment = await confirmer.get(AutopilotActivationPayment, 1, with_for_update=True)
+                payment.status = "refunded"
+                await confirmer.flush()  # Uncommitted; an unlocked read would still see paid.
+                attempted = asyncio.Event()
+                worker_pid = None
+
+                def payment_read(state):
+                    nonlocal worker_pid
+                    if state.is_select and AutopilotActivationPayment.__table__ in state.statement.get_final_froms():
+                        worker_pid = state.session.connection().connection.driver_connection.get_server_pid()
+                        attempted.set()
+
+                event.listen(worker.sync_session, "do_orm_execute", payment_read)
+                task = asyncio.create_task(process_refund(worker, 1, client=Client()))
+                try:
+                    await asyncio.wait_for(attempted.wait(), timeout=10)
+                    # Observe an actual PostgreSQL lock wait, rather than relying on timing.
+                    async def blocked():
+                        async with admin.connect() as conn:
+                            while not task.done():
+                                blockers = (await conn.execute(text(
+                                    "SELECT cardinality(pg_blocking_pids(:pid))"), {"pid": worker_pid})).scalar_one()
+                                if blockers:
+                                    return True
+                                await asyncio.sleep(0.01)
+                        return False
+
+                    assert await asyncio.wait_for(blocked(), timeout=10), "worker did not wait for payment lock"
+                    assert not calls and cached.status == "paid"
+                    await confirmer.commit()
+                    assert await asyncio.wait_for(task, timeout=10) == "succeeded"
+                finally:
+                    event.remove(worker.sync_session, "do_orm_execute", payment_read)
+                    await confirmer.rollback()
+                    if not task.done():
+                        task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                assert cached.status == "refunded"
+                assert await process_refund(worker, 1, client=Client()) == "succeeded"
+            async with factory() as db:
+                refund = await db.get(PilotRefund, 1)
+                assert refund.status == "succeeded" and refund.failure_code is None
+                assert refund.attempts == int(duplicate and status == "pending")
+                assert len(calls) == int(duplicate)
+                if duplicate:
+                    assert calls[0][0] == ("create" if status == "pending" else "retrieve")
+                    if status == "pending":
+                        assert calls[0][1]["payment_intent"] == "pi_duplicate"
+                        assert calls[0][1]["idempotency_key"] == "worker-refund"
+                notices = (await db.execute(select(BuyerNotificationDelivery).where(
+                    BuyerNotificationDelivery.notification_type == "refund_issued"))).scalars().all()
+                assert len(notices) == int(not duplicate)
+                assert (await db.get(AutopilotActivationPayment, 1)).status == "refunded"
+        finally:
+            await engine.dispose()
+            async with admin.begin() as conn:
+                await conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+            await admin.dispose()
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("worker_locked", [False, True])
 def test_postgres_reviewed_refund_webhooks_record_one_row_and_notice(monkeypatch, worker_locked):
     url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
