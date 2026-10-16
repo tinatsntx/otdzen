@@ -75,10 +75,6 @@ export function SecondaryButton(props: ButtonProps) {
   return <ButtonBase tone="secondary" {...props} />;
 }
 
-export function GhostButton(props: ButtonProps) {
-  return <ButtonBase tone="ghost" {...props} />;
-}
-
 type ButtonLinkProps = ButtonStyleOptions & {
   href: string;
   children: ReactNode;
