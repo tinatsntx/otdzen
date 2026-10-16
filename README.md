@@ -784,8 +784,8 @@ by the public homepage and structured data.
 - Closing Shield Only: `$29` one-time, final paperwork review against the verified
   deal before signing, payment, credit submission, title commitment, or trade
   transfer.
-- Autopilot Buy: `$99` founding price, waitlist-only. Public checkout and live
-  dealer outreach remain disabled while fulfillment work is completed.
+- Autopilot Buy: `$99` Texas new-car pilot, apply now. Paid outreach stays off
+  until qualified Texas legal review and operational acceptance are recorded.
 - Complex Deal Add-On: `$49` later/optional for lease complexity, trade payoff
   review, extra paperwork, or a larger dealer set. Do not overbuild this yet.
 
