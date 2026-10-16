@@ -18,7 +18,7 @@ from test_pilot_lifecycle import engagement
 def test_postgres_reviewed_refund_webhooks_record_one_row_and_notice(monkeypatch, worker_locked):
     url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
     if not url:
-        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; CI provides isolated PostgreSQL")
+        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; requires isolated local pilot_test PostgreSQL")
     parsed = urlsplit(url.replace("postgresql+asyncpg", "postgresql"))
     if parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path != "/pilot_test":
         pytest.fail("Refusing refund test outside local pilot_test database")
@@ -123,7 +123,7 @@ def test_postgres_reviewed_refund_webhooks_record_one_row_and_notice(monkeypatch
 def test_postgres_package_refund_paid_race(monkeypatch):
     url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
     if not url:
-        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; CI provides isolated PostgreSQL")
+        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; requires isolated local pilot_test PostgreSQL")
     parsed = urlsplit(url.replace("postgresql+asyncpg", "postgresql"))
     if parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path != "/pilot_test":
         pytest.fail("Refusing checkout test outside local pilot_test database")
@@ -182,7 +182,7 @@ def test_postgres_package_refund_paid_race(monkeypatch):
 def test_postgres_buyer_deletion_with_foreign_keys():
     url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
     if not url:
-        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; CI provides isolated PostgreSQL")
+        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; requires isolated local pilot_test PostgreSQL")
     parsed = urlsplit(url.replace("postgresql+asyncpg", "postgresql"))
     if parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path != "/pilot_test":
         pytest.fail("Refusing deletion test outside local pilot_test database")
@@ -210,7 +210,7 @@ def test_postgres_buyer_deletion_with_foreign_keys():
 def test_postgres_concurrent_lifetime_slot_reservations():
     url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
     if not url:
-        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; CI provides isolated PostgreSQL")
+        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; requires isolated local pilot_test PostgreSQL")
     parsed = urlsplit(url.replace("postgresql+asyncpg", "postgresql"))
     if parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path != "/pilot_test":
         pytest.fail("Refusing concurrency test outside local pilot_test database")

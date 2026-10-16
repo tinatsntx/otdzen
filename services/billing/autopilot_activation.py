@@ -1480,7 +1480,10 @@ async def apply_stripe_autopilot_activation_webhook_event(
         if obj.get("object") == "charge":
             refunds = obj.get("refunds")
             refund_data = refunds.get("data") if isinstance(refunds, dict) else None
-            if isinstance(refund_data, list) and refund_data and isinstance(refund_data[0], dict):
+            if (isinstance(refund_data, list) and len(refund_data) == 1
+                    and isinstance(refund_data[0], dict)
+                    and type(refund_data[0].get("amount")) is int
+                    and refund_data[0]["amount"] == payment.amount_cents):
                 refund_reference = refund_data[0].get("id")
         recording = await record_reviewed_refund(db, payment, engagement,
             provider_payment_intent_id=referenced_intent,

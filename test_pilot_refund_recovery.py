@@ -4,11 +4,12 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 from fastapi import HTTPException
 from starlette.requests import Request
 
-from packages.db.models import AuthenticatedWebhookReceipt, BuyerNotificationDelivery, PilotRefund
+from packages.db.models import (AuthenticatedWebhookReceipt, AutopilotActivationPayment,
+    BuyerNotificationDelivery, PilotRefund)
 from services.billing.autopilot_activation import apply_stripe_autopilot_activation_webhook_event
 from services.pilot.refunds import process_refund
 from test_pilot_checkout_expiry_matrix import _reviewed_payment, _reviewed_refund_event
@@ -113,6 +114,39 @@ def test_worker_already_refunded_queues_notice(monkeypatch):
         client = SimpleNamespace(create=lambda **_: pytest.fail("unexpected refund POST"),
             retrieve=lambda _: pytest.fail("unexpected refund GET"))
         assert await process_refund(db, refund.id, client=client) == "succeeded"
+        assert len((await db.execute(select(BuyerNotificationDelivery).where(
+            BuyerNotificationDelivery.notification_type == "refund_issued"))).scalars().all()) == 1
+
+    asyncio.run(scenario(check))
+
+
+def test_worker_refreshes_stale_payment_before_refund_post(monkeypatch):
+    _mock_real_checkout(monkeypatch, [("cs_test_review_record", "pi_test_review_record")])
+
+    async def check(db, buyer, request, factory):
+        row, payment = await _reviewed_payment(db, buyer, request)
+        refund = PilotRefund(engagement_id=row.id, payment_id=payment.id,
+            provider_payment_intent_id="pi_test_review_record", reason="payment_review_refund",
+            status="pending", amount_cents=9900, idempotency_key=f"pilot-refund:{payment.id}")
+        db.add(refund)
+        await db.commit()
+        assert (await db.get(AutopilotActivationPayment, payment.id)) is payment
+        assert payment.status == "paid"
+        async with factory() as webhook_db:
+            await webhook_db.execute(update(AutopilotActivationPayment)
+                .where(AutopilotActivationPayment.id == payment.id).values(status="refunded"))
+            await webhook_db.commit()
+        assert payment.status == "paid"  # The worker still holds the old identity-map value.
+
+        class Client:
+            async def create(self, **_kwargs):
+                pytest.fail("worker posted a second refund for a refunded payment")
+
+            async def retrieve(self, _reference):
+                pytest.fail("worker retrieved a refund for a refunded payment")
+
+        assert await process_refund(db, refund.id, client=Client()) == "succeeded"
+        assert payment.status == "refunded"
         assert len((await db.execute(select(BuyerNotificationDelivery).where(
             BuyerNotificationDelivery.notification_type == "refund_issued"))).scalars().all()) == 1
 

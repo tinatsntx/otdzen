@@ -188,9 +188,33 @@ def _reviewed_refund_event(event_id, *, charge=False, amount=9900):
         "currency": "usd", "status": "succeeded"}
     if charge:
         obj.update(amount=9900, amount_refunded=amount,
-            refunds={"data": [{"id": "re_test_review_record"}]})
+            refunds={"data": [{"id": "re_test_review_record", "amount": 9900}]})
     return {"id": event_id, "type": "charge.refunded" if charge else "refund.updated",
         "livemode": False, "data": {"object": obj}}
+
+
+@pytest.mark.parametrize("refunds, expected_reference", [
+    ([{"id": "re_full", "amount": 9900}], "re_full"),
+    ([{"id": "re_partial", "amount": 4900}], None),
+    ([{"id": "re_first", "amount": 4900}, {"id": "re_second", "amount": 5000}], None),
+    ([], None),
+])
+def test_reviewed_charge_refund_reference_requires_one_full_refund(
+        monkeypatch, refunds, expected_reference):
+    _mock_real_checkout(monkeypatch, [("cs_test_review_record", "pi_test_review_record")])
+
+    async def check(db, buyer, request, _factory):
+        _row, payment = await _reviewed_payment(db, buyer, request)
+        event = _reviewed_refund_event("evt_charge_reference", charge=True)
+        event["data"]["object"]["refunds"] = {"data": refunds}
+        result = await apply_stripe_autopilot_activation_webhook_event(db, event)
+        assert result["reason"] == "reviewed_refund_confirmed"
+        assert payment.status == "refunded"
+        recorded = (await db.execute(select(PilotRefund))).scalar_one()
+        assert recorded.amount_cents == payment.amount_cents
+        assert recorded.provider_refund_id == expected_reference
+
+    asyncio.run(scenario(check))
 
 
 def test_reviewed_refund_is_durable_visible_renderable_and_never_submitted(monkeypatch):
@@ -434,7 +458,7 @@ def test_refund_event_expiry_matrix(monkeypatch, expiry_state, refund_event, ref
             "currency": "usd", "status": refund_status}
         if refund_event == "charge.refunded":
             obj["amount_refunded"] = 9900
-            obj["refunds"] = {"data": [{"id": "re_test_refund_matrix"}]}
+            obj["refunds"] = {"data": [{"id": "re_test_refund_matrix", "amount": 9900}]}
         event = {"id": f"evt_refund_{expiry_state}_{refund_event}_{refund_status}",
             "type": refund_event, "livemode": False, "data": {"object": obj}}
         result = await apply_stripe_autopilot_activation_webhook_event(db, event)

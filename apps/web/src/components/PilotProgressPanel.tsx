@@ -7,17 +7,13 @@ type Progress = { id: number; status: string; contract_current: boolean; scope: 
 type PilotContract = { version: string; price_cents: number; currency: string; default_radius_miles: number; maximum_radius_miles: number; maximum_dealers: number; maximum_counter_dealers: number; collection_business_days: number; delivery_business_days: number; included: string[]; excluded: string[]; routine_authority: string[]; automatic_refunds: string[]; shortfall_policy: string; scope_changes: string; data_sharing: string; retention: string; calendar: string };
 type PilotRequest = { engagement: Progress | null; contract: PilotContract; contract_sha256: string; launch_blockers: string[] };
 
-const refundLabels: Record<string, string> = {
-  succeeded: "Refunded",
-  pending: "Refund in progress",
-  processing: "Refund in progress",
-  sending: "Refund in progress",
-  reconciling: "Refund in progress",
-  review_required: "Under review",
-};
-
 function refundLabel(status: string): string {
-  return refundLabels[status] ?? status.replaceAll("_", " ");
+  const statuses = status.split(",").map((value) => value.trim());
+  if (statuses.includes("review_required")) return "Under review";
+  if (statuses.some((value) => ["pending", "processing", "sending", "reconciling"].includes(value))) return "Refund in progress";
+  if (statuses.includes("succeeded")) return "Refunded";
+  if (statuses.includes("not_requested")) return "Not requested";
+  return "Refund status unavailable";
 }
 
 export default function PilotProgressPanel({ requestId }: { requestId: number }) {
