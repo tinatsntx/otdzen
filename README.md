@@ -799,15 +799,18 @@ operational buyer-record buckets and are not public package copy.
 Package checkout is limited to Deal Check Pass and Closing Shield Only through
 the generic checkout allowlist and server-enforced entitlements. Stripe webhooks
 remain direct-to-API, signature-validated, and idempotent. Autopilot Buy is
-waitlist-only, and its separate activation checkout remains disabled until the
-fulfillment and rollout gates are deliberately completed. See
+the `$99` Texas new-car pilot: buyers can apply now ("Apply for the $99 Texas
+pilot" routes to account creation), and its separate activation checkout and
+paid outreach stay off until qualified Texas legal review and operational
+acceptance are recorded. See
 [`docs/billing-checkout-boundary.md`](docs/billing-checkout-boundary.md) and run
 `python -m services.evaluation.billing_checkout_boundary` after billing changes.
 Production begins with a buyer-scoped canary that applies to both checkout and
 entitlement enforcement. It opens publicly only after the signed paid-webhook
 and refund-revocation path passes in Stripe test mode.
 
-The homepage Autopilot waitlist form records interest through
+The homepage founding-access interest form (`FoundingAccessForm`), when shown,
+records interest through
 `POST /api/launch-interest` without creating a checkout session, collecting
 payment, starting a subscription, changing entitlements, creating a buyer
 account, or starting dealer outreach. Submissions are idempotent by normalized
