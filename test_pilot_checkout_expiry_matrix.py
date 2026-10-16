@@ -267,8 +267,11 @@ def test_reviewed_refund_does_not_record_for_mismatched_engagement(monkeypatch, 
         if mismatch != "missing":
             scope[mismatch] += 1
         candidate = None if mismatch == "missing" else SimpleNamespace(**scope)
-        assert await record_reviewed_refund(db, payment, candidate,
-            provider_payment_intent_id="pi_test_review_record") is None
+        result = await record_reviewed_refund(db, payment, candidate,
+            provider_payment_intent_id="pi_test_review_record")
+        assert result.refund is None
+        assert result.reason == ("engagement_missing" if mismatch == "missing"
+            else "engagement_scope_mismatch")
         assert not (await db.execute(select(PilotRefund))).scalars().all()
         assert not (await db.execute(select(BuyerNotificationDelivery))).scalars().all()
 
@@ -288,8 +291,9 @@ def test_reviewed_refund_reuses_existing_row_and_preserves_provider_reference(mo
         db.add(existing)
         await db.flush()
         for reference in ("ch_invalid_refund", "re_test_review_record", "re_other"):
-            assert await record_reviewed_refund(db, payment, row,
-                provider_payment_intent_id="pi_test_review_record", provider_refund_id=reference) is existing
+            result = await record_reviewed_refund(db, payment, row,
+                provider_payment_intent_id="pi_test_review_record", provider_refund_id=reference)
+            assert result.refund is existing and result.reason is None
         assert existing.status == "succeeded" and existing.failure_code is None
         assert existing.provider_refund_id == "re_test_review_record"
         assert len((await db.execute(select(PilotRefund))).scalars().all()) == 1
@@ -299,7 +303,7 @@ def test_reviewed_refund_reuses_existing_row_and_preserves_provider_reference(mo
 
 
 @pytest.mark.parametrize("conflict", ["intent", "refund_reference"])
-def test_reviewed_refund_reference_conflict_keeps_review_open_without_wrong_notice(monkeypatch, conflict):
+def test_reviewed_refund_reference_conflict_confirms_payment_without_wrong_notice(monkeypatch, conflict):
     _mock_real_checkout(monkeypatch, [("cs_test_review_record", "pi_test_review_record")])
 
     async def check(db, buyer, request, _factory):
@@ -313,13 +317,15 @@ def test_reviewed_refund_reference_conflict_keeps_review_open_without_wrong_noti
         await db.flush()
         result = await apply_stripe_autopilot_activation_webhook_event(db,
             _reviewed_refund_event("evt_review_record_conflict"))
-        assert result["reason"] == "reviewed_refund_recording_deferred" and not result["processed"]
-        assert payment.status == "paid" and other.status == "pending"
-        assert payment.metadata_json["pilot_contract_payment_review_required"]
+        assert result["reason"] == "reviewed_refund_confirmed" and result["processed"]
+        assert payment.status == "refunded" and other.status == "pending"
+        assert not payment.metadata_json.get("pilot_contract_payment_review_required")
         assert (await db.execute(select(PilotRefund))).scalar_one() is other
         assert not (await db.execute(select(BuyerNotificationDelivery))).scalars().all()
-        assert not (await db.execute(select(AuditEvent).where(
-            AuditEvent.event_type == "autopilot.activation_payment_reviewed_refund_confirmed"))).scalars().all()
+        audit = (await db.execute(select(AuditEvent).where(
+            AuditEvent.event_type == "autopilot.activation_payment_reviewed_refund_confirmed"))).scalar_one()
+        assert audit.payload_json["pilot_refund_recorded"] is False
+        assert audit.payload_json["pilot_refund_recording_reason"] == "provider_reference_conflict"
 
     asyncio.run(scenario(check))
 

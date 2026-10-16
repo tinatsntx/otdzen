@@ -1482,14 +1482,18 @@ async def apply_stripe_autopilot_activation_webhook_event(
             refund_data = refunds.get("data") if isinstance(refunds, dict) else None
             if isinstance(refund_data, list) and refund_data and isinstance(refund_data[0], dict):
                 refund_reference = refund_data[0].get("id")
-        refund = await record_reviewed_refund(db, payment, engagement,
+        recording = await record_reviewed_refund(db, payment, engagement,
             provider_payment_intent_id=referenced_intent,
             provider_refund_id=_stripe_reference_id(refund_reference, prefix="re_"))
-        if refund is None:
+        if recording.reason == "refund_row_locked":
             # Keep the review marker and event replayable while a worker holds
-            # the refund row (or a provider reference cannot be reconciled).
+            # the refund row.
             return {"processed": False, "reason": "reviewed_refund_recording_deferred",
                 "payment": payment, "previous_status": payment.status}
+        refund = recording.refund
+        if recording.reason:
+            logger.warning("Reviewed refund row not recorded: payment=%s event=%s reason=%s",
+                payment.id, event_id, recording.reason)
         previous_status, _status, changed = update_autopilot_activation_payment_status(
             payment, status=PAYMENT_STATUS_REFUNDED, reason="reviewed_charge_refunded",
             provider_event_id=event_id,
@@ -1501,7 +1505,10 @@ async def apply_stripe_autopilot_activation_webhook_event(
         payment.metadata_json = metadata
         payment.checkout_url = None
         payment.refund_credit_eligibility_status = "refunded"
-        if engagement and engagement.payment_id == payment.id:
+        if (engagement and engagement.payment_id == payment.id
+                and (engagement.buyer_id, engagement.vehicle_request_id,
+                    engagement.activation_request_id) == (payment.buyer_id,
+                    payment.vehicle_request_id, payment.activation_request_id)):
             engagement.active_slot = None
             from services.pilot.benefits import synchronize_benefits
             await synchronize_benefits(db, engagement, payment)
@@ -1515,6 +1522,7 @@ async def apply_stripe_autopilot_activation_webhook_event(
                     "payment_intent_id": referenced_intent,
                     "pilot_refund_id": refund.id if refund else None,
                     "pilot_refund_recorded": refund is not None,
+                    "pilot_refund_recording_reason": recording.reason,
                     "webhook_event_id": event_id,
                     "external_provider_called": False})
         return {"processed": True, "reason": "reviewed_refund_confirmed",

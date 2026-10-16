@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
 import httpx
 from sqlalchemy import select
@@ -8,33 +9,49 @@ from packages.db.models import AutopilotActivationPayment, PilotRefund
 from services.billing.autopilot_activation import autopilot_stripe_config, update_autopilot_activation_payment_status
 
 
+@dataclass(frozen=True)
+class ReviewedRefundRecording:
+    refund: PilotRefund | None = None
+    reason: str | None = None
+
+
 async def record_reviewed_refund(db, payment, engagement, *,
                                  provider_payment_intent_id: str,
-                                 provider_refund_id: str | None = None) -> PilotRefund | None:
+                                 provider_refund_id: str | None = None) -> ReviewedRefundRecording:
     """Record a validated provider refund while payment/engagement locks are held."""
-    if engagement is None or (engagement.buyer_id, engagement.vehicle_request_id,
+    if engagement is None:
+        return ReviewedRefundRecording(reason="engagement_missing")
+    if (engagement.buyer_id, engagement.vehicle_request_id,
             engagement.activation_request_id) != (payment.buyer_id,
             payment.vehicle_request_id, payment.activation_request_id):
-        return None
+        return ReviewedRefundRecording(reason="engagement_scope_mismatch")
     if not provider_payment_intent_id.startswith("pi_"):
-        return None
+        return ReviewedRefundRecording(reason="invalid_payment_intent")
     reference = provider_refund_id if str(provider_refund_id or "").startswith("re_") else None
-    query = select(PilotRefund).where(PilotRefund.payment_id == payment.id,
-        PilotRefund.reason != "confirmed_duplicate_charge").with_for_update(skip_locked=True)
-    refund = (await db.execute(query)).scalar_one_or_none()
+    scope = (PilotRefund.payment_id == payment.id,
+        PilotRefund.reason != "confirmed_duplicate_charge")
+    refund = (await db.execute(select(PilotRefund).where(*scope)
+        .with_for_update(skip_locked=True))).scalar_one_or_none()
+    if refund is None:
+        # A plain MVCC read distinguishes an absent row from one SKIP LOCKED
+        # omitted. Never wait for the worker's row while holding the payment.
+        existing_id = (await db.execute(select(PilotRefund.id).where(*scope)
+            .limit(1))).scalar_one_or_none()
+        if existing_id is not None:
+            return ReviewedRefundRecording(reason="refund_row_locked")
     intent_refund = (await db.execute(select(PilotRefund).where(
         PilotRefund.provider_payment_intent_id == provider_payment_intent_id))).scalar_one_or_none()
     reference_refund = (await db.execute(select(PilotRefund).where(
         PilotRefund.provider_refund_id == reference))).scalar_one_or_none() if reference else None
     if any(other is not None and (refund is None or other.id != refund.id)
            for other in (intent_refund, reference_refund)):
-        # A worker can hold refund then payment locks. Never wait on its row
-        # while the webhook holds payment; leave that reconciliation to it.
-        return None
-    if refund is not None and (refund.engagement_id != engagement.id
-            or refund.amount_cents != payment.amount_cents
-            or refund.provider_payment_intent_id not in {None, provider_payment_intent_id}):
-        return None
+        return ReviewedRefundRecording(reason="provider_reference_conflict")
+    if refund is not None and refund.engagement_id != engagement.id:
+        return ReviewedRefundRecording(reason="refund_scope_mismatch")
+    if refund is not None and refund.amount_cents != payment.amount_cents:
+        return ReviewedRefundRecording(reason="refund_amount_mismatch")
+    if refund is not None and refund.provider_payment_intent_id not in {None, provider_payment_intent_id}:
+        return ReviewedRefundRecording(reason="provider_reference_conflict")
     try:
         async with db.begin_nested():
             if refund is None:
@@ -53,8 +70,8 @@ async def record_reviewed_refund(db, payment, engagement, *,
     except IntegrityError:
         # A conflicting provider reference must not abort the signed webhook
         # or attach another payment's refund to this buyer.
-        return None
-    return refund
+        return ReviewedRefundRecording(reason="refund_integrity_error")
+    return ReviewedRefundRecording(refund=refund)
 
 
 class StripeRefundClient:
