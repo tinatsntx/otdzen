@@ -1490,6 +1490,16 @@ async def apply_stripe_autopilot_activation_webhook_event(
             engagement.active_slot = None
             from services.pilot.benefits import synchronize_benefits
             await synchronize_benefits(db, engagement, payment)
+        from services.pilot.refunds import record_reviewed_refund
+        refund_reference = obj.get("id") if obj.get("object") == "refund" else None
+        if obj.get("object") == "charge":
+            refunds = obj.get("refunds")
+            refund_data = refunds.get("data") if isinstance(refunds, dict) else None
+            if isinstance(refund_data, list) and refund_data and isinstance(refund_data[0], dict):
+                refund_reference = refund_data[0].get("id")
+        refund = await record_reviewed_refund(db, payment, engagement,
+            provider_payment_intent_id=referenced_intent,
+            provider_refund_id=_stripe_reference_id(refund_reference, prefix="re_"))
         if changed:
             from services.api.audit import record_audit_event
             await record_audit_event(db, actor_type="system", actor_id="stripe",
@@ -1498,6 +1508,8 @@ async def apply_stripe_autopilot_activation_webhook_event(
                 payload={"buyer_id": payment.buyer_id,
                     "activation_request_id": payment.activation_request_id,
                     "payment_intent_id": referenced_intent,
+                    "pilot_refund_id": refund.id if refund else None,
+                    "pilot_refund_recorded": refund is not None,
                     "webhook_event_id": event_id,
                     "external_provider_called": False})
         return {"processed": True, "reason": "reviewed_refund_confirmed",

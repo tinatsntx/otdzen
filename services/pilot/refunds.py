@@ -3,8 +3,56 @@ from __future__ import annotations
 import os
 import httpx
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from packages.db.models import AutopilotActivationPayment, PilotRefund
 from services.billing.autopilot_activation import autopilot_stripe_config, update_autopilot_activation_payment_status
+
+
+async def record_reviewed_refund(db, payment, engagement, *,
+                                 provider_payment_intent_id: str,
+                                 provider_refund_id: str | None = None) -> PilotRefund | None:
+    """Record a validated provider refund while payment/engagement locks are held."""
+    if engagement is None or (engagement.buyer_id, engagement.vehicle_request_id,
+            engagement.activation_request_id) != (payment.buyer_id,
+            payment.vehicle_request_id, payment.activation_request_id):
+        return None
+    if not provider_payment_intent_id.startswith("pi_"):
+        return None
+    reference = provider_refund_id if str(provider_refund_id or "").startswith("re_") else None
+    query = select(PilotRefund).where(PilotRefund.payment_id == payment.id,
+        PilotRefund.reason != "confirmed_duplicate_charge").with_for_update()
+    refund = (await db.execute(query)).scalar_one_or_none()
+    intent_refund = (await db.execute(select(PilotRefund).where(
+        PilotRefund.provider_payment_intent_id == provider_payment_intent_id))).scalar_one_or_none()
+    reference_refund = (await db.execute(select(PilotRefund).where(
+        PilotRefund.provider_refund_id == reference))).scalar_one_or_none() if reference else None
+    if any(other is not None and (refund is None or other.id != refund.id)
+           for other in (intent_refund, reference_refund)):
+        return None
+    if refund is not None and (refund.engagement_id != engagement.id
+            or refund.amount_cents != payment.amount_cents
+            or refund.provider_payment_intent_id not in {None, provider_payment_intent_id}):
+        return None
+    try:
+        async with db.begin_nested():
+            if refund is None:
+                refund = PilotRefund(engagement_id=engagement.id, payment_id=payment.id,
+                    provider_payment_intent_id=provider_payment_intent_id, provider_refund_id=reference,
+                    reason="payment_review_refund", status="succeeded", amount_cents=payment.amount_cents,
+                    idempotency_key=f"pilot-refund:{payment.id}")
+                db.add(refund)
+            refund.status, refund.failure_code = "succeeded", None
+            refund.provider_payment_intent_id = provider_payment_intent_id
+            if reference and not refund.provider_refund_id:
+                refund.provider_refund_id = reference
+            await db.flush()
+            from services.messaging.buyer_notifications import enqueue_refund_notification
+            await enqueue_refund_notification(db, refund=refund, buyer_id=payment.buyer_id)
+    except IntegrityError:
+        # A conflicting provider reference must not abort the signed webhook
+        # or attach another payment's refund to this buyer.
+        return None
+    return refund
 
 
 class StripeRefundClient:

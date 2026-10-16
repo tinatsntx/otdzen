@@ -14,6 +14,77 @@ from services.pilot.lifecycle import PilotBlocked, locked_engagement, reserve_ac
 from test_pilot_lifecycle import engagement
 
 
+def test_postgres_reviewed_refund_webhooks_record_one_row_and_notice(monkeypatch):
+    url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
+    if not url:
+        pytest.skip("PILOT_TEST_POSTGRES_URL not supplied; CI provides isolated PostgreSQL")
+    parsed = urlsplit(url.replace("postgresql+asyncpg", "postgresql"))
+    if parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path != "/pilot_test":
+        pytest.fail("Refusing refund test outside local pilot_test database")
+    monkeypatch.setenv("OTDZEN_AUTOPILOT_STRIPE_MODE", "test")
+
+    async def run():
+        from packages.db.models import (Buyer, VehicleRequest, AutopilotActivationRequest,
+            AutopilotActivationPayment, PilotEngagement, PilotRefund, BuyerNotificationDelivery, AuditEvent)
+        from services.billing.autopilot_activation import apply_stripe_autopilot_activation_webhook_event
+        from services.pilot.contract import contract, digest
+        from test_pilot_checkout_expiry_matrix import _reviewed_refund_event
+        schema = "refund_race_" + uuid.uuid4().hex
+        admin = create_async_engine(url)
+        async with admin.begin() as conn:
+            await conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with factory() as db:
+                db.add(Buyer(id=1, home_state="TX", email="refund-race@example.test"))
+                await db.flush()
+                db.add(VehicleRequest(id=1, buyer_id=1))
+                await db.flush()
+                db.add(AutopilotActivationRequest(id=1, buyer_id=1, vehicle_request_id=1, status="requested"))
+                await db.flush()
+                payment = AutopilotActivationPayment(id=1, activation_request_id=1, buyer_id=1,
+                    vehicle_request_id=1, idempotency_key="refund-race", provider="stripe", status="paid",
+                    mode="test", amount_cents=9900, currency="usd", beta_policy_version=contract()["version"],
+                    payment_intent_id="pi_test_review_record",
+                    metadata_json={"pilot_contract_payment_review_required": "pilot_contract_version_stale"},
+                    refund_credit_basis_json={"provider_payment_intent_id": "pi_test_review_record"})
+                db.add(payment)
+                await db.flush()
+                db.add(PilotEngagement(id=1, activation_request_id=1, buyer_id=1, vehicle_request_id=1,
+                    payment_id=1, contract_version=contract()["version"], contract_snapshot=contract(),
+                    scope_snapshot={}, scope_sha256=digest({})))
+                await db.commit()
+
+            async def deliver(event):
+                async with factory() as db:
+                    result = await apply_stripe_autopilot_activation_webhook_event(db, event)
+                    await db.commit()
+                    assert result["processed"] is True
+
+            charge = _reviewed_refund_event("evt_pg_review_charge", charge=True)
+            refund = _reviewed_refund_event("evt_pg_review_refund")
+            await asyncio.gather(*(deliver(event) for event in (charge, refund, charge, refund)))
+            async with factory() as db:
+                recorded = (await db.execute(select(PilotRefund))).scalar_one()
+                assert recorded.status == "succeeded" and recorded.provider_refund_id == "re_test_review_record"
+                delivery = (await db.execute(select(BuyerNotificationDelivery))).scalar_one()
+                assert delivery.notification_type == "refund_issued" and delivery.buyer_id == 1
+                assert delivery.source_entity_id == str(recorded.id)
+                assert (await db.get(AutopilotActivationPayment, 1)).status == "refunded"
+                assert len((await db.execute(select(AuditEvent).where(
+                    AuditEvent.event_type == "autopilot.activation_payment_reviewed_refund_confirmed"))).scalars().all()) == 1
+        finally:
+            await engine.dispose()
+            async with admin.begin() as conn:
+                await conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+            await admin.dispose()
+
+    asyncio.run(run())
+
+
 def test_postgres_package_refund_paid_race(monkeypatch):
     url = os.getenv("PILOT_TEST_POSTGRES_URL", "")
     if not url:
