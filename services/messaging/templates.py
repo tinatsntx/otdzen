@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-
 from packages.db.models import InventoryUnit, VehicleRequest
 from services.messaging.email_renderer import render_transactional_email
 from services.messaging.models import DEFAULT_TEMPLATE_VERSION, EmailField, EmailTemplateContent, RenderedTemplate
@@ -38,33 +36,6 @@ def ensure_disclosure(body_text: str | None) -> str:
     if not normalized:
         return DISCLOSURE_FOOTER
     return f"{normalized}\n\n---\n{DISCLOSURE_FOOTER}"
-
-
-def dealer_sms_opt_in_number() -> str | None:
-    raw_number = (
-        os.getenv("OTDZEN_DEALER_SMS_OPT_IN_NUMBER", "").strip()
-        or os.getenv("TWILIO_PHONE_NUMBER", "").strip()
-        or os.getenv("TWILIO_MASKED_NUMBER_POOL", "").split(",")[0].strip()
-    )
-    if not raw_number:
-        return None
-
-    digits = "".join(character for character in raw_number if character.isdigit())
-    if len(digits) == 10:
-        digits = f"1{digits}"
-    if len(digits) == 11 and digits.startswith("1"):
-        return f"+{digits[0]} {digits[1:4]} {digits[4:7]} {digits[7:]}"
-    return raw_number
-
-
-def dealer_sms_opt_in_instruction() -> str | None:
-    number = dealer_sms_opt_in_number()
-    if not number:
-        return None
-    return (
-        f"If text is easier, please have the salesperson text QUOTE to {number}. "
-        "That opens a request-specific OTDZEN SMS dialogue for this quote; they can reply STOP anytime."
-    )
 
 
 def render_initial_quote_request(

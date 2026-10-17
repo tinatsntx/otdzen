@@ -82,20 +82,6 @@ class OidcAuthorizationCodeRequest(BaseModel):
     nonce: str | None = Field(default=None, min_length=16, max_length=512)
 
 
-class BuyerSessionOut(BaseModel):
-    id: int
-    email: str
-    legal_name: str
-    home_state: str | None = None
-    phone: str | None = None
-    subscription_tier: str | None = None
-    sms_opt_in: bool = False
-    sms_opt_in_text_version: str | None = None
-    sms_opt_in_timestamp: datetime | None = None
-    created_at: datetime | None = None
-    last_login_at: datetime | None = None
-
-
 class VehicleCatalogOptionsOut(BaseModel):
     options: List[str] = Field(default_factory=list)
     source: str
@@ -390,12 +376,6 @@ class VehicleRequestOut(VehicleRequestCreate):
     model_config = ConfigDict(from_attributes=True)
 
 
-class VehicleRequestSummaryOut(VehicleRequestOut):
-    dealers_contacted: int = 0
-    best_otd: float | None = None
-    best_clean_otd: float | None = None
-
-
 class InventoryUnitOut(BaseModel):
     id: int
     dealer_id: int
@@ -438,49 +418,6 @@ class SourcingJobOut(BaseModel):
     sourcing_job_id: int
     status: str
     created_snapshots: int = 0
-
-
-class InventorySourceOut(BaseModel):
-    id: int
-    source_type: str
-    provider_name: str
-    base_url: str | None = None
-    domain: str | None = None
-    terms_review_status: str = "unknown"
-    robots_status: str = "unknown"
-
-
-class InventorySnapshotOut(BaseModel):
-    id: int
-    vehicle_request_id: int
-    dealer_id: int | None = None
-    inventory_unit_id: int | None = None
-    source_id: int
-    source_url: str
-    observed_at: datetime | None = None
-    freshness_hours: float = 0
-    year: int | None = None
-    make: str | None = None
-    model: str | None = None
-    trim: str | None = None
-    condition: str = "new"
-    vin: str | None = None
-    stock_number: str | None = None
-    msrp: float | None = None
-    advertised_price: float | None = None
-    dealer_discount: float | None = None
-    incentives_total: float | None = None
-    doc_fee: float | None = None
-    availability_status: str = "unknown"
-    exterior_color: str | None = None
-    interior_color: str | None = None
-    drivetrain: str | None = None
-    engine: str | None = None
-    transmission: str | None = None
-    extraction_confidence: float = 0
-    inventory_confidence_score: float = 0
-    conflict_flags_json: List[str] = Field(default_factory=list)
-    created_at: datetime | None = None
 
 
 class MarketGapSummaryOut(BaseModel):
@@ -810,11 +747,6 @@ class BuyerSmsConsentOut(BaseModel):
     identity_gate: AutopilotIdentityGateOut
 
 
-class BuyerSmsWebhookOut(BaseModel):
-    status: str
-    message_id: int | None = None
-
-
 class AutopilotActivationSummaryOut(BaseModel):
     id: int
     vehicle_request_id: int
@@ -990,31 +922,6 @@ class AutopilotActivationListItemOut(BaseModel):
     buyer_summary: Dict[str, Any] = Field(default_factory=dict)
     vehicle_request_summary: Dict[str, Any] = Field(default_factory=dict)
     payment_gate: AutopilotActivationPaymentGateOut = Field(default_factory=AutopilotActivationPaymentGateOut)
-
-
-class AutopilotLiveExecutionGateOut(BaseModel):
-    outreach_run_id: int
-    activation_request_id: int
-    vehicle_request_id: int
-    status: str
-    ready: bool
-    blocking_reasons: list[str] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
-    payment_gate: AutopilotActivationPaymentGateOut
-    identity_gate: AutopilotIdentityGateOut
-    final_readiness: Dict[str, Any] = Field(default_factory=dict)
-    requested_channels: list[str] = Field(default_factory=list)
-    live_outreach_enabled: bool = False
-    global_kill_switch: bool = True
-    internal_canary_enabled: bool = False
-    allowed_states: list[str] = Field(default_factory=list)
-    allowed_channels: list[str] = Field(default_factory=list)
-    channel_live_flags: Dict[str, bool] = Field(default_factory=dict)
-    external_provider_called: bool = False
-    outbound_record_created: bool = False
-    outreach_triggered: bool = False
-    idempotency_key: str
-    recommended_next_action: str
 
 
 class AutopilotQuoteYieldGroupOut(BaseModel):
@@ -1868,61 +1775,6 @@ class NormalizedFeeLineOut(BaseModel):
     flag_reason: str | None = None
 
 
-class NormalizedQuoteOut(BaseModel):
-    id: int
-    buyer_id: int | None = None
-    vehicle_request_id: int | None = None
-    dealer_id: int | None = None
-    upload_artifact_id: str | None = None
-    source_type: str = "parser_stub"
-    status: str
-    msrp: float | None = None
-    sale_price: float | None = None
-    dealer_discount: float = 0
-    incentives: float = 0
-    dealer_add_ons: float = 0
-    doc_fee: float = 0
-    tax: float = 0
-    title_registration: float = 0
-    other_fees: float = 0
-    total_otd: float
-    clean_otd: float | None = None
-    confidence_score: float = 0
-    needs_clarification: bool = False
-    clarification_reason: str | None = None
-    raw_parser_output: Dict[str, Any] = Field(default_factory=dict)
-    fee_lines: list[NormalizedFeeLineOut] = Field(default_factory=list)
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
-
-
-class QuoteParseArtifactRequest(BaseModel):
-    upload_artifact_id: str
-    dealer_id: int | None = None
-    conversation_id: int | None = None
-
-
-class LeaderboardRowOut(BaseModel):
-    rank: int
-    best_current_offer: bool
-    quote_id: int
-    conversation_id: int | None = None
-    dealer_name: str
-    dealer_email: str | None = None
-    msrp: float | None = None
-    sale_price: float | None = None
-    incentives: float = 0
-    dealer_add_ons: float = 0
-    dealer_controlled_fees: float = 0
-    tax_title_registration: float = 0
-    total_otd: float
-    comparable_total_otd: float
-    confidence_score: float
-    suspicious_fee_count: int
-    status: str
-    created_at: datetime | None = None
-
-
 class ConversationBootstrapRequest(BaseModel):
     vehicle_request_id: int
     dealer_id: int | None = None
@@ -1941,14 +1793,6 @@ class ApprovalDecisionRequest(BaseModel):
     reason: str | None = None
 
 
-class PolicyRuleOut(BaseModel):
-    code: str
-    title: str
-    severity: str
-    gate_type: str | None = None
-    description: str
-
-
 class DealerEventTagOut(BaseModel):
     id: int
     tag: str
@@ -1965,28 +1809,6 @@ class DealerEventTagOut(BaseModel):
     created_at: datetime | None = None
 
 
-class CompareTableRow(BaseModel):
-    conversation_id: int
-    quote_id: int
-    request_id: int
-    request_label: str
-    dealer_name: str
-    dealer_email: str | None = None
-    quoted_otd: float
-    clean_otd: float
-    suspicious_fees_total: float
-    discount_total: float
-    delta_to_target: float
-    delta_to_best: float
-    parse_confidence: float
-    quote_status: str
-    conversation_state: str
-    has_suspicious_fees: bool
-    source_artifact_id: str | None = None
-    source_filename: str | None = None
-    source_content_type: str | None = None
-
-
 class BenchmarkSnapshotOut(BaseModel):
     id: int
     vehicle_request_id: int
@@ -2000,18 +1822,6 @@ class BenchmarkSnapshotOut(BaseModel):
     recommended_next_counter: float
     summary_json: Dict[str, Any] = Field(default_factory=dict)
     created_at: datetime | None = None
-
-
-class StrategyOut(BaseModel):
-    vehicle_request_id: int
-    benchmark_snapshot: BenchmarkSnapshotOut
-    target_otd_low: float
-    target_otd_high: float
-    strong_deal_threshold: float
-    walk_away_threshold: float
-    recommended_next_counter: float
-    current_best_clean_otd: float | None = None
-    explanation: List[str] = Field(default_factory=list)
 
 
 class PolicyEvalRequest(BaseModel):
@@ -2490,95 +2300,12 @@ class MessageOut(BaseModel):
   dealer_tags: list[DealerEventTagOut] = Field(default_factory=list)
 
 
-class ConversationOut(BaseModel):
-  id: int
-  state: str
-  channel: str
-  subject_line: str | None = None
-  last_message_at: datetime | None = None
-  dealer_email: str | None = None
-  channel_strategy: str | None = None
-  preferred_record_channel: str | None = None
-  masked_number_binding_id: int | None = None
-  route_strategy_id: int | None = None
-  dealer: Dict[str, Any] | None = None
-  messages: list[MessageOut] = Field(default_factory=list)
-  quotes: list[QuoteOut] = Field(default_factory=list)
-  dealer_tags: list[DealerEventTagOut] = Field(default_factory=list)
-
-
-class DealerContactPointOut(BaseModel):
-    id: int
-    dealer_id: int
-    channel: str
-    label: str | None = None
-    contact_value: str | None = None
-    endpoint_url: str | None = None
-    contact_role: str | None = None
-    route_priority: int | None = None
-    score: float | None = None
-    discovery_source: str | None = None
-    metadata_json: Dict[str, Any] = Field(default_factory=dict)
-    is_active: bool = True
-    last_verified_at: datetime | None = None
-    created_at: datetime | None = None
-
-
 class ContactDiscoveryRunRequest(BaseModel):
     buyer_id: int | None = None
     vehicle_request_id: int
     entry_url: str | None = None
     force_refresh: bool = False
     auto_send_email: bool = True
-
-
-class WebchatTranscriptOut(BaseModel):
-    id: int
-    contact_discovery_attempt_id: int
-    conversation_role: str
-    sequence_no: int
-    message_text: str
-    message_timestamp: datetime | None = None
-    extracted_emails_json: List[str] = Field(default_factory=list)
-    raw_html_excerpt: str | None = None
-    metadata_json: Dict[str, Any] = Field(default_factory=dict)
-    created_at: datetime | None = None
-
-
-class ContactDiscoveryAttemptOut(BaseModel):
-    id: int
-    buyer_id: int
-    vehicle_request_id: int
-    dealer_id: int
-    discovery_channel: str
-    status: str
-    entry_url: str | None = None
-    final_url: str | None = None
-    chat_widget_origin: str | None = None
-    contact_point_id: int | None = None
-    failure_reason: str | None = None
-    started_at: datetime | None = None
-    finished_at: datetime | None = None
-    artifact_bundle_id: str | None = None
-    policy_decision_id: str | None = None
-    bootstrap_status: str | None = None
-    bootstrap_decision_reason: str | None = None
-    trust_score: float | None = None
-    trust_reasons_json: List[str] = Field(default_factory=list)
-    metrics_json: Dict[str, Any] = Field(default_factory=dict)
-
-
-class RouteStrategyOut(BaseModel):
-    id: int
-    conversation_id: int | None = None
-    dealer_id: int | None = None
-    selected_contact_point_id: int | None = None
-    channel: str
-    strategy_type: str
-    score: float | None = None
-    rationale_json: List[str] = Field(default_factory=list)
-    policy_status: str | None = None
-    created_at: datetime | None = None
 
 
 class WebformRecipeCreate(BaseModel):
@@ -2588,70 +2315,6 @@ class WebformRecipeCreate(BaseModel):
     version_label: str
     recipe_json: Dict[str, Any] = Field(default_factory=dict)
     active: bool = True
-
-
-class WebformRecipeOut(WebformRecipeCreate):
-    id: int
-    created_at: datetime | None = None
-
-
-class WebformAttemptOut(BaseModel):
-    id: int
-    conversation_id: int
-    dealer_id: int
-    dealer_contact_point_id: int | None = None
-    webform_recipe_id: int | None = None
-    provider: str
-    status: str
-    request_payload_json: Dict[str, Any] = Field(default_factory=dict)
-    result_json: Dict[str, Any] = Field(default_factory=dict)
-    screenshot_artifact_id: str | None = None
-    dom_artifact_id: str | None = None
-    submitted_at: datetime | None = None
-    created_at: datetime | None = None
-
-
-class MaskedNumberBindingOut(BaseModel):
-    id: int
-    conversation_id: int
-    dealer_id: int | None = None
-    buyer_id: int | None = None
-    provider: str
-    phone_number: str
-    external_number: str | None = None
-    status: str
-    metadata_json: Dict[str, Any] = Field(default_factory=dict)
-    allocated_at: datetime | None = None
-    released_at: datetime | None = None
-
-
-class SmsBridgeStateOut(BaseModel):
-    id: int
-    conversation_id: int
-    masked_number_binding_id: int | None = None
-    state: str
-    dealer_phone: str | None = None
-    salesperson_email: str | None = None
-    captured_vin: str | None = None
-    captured_stock_number: str | None = None
-    opt_out_at: datetime | None = None
-    handoff_completed_at: datetime | None = None
-    last_inbound_at: datetime | None = None
-    last_outbound_at: datetime | None = None
-    metadata_json: Dict[str, Any] = Field(default_factory=dict)
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
-
-
-class ContactEvidenceOut(BaseModel):
-    id: int
-    conversation_id: int | None = None
-    dealer_contact_point_id: int | None = None
-    webform_attempt_id: int | None = None
-    artifact_id: str | None = None
-    evidence_type: str
-    payload_json: Dict[str, Any] = Field(default_factory=dict)
-    created_at: datetime | None = None
 
 
 class RouteStrategySelectRequest(BaseModel):
@@ -2687,30 +2350,6 @@ class ArtifactOut(BaseModel):
     uploaded_by_email: str | None = None
     created_at: datetime | None = None
     quote_ids: list[int] = Field(default_factory=list)
-
-
-class ApprovalGateOut(BaseModel):
-    id: int
-    gate_type: str
-    summary: str
-    status: str
-    conversation_id: int | None = None
-    message_id: int | None = None
-    created_at: datetime | None = None
-    resolved_at: datetime | None = None
-    metadata_json: Dict[str, Any] = Field(default_factory=dict)
-
-
-class AuditEventOut(BaseModel):
-    id: int
-    actor_type: str
-    actor_id: str | None = None
-    actor_label: str
-    event_type: str
-    entity_type: str
-    entity_id: str
-    payload_json: Dict[str, Any] = Field(default_factory=dict)
-    created_at: datetime | None = None
 
 
 class ProductEventDayCount(BaseModel):
