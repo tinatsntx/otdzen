@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const rootPath = new URL("../", import.meta.url).pathname.slice(1);
+const rootPath = fileURLToPath(new URL("../", import.meta.url));
 const excluded = new Set(["node_modules", "dist", ".astro", ".wrangler", "screenshots"]);
 const files = [];
 async function walk(directory) {

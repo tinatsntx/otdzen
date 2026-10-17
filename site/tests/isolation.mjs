@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const siteRoot = new URL("../", import.meta.url);
 const repoRoot = new URL("../../", import.meta.url);
@@ -21,7 +22,7 @@ async function walk(directory) {
     else if ([".ts", ".astro", ".js", ".mjs"].includes(extname(entry.name))) sourceFiles.push(path);
   }
 }
-await walk(new URL(".", siteRoot).pathname.slice(1));
+await walk(fileURLToPath(siteRoot));
 for (const file of sourceFiles) {
   const contents = await readFile(file, "utf8");
   assert.doesNotMatch(contents, /(?:from|import\()\s*["'][^"']*(?:apps\/web|packages\/)/, file);

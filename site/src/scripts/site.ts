@@ -99,51 +99,6 @@ function initMobileMenu(): void {
   });
 }
 
-function applyReachableState(): void {
-  const state = new URLSearchParams(window.location.search).get("state");
-  if (!state || !["loading", "empty", "error", "success", "disabled"].includes(state)) {
-    return;
-  }
-
-  document.querySelectorAll<HTMLElement>("[data-stateful]").forEach((component) => {
-    const label = component.dataset.stateful || "Component";
-    if (state === "loading") {
-      component.innerHTML = `<div class="state-panel" role="status"><p><strong>${escapeHtml(label)} loading</strong></p><div class="skeleton" aria-hidden="true"></div></div>`;
-      return;
-    }
-    if (state === "empty") {
-      component.innerHTML = `<div class="state-panel"><h2>${escapeHtml(label)} is empty</h2><p>Choose an example or enter a value to continue.</p></div>`;
-      return;
-    }
-    if (state === "error") {
-      component.innerHTML = `<div class="error-panel" role="alert"><h2>We could not load ${escapeHtml(label.toLowerCase())}</h2><p>Refresh the page to try again. Nothing was submitted or changed.</p></div>`;
-      return;
-    }
-    if (state === "disabled") {
-      component.querySelectorAll<HTMLElement>("button, input, select").forEach((control) => {
-        control.setAttribute("aria-disabled", "true");
-        control.setAttribute("title", "This demonstration control is disabled.");
-        if (
-          control instanceof HTMLButtonElement ||
-          control instanceof HTMLInputElement ||
-          control instanceof HTMLSelectElement
-        ) {
-          control.disabled = true;
-        }
-      });
-      component.insertAdjacentHTML(
-        "afterbegin",
-        `<div class="state-panel" role="status"><strong>${escapeHtml(label)} disabled.</strong> This state is available for accessibility review.</div>`,
-      );
-      return;
-    }
-    component.insertAdjacentHTML(
-      "afterbegin",
-      `<div class="success-panel" role="status"><strong>${escapeHtml(label)} ready.</strong> The demonstration loaded successfully.</div>`,
-    );
-  });
-}
-
 function initTeardown(): void {
   const root = document.querySelector<HTMLElement>("[data-teardown]");
   if (!root) return;
@@ -815,7 +770,6 @@ function initFaq(): void {
 }
 
 initMobileMenu();
-applyReachableState();
 initTeardown();
 initCalculator();
 initFeeChecker();
