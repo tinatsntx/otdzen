@@ -3,14 +3,8 @@ from __future__ import annotations
 import os
 
 from packages.db.database import AsyncSessionLocal
-from services.orchestrator.autopilot_dispatch_executor import (
-    StubEmailTransport,
-)
 from services.orchestrator.autopilot_loop import run_autopilot_loop_iteration
 from services.orchestrator.live_execution_providers import resolve_autopilot_execution_transport
-
-
-_STUB_TRANSPORT = StubEmailTransport()
 
 
 def autopilot_loop_seconds() -> float:

@@ -732,13 +732,6 @@ def _label_for_source(source_text: str) -> str:
     return "unknown"
 
 
-def _quote_request_prompt() -> str:
-    return (
-        "If you can help in chat for now, please send the stock or VIN, selling price, doc fee, any required dealer-installed "
-        "items, and the total out-the-door if you have it."
-    )
-
-
 def _contact_record_prompt() -> str:
     return (
         "To keep the client record clean, please also share your name and the best direct email or phone extension for this quote. "

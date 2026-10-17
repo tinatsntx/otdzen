@@ -121,10 +121,6 @@ def get_internal_api_key() -> str:
     return os.getenv("OTDZEN_API_INTERNAL_KEY", "").strip()
 
 
-def get_inbound_webhook_secret() -> str:
-    return os.getenv("OTDZEN_INBOUND_WEBHOOK_SECRET", "").strip()
-
-
 def _rate_limit_window_seconds() -> int:
     return int(os.getenv("OTDZEN_RATE_LIMIT_WINDOW_SECONDS", "60"))
 
