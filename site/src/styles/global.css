@@ -173,16 +173,6 @@ h4 {
   line-height: 1.6;
 }
 
-.visually-hidden {
-  position: absolute;
-  overflow: hidden;
-  width: 1px;
-  height: 1px;
-  clip: rect(0 0 0 0);
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .mt-16 {
   margin-top: 16px;
 }
@@ -195,20 +185,6 @@ h4 {
   margin-top: 32px;
 }
 
-.stack {
-  display: grid;
-  gap: 20px;
-}
-
-.inline-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 16px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
 .callout {
   border-left: 4px solid var(--teal);
   border-radius: 12px;
@@ -219,11 +195,6 @@ h4 {
 .callout-warning {
   border-left-color: var(--warning);
   background: var(--warning-bg);
-}
-
-.callout-danger {
-  border-left-color: var(--danger);
-  background: var(--danger-bg);
 }
 
 .mono-num {
@@ -565,21 +536,6 @@ h4 {
   border-radius: 16px;
   padding: 24px;
   background: var(--surface);
-}
-
-.skeleton {
-  overflow: hidden;
-  min-height: 96px;
-  border-radius: 12px;
-  background: linear-gradient(90deg, var(--surface-muted), var(--surface), var(--surface-muted));
-  background-size: 200% 100%;
-  animation: shimmer 1.4s linear infinite;
-}
-
-@keyframes shimmer {
-  to {
-    background-position: -200% 0;
-  }
 }
 
 .tabs-shell {
@@ -1476,9 +1432,5 @@ dialog::backdrop {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-
-  .skeleton {
-    background: var(--surface-muted);
   }
 }
