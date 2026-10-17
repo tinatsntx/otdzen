@@ -18,6 +18,7 @@ import { PackageCheckoutButton } from "@/components/PackageCheckoutButton";
 import { JsonLd } from "@/components/JsonLd";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
+import { DealCheckPricingDetails } from "@/components/marketing/DealCheckPricingDetails";
 import { SampleTeardownPreview } from "@/components/marketing/SampleTeardownPreview";
 import { homePageCopy } from "@/content/marketingCopy";
 import { getFeaturedArticles } from "@/lib/articles";
@@ -56,6 +57,8 @@ export default async function LandingPage() {
   const heroWinner =
     homePageCopy.productMock.comparison.offers.find((offer) => offer.highlight) ??
     homePageCopy.productMock.comparison.offers[0];
+  const dealCheckPackage = publicLaunchPricingPackages.find((tier) => tier.id === "deal_check_pass");
+  const pilotPackage = publicLaunchPricingPackages.find((tier) => tier.id === "autopilot_buy");
 
   return (
     <div className="pb-16">
@@ -515,6 +518,12 @@ export default async function LandingPage() {
               </Surface>
             ))}
           </div>
+          {dealCheckPackage && pilotPackage ? (
+            <DealCheckPricingDetails
+              checkoutButton={<PackageCheckoutButton pricingPackage={dealCheckPackage} />}
+              pilotButton={<PackageCheckoutButton pricingPackage={pilotPackage} tone="secondary" />}
+            />
+          ) : null}
           <FoundingAccessForm packages={publicLaunchPricingPackages} />
           <p className="mt-6 max-w-3xl text-sm leading-7 text-[var(--brand-slate)]">
             Complex lease, trade-payoff, extra-paperwork, or larger-dealer-set work is reserved
