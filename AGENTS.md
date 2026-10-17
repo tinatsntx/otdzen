@@ -8,7 +8,13 @@
 ## Standard checks
 - Python tests: `pytest`
 - Launch pricing regression: `pytest test_launch_pricing.py`
+- OpenAI provider contract gate: `python -m pytest test_astra_contracts.py test_astra_evaluation_gate.py -q`
+- PostgreSQL pilot tests: `python -m pytest test_pilot_postgres.py -q -rA`
 - Closing Shield golden evaluation: `.\.venv\Scripts\python.exe -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`
+- Live-safety evaluation: `python -m services.evaluation.live_safety --compact`
+- Billing checkout boundary gate: `python -m services.evaluation.billing_checkout_boundary --compact`
+- Public launch conversion audit: `python -m services.evaluation.public_launch_conversion --compact`
+- Launch readiness audit: `python -m services.evaluation.launch_readiness --compact`
 - Web lint: `pnpm --dir apps/web lint`
 - Web build: `pnpm --dir apps/web build`
 - Before release-sensitive work, inspect `render.yaml` for deployment and environment expectations.

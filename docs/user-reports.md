@@ -109,22 +109,6 @@ evidence isolation, fixed Medium priority, fallback, replay, failed/ambiguous
 delivery, rate limits, account lifecycle and migration upgrade/downgrade. Web
 checks cover the navigation entry, required fields and the validation helper.
 
-Local validation on 2026-09-18: seven dependency-free frontend/allowlist/account
-assertions passed. Five web validation/proxy tests passed using the installed Bun
-transpiler as a temporary substitute for the missing TypeScript package; this
-does not establish TypeScript type safety. Python compilation, TypeScript/TSX
-syntax compilation and `git diff --check` passed.
-
-The normal pytest and Node test commands, pnpm lint and Next build could not run:
-this checkout has no Python/web dependencies, and network restrictions blocked
-PyPI/npm installation. The mocked API/migration tests therefore remain unexecuted.
-No live tracker calls or deployment verification were performed.
-
-Commit-ready message: `feat(user-reports): implement DEV-17 capture and DEV-18 ingest`.
-The local commit attempt was blocked before staging: this sandbox mounts `.git`
-read-only (`Unable to create .git/index.lock: Read-only file system`). Changes
-live on branch `tinatsntx/dev-18-user-report-ingest` for DEV-17/DEV-18 review; no secrets were added.
-
 ## DEV-20 follow-up only
 
 TODO: consume `reportId`, contract v1 metadata and the protected screenshot
