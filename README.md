@@ -685,13 +685,22 @@ gh secret set OTDZEN_OPERATOR_SMOKE_STAGING_EMAIL --body "operator@example.com"
 ```
 
 The manual GitHub workflow `.github/workflows/pre-live-release-gate.yml` builds
-a broader pre-live release-readiness artifact on demand. It runs the backend
-tests, Alembic upgrade against a disposable SQLite database, quote and Closing
-Shield golden evaluations, Autopilot no-op fixture/API-chain evaluations,
-channel runtime smoke, live email provider design gate, billing/checkout
-boundary gate, public launch conversion audit, launch-readiness audit, web
-lint/build, production public smoke for production targets, and the same
-GET-only operator smoke harness. It never runs on PRs or pushes.
+a broader pre-live release-readiness artifact on demand. It records these
+`run_check` commands and never runs on PRs or pushes:
+
+- `alembic_upgrade`: `python -m alembic upgrade head`
+- `backend_pytest`: `python -m pytest -q`
+- `quote_parser_eval`: `python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`
+- `closing_audit_eval`: `python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`
+- `live_safety_eval`: `python -m services.evaluation.live_safety --compact`
+- `billing_checkout_boundary_gate`: `python -m services.evaluation.billing_checkout_boundary --compact`
+- `public_launch_conversion_audit`: `python -m services.evaluation.public_launch_conversion --compact`
+- `launch_readiness_audit`: `python -m services.evaluation.launch_readiness --compact`
+- `web_lint`: `pnpm --dir apps/web lint`
+- `web_build`: `pnpm --dir apps/web build`
+- `production_public_smoke` for production targets: `python -m services.evaluation.production_public_smoke --compact`
+- `operator_smoke`: `env -u OTDZEN_API_BASE_URL -u OTDZEN_API_URL -u OTDZEN_API_INTERNAL_KEY python -m services.evaluation.operator_smoke ${smoke_args[*]} > release-gate/operator-smoke-report.json`
+
 `tools/pre_live_release_gate.py`
 records each check result and writes
 `release-gate/pre-live-release-gate-report.json` with the commit, ref, target,
@@ -1505,9 +1514,15 @@ mailbox secrets.
 CI currently includes:
 
 - `python -m alembic upgrade head`
+- `python -m pytest test_astra_contracts.py test_astra_evaluation_gate.py -q`
 - `python -m pytest -q`
+- `python -m pytest test_pilot_postgres.py -q -rA`
 - `python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`
 - `python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`
+- `python -m services.evaluation.live_safety --compact`
+- `python -m services.evaluation.billing_checkout_boundary --compact`
+- `python -m services.evaluation.public_launch_conversion --compact`
+- `python -m services.evaluation.launch_readiness --compact`
 - `pnpm --dir apps/web lint`
 - `pnpm --dir apps/web build`
 

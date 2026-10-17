@@ -368,8 +368,17 @@ secrets or live provider credentials.
 
 The backend job installs Python dependencies, installs Chromium for existing
 Playwright-backed tests, applies Alembic migrations to a disposable SQLite
-database, runs `python -m pytest -q`, and runs the quote-parser and closing-audit
-golden evaluation harnesses.
+database, then runs:
+
+- `python -m pytest test_astra_contracts.py test_astra_evaluation_gate.py -q`
+- `python -m pytest -q`
+- `python -m pytest test_pilot_postgres.py -q -rA`
+- `python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`
+- `python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`
+- `python -m services.evaluation.live_safety --compact`
+- `python -m services.evaluation.billing_checkout_boundary --compact`
+- `python -m services.evaluation.public_launch_conversion --compact`
+- `python -m services.evaluation.launch_readiness --compact`
 
 The web job enables Corepack, installs pnpm dependencies with the frozen lockfile,
 then runs `pnpm --dir apps/web lint` and `pnpm --dir apps/web build`.
@@ -1153,23 +1162,20 @@ gh secret set OTDZEN_OPERATOR_SMOKE_STAGING_EMAIL --body "operator@example.com"
 `.github/workflows/pre-live-release-gate.yml` is an operator-triggered
 `workflow_dispatch` release gate for the no-live-outreach pre-live path. It has
 no `pull_request` or `push` trigger. The workflow installs Python and web
-dependencies, then records pass/fail results for:
+dependencies, then records pass/fail results for these `run_check` commands:
 
-- Alembic upgrade against a disposable SQLite database
-- backend pytest
-- quote parser golden evaluation
-- Closing Shield golden evaluation
-- Autopilot no-op fixture evaluation
-- Autopilot API-chain no-op evaluation
-- channel runtime preservation smoke with preserved route/model/source-file manifest
-- live email provider design gate
-- billing checkout boundary gate
-- public launch conversion audit
-- launch readiness audit
-- web lint
-- web build
-- production public smoke for production targets
-- GET-only operator smoke
+- `alembic_upgrade`: `python -m alembic upgrade head`
+- `backend_pytest`: `python -m pytest -q`
+- `quote_parser_eval`: `python -m services.evaluation.quote_parser --fixtures tests/fixtures/quotes/golden_quotes.json`
+- `closing_audit_eval`: `python -m services.evaluation.closing_audit --fixtures tests/fixtures/closing/golden_closing_audits.json`
+- `live_safety_eval`: `python -m services.evaluation.live_safety --compact`
+- `billing_checkout_boundary_gate`: `python -m services.evaluation.billing_checkout_boundary --compact`
+- `public_launch_conversion_audit`: `python -m services.evaluation.public_launch_conversion --compact`
+- `launch_readiness_audit`: `python -m services.evaluation.launch_readiness --compact`
+- `web_lint`: `pnpm --dir apps/web lint`
+- `web_build`: `pnpm --dir apps/web build`
+- `production_public_smoke` for production targets: `python -m services.evaluation.production_public_smoke --compact`
+- `operator_smoke`: `env -u OTDZEN_API_BASE_URL -u OTDZEN_API_URL -u OTDZEN_API_INTERNAL_KEY python -m services.evaluation.operator_smoke ${smoke_args[*]} > release-gate/operator-smoke-report.json`
 
 `tools/pre_live_release_gate.py` writes one JSON result per check and builds
 `release-gate/pre-live-release-gate-report.json`. The artifact includes commit,
