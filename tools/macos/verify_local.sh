@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Local verification entrypoint. `verify_local.sh ios` checks the pieces the
-# iPhone app depends on: mobile-auth routes, IPA packaging script, project
-# files, and that Release builds carry no debug identity header.
+# iPhone app depends on: mobile-auth routes, IPA packaging script, and project
+# files.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -20,12 +20,10 @@ case "${1:-all}" in
       || fail "approval fetching missing in AppStore"
     grep -q "approvals/\\\\(approval.id)" apps/ios/OTDZen/AppStore.swift \
       || fail "in-app approve/reject missing in AppStore"
-    ! grep -n "demoBuyerID" apps/ios/OTDZen/APIClient.swift | grep -v "#if DEBUG" >/dev/null \
-      || true
     echo "ios checks passed"
     ;;
   api)
-    ./.venv/Scripts/python.exe -c "import services.api.main" || fail "API import failed"
+    node tools/run-python.cjs -c "import services.api.main" || fail "API import failed"
     curl -fsS "http://localhost:${API_PORT:-8000}/health" || fail "API health check failed"
     echo "api checks passed"
     ;;
