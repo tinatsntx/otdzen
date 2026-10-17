@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from packages.core.time import utc_now
 from packages.db.database import get_db
-from packages.db.models import Artifact, AutopilotActivationPayment, PilotAction, PilotEngagement, PilotLaunchReview, PilotRefund, PilotReport, PilotUsage, VehicleRequest
+from packages.db.models import Artifact, AuditEvent, AutopilotActivationPayment, PilotAction, PilotEngagement, PilotLaunchReview, PilotRefund, PilotReport, PilotUsage, VehicleRequest
 from services.ingest.artifact_storage import load_artifact_blob
 from services.pilot.contract import contract, digest
 from services.pilot.lifecycle import PilotBlocked, accept_contract, cancel, eligibility, launch_blockers, locked_engagement
@@ -256,6 +256,38 @@ def build_pilot_router(require_buyer, require_operator, require_admin_operator=N
         from services.pilot.readiness import worker_readiness
         rows = (await db.execute(select(PilotEngagement).order_by(PilotEngagement.id.desc()).limit(100))).scalars().all()
         return {"launch_blockers": await launch_blockers(db), "configuration_readiness": worker_readiness(), "engagements": [await progress(db, row) for row in rows]}
+
+    @router.get("/operator/refund-recording-failures")
+    async def refund_recording_failures(request: Request,
+            limit: int = Query(default=50, ge=1, le=100),
+            before_id: int | None = Query(default=None, ge=1), db=Depends(get_db)):
+        require_operator(request)
+        from services.api.main import filter_visible_operator_audit_events
+        base = select(AuditEvent).where(
+            AuditEvent.event_type == "autopilot.activation_payment_reviewed_refund_confirmed",
+            AuditEvent.entity_type == "autopilot_activation_payment").order_by(AuditEvent.id.desc())
+        events = []
+        cursor = before_id
+        # Filter before applying the report limit, without casting historical
+        # JSON values (SQLite and PostgreSQL must both require a real false).
+        while len(events) <= limit:
+            query = base.where(AuditEvent.id < cursor) if cursor is not None else base
+            batch = (await db.execute(query.limit(200))).scalars().all()
+            if not batch:
+                break
+            failures = [event for event in batch if isinstance(event.payload_json, dict)
+                and event.payload_json.get("pilot_refund_recorded") is False]
+            events.extend(await filter_visible_operator_audit_events(db, failures))
+            cursor = batch[-1].id
+            if len(batch) < 200:
+                break
+        page = events[:limit]
+        return {"events": [{"audit_event_id": event.id, "created_at": event.created_at,
+            "payment_id": event.entity_id, "buyer_id": event.buyer_id,
+            "activation_request_id": event.payload_json.get("activation_request_id"),
+            "recording_reason": event.payload_json.get("pilot_refund_recording_reason"),
+            "webhook_event_id": event.payload_json.get("webhook_event_id")} for event in page],
+            "next_before_id": page[-1].id if len(events) > limit else None}
 
     @router.post("/operator/engagements/{engagement_id}/usage")
     async def record_usage(engagement_id: int, payload: UsageInput, request: Request, db=Depends(get_db)):
