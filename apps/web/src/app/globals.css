@@ -13,6 +13,16 @@
     --brand-teal: #12b5cb;
     --brand-slate: #64748b;
     --brand-success: #22c55e;
+    --color-emerald-50: color-mix(in srgb, var(--brand-success) 8%, white);
+    --color-emerald-100: color-mix(in srgb, var(--brand-success) 16%, white);
+    --color-emerald-200: color-mix(in srgb, var(--brand-success) 28%, white);
+    --color-emerald-300: color-mix(in srgb, var(--brand-success) 45%, white);
+    --color-emerald-500: var(--brand-success);
+    --color-emerald-600: color-mix(in srgb, var(--brand-success) 88%, var(--brand-navy));
+    --color-emerald-700: color-mix(in srgb, var(--brand-success) 70%, var(--brand-navy));
+    --color-emerald-800: color-mix(in srgb, var(--brand-success) 55%, var(--brand-navy));
+    --color-emerald-900: color-mix(in srgb, var(--brand-success) 38%, var(--brand-navy));
+    --color-emerald-950: color-mix(in srgb, var(--brand-success) 24%, var(--brand-navy));
     --page-background: #f6f9fa;
     --surface: #ffffff;
     --surface-muted: #eef5f6;
