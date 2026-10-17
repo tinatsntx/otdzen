@@ -123,7 +123,7 @@ export function DealCheckPricingDetails({
       </div>
 
       <div id="deal-check-pilot-comparison" className="mt-10">
-        <h4 id="deal-check-comparison-heading" className={headingStyle}>3) Keeping $19 and $99 clearly separate</h4>
+        <h4 id="deal-check-comparison-heading" className={headingStyle}>Keeping $19 and $99 clearly separate</h4>
         <p className="mt-4 text-sm leading-7 text-[var(--brand-navy)]">
           <strong>$19 Deal Check Pass (workspace available for at least 30 days):</strong> you compare quotes and send your own messages.{" "}
           <strong>$99 Texas pilot (apply, not yet open):</strong> OTDZEN sends written requests to dealers you approve. Separate purchases. The $19 isn&apos;t credited toward the $99.
