@@ -2,29 +2,8 @@
 @source "../../packages/ui/src";
 
 @theme {
-  --color-background: #f6f9fa;
   --color-foreground: #0f172a;
-  --color-card: #ffffff;
-  --color-card-foreground: #0f172a;
-  --color-popover: #ffffff;
-  --color-popover-foreground: #0f172a;
-  --color-primary: #12b5cb;
-  --color-primary-foreground: #ffffff;
-  --color-secondary: #64748b;
-  --color-secondary-foreground: #0f172a;
-  --color-muted: #eef5f6;
-  --color-muted-foreground: #64748b;
-  --color-accent: #eaf6f8;
-  --color-accent-foreground: #0f172a;
-  --color-success: #22c55e;
-  --color-destructive: #ef4444;
-  --color-destructive-foreground: #ffffff;
-  --color-border: rgba(15, 23, 42, 0.08);
-  --color-input: rgba(15, 23, 42, 0.08);
-  --color-ring: #12b5cb;
-
   --radius-lg: 1.5rem;
-  --radius-md: 1rem;
   --radius-sm: 0.875rem;
 }
 
@@ -128,17 +107,6 @@
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
-  }
-}
-
-@layer utilities {
-  .no-scrollbar {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-
-  .no-scrollbar::-webkit-scrollbar {
-    display: none;
   }
 }
 
@@ -307,11 +275,6 @@
 
     .dashboard-today {
       padding-bottom: 1.35rem !important;
-    }
-
-    .dashboard-today__chart {
-      height: 8rem !important;
-      margin-top: 1rem !important;
     }
 
     .dashboard-today__summary {

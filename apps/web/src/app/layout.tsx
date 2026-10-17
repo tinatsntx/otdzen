@@ -51,7 +51,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport = {
-  themeColor: "var(--brand-navy)",
+  themeColor: "#0F172A",
 };
 
 const siteJsonLd = buildSiteJsonLd();
