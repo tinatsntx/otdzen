@@ -111,7 +111,9 @@ async def process_refund(db, refund_id: int, *, client=None) -> str:
             return refund.status
         payment = (await db.execute(select(AutopilotActivationPayment)
             .where(AutopilotActivationPayment.id == refund.payment_id)
-            .execution_options(populate_existing=True))).scalar_one_or_none()
+            # Wait for any concurrent confirmation before claiming a Stripe call.
+            # Reviewed webhooks use SKIP LOCKED on the refund row to avoid a cycle.
+            .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
         if not payment or payment.mode != config.mode or not refund.provider_payment_intent_id or payment.amount_cents != refund.amount_cents:
             refund.status, refund.failure_code = "review_required", "payment_refund_scope_mismatch"
             return refund.status
