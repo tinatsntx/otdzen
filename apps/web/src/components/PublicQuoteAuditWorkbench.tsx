@@ -3,7 +3,7 @@
 import type { ChangeEvent, ReactNode } from "react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { quoteAuditCopy } from "@/content/marketingCopy";
 import { getPublicApiUrl } from "@/lib/api";
+import { requestPublicAuditJson } from "@/lib/public-audit-request";
 import {
   type GrowthEventProperties,
   growthEvents,
@@ -220,23 +221,22 @@ const sampleAudit: PublicQuoteAuditResponse = {
   },
 };
 
-async function fetchPublicAudit(sessionId: string) {
-  const response = await fetch(getPublicApiUrl(`/api/public/quote-audit/${encodeURIComponent(sessionId)}`), {
-    method: "GET",
-    cache: "no-store",
-  });
-  const payload = (await response.json().catch(() => null)) as PublicQuoteAuditResponse | { detail?: string } | null;
+async function fetchPublicAudit(sessionId: string, signal: AbortSignal) {
+  const { response, payload } = await requestPublicAuditJson<PublicQuoteAuditResponse | { detail?: string }>(
+    getPublicApiUrl(`/api/public/quote-audit/${encodeURIComponent(sessionId)}`),
+    { method: "GET", cache: "no-store" },
+    signal,
+  );
   if (!response.ok) {
     throw new Error((payload as { detail?: string } | null)?.detail ?? "Saved audit could not be loaded.");
   }
   return payload as PublicQuoteAuditResponse;
 }
 
-export default function PublicQuoteAuditWorkbench() {
+export default function PublicQuoteAuditWorkbench({ searchParamKey = "" }: { searchParamKey?: string }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const searchParams = useMemo(() => new URLSearchParams(searchParamKey), [searchParamKey]);
   const savedAuditSessionId = searchParams.get("session");
-  const searchParamKey = searchParams.toString();
   const safeTrafficProperties = useMemo(
     () => getSafeTrafficProperties(new URLSearchParams(searchParamKey)),
     [searchParamKey],
@@ -257,6 +257,11 @@ export default function PublicQuoteAuditWorkbench() {
   const [isLoadingSavedAudit, setIsLoadingSavedAudit] = useState(false);
   const [showStickyCta, setShowStickyCta] = useState(false);
   const loadedSessionIdRef = useRef<string | null>(null);
+  const submitControllerRef = useRef<AbortController | null>(null);
+  const savedControllerRef = useRef<AbortController | null>(null);
+  const [savedRetry, setSavedRetry] = useState(0);
+
+  useEffect(() => () => submitControllerRef.current?.abort(), []);
   const hasTrackedFormStartRef = useRef(false);
   const hasTrackedPasteStartRef = useRef(false);
   const hasTrackedStickyViewRef = useRef(false);
@@ -330,15 +335,17 @@ export default function PublicQuoteAuditWorkbench() {
       };
     }
 
-    loadedSessionIdRef.current = savedAuditSessionId;
+    const controller = new AbortController();
+    savedControllerRef.current = controller;
 
     const loadSavedAudit = async () => {
       setIsLoadingSavedAudit(true);
       setErrorMessage(null);
       setErrorCode(null);
       try {
-        const payload = await fetchPublicAudit(savedAuditSessionId);
-        if (!cancelled) {
+        const payload = await fetchPublicAudit(savedAuditSessionId, controller.signal);
+        if (!cancelled && !controller.signal.aborted) {
+          loadedSessionIdRef.current = savedAuditSessionId;
           setAudit(payload);
           setIsSampleResult(false);
           trackGrowthEvent(
@@ -349,8 +356,7 @@ export default function PublicQuoteAuditWorkbench() {
           );
         }
       } catch (error) {
-        console.error(error);
-        if (!cancelled) {
+        if (!cancelled && !controller.signal.aborted) {
           setAudit(null);
           setError("network", error instanceof Error ? error.message : "Saved audit could not be loaded.");
         }
@@ -364,9 +370,10 @@ export default function PublicQuoteAuditWorkbench() {
     void loadSavedAudit();
     return () => {
       cancelled = true;
+      controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [savedAuditSessionId]);
+  }, [savedAuditSessionId, savedRetry]);
 
   useEffect(() => {
     if (!isSubmitting) {
@@ -390,6 +397,7 @@ export default function PublicQuoteAuditWorkbench() {
 
   async function submitAudit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitControllerRef.current) return;
     const trimmedText = rawText.trim();
     const inputType = getAuditInputType(trimmedText, file);
     const fileCategory = getFileTypeCategory(file);
@@ -443,6 +451,10 @@ export default function PublicQuoteAuditWorkbench() {
       }),
     );
 
+    savedControllerRef.current?.abort();
+    setIsLoadingSavedAudit(false);
+    const controller = new AbortController();
+    submitControllerRef.current = controller;
     setIsSubmitting(true);
     setAudit(null);
     setIsSampleResult(false);
@@ -459,11 +471,12 @@ export default function PublicQuoteAuditWorkbench() {
         formData.set("file", file);
       }
 
-      const response = await fetch(getPublicApiUrl("/api/public/quote-audit"), {
-        method: "POST",
-        body: formData,
-      });
-      const payload = (await response.json().catch(() => null)) as PublicQuoteAuditResponse | { detail?: string } | null;
+      const { response, payload } = await requestPublicAuditJson<PublicQuoteAuditResponse | { detail?: string }>(
+        getPublicApiUrl("/api/public/quote-audit"),
+        { method: "POST", body: formData },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
       if (!response.ok) {
         const submitError = getSubmitErrorFromResponse(response.status, payload);
         trackGrowthEvent(
@@ -489,9 +502,12 @@ export default function PublicQuoteAuditWorkbench() {
       }
 
       const resolvedAudit = payload as PublicQuoteAuditResponse;
+      if (!resolvedAudit?.confidence || !Array.isArray(resolvedAudit.missing_lines)) {
+        throw new Error(quoteAuditCopy.parseFailure);
+      }
+      const confidenceBucket = getConfidenceBucket(resolvedAudit.confidence.tier);
       setAudit(resolvedAudit);
       setIsSampleResult(false);
-      const confidenceBucket = getConfidenceBucket(resolvedAudit.confidence.tier);
 
       trackGrowthEvent(
         growthEvents.AUDIT_SUBMIT_SUCCESS,
@@ -544,7 +560,7 @@ export default function PublicQuoteAuditWorkbench() {
         router.replace(`/audit?${nextSearchParams.toString()}`, { scroll: false });
       }
     } catch (error) {
-      console.error(error);
+      if (controller.signal.aborted) return;
       trackGrowthEvent(
         growthEvents.AUDIT_SUBMIT_ERROR,
         eventProperties("api", {
@@ -563,13 +579,25 @@ export default function PublicQuoteAuditWorkbench() {
           error_code: "network",
         }),
       );
-      setError("network", quoteAuditCopy.networkFailure);
+      setError("network", error instanceof Error ? error.message : quoteAuditCopy.networkFailure);
     } finally {
-      setIsSubmitting(false);
+      if (submitControllerRef.current === controller) {
+        submitControllerRef.current = null;
+        setIsSubmitting(false);
+      }
     }
   }
 
+  function cancelPendingAudit() {
+    submitControllerRef.current?.abort();
+    submitControllerRef.current = null;
+    savedControllerRef.current?.abort();
+    setIsSubmitting(false);
+    setIsLoadingSavedAudit(false);
+  }
+
   function openUploadPicker() {
+    cancelPendingAudit();
     setActiveMode("upload");
     setErrorMessage(null);
     setErrorCode(null);
@@ -578,6 +606,7 @@ export default function PublicQuoteAuditWorkbench() {
   }
 
   function openCameraPicker() {
+    cancelPendingAudit();
     setActiveMode("camera");
     setErrorMessage(null);
     setErrorCode(null);
@@ -586,6 +615,10 @@ export default function PublicQuoteAuditWorkbench() {
   }
 
   function openPasteFlow() {
+    cancelPendingAudit();
+    setFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (cameraInputRef.current) cameraInputRef.current.value = "";
     setActiveMode("paste");
     setErrorMessage(null);
     setErrorCode(null);
@@ -594,6 +627,7 @@ export default function PublicQuoteAuditWorkbench() {
   }
 
   function runSampleTeardown() {
+    cancelPendingAudit();
     setAudit(sampleAudit);
     setIsSampleResult(true);
     setErrorMessage(null);
@@ -693,6 +727,10 @@ export default function PublicQuoteAuditWorkbench() {
   }
 
   function resetForAnotherQuote() {
+    cancelPendingAudit();
+    loadedSessionIdRef.current = null;
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (cameraInputRef.current) cameraInputRef.current.value = "";
     setAudit(null);
     setIsSampleResult(false);
     setRawText("");
@@ -853,6 +891,9 @@ export default function PublicQuoteAuditWorkbench() {
             {showSlowMessage ? (
               <p className="mt-2 text-[var(--brand-slate)]">{quoteAuditCopy.slowLoadingState}</p>
             ) : null}
+            <button type="button" onClick={cancelPendingAudit} className="mt-2 font-semibold underline underline-offset-4">
+              Cancel and keep input
+            </button>
           </div>
         ) : null}
 
@@ -866,7 +907,12 @@ export default function PublicQuoteAuditWorkbench() {
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <div>
                 <p>{errorMessage}</p>
-                {errorCode === "heic_unsupported" ? (
+                {savedAuditSessionId && !audit ? (
+                  <button type="button" onClick={() => setSavedRetry((value) => value + 1)} className="mt-2 mr-4 font-semibold underline underline-offset-4">
+                    Retry saved audit
+                  </button>
+                ) : null}
+                {errorCode === "heic_unsupported" || errorCode === "network" || errorCode === "parse_failed" ? (
                   <button
                     type="button"
                     onClick={openPasteFlow}

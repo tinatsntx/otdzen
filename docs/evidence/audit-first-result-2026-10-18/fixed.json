@@ -1,0 +1,74 @@
+[
+  {
+    "width": 390,
+    "mode": "paste",
+    "ready_ms": 328,
+    "submit_to_result_ms": 472,
+    "navigation_to_result_ms": 919,
+    "errors": [],
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "mode": "upload",
+    "ready_ms": 292,
+    "submit_to_result_ms": 107,
+    "navigation_to_result_ms": 438,
+    "errors": [],
+    "overflow": false
+  },
+  {
+    "width": 375,
+    "mode": "paste",
+    "ready_ms": 287,
+    "submit_to_result_ms": 483,
+    "navigation_to_result_ms": 850,
+    "errors": [],
+    "overflow": false
+  },
+  {
+    "width": 430,
+    "mode": "upload",
+    "ready_ms": 316,
+    "submit_to_result_ms": 152,
+    "navigation_to_result_ms": 511,
+    "errors": [],
+    "overflow": false
+  },
+  {
+    "width": 1280,
+    "mode": "paste",
+    "ready_ms": 332,
+    "submit_to_result_ms": 188,
+    "navigation_to_result_ms": 678,
+    "errors": [],
+    "overflow": false
+  },
+  {
+    "case": "chunks_held",
+    "getting_ready": false,
+    "paste_buttons": 1,
+    "paste_disabled": false
+  },
+  {
+    "case": "response_never_arrives_100s",
+    "submit_disabled": false,
+    "error": "The audit response took too long. Your input is still here. Try again or paste the quote text.\n\nPaste the offer text instead"
+  },
+  {
+    "case": "timeout_then_retry",
+    "passed": true
+  },
+  {
+    "case": "503_then_paste_recovery",
+    "passed": true
+  },
+  {
+    "case": "malformed_then_paste_recovery",
+    "passed": true
+  },
+  {
+    "case": "heic_then_paste_recovery",
+    "passed": true
+  }
+]

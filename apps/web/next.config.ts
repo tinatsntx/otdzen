@@ -41,7 +41,6 @@ const nextConfig: NextConfig = {
         "/",
         "/articles",
         "/articles/:slug*",
-        "/audit",
         "/trust",
         "/privacy-policy",
         "/terms-and-conditions",

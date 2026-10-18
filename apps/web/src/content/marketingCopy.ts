@@ -246,7 +246,7 @@ export const quoteAuditCopy = {
   ],
   loadingState: "Preparing your clean OTD breakdown...",
   slowLoadingState:
-    "This is taking longer than usual. Keep this tab open, or paste the quote text instead.",
+    "This is taking longer than usual. You can keep waiting, cancel and retry, or paste the quote text instead.",
   widgetFailure:
     "The audit tool did not load. Refresh the page or paste the quote text instead.",
   unsupportedFile:
@@ -256,7 +256,7 @@ export const quoteAuditCopy = {
   fileTooLarge: "That file is too large. Try a smaller screenshot, PDF, or paste the quote text.",
   missingContent:
     "We could not find enough pricing details. Upload a clearer quote, paste the dealer email, or include sale price, fees, taxes, add-ons, and total due.",
-  networkFailure: "The audit did not submit. Your file was not processed. Try again or paste the quote text.",
+  networkFailure: "The audit response could not be loaded. Your input is still here. Try again or paste the quote text.",
   lowConfidence:
     "We found the quote, but a few lines are unclear. Review the highlighted items before using the reply.",
   parseFailure:

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
 import { JsonLd } from "@/components/JsonLd";
 import PublicQuoteAuditWorkbench from "@/components/PublicQuoteAuditWorkbench";
 import { MarketingFooter } from "@/components/MarketingFooter";
@@ -36,32 +35,19 @@ export const metadata: Metadata = buildPageMetadata({
   title: "Free Dealer Quote Audit: Clean OTD, Fees, and Add-Ons | OTDZEN",
 });
 
-function AuditWorkbenchFallback() {
-  return (
-    <div className="rounded-lg border border-[var(--border-soft)] bg-white px-4 py-5 shadow-[0_18px_48px_rgba(15,23,42,0.06)] sm:px-6">
-      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
-        Start with the quote you already have.
-      </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        {["Upload file or photo", "Take photo", "Paste quote text"].map((label) => (
-          <button
-            key={label}
-            type="button"
-            disabled
-            className="min-h-12 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-ice)] px-4 text-sm font-semibold text-[var(--brand-navy)] opacity-70"
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <p className="mt-4 text-sm leading-7 text-[var(--brand-slate)]" aria-live="polite">
-        The audit tool is getting ready. Refresh the page or paste the quote text instead if it does not load.
-      </p>
-    </div>
-  );
-}
-
-export default function PublicQuoteAuditPage() {
+export default async function PublicQuoteAuditPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  // Resolve query state on the server so useSearchParams cannot replace the
+  // entire form with a disabled Suspense shell on a cold visit.
+  const params = await searchParams;
+  const auditParams = new URLSearchParams();
+  for (const key of ["session", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid"]) {
+    const value = params[key];
+    if (typeof value === "string") auditParams.set(key, value);
+  }
   return (
     <div className="pb-16">
       <JsonLd
@@ -99,9 +85,10 @@ export default function PublicQuoteAuditPage() {
           </div>
 
           <div className="mt-4 sm:mt-7">
-            <Suspense fallback={<AuditWorkbenchFallback />}>
-              <PublicQuoteAuditWorkbench />
-            </Suspense>
+            <PublicQuoteAuditWorkbench searchParamKey={auditParams.toString()} />
+            <noscript>
+              <p className="mt-4 text-sm">Enable JavaScript to run the audit, then <a href="/audit" className="underline">reload the audit</a>. Your quote has not been submitted.</p>
+            </noscript>
           </div>
 
           <div className="mt-5 space-y-4">
