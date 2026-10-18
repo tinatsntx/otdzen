@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import CompareBoard from "@/components/CompareBoard";
 import { isInternalRequestRecord } from "@/lib/internal-records";
+import { formatVehicleRequestLabel } from "@/lib/request-status";
 import { fetchApiJsonStrict } from "@/lib/server-api";
 import type { CompareBoardRow, VehicleRequestSummary } from "@/lib/types";
 import { SectionHeader, Surface } from "@otdzen/ui";
@@ -55,7 +56,7 @@ export default async function CompareTablePage({
       <Surface tone="default" padding="lg">
         <SectionHeader
           eyebrow="Compare"
-          title={showAllRequests ? "All live request quotes" : selectedRequest ? requestTitle(selectedRequest) : "No request selected"}
+          title={showAllRequests ? "All live request quotes" : selectedRequest ? formatVehicleRequestLabel(selectedRequest) : "No request selected"}
           description={
             showAllRequests
               ? "Queue-wide compare remains available, but request-scoped compare is the default so unrelated quotes never crowd the flagship board."
@@ -82,7 +83,7 @@ export default async function CompareTablePage({
                 href={`/app/compare?request_id=${request.id}`}
                 active={!showAllRequests && selectedRequest?.id === request.id}
               >
-                {requestTitle(request)}
+                {formatVehicleRequestLabel(request)}
               </CompareScopeLink>
             ))}
             <CompareScopeLink href="/app/compare?scope=queue" active={showAllRequests}>
@@ -118,14 +119,4 @@ function CompareScopeLink({
       {children}
     </Link>
   );
-}
-
-function requestTitle(request: VehicleRequestSummary) {
-  const trim = request.trim.trim();
-  const model = request.model.trim();
-  const normalizedTrim =
-    trim && model && trim.toLowerCase().startsWith(`${model.toLowerCase()} `)
-      ? trim.slice(model.length).trim()
-      : trim;
-  return [request.year_range ?? "New", request.make, request.model, normalizedTrim].filter(Boolean).join(" ");
 }

@@ -6,7 +6,7 @@ import LocalTimestamp from "@/components/LocalTimestamp";
 import RequestBootstrapAction from "@/components/RequestBootstrapAction";
 import { isInternalRequestRecord } from "@/lib/internal-records";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
-import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
+import { formatRequestSearchArea, formatRequestStatusLabel, formatVehicleRequestLabel } from "@/lib/request-status";
 import { fetchApiJsonStrict } from "@/lib/server-api";
 import type { VehicleRequestSummary } from "@/lib/types";
 import { ButtonLink, SectionHeader, StatusChip, Surface } from "@otdzen/ui";
@@ -169,23 +169,6 @@ function formatMoney(value: number | null | undefined) {
     return "--";
   }
   return `$${value.toLocaleString()}`;
-}
-
-function formatVehicleRequestLabel(request: VehicleRequestSummary) {
-  const trim = formatTrimLabel(request.model, request.trim);
-  return [request.year_range ?? "New", request.make, request.model, trim].filter(Boolean).join(" ");
-}
-
-function formatTrimLabel(model: string, trim: string) {
-  const normalizedTrim = trim.trim();
-  if (!normalizedTrim) {
-    return "";
-  }
-  const normalizedModel = model.trim();
-  if (normalizedModel && normalizedTrim.toLowerCase().startsWith(`${normalizedModel.toLowerCase()} `)) {
-    return normalizedTrim.slice(normalizedModel.length).trim();
-  }
-  return normalizedTrim;
 }
 
 function compareRequestsBySubmittedAtDesc(a: VehicleRequestSummary, b: VehicleRequestSummary) {

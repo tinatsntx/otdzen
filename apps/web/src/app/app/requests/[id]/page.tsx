@@ -16,7 +16,7 @@ import RequestRecoveryPanel from "@/components/RequestRecoveryPanel";
 import ZenGuideContextButton from "@/components/ZenGuideContextButton";
 import { buildAuditKeyFacts, formatAuditEventLabel, isLowSignalAuditEvent, summarizeAuditEvent } from "@/lib/audit-events";
 import { isInternalDealerRecord } from "@/lib/internal-records";
-import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
+import { formatRequestSearchArea, formatRequestStatusLabel, formatVehicleRequestLabel } from "@/lib/request-status";
 import { ApiRequestError, fetchApiJson, fetchApiJsonStrict } from "@/lib/server-api";
 import type {
   AuditEventRecord,
@@ -2015,11 +2015,6 @@ function formatRequestList(values: string[] | null | undefined) {
   return values.join(", ");
 }
 
-function formatVehicleRequestLabel(request: VehicleRequestSummary) {
-  const trim = formatTrimLabel(request.model, request.trim);
-  return [request.year_range ?? "New", request.make, request.model, trim].filter(Boolean).join(" ");
-}
-
 function formatInventoryCandidateTitle(candidate: InventoryCandidateRecord) {
   return [candidate.year ?? "New", candidate.make, candidate.model, candidate.trim].filter(Boolean).join(" ");
 }
@@ -2075,18 +2070,6 @@ function marketGapBadgeClassName(claimLevel: string) {
     return `${base} border-[var(--brand-teal)]/25 bg-[var(--brand-teal)]/10 text-[var(--brand-teal)]`;
   }
   return `${base} border-[var(--border-soft)] bg-white text-[var(--brand-slate)]`;
-}
-
-function formatTrimLabel(model: string, trim: string) {
-  const normalizedTrim = trim.trim();
-  if (!normalizedTrim) {
-    return "";
-  }
-  const normalizedModel = model.trim();
-  if (normalizedModel && normalizedTrim.toLowerCase().startsWith(`${normalizedModel.toLowerCase()} `)) {
-    return normalizedTrim.slice(normalizedModel.length).trim();
-  }
-  return normalizedTrim;
 }
 
 function resolveConversationTarget(conversation: ConversationRecord) {
