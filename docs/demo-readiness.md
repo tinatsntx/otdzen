@@ -25,8 +25,7 @@ from moving without explicit buyer approval.
   delivery-status records.
 - Provider-backed email, inbound parsing, webform, SMS bridge, voice,
   live-chat/contact-discovery, automation-health, and recovery surfaces as
-  documented in `docs/channel-runtime-preservation-map.md` and guarded by the
-  channel runtime manifest smoke.
+  documented in `docs/channel-runtime-preservation-map.md`.
 - Closing Shield final-paperwork review with durable `ClosingAudit` and
   `ClosingDriftItem` records.
 - Pre-live Autopilot readiness, plan, draft, buyer authorization, final
@@ -223,8 +222,7 @@ is committed, pushed, deployed, and smoked.
   internal/demo/QA staged runs, pre-live runbooks, release-candidate snapshots,
   and run-derived artifacts before display or mutation.
 - Channel runtime preservation is documented separately in
-  `docs/channel-runtime-preservation-map.md`; its smoke reports an explicit
-  route/model/source-file manifest for the live/proven channel surfaces.
+  `docs/channel-runtime-preservation-map.md`.
 - The live email provider design gate preserves SendGrid and PrivateEmail
   runtime surfaces while keeping them blocked for Autopilot execution-provider
   registration.
@@ -232,10 +230,6 @@ is committed, pushed, deployed, and smoked.
   `services.evaluation.production_public_smoke`; it checks API health, public
   launch CTAs, quote-audit copy, and unauthenticated admin denial with GET-only
   probes.
-- Autopilot no-op and API-chain evaluations assert zero forbidden side effects
-  across conversations, messages, webforms, SMS bridge state, masked numbers,
-  voice attempts, contact discovery, webchat transcripts, and email delivery
-  events.
 
 ## Intentionally Blocked Or Out Of Scope
 
@@ -285,8 +279,7 @@ is committed, pushed, deployed, and smoked.
   signature actions remain outside buyer approval-free operation.
 
 Existing live/proven channel surfaces should not be disabled or hidden. The
-current preservation boundary is `docs/channel-runtime-preservation-map.md`,
-with route/model/source-file proof in the channel runtime smoke.
+current preservation boundary is `docs/channel-runtime-preservation-map.md`.
 
 ## Demo Script
 
