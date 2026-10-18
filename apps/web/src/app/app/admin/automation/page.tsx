@@ -31,7 +31,7 @@ export default async function OperatorAutomationPage() {
   ]);
 
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000">
+    <div className="space-y-6">
       <Surface padding="lg">
         <SectionHeader
           eyebrow="Admin"

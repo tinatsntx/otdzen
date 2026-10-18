@@ -17,7 +17,7 @@ export default async function ApprovalsPage() {
   const resolvedApprovals = approvals.filter((approval) => approval.status !== "pending");
 
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000">
+    <div className="space-y-6">
       <Surface padding="lg">
         <SectionHeader
           eyebrow="Approval center"
