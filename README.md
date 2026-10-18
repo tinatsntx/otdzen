@@ -30,9 +30,6 @@ This repo now includes a production-oriented first pass of OTDZEN's dealer email
 
 The current preservation boundary for those live/proven channel surfaces is in
 [`docs/channel-runtime-preservation-map.md`](docs/channel-runtime-preservation-map.md).
-Its smoke audit reports a route/model/source-file manifest for each preserved
-surface so Autopilot no-outbound work does not accidentally hide existing
-dealer-channel runtime.
 The billing and checkout boundary gate is in
 [`docs/billing-checkout-boundary.md`](docs/billing-checkout-boundary.md).
 The live email provider design gate is in
@@ -734,7 +731,7 @@ actions. They must not create `Conversation`, `Message`, `WebformAttempt`,
 `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
 `ContactDiscoveryAttempt`, `WebchatTranscript`, or `EmailDeliveryEvent` rows.
 
-The guardrail suite in `test_autopilot_no_outbound_guardrails.py` walks the
+The guardrail suite in `test_autopilot_send_guardrails.py` walks the
 pre-outreach chain and asserts zero forbidden table deltas after each operation.
 Future live outreach needs a separate policy-gated implementation; proxy
 allowlists or operator labels alone are not enough to make a live channel safe.

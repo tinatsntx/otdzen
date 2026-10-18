@@ -931,7 +931,7 @@ The no-outbound endpoints are:
 Pre-outreach actions must not create `Conversation`, `Message`,
 `WebformAttempt`, `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
 `ContactDiscoveryAttempt`, `WebchatTranscript`, or `EmailDeliveryEvent` rows.
-Regression coverage in `test_autopilot_no_outbound_guardrails.py` checks these
+Regression coverage in `test_autopilot_send_guardrails.py` checks these
 tables before and after the full pre-outreach chain.
 
 Future live outreach would require a separate implementation with explicit
