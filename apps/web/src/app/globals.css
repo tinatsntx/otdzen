@@ -146,7 +146,6 @@
       padding: 0 !important;
     }
 
-    .app-sidebar__caption,
     .app-sidebar__footer {
       display: none !important;
     }
@@ -315,10 +314,6 @@
       border-radius: 0 !important;
       background: transparent !important;
       padding: 0.25rem 0.25rem 2rem !important;
-    }
-
-    .app-sidebar__caption {
-      display: none !important;
     }
 
     .app-sidebar__mobile-menu {

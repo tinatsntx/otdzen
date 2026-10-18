@@ -196,7 +196,7 @@ export default async function RequestDetailPage({
   const shouldShowRestartSourcing = request.retry_sourcing_available || showRecoveryPanel || (!hasLiveQuotes && !sourcingActive);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000 sm:space-y-8">
+    <div className="mx-auto max-w-7xl space-y-6 sm:space-y-8">
       <Link
         href="/app/requests"
         className="inline-flex items-center text-sm font-medium text-[var(--brand-slate)] transition hover:text-[var(--brand-navy)]"

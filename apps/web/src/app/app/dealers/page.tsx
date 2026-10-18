@@ -14,7 +14,7 @@ export default async function DealersPage() {
   const dealers = await getDealers();
 
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000">
+    <div className="space-y-6">
       <Surface padding="lg">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
           <SectionHeader

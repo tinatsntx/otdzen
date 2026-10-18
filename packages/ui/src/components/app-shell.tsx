@@ -37,12 +37,10 @@ export function PageShell({
 
 export function AppSidebar({
   brand,
-  caption,
   items,
   footer,
 }: {
   brand: ReactNode;
-  caption: string;
   items: AppSidebarItem[];
   footer?: ReactNode;
 }) {
@@ -97,9 +95,6 @@ export function AppSidebar({
     <aside className="app-sidebar m-3 rounded-[1.5rem] border border-[var(--border-soft)] bg-white p-3 shadow-[0_12px_30px_rgba(15,23,42,0.06)]">
       <div className="app-sidebar__brand rounded-2xl border border-[var(--border-soft)] bg-[#fbfcfe] px-3 py-3">
         <div className="flex items-center gap-3">{brand}</div>
-        <p className="app-sidebar__caption mt-3 max-w-2xl text-sm leading-6 text-[var(--brand-slate)]">
-          {caption}
-        </p>
       </div>
       <details className="app-sidebar__mobile-menu">
         <summary>

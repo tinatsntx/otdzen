@@ -81,11 +81,6 @@ export default function WorkspaceSidebar({
           variant="horizontal"
         />
       }
-      caption={
-        mode === "operator"
-          ? "Operations workspace for coverage, dealers, voice, and approvals."
-          : "Buyer workspace for requests, offers, and approvals."
-      }
       items={itemsWithState}
       footer={
         <div className="space-y-3">
