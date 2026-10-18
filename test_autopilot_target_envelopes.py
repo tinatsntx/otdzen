@@ -33,17 +33,6 @@ def _isolate_rate_limit_store():
     reset_rate_limit_store()
 
 
-def _approve_target_set_review(client, target_set_id: int) -> None:
-    """Legacy compatibility assertion for the one approved plan gate."""
-    response = client.get(
-        "/api/vehicle-requests/1/autopilot-outreach-plan",
-        headers=_buyer_headers(1),
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["target_set_id"] == target_set_id
-    assert response.json()["plan_status"] == "approved"
-
-
 def test_paid_plan_auto_prepares_exact_email_envelopes(monkeypatch):
     async def scenario(session_factory):
         client = _client()

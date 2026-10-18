@@ -1,49 +1,4 @@
 import hashlib
-import sys
-
-# ruff: noqa: E402
-
-# Only mock when running locally without sqlalchemy
-try:
-    import sqlalchemy
-except ImportError:
-    from unittest.mock import MagicMock
-
-    sys.modules["sqlalchemy"] = MagicMock()
-    sys.modules["sqlalchemy.ext"] = MagicMock()
-    sys.modules["sqlalchemy.ext.asyncio"] = MagicMock()
-
-try:
-    import packages.db.models
-except ImportError:
-    from unittest.mock import MagicMock
-    if "packages" not in sys.modules: sys.modules["packages"] = MagicMock()
-    if "packages.db" not in sys.modules: sys.modules["packages.db"] = MagicMock()
-    if "packages.db.models" not in sys.modules: sys.modules["packages.db.models"] = MagicMock()
-
-try:
-    import services.billing.autopilot_activation
-except ImportError:
-    from unittest.mock import MagicMock
-    if "services.billing.autopilot_activation" not in sys.modules: sys.modules["services.billing.autopilot_activation"] = MagicMock()
-
-try:
-    import services.identity.stripe_identity
-except ImportError:
-    from unittest.mock import MagicMock
-    if "services.identity.stripe_identity" not in sys.modules: sys.modules["services.identity.stripe_identity"] = MagicMock()
-
-try:
-    import services.orchestrator.autopilot_execution_readiness
-except ImportError:
-    from unittest.mock import MagicMock
-    if "services.orchestrator.autopilot_execution_readiness" not in sys.modules: sys.modules["services.orchestrator.autopilot_execution_readiness"] = MagicMock()
-
-try:
-    import services.orchestrator.execution_provider_manifest
-except ImportError:
-    from unittest.mock import MagicMock
-    if "services.orchestrator.execution_provider_manifest" not in sys.modules: sys.modules["services.orchestrator.execution_provider_manifest"] = MagicMock()
 
 from services.orchestrator.autopilot_live_execution_gate import (
     autopilot_live_execution_gate_idempotency_key,
