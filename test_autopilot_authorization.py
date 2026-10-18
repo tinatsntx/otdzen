@@ -203,22 +203,6 @@ def _prepare_paid_outreach_plan(
     )
 
 
-def _prepare_draft_and_authorization(
-    client,
-    *,
-    buyer_id: int = 1,
-    request_id: int = 1,
-) -> tuple[int, int]:
-    """Legacy helper: return the one pending outreach-plan gate."""
-    plan = _prepare_paid_outreach_plan(
-        client,
-        buyer_id=buyer_id,
-        request_id=request_id,
-        approve=False,
-    )
-    return plan.activation_id, plan.approval_gate_id
-
-
 def test_paid_activation_auto_builds_one_buyer_outreach_plan(monkeypatch):
     async def scenario(session_factory):
         client = _client()

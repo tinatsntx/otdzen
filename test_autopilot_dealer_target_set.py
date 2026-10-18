@@ -35,12 +35,6 @@ def _isolate_rate_limit_store():
     reset_rate_limit_store()
 
 
-def _stage_ready_run(client) -> tuple[int, int]:
-    """Legacy helper returning the run auto-built by the paid plan."""
-    plan = _prepare_paid_outreach_plan(client, approve=True)
-    return plan.activation_id, plan.run_id
-
-
 def test_paid_plan_auto_builds_target_set_idempotently(monkeypatch):
     async def scenario(session_factory):
         client = _client()

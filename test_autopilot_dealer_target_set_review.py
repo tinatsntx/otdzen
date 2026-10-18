@@ -28,12 +28,6 @@ def _isolate_rate_limit_store():
     reset_rate_limit_store()
 
 
-def _build_target_set(client) -> tuple[int, int, int]:
-    """Legacy helper returning the auto-built, plan-approved target set."""
-    plan = _prepare_paid_outreach_plan(client, approve=True)
-    return plan.activation_id, plan.run_id, plan.target_set_id
-
-
 def test_separate_target_set_review_routes_are_retired(monkeypatch):
     async def scenario(_session_factory):
         client = _client()

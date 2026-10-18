@@ -24,12 +24,6 @@ from test_autopilot_authorization import (
 )
 
 
-def _prepare_approved_activation(client) -> tuple[int, int]:
-    """Legacy helper backed by the paid, one-approval outreach plan."""
-    plan = _prepare_paid_outreach_plan(client, approve=True)
-    return plan.activation_id, plan.approval_gate_id
-
-
 def test_paid_plan_auto_builds_preflight_and_staged_run(monkeypatch):
     async def scenario(session_factory):
         client = _client()

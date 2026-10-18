@@ -100,45 +100,6 @@ async def _insert_dispatch(
         return int(result.inserted_primary_key[0])
 
 
-async def _insert_touch(
-    session_factory,
-    *,
-    idempotency_key: str,
-    outreach_run_id: int,
-    target_envelope_id: int,
-    touch_sequence: int,
-    touch_kind: str = "follow_up",
-    status: str = "scheduled",
-) -> int:
-    timestamp = datetime(2026, 7, 29, 12, 0, 0)
-    async with session_factory() as session:
-        result = await session.execute(
-            insert(AutopilotNegotiationTouch).values(
-                buyer_id=1,
-                vehicle_request_id=1,
-                outreach_run_id=outreach_run_id,
-                target_envelope_id=target_envelope_id,
-                target_id=1,
-                dealer_id=1,
-                conversation_id=1,
-                approval_digest_id=1,
-                touch_kind=touch_kind,
-                touch_sequence=touch_sequence,
-                status=status,
-                idempotency_key=idempotency_key,
-                due_at=timestamp,
-                policy_decision_json={},
-                decision_summary_json={},
-                attempt_count=0,
-                scheduled_at=timestamp,
-                created_at=timestamp,
-                updated_at=timestamp,
-            )
-        )
-        await session.commit()
-        return int(result.inserted_primary_key[0])
-
-
 def test_dispatch_schema_declares_execution_states_and_privacy_boundaries():
     assert AUTOPILOT_OUTREACH_RUN_EXECUTION_STATUSES == {
         "executing",
