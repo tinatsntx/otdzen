@@ -29,6 +29,7 @@ async function renderRequest(targetOtd) {
     '@/lib/request-status': {
       formatRequestSearchArea: () => 'Austin, Texas',
       formatRequestStatusLabel: (status) => status,
+      formatVehicleRequestLabel: (request) => [request.year_range ?? 'New', request.make, request.model, request.trim].filter(Boolean).join(' '),
     },
     '@/lib/internal-records': { isInternalDealerRecord: () => false },
     '@/lib/audit-events': {},

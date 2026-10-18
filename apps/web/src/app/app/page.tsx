@@ -9,7 +9,7 @@ import { dashboardCopy } from "@/content/marketingCopy";
 import { BUYER_SESSION_COOKIE, getBuyerSession } from "@/lib/buyer-auth";
 import { isInternalBuyerRecord, isInternalRequestRecord } from "@/lib/internal-records";
 import { getOperatorSession, OPERATOR_SESSION_COOKIE } from "@/lib/operator-auth";
-import { formatRequestSearchArea, formatRequestStatusLabel } from "@/lib/request-status";
+import { formatRequestSearchArea, formatRequestStatusLabel, formatVehicleRequestLabel } from "@/lib/request-status";
 import { fetchApiJson } from "@/lib/server-api";
 import type { ApprovalRecord, BuyerProfile, DashboardStats, StrategyResponse, VehicleRequestSummary } from "@/lib/types";
 import { ButtonLink, MetricStrip, SectionHeader, StatusChip, Surface } from "@otdzen/ui";
@@ -771,21 +771,4 @@ function formatMoney(value: number | null | undefined) {
     return "--";
   }
   return `$${value.toLocaleString()}`;
-}
-
-function formatVehicleRequestLabel(request: VehicleRequestSummary) {
-  const trim = formatTrimLabel(request.model, request.trim);
-  return [request.year_range ?? "New", request.make, request.model, trim].filter(Boolean).join(" ");
-}
-
-function formatTrimLabel(model: string, trim: string) {
-  const normalizedTrim = trim.trim();
-  if (!normalizedTrim) {
-    return "";
-  }
-  const normalizedModel = model.trim();
-  if (normalizedModel && normalizedTrim.toLowerCase().startsWith(`${normalizedModel.toLowerCase()} `)) {
-    return normalizedTrim.slice(normalizedModel.length).trim();
-  }
-  return normalizedTrim;
 }

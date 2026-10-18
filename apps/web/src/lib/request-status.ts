@@ -21,6 +21,23 @@ export function formatRequestStatusLabel(status: string): string {
   return STATUS_LABELS[status] ?? status.replace(/_/g, " ");
 }
 
+export function formatVehicleRequestLabel(request: VehicleRequestSummary): string {
+  const trim = formatTrimLabel(request.model, request.trim);
+  return [request.year_range ?? "New", request.make, request.model, trim].filter(Boolean).join(" ");
+}
+
+function formatTrimLabel(model: string, trim: string): string {
+  const normalizedTrim = trim.trim();
+  if (!normalizedTrim) {
+    return "";
+  }
+  const normalizedModel = model.trim();
+  if (normalizedModel && normalizedTrim.toLowerCase().startsWith(`${normalizedModel.toLowerCase()} `)) {
+    return normalizedTrim.slice(normalizedModel.length).trim();
+  }
+  return normalizedTrim;
+}
+
 export function formatRequestSearchArea(
   request: Pick<VehicleRequestSummary, "purchase_state" | "search_city" | "radius_miles">,
 ): string | null {
