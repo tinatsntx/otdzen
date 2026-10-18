@@ -25,6 +25,7 @@ function mount({ query = '', respond = () => new Promise(() => {}) } = {}) {
     react: hooks, 'react/jsx-runtime': jsxRuntime, 'next/link': {}, 'lucide-react': {},
     'next/navigation': { useRouter: () => ({ replace() {} }) },
     '@/lib/api': { getPublicApiUrl: (path) => path },
+    '@/lib/funnel-context': { appendFunnelContext() {}, trackFunnelStage() {} },
     '@/lib/public-audit-request': { requestPublicAuditJson: respond },
     '@/content/marketingCopy': { quoteAuditCopy: { loadingSteps: ['Reading'], parseFailure: 'Could not read quote', networkFailure: 'Try again' } },
     '@/lib/growth-events': { growthEvents: {}, trackGrowthEvent() {} },
