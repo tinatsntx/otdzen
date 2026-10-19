@@ -228,7 +228,14 @@ async function fetchPublicAudit(sessionId: string, signal: AbortSignal) {
     signal,
   );
   if (!response.ok) {
-    throw new Error((payload as { detail?: string } | null)?.detail ?? "Saved audit could not be loaded.");
+    // Server-provided detail is intentional copy, not raw browser/network text.
+    // Mark it so callers can show it while still mapping fetch/timeout failures
+    // to the approved recovery copy.
+    const httpError = new Error(
+      (payload as { detail?: string } | null)?.detail ?? "Saved audit could not be loaded.",
+    ) as Error & { isPublicAuditHttpError: boolean };
+    httpError.isPublicAuditHttpError = true;
+    throw httpError;
   }
   return payload as PublicQuoteAuditResponse;
 }
@@ -345,6 +352,11 @@ export default function PublicQuoteAuditWorkbench({ searchParamKey = "" }: { sea
       try {
         const payload = await fetchPublicAudit(savedAuditSessionId, controller.signal);
         if (!cancelled && !controller.signal.aborted) {
+          if (!payload?.confidence || !Array.isArray(payload.missing_lines)) {
+            setAudit(null);
+            setError("parse_failed");
+            return;
+          }
           loadedSessionIdRef.current = savedAuditSessionId;
           setAudit(payload);
           setIsSampleResult(false);
@@ -358,7 +370,16 @@ export default function PublicQuoteAuditWorkbench({ searchParamKey = "" }: { sea
       } catch (error) {
         if (!cancelled && !controller.signal.aborted) {
           setAudit(null);
-          setError("network", error instanceof Error ? error.message : "Saved audit could not be loaded.");
+          if (
+            typeof error === "object" &&
+            error !== null &&
+            (error as { isPublicAuditHttpError?: unknown }).isPublicAuditHttpError === true &&
+            typeof (error as { message?: unknown }).message === "string"
+          ) {
+            setError("network", (error as { message: string }).message);
+          } else {
+            setError("network");
+          }
         }
       } finally {
         if (!cancelled) {
@@ -503,7 +524,26 @@ export default function PublicQuoteAuditWorkbench({ searchParamKey = "" }: { sea
 
       const resolvedAudit = payload as PublicQuoteAuditResponse;
       if (!resolvedAudit?.confidence || !Array.isArray(resolvedAudit.missing_lines)) {
-        throw new Error(quoteAuditCopy.parseFailure);
+        trackGrowthEvent(
+          growthEvents.AUDIT_SUBMIT_ERROR,
+          eventProperties("api", {
+            input_type: inputType,
+            file_type_category: fileCategory,
+            file_size_bucket: fileSizeBucket,
+            error_code: "parse_failed",
+          }),
+        );
+        trackGrowthEvent(
+          growthEvents.QUOTE_PARSE_FAILED,
+          eventProperties("api", {
+            input_type: inputType,
+            file_type_category: fileCategory,
+            file_size_bucket: fileSizeBucket,
+            error_code: "parse_failed",
+          }),
+        );
+        setError("parse_failed");
+        return;
       }
       const confidenceBucket = getConfidenceBucket(resolvedAudit.confidence.tier);
       setAudit(resolvedAudit);
@@ -559,7 +599,7 @@ export default function PublicQuoteAuditWorkbench({ searchParamKey = "" }: { sea
         nextSearchParams.set("session", resolvedAudit.audit_session_id);
         router.replace(`/audit?${nextSearchParams.toString()}`, { scroll: false });
       }
-    } catch (error) {
+    } catch {
       if (controller.signal.aborted) return;
       trackGrowthEvent(
         growthEvents.AUDIT_SUBMIT_ERROR,
@@ -579,13 +619,20 @@ export default function PublicQuoteAuditWorkbench({ searchParamKey = "" }: { sea
           error_code: "network",
         }),
       );
-      setError("network", error instanceof Error ? error.message : quoteAuditCopy.networkFailure);
+      setError("network");
     } finally {
       if (submitControllerRef.current === controller) {
         submitControllerRef.current = null;
         setIsSubmitting(false);
       }
     }
+  }
+
+  function retrySavedAudit() {
+    // A successful load leaves loadedSessionIdRef matching the saved session, so the
+    // load effect would guard out a retry. Clear it so the retry actually refetches.
+    loadedSessionIdRef.current = null;
+    setSavedRetry((value) => value + 1);
   }
 
   function cancelPendingAudit() {
@@ -908,7 +955,7 @@ export default function PublicQuoteAuditWorkbench({ searchParamKey = "" }: { sea
               <div>
                 <p>{errorMessage}</p>
                 {savedAuditSessionId && !audit ? (
-                  <button type="button" onClick={() => setSavedRetry((value) => value + 1)} className="mt-2 mr-4 font-semibold underline underline-offset-4">
+                  <button type="button" onClick={retrySavedAudit} className="mt-2 mr-4 font-semibold underline underline-offset-4">
                     Retry saved audit
                   </button>
                 ) : null}

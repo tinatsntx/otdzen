@@ -92,3 +92,52 @@ test('saved audit effect survives cleanup/replay before the first response', asy
   await view.flush();
   assert.equal(view.find((n) => n.type?.name === 'AuditResult').props.isSampleResult, true);
 });
+test('network submit errors show the recovery copy, not raw browser text', async () => {
+  const view = mount({ respond: async () => { throw new Error('Failed to fetch'); } });
+  view.text('Synthetic sale price $30000, fees $225, tax $2000, OTD $32225');
+  await view.submit(); await view.flush();
+  assert.ok(view.find((n) => n.props?.id === 'audit-error'));
+  assert.ok(view.find((n) => [n.props?.children].flat(Infinity).includes('Try again')), 'recovery copy shown');
+  assert.equal(view.find((n) => [n.props?.children].flat(Infinity).includes('Failed to fetch')), undefined, 'raw browser text not shown');
+});
+test('saved audit network errors show the recovery copy, not raw browser text', async () => {
+  const view = mount({ query: 'session=synthetic', respond: async () => { throw new Error('Failed to fetch'); } });
+  view.startEffects(); await view.flush();
+  assert.ok(view.find((n) => n.props?.id === 'audit-error'));
+  assert.ok(view.find((n) => [n.props?.children].flat(Infinity).includes('Try again')), 'recovery copy shown');
+  assert.equal(view.find((n) => [n.props?.children].flat(Infinity).includes('Failed to fetch')), undefined, 'raw browser text not shown');
+});
+test('retry saved audit refetches after a loaded audit is cleared by a failed submit', async () => {
+  const sampleView = mount({});
+  sampleView.click('Run sample teardown');
+  const sample = sampleView.find((n) => n.type?.name === 'AuditResult').props.audit;
+  let savedCalls = 0;
+  const view = mount({
+    query: 'session=synthetic',
+    respond: async (url) => {
+      if (url.includes('synthetic')) { savedCalls += 1; return { response: { ok: true }, payload: sample }; }
+      throw new Error('Failed to fetch');
+    },
+  });
+  view.startEffects(); await view.flush();
+  assert.equal(savedCalls, 1);
+  assert.ok(view.find((n) => n.type?.name === 'AuditResult'));
+  view.text('Synthetic sale price $30000, fees $225, tax $2000, OTD $32225');
+  await view.submit(); await view.flush();
+  assert.ok(view.find((n) => n.props?.id === 'audit-error'));
+  view.click('Retry saved audit');
+  view.replayEffects(); await view.flush();
+  assert.equal(savedCalls, 2, 'retry must refetch the saved audit');
+  assert.ok(view.find((n) => n.type?.name === 'AuditResult'));
+});
+test('saved audit HTTP error shows the server detail, not the network recovery copy', async () => {
+  const view = mount({ query: 'session=synthetic', respond: async () => ({ response: { ok: false }, payload: { detail: 'Audit session not found' } }) });
+  view.startEffects(); await view.flush();
+  assert.ok(view.find((n) => [n.props?.children].flat(Infinity).includes('Audit session not found')), 'server detail shown');
+});
+test('malformed saved audit payload shows the parse copy, not the network copy', async () => {
+  const view = mount({ query: 'session=synthetic', respond: async () => ({ response: { ok: true }, payload: {} }) });
+  view.startEffects(); await view.flush();
+  assert.ok(view.find((n) => [n.props?.children].flat(Infinity).includes('Could not read quote')), 'parse copy shown');
+  assert.equal(view.find((n) => [n.props?.children].flat(Infinity).includes('Try again')), undefined, 'network copy not shown');
+});
