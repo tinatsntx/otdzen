@@ -240,6 +240,7 @@ from packages.schemas.core import (
 )
 from services.analytics.autopilot_outcomes import build_autopilot_quote_yield_summary
 from services.analytics.events import build_product_event_summary, record_product_event
+from services.analytics.funnel import acquisition_source, traffic_type
 from services.orchestrator.autopilot_activation import (
     build_autopilot_kickoff_draft,
     build_autopilot_kickoff_plan,
@@ -15278,6 +15279,8 @@ async def public_quote_audit(
     raw_text: str | None = Form(default=None),
     vehicle_hint: str | None = Form(default=None),
     file: UploadFile | None = File(default=None),
+    acquisition_source_category: str | None = Form(default=None),
+    traffic_type_category: str | None = Form(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> PublicQuoteAuditOut:
     extracted_parts: list[str] = []
@@ -15285,19 +15288,11 @@ async def public_quote_audit(
     source_filename: str | None = None
     artifact_id: str | None = None
     session_id = build_public_audit_session_id()
+    funnel_properties = {
+        "acquisition_source": acquisition_source(acquisition_source_category),
+        "traffic_type": traffic_type(traffic_type_category),
+    }
 
-    await record_audit_event(
-        db,
-        actor_type="system",
-        actor_id=request.client.host if request.client else "public",
-        event_type="public_audit.started",
-        entity_type="public_audit_session",
-        entity_id=session_id,
-        payload={
-            "source_kind": source_kind,
-            "vehicle_hint": vehicle_hint,
-        },
-    )
     await record_product_event(
         db,
         event_name="public_quote_audit_started",
@@ -15311,6 +15306,24 @@ async def public_quote_audit(
             "pasted_text_present": bool(raw_text and raw_text.strip()),
             "upload_present": file is not None,
             "vehicle_hint_present": bool(vehicle_hint),
+            **funnel_properties,
+        },
+    )
+    # Make only the closed-schema product start durable. Operational audit
+    # records and uploads belong to the later transaction, which rolls back on
+    # validation/parser failure instead of retaining an IP, hint or document.
+    await db.commit()
+
+    await record_audit_event(
+        db,
+        actor_type="system",
+        actor_id=request.client.host if request.client else "public",
+        event_type="public_audit.started",
+        entity_type="public_audit_session",
+        entity_id=session_id,
+        payload={
+            "source_kind": source_kind,
+            "vehicle_hint": vehicle_hint,
         },
     )
 
@@ -15400,11 +15413,13 @@ async def public_quote_audit(
             "artifact_present": artifact_id is not None,
             "source_kind": source_kind,
             "confidence_tier": audit.confidence.tier,
-            "verdict": audit.verdict,
             "quoted_otd_present": audit.quoted_otd is not None,
             "clean_otd_present": audit.clean_otd is not None,
             "suspicious_flag_count": len(audit.suspicious_flags),
             "missing_line_count": len(audit.missing_lines),
+            "useful_result": (audit.quoted_otd is not None and audit.clean_otd is not None
+                              and audit.confidence.tier in {"medium", "high"} and audit.clarification is None),
+            **funnel_properties,
         },
     )
     await record_audit_event(

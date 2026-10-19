@@ -2232,6 +2232,20 @@ class ProductEventSummaryOut(BaseModel):
     excluded_internal_count: int = 0
     counts_by_event: Dict[str, int] = Field(default_factory=dict)
     counts_by_day: List[ProductEventDayCount] = Field(default_factory=list)
+    funnel_by_source: list["FunnelSourceSummaryOut"] = Field(default_factory=list)
+
+
+class FunnelSourceSummaryOut(BaseModel):
+    acquisition_source: Literal["unattributed", "direct", "google", "bing", "facebook", "instagram", "x", "referral", "other"]
+    audit_started: int
+    audit_completed: int
+    useful_result: int
+    deal_check_checkout_started: int
+    deal_check_paid: int
+    deal_check_refunded: int
+    pilot_checkout_started: int
+    pilot_paid: int
+    pilot_refunded: int
 
 
 class LaunchInterestRecentSubmissionOut(BaseModel):

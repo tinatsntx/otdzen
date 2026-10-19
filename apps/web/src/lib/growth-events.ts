@@ -78,7 +78,22 @@ export const allowedGrowthEventProperties = [
   "utm_content",
   "utm_term",
   "fbclid",
+  "acquisition_source",
+  "traffic_type",
 ] as const;
+
+// Only these literal categories enter server analytics. Raw UTM values,
+// campaign fields, referrers and click identifiers never leave this helper.
+export function getFunnelTrafficProperties(params: { get(name: string): string | null }) {
+  const rawSource = params.get("utm_source")?.trim().toLowerCase();
+  const source = rawSource === "twitter" ? "x" : rawSource;
+  const sources = ["direct", "google", "bing", "facebook", "instagram", "x", "referral"];
+  const traffic = params.get("traffic_type");
+  return {
+    acquisition_source: source ? (sources.includes(source) ? source : "other") : "unattributed",
+    traffic_type: traffic === "internal" || traffic === "test" ? traffic : "public",
+  };
+}
 
 export type GrowthEventName = (typeof growthEvents)[keyof typeof growthEvents];
 export type GrowthEventPropertyKey = (typeof allowedGrowthEventProperties)[number];

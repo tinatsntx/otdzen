@@ -7,6 +7,8 @@ import * as jsxRuntime from 'react/jsx-runtime';
 const compile = (path) => ts.transpileModule(fs.readFileSync(new URL(path, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
+const growthExports = {};
+vm.runInNewContext(compile('../src/lib/growth-events.ts'), { exports: growthExports });
 function mount({ query = '', respond = () => new Promise(() => {}) } = {}) {
   const slots = [];
   let cursor, tree;
@@ -28,7 +30,7 @@ function mount({ query = '', respond = () => new Promise(() => {}) } = {}) {
     '@/lib/funnel-context': { appendFunnelContext() {}, trackFunnelStage() {} },
     '@/lib/public-audit-request': { requestPublicAuditJson: respond },
     '@/content/marketingCopy': { quoteAuditCopy: { loadingSteps: ['Reading'], parseFailure: 'Could not read quote', networkFailure: 'Try again' } },
-    '@/lib/growth-events': { growthEvents: {}, trackGrowthEvent() {} },
+    '@/lib/growth-events': growthExports,
   };
   const sampleExports = {};
   vm.runInNewContext(compile('../src/lib/marketing/sampleTeardown.ts'), { exports: sampleExports });
@@ -57,6 +59,20 @@ function mount({ query = '', respond = () => new Promise(() => {}) } = {}) {
   view.render(); return view;
 }
 const pending = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+test('audit submits only source and traffic categories from campaign query state', async () => {
+  for (const [source, expected] of [['GOOGLE', 'google'], ['Twitter', 'x'], ['x', 'x'], ['private@example.test', 'other']]) {
+    let body;
+    const view = mount({ query: new URLSearchParams({ utm_source: source, utm_campaign: 'private', fbclid: 'private', traffic_type: 'test' }).toString(),
+      respond: async (_, options) => { body = options.body; throw new Error('synthetic network failure'); } });
+    view.text('Synthetic sale price $30000, fees $225, OTD $30225');
+    await view.submit();
+    assert.equal(body.get('acquisition_source_category'), expected);
+    assert.equal(body.get('traffic_type_category'), 'test');
+    assert.equal(body.has('utm_source'), false);
+    assert.equal(body.has('utm_campaign'), false);
+    assert.equal(body.has('fbclid'), false);
+  }
+});
 test('switching to a sample cancels a pending submit and ignores its late result', async () => {
   const reply = pending();
   let signal;

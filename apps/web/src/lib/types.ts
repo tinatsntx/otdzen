@@ -1041,6 +1041,20 @@ export interface ProductEventSummaryRecord {
   excluded_internal_count: number;
   counts_by_event: Record<string, number>;
   counts_by_day: ProductEventDayCount[];
+  funnel_by_source: FunnelSourceSummaryRecord[];
+}
+
+export interface FunnelSourceSummaryRecord {
+  acquisition_source: "unattributed" | "direct" | "google" | "bing" | "facebook" | "instagram" | "x" | "referral" | "other";
+  audit_started: number;
+  audit_completed: number;
+  useful_result: number;
+  deal_check_checkout_started: number;
+  deal_check_paid: number;
+  deal_check_refunded: number;
+  pilot_checkout_started: number;
+  pilot_paid: number;
+  pilot_refunded: number;
 }
 
 export type LaunchInterestStatus = "new" | "reviewed" | "invited" | "waitlisted" | "archived";

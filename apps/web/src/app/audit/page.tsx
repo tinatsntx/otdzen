@@ -49,7 +49,7 @@ export default async function PublicQuoteAuditPage({
   const dealCheckPackage = publicLaunchPricingPackages.find((tier) => tier.id === "deal_check_pass");
   const pilotPackage = publicLaunchPricingPackages.find((tier) => tier.id === "autopilot_buy");
   const auditParams = new URLSearchParams();
-  for (const key of ["session", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid"]) {
+  for (const key of ["session", "utm_source", "traffic_type"]) {
     const value = params[key];
     if (typeof value === "string") auditParams.set(key, value);
   }
