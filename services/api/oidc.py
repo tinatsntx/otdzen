@@ -34,7 +34,6 @@ class OIDCAuthenticationError(RuntimeError):
 class OIDCToken:
     header: dict[str, Any]
     claims: dict[str, Any]
-    raw: str
 
 
 @dataclass(frozen=True)
@@ -397,7 +396,7 @@ async def _validate_jwt(token: str) -> OIDCToken:
     jwk = _select_jwk(jwks, header, alg)
     _verify_signature(jwk=jwk, alg=alg, signing_input=signing_input, signature=signature)
     _validate_registered_claims(claims)
-    return OIDCToken(header=header, claims=claims, raw=token)
+    return OIDCToken(header=header, claims=claims)
 
 
 async def validate_oidc_access_token(token: str) -> OIDCToken:

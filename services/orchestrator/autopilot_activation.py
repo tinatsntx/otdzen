@@ -13,14 +13,6 @@ from services.messaging.template_registry import (
 from services.messaging.templates import disclosure_footer, ensure_disclosure
 
 
-AUTOPILOT_ACTIVATION_STATUSES = {
-    "requested",
-    "ready_for_operator_review",
-    "blocked_missing_requirements",
-    "kickoff_plan_prepared",
-    "cancelled",
-}
-
 FORBIDDEN_KICKOFF_SIDE_EFFECTS = [
     "bootstrap_conversations",
     "send_email",
