@@ -644,19 +644,17 @@ export default function PublicQuoteAuditWorkbench({ searchParamKey = "" }: { sea
   }
 
   function openUploadPicker() {
-    cancelPendingAudit();
+    // Do not cancel a pending submit/saved load here: the native picker can be
+    // dismissed with no selection, which must leave the current state intact.
+    // Cancellation happens in handleFileChange, when a file is actually chosen.
     setActiveMode("upload");
-    setErrorMessage(null);
-    setErrorCode(null);
     trackGrowthEvent(growthEvents.AUDIT_UPLOAD_CTA_CLICK, eventProperties("action_card"));
     fileInputRef.current?.click();
   }
 
   function openCameraPicker() {
-    cancelPendingAudit();
+    // See openUploadPicker: defer cancellation until a file is actually chosen.
     setActiveMode("camera");
-    setErrorMessage(null);
-    setErrorCode(null);
     trackGrowthEvent(growthEvents.AUDIT_TAKE_PHOTO_CLICK, eventProperties("action_card"));
     cameraInputRef.current?.click();
   }
@@ -697,6 +695,8 @@ export default function PublicQuoteAuditWorkbench({ searchParamKey = "" }: { sea
     if (!selectedFile) {
       return;
     }
+    // A file was actually selected: now supersede any pending submit/saved load.
+    cancelPendingAudit();
     setActiveMode(mode);
     setAudit(null);
     setIsSampleResult(false);

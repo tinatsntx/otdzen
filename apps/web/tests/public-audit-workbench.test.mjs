@@ -141,3 +141,63 @@ test('malformed saved audit payload shows the parse copy, not the network copy',
   assert.ok(view.find((n) => [n.props?.children].flat(Infinity).includes('Could not read quote')), 'parse copy shown');
   assert.equal(view.find((n) => [n.props?.children].flat(Infinity).includes('Try again')), undefined, 'network copy not shown');
 });
+test('opening the upload or camera picker does not cancel an in-flight saved audit load', async () => {
+  for (const label of ['Upload file or photo', 'Take photo']) {
+    let signal;
+    const gate = pending();
+    const view = mount({ query: 'session=synthetic', respond: (_, __, value) => { signal = value; return gate.promise; } });
+    view.startEffects();
+    view.find((n) => n.props?.label === label).props.onClick(); view.render();
+    assert.equal(signal.aborted, false, `${label} must not abort the saved load on picker open`);
+  }
+});
+test('cancelling the native picker leaves the saved audit load able to complete', async () => {
+  const sampleView = mount({});
+  sampleView.click('Run sample teardown');
+  const sample = sampleView.find((n) => n.type?.name === 'AuditResult').props.audit;
+  let signal; const gate = pending();
+  const view = mount({ query: 'session=synthetic', respond: (_, __, value) => { signal = value; return gate.promise; } });
+  view.startEffects();
+  view.find((n) => n.props?.label === 'Upload file or photo').props.onClick(); view.render();
+  // Native picker cancelled: no file change event fires at all.
+  gate.resolve({ response: { ok: true }, payload: sample });
+  await view.flush();
+  assert.equal(signal.aborted, false);
+  assert.ok(view.find((n) => n.type?.name === 'AuditResult'), 'saved audit result renders after picker cancel');
+});
+test('selecting a file after opening the picker cancels the saved load and keeps the file', async () => {
+  const sampleView = mount({});
+  sampleView.click('Run sample teardown');
+  const sample = sampleView.find((n) => n.type?.name === 'AuditResult').props.audit;
+  let signal; const gate = pending();
+  const view = mount({ query: 'session=synthetic', respond: (_, __, value) => { signal = value; return gate.promise; } });
+  view.startEffects();
+  view.find((n) => n.props?.label === 'Upload file or photo').props.onClick(); view.render();
+  assert.equal(signal.aborted, false, 'picker open must not abort');
+  view.find((n) => n.props?.id === 'public-audit-file-upload').props.onChange({ target: { files: [{ name: 'synthetic.txt', type: 'text/plain', size: 100 }], value: '' } });
+  view.render();
+  assert.equal(signal.aborted, true, 'actual file selection cancels the saved load');
+  gate.resolve({ response: { ok: true }, payload: sample });
+  await view.flush();
+  assert.equal(view.find((n) => n.type?.name === 'AuditResult'), undefined, 'late saved response is ignored after file selection');
+  assert.ok(view.find((n) => n.type === 'button' && n.props.type === 'submit' && [n.props.children].flat(Infinity).includes('Audit selected quote')), 'selected file is kept and offered for audit');
+});
+test('an empty file change (picker dismissed with no selection) does not cancel the saved load', async () => {
+  let signal;
+  const gate = pending();
+  const view = mount({ query: 'session=synthetic', respond: (_, __, value) => { signal = value; return gate.promise; } });
+  view.startEffects();
+  view.find((n) => n.props?.id === 'public-audit-file-upload').props.onChange({ target: { files: [], value: '' } });
+  view.render();
+  assert.equal(signal.aborted, false);
+});
+test('dismissing the picker after a failed saved load keeps the error and Retry saved audit', async () => {
+  const view = mount({ query: 'session=synthetic', respond: async () => { throw new Error('Failed to fetch'); } });
+  view.startEffects(); await view.flush();
+  assert.ok(view.find((n) => n.props?.id === 'audit-error'));
+  for (const label of ['Upload file or photo', 'Take photo']) {
+    view.find((n) => n.props?.label === label).props.onClick(); view.render();
+    assert.ok(view.find((n) => n.props?.id === 'audit-error'), `error remains after opening ${label}`);
+    assert.ok(view.find((n) => [n.props?.children].flat(Infinity).includes('Retry saved audit')), `Retry remains after opening ${label}`);
+  }
+});

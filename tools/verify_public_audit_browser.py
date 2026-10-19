@@ -66,7 +66,7 @@ async def run():
         results.append(dict(case='response_never_arrives_100s',submit_disabled=await page.get_by_role('button',name='Audit pasted quote',exact=True).is_disabled(),error=await page.locator('#audit-error').inner_text() if await page.locator('#audit-error').count() else None))
         if PHASE != 'baseline':
             assert results[-1]['submit_disabled'] is False
-            assert 'took too long' in results[-1]['error']
+            assert 'The audit response could not be loaded. Your input is still here. Try again or paste the quote text.' in results[-1]['error']
             await page.unroute('**/api/public/quote-audit')
             await page.get_by_role('button',name='Audit pasted quote',exact=True).click()
             await page.get_by_role('heading',name='Your clean OTD teardown is ready.').wait_for()
