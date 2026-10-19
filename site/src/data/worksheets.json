@@ -4,14 +4,12 @@
     "label": "Worksheet A",
     "dealerName": "Northgate Motor Group",
     "tacticSummary": "Low monthly via 84-month stretch",
-    "vehicle": "2026 Meridian Vale SEL AWD",
     "fictional": true,
     "advertisedPrice": 38900,
     "discounts": [
       {
         "name": "Advertised discount",
         "amount": -400,
-        "feeLineType": "rebate",
         "flag": "none",
         "reason": "A written discount reduces the sale price."
       }
@@ -20,14 +18,12 @@
       {
         "name": "Appearance protection",
         "amount": 1295,
-        "feeLineType": "addon",
         "flag": "red_flag",
         "reason": "A dealer-installed protection product should be separately optional and removable."
       },
       {
         "name": "Wheel and tire package",
         "amount": 899,
-        "feeLineType": "addon",
         "flag": "negotiable",
         "reason": "Ask whether the package can be declined before delivery."
       }
@@ -36,14 +32,12 @@
       {
         "name": "Documentation fee",
         "amount": 699,
-        "feeLineType": "doc",
         "flag": "none",
         "reason": "Include the written doc fee in every OTD comparison."
       },
       {
         "name": "Electronic filing fee",
         "amount": 189,
-        "feeLineType": "registration",
         "flag": "negotiable",
         "reason": "Ask whether this is a government charge or dealer-controlled filing service."
       }
@@ -82,14 +76,12 @@
     "label": "Worksheet B",
     "dealerName": "Crestline Auto Center",
     "tacticSummary": "Big advertised discount, offset by add-ons",
-    "vehicle": "2026 Meridian Vale SEL AWD",
     "fictional": true,
     "advertisedPrice": 41250,
     "discounts": [
       {
         "name": "Advertised discount",
         "amount": -3500,
-        "feeLineType": "rebate",
         "flag": "none",
         "reason": "The discount is written, but dealer products offset much of it."
       }
@@ -98,28 +90,24 @@
       {
         "name": "Protection package",
         "amount": 1495,
-        "feeLineType": "addon",
         "flag": "red_flag",
         "reason": "This dealer-installed product should be quoted separately and removable."
       },
       {
         "name": "Nitrogen tire service",
         "amount": 299,
-        "feeLineType": "addon",
         "flag": "red_flag",
         "reason": "A high-priced nitrogen service is a dealer-controlled product."
       },
       {
         "name": "VIN etching",
         "amount": 349,
-        "feeLineType": "addon",
         "flag": "red_flag",
         "reason": "VIN etching should not be bundled into the deal without clear buyer choice."
       },
       {
         "name": "Ceramic coating",
         "amount": 995,
-        "feeLineType": "addon",
         "flag": "red_flag",
         "reason": "Ask for the written price without this dealer-installed coating."
       }
@@ -128,7 +116,6 @@
       {
         "name": "Documentation fee",
         "amount": 799,
-        "feeLineType": "doc",
         "flag": "none",
         "reason": "Include the written doc fee in every OTD comparison."
       }
@@ -139,7 +126,6 @@
       {
         "name": "Unconditional customer rebate",
         "amount": -500,
-        "feeLineType": "rebate",
         "flag": "none",
         "reason": "The worksheet states no financing condition for this rebate."
       }
@@ -175,14 +161,12 @@
     "label": "Worksheet C",
     "dealerName": "Vantage Point Auto",
     "tacticSummary": "Unclear, duplicative dealer fees",
-    "vehicle": "2026 Meridian Vale SEL AWD",
     "fictional": true,
     "advertisedPrice": 39480,
     "discounts": [
       {
         "name": "Dealer discount",
         "amount": -250,
-        "feeLineType": "rebate",
         "flag": "none",
         "reason": "The written discount reduces the sale price."
       }
@@ -192,28 +176,24 @@
       {
         "name": "Documentation fee",
         "amount": 599,
-        "feeLineType": "doc",
         "flag": "none",
         "reason": "Include the written doc fee in every OTD comparison."
       },
       {
         "name": "Processing fee",
         "amount": 389,
-        "feeLineType": "doc",
         "flag": "red_flag",
         "reason": "This appears to duplicate the separate documentation fee."
       },
       {
         "name": "Dealer services fee",
         "amount": 495,
-        "feeLineType": "doc",
         "flag": "red_flag",
         "reason": "The broad label may duplicate other dealer administrative charges."
       },
       {
         "name": "Electronic registration filing",
         "amount": 225,
-        "feeLineType": "registration",
         "flag": "negotiable",
         "reason": "Ask which portion is government-required and which is dealer-controlled."
       }
@@ -224,7 +204,6 @@
       {
         "name": "Dealer-financing rebate",
         "amount": -1000,
-        "feeLineType": "finance_condition",
         "flag": "red_flag",
         "reason": "The discount requires dealer financing and may change the financing comparison."
       }
@@ -261,14 +240,12 @@
     "label": "Worksheet D",
     "dealerName": "Harborline Automotive",
     "tacticSummary": "Comparatively clean quote",
-    "vehicle": "2026 Meridian Vale SEL AWD",
     "fictional": true,
     "advertisedPrice": 39150,
     "discounts": [
       {
         "name": "Dealer discount",
         "amount": -900,
-        "feeLineType": "rebate",
         "flag": "none",
         "reason": "The written discount reduces the sale price."
       }
@@ -278,7 +255,6 @@
       {
         "name": "Documentation fee",
         "amount": 199,
-        "feeLineType": "doc",
         "flag": "none",
         "reason": "The worksheet shows this as the only dealer-controlled fee."
       }
@@ -289,7 +265,6 @@
       {
         "name": "Customer rebate",
         "amount": -500,
-        "feeLineType": "rebate",
         "flag": "none",
         "reason": "The worksheet states no financing condition for this rebate."
       }
