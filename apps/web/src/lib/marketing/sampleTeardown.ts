@@ -1,9 +1,3 @@
-export type SampleQuoteLine = {
-  label: string;
-  amount: number;
-  note: string;
-};
-
 export type SampleFeeFlag = {
   label: string;
   amount: number | null;
@@ -184,5 +178,3 @@ export const sampleTeardown = {
     },
   ] satisfies SampleScenarioCard[],
 } as const;
-
-export type SampleTeardown = typeof sampleTeardown;

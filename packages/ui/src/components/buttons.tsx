@@ -39,17 +39,11 @@ export function buttonClassName({
   );
 }
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
-  ButtonStyleOptions & {
-    leadingIcon?: ReactNode;
-    trailingIcon?: ReactNode;
-  };
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & ButtonStyleOptions;
 
 function ButtonBase({
   className,
   children,
-  leadingIcon,
-  trailingIcon,
   tone,
   size,
   fullWidth,
@@ -60,9 +54,7 @@ function ButtonBase({
       className={cn(buttonClassName({ tone, size, fullWidth }), className)}
       {...props}
     >
-      {leadingIcon}
       {children}
-      {trailingIcon}
     </button>
   );
 }
