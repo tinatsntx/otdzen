@@ -5,8 +5,9 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from packages.db.models import AutopilotActivationPayment, Buyer, ProductEvent, Purchase, VehicleRequest
 from services.api.internal_records import is_internal_buyer_record
@@ -68,10 +69,76 @@ async def build_funnel_summary(db: AsyncSession, *, since: datetime, until: date
     # has closed source names and aggregate counters, never record identifiers.
     from services.analytics.events import _exclude_internal_product_events
 
-    events = list((await db.scalars(select(ProductEvent).where(
-        ProductEvent.event_name.in_((AUDIT_STARTED, AUDIT_COMPLETED, AUDIT_IMPORTED)),
-        ProductEvent.created_at <= until,
+    stage_events = list((await db.scalars(select(ProductEvent).where(
+        ProductEvent.event_name.in_((AUDIT_STARTED, AUDIT_COMPLETED)),
+        ProductEvent.created_at.between(since, until),
     ).order_by(ProductEvent.created_at, ProductEvent.id))).all())
+
+    payment_rows = []
+    for model, prefix, package_filter in (
+        (Purchase, "deal_check", (Purchase.package_id == "deal_check_pass") & (Purchase.amount_cents == 1900)),
+        (AutopilotActivationPayment, "pilot", AutopilotActivationPayment.amount_cents == 9900),
+    ):
+        imported_event = aliased(ProductEvent)
+        # One latest import per in-window payment, even when checkout predates
+        # the window. This is a correlated lookup, not a buyer-history load.
+        latest_import_id = select(ProductEvent.id).where(
+            ProductEvent.event_name == AUDIT_IMPORTED,
+            ProductEvent.anonymous_id.is_not(None),
+            ProductEvent.anonymous_id != "",
+            ProductEvent.buyer_id == model.buyer_id,
+            or_(model.vehicle_request_id.is_(None), ProductEvent.vehicle_request_id == model.vehicle_request_id),
+            ProductEvent.created_at <= func.coalesce(model.checkout_created_at, model.created_at),
+            ProductEvent.created_at <= until,
+        ).order_by(ProductEvent.created_at.desc(), ProductEvent.id.desc()).limit(1).correlate(model).scalar_subquery()
+        records = (await db.execute(select(model, Buyer, VehicleRequest, imported_event).join(
+            Buyer, model.buyer_id == Buyer.id,
+        ).outerjoin(VehicleRequest, model.vehicle_request_id == VehicleRequest.id).outerjoin(
+            imported_event, imported_event.id == latest_import_id,
+        ).where(
+            package_filter, model.provider == "stripe", model.mode == "live", model.currency == "usd",
+            or_(*[getattr(model, field).between(since, until) for field in ("checkout_created_at", "paid_at", "refunded_at")]),
+        ).order_by(model.id))).all()
+        for payment, buyer, vehicle_request, imported in records:
+            if is_internal_buyer_record(buyer) or (
+                vehicle_request is not None and vehicle_request.buyer_id != buyer.id
+            ):
+                continue
+            payment_rows.append((prefix, payment, imported))
+
+    session_ids = {event.anonymous_id for event in stage_events if event.anonymous_id}
+    session_ids.update(imported.anonymous_id for _, _, imported in payment_rows if imported is not None)
+    events_by_id = {event.id: event for event in stage_events}
+    for _, _, imported in payment_rows:
+        if imported is not None:
+            events_by_id[imported.id] = imported
+    if session_ids:
+        # Read only the first start for each relevant session, preserving source
+        # and QA markers without loading its old completions or unrelated rows.
+        first_starts = select(
+            ProductEvent.id,
+            func.row_number().over(partition_by=ProductEvent.anonymous_id,
+                                   order_by=(ProductEvent.created_at, ProductEvent.id)).label("ordinal"),
+        ).where(
+            ProductEvent.event_name == AUDIT_STARTED,
+            ProductEvent.anonymous_id.in_(session_ids), ProductEvent.created_at <= until,
+        ).subquery()
+        starts = (await db.scalars(select(ProductEvent).join(
+            first_starts, ProductEvent.id == first_starts.c.id,
+        ).where(first_starts.c.ordinal == 1))).all()
+        events_by_id.update((event.id, event) for event in starts)
+
+        # Internal-owner exclusion needs one record per distinct session/owner
+        # link, not every repeated import. Scope history to these exact sessions.
+        ownership_ids = select(func.min(ProductEvent.id)).where(
+            ProductEvent.event_name == AUDIT_IMPORTED,
+            ProductEvent.anonymous_id.in_(session_ids), ProductEvent.created_at <= until,
+        ).group_by(ProductEvent.anonymous_id, ProductEvent.buyer_id, ProductEvent.vehicle_request_id,
+                   ProductEvent.entity_type, ProductEvent.entity_id)
+        links = (await db.scalars(select(ProductEvent).where(ProductEvent.id.in_(ownership_ids)))).all()
+        events_by_id.update((event.id, event) for event in links)
+
+    events = sorted(events_by_id.values(), key=lambda event: (event.created_at, event.id))
     public_events, _ = await _exclude_internal_product_events(db, events)
     public_ids = {event.id for event in public_events}
     excluded_sessions = {
@@ -88,10 +155,8 @@ async def build_funnel_summary(db: AsyncSession, *, since: datetime, until: date
 
     rows = defaultdict(lambda: dict.fromkeys(FUNNEL_COUNTERS, 0))
     seen_audits = set()
-    for event in public_events:
-        if event.event_name not in AUDIT_BOOLEAN_FIELDS or not since <= event.created_at <= until:
-            continue
-        if event.anonymous_id in excluded_sessions:
+    for event in stage_events:
+        if event.id not in public_ids or event.anonymous_id in excluded_sessions:
             continue
         identity = event.anonymous_id or f"legacy-event-{event.id}"
         key = (identity, event.event_name)
@@ -104,46 +169,20 @@ async def build_funnel_summary(db: AsyncSession, *, since: datetime, until: date
         if event.event_name == AUDIT_COMPLETED and (event.properties_json or {}).get("useful_result") is True:
             row["useful_result"] += 1
 
-    imports_by_scope = defaultdict(list)
-    for event in events:
-        if event.event_name == AUDIT_IMPORTED and event.anonymous_id:
-            imports_by_scope[(event.buyer_id, None)].append(event)
-            if event.vehicle_request_id is not None:
-                imports_by_scope[(event.buyer_id, event.vehicle_request_id)].append(event)
     seen_payments = set()
-    for model, package_filter in (
-        (Purchase, (Purchase.package_id == "deal_check_pass") & (Purchase.amount_cents == 1900)),
-        (AutopilotActivationPayment, AutopilotActivationPayment.amount_cents == 9900),
-    ):
-        records = (await db.execute(select(model, Buyer, VehicleRequest).join(
-            Buyer, model.buyer_id == Buyer.id,
-        ).outerjoin(VehicleRequest, model.vehicle_request_id == VehicleRequest.id).where(
-            package_filter, model.provider == "stripe", model.mode == "live", model.currency == "usd",
-            or_(*[getattr(model, field).between(since, until) for field in ("checkout_created_at", "paid_at", "refunded_at")]),
-        ).order_by(model.id))).all()
-        for payment, buyer, vehicle_request in records:
-            if is_internal_buyer_record(buyer) or (
-                vehicle_request is not None and vehicle_request.buyer_id != buyer.id
-            ):
+    for prefix, payment, imported in payment_rows:
+        if imported is not None and imported.anonymous_id in excluded_sessions:
+            continue
+        source = sources.get(imported.anonymous_id, "unattributed") if imported else "unattributed"
+        row = rows[source]
+        for field, counter in (("checkout_created_at", "checkout_started"), ("paid_at", "paid"), ("refunded_at", "refunded")):
+            timestamp = getattr(payment, field)
+            if timestamp is None or not since <= timestamp <= until:
                 continue
-            # Freeze attribution at checkout time. Request-scoped purchases must
-            # match that request; account purchases use the latest prior import.
-            cutoff = payment.checkout_created_at or payment.created_at
-            imported = next((event for event in reversed(imports_by_scope[(buyer.id, payment.vehicle_request_id)])
-                             if event.created_at <= cutoff), None)
-            if imported is not None and imported.anonymous_id in excluded_sessions:
-                continue
-            source = sources.get(imported.anonymous_id, "unattributed") if imported else "unattributed"
-            prefix = "deal_check" if model is Purchase else "pilot"
-            row = rows[source]
-            for field, counter in (("checkout_created_at", "checkout_started"), ("paid_at", "paid"), ("refunded_at", "refunded")):
-                timestamp = getattr(payment, field)
-                if timestamp is None or not since <= timestamp <= until:
-                    continue
-                # Replayed/different provider event IDs cannot inflate a stage.
-                identity = payment.payment_intent_id or (model.__tablename__, payment.id)
-                key = (prefix, counter, identity)
-                if key not in seen_payments:
-                    seen_payments.add(key)
-                    row[f"{prefix}_{counter}"] += 1
+            # Replayed/different provider event IDs cannot inflate a stage.
+            identity = payment.payment_intent_id or (payment.__tablename__, payment.id)
+            key = (prefix, counter, identity)
+            if key not in seen_payments:
+                seen_payments.add(key)
+                row[f"{prefix}_{counter}"] += 1
     return [{"acquisition_source": source, **rows[source]} for source in sorted(rows)]

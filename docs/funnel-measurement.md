@@ -69,10 +69,14 @@ Stripe settings and production configuration are untouched.
 
 ## Counting and attribution rules
 
-- Start means an audit POST entered processing. Start evidence commits before
-  validation/parsing so a failed audit does not disappear. Completion means the
-  server produced an audit. Each random audit reference counts once per stage;
-  sample views and saved-result GETs do not create starts/completions.
+- Start means an audit POST entered processing. Only the closed-schema
+  `ProductEvent` start commits before validation/parsing, before the operational
+  `AuditEvent` is created. A failed submission leaves that safe product start,
+  with no operational audit row, visitor IP, raw hint, or upload artifact made
+  durable by measurement. Successful submissions retain their pre-existing
+  operational records and saved result through the final commit. Completion
+  means the server produced an audit. Each random audit reference counts once
+  per stage; sample views and saved-result GETs do not create stages.
 - A useful result has quoted and clean OTD totals, medium/high confidence, and
   no clarification. Legacy completions without the new boolean do not receive
   an invented useful-result classification.
@@ -96,9 +100,15 @@ Stripe settings and production configuration are untouched.
 - Sources are captured on audit entry only; upstream marketing navigation that
   drops its source tag and checkout before workspace import remain unattributed.
   There is no cross-device tracking or new browser identifier/storage.
-- The read path currently scans historical audit/import events for attribution
-  and retroactive internal exclusion. Production-scale load/performance and
-  PostgreSQL behavior were not measured locally.
+- Audit stages and payment timestamps are read only within the inclusive
+  `[since, until]` activity window. Older context is limited to the latest
+  request/buyer import at each selected payment's checkout cutoff, the first
+  start per relevant session, and one record per distinct session/owner link for
+  internal exclusion. No unrelated historical events or old completions are
+  materialized; repeated imports are grouped in SQL. A checkout/import from
+  before the window can still attribute a current payment/refund correctly.
+  No arbitrary lookback or new retention period is introduced. Production-scale
+  load/performance and PostgreSQL behavior were not measured locally.
 
 ## Local verification, 2026-10-19
 
@@ -125,3 +135,31 @@ During test development a timestamp fixture initially placed checkout before
 its import, and the synthetic checkout credential initially lacked the required
 fake `sk_live_` prefix. Those fixture failures were corrected; neither required
 a billing implementation change. Exact final commands/counts are in the PR.
+
+## Review corrections: failed-request privacy and bounded reads
+
+The first implementation's early commit also committed the preceding
+operational `AuditEvent`, including the visitor IP and free-text `vehicle_hint`.
+That was an unintended new persistence path on failed submissions; filtering
+the product-event DTO alone did not protect the operational ledger. Moving the
+operational record after the safe-only commit restores rollback on failure.
+Successful text/upload audits preserve their existing operational records,
+artifacts and saved-result retrieval; no existing successful-request permission
+or billing behavior changes.
+
+`test_funnel_review_regressions.py` reproduces the original findings before the
+fix: eight failed submission cases retain sensitive audit rows, and two summary
+tests materialize unrelated historical rows (10 failures, 2 success controls
+passed). The failure cases cover empty text/file, oversized upload, unsupported
+binary, unreadable PDF, empty extraction, parser rejection and parser exception.
+Tests inspect fresh database sessions across `ProductEvent`, `AuditEvent`, and
+`Artifact`, not just the serialized analytics response. After the correction,
+each failed request retains exactly one allowlisted product start and no
+operational audit row or upload artifact.
+
+Query regressions check inclusive window edges, microseconds outside the
+window, 60-day-old attribution, internal/test exclusion across windows, latest
+import timestamp/ID ties, request vs account scopes, empty windows, and 100
+repeated imports. The repeated-import fixture materializes at most four needed
+product records; an empty window materializes none. The read fix does not write
+or remove data, change retention, or alter payment execution.

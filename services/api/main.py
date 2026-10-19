@@ -15293,18 +15293,6 @@ async def public_quote_audit(
         "traffic_type": traffic_type(traffic_type_category),
     }
 
-    await record_audit_event(
-        db,
-        actor_type="system",
-        actor_id=request.client.host if request.client else "public",
-        event_type="public_audit.started",
-        entity_type="public_audit_session",
-        entity_id=session_id,
-        payload={
-            "source_kind": source_kind,
-            "vehicle_hint": vehicle_hint,
-        },
-    )
     await record_product_event(
         db,
         event_name="public_quote_audit_started",
@@ -15321,9 +15309,23 @@ async def public_quote_audit(
             **funnel_properties,
         },
     )
-    # Preserve the accepted start even when parsing/validation later fails.
-    # This commits only start evidence; no billing or entitlement path runs here.
+    # Make only the closed-schema product start durable. Operational audit
+    # records and uploads belong to the later transaction, which rolls back on
+    # validation/parser failure instead of retaining an IP, hint or document.
     await db.commit()
+
+    await record_audit_event(
+        db,
+        actor_type="system",
+        actor_id=request.client.host if request.client else "public",
+        event_type="public_audit.started",
+        entity_type="public_audit_session",
+        entity_id=session_id,
+        payload={
+            "source_kind": source_kind,
+            "vehicle_hint": vehicle_hint,
+        },
+    )
 
     if file is not None:
         file_bytes = await file.read()
