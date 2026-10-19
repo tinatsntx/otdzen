@@ -2236,7 +2236,7 @@ class ProductEventSummaryOut(BaseModel):
 
 
 class FunnelSourceSummaryOut(BaseModel):
-    acquisition_source: Literal["unattributed", "direct", "google", "bing", "facebook", "instagram", "referral", "other"]
+    acquisition_source: Literal["unattributed", "direct", "google", "bing", "facebook", "instagram", "x", "referral", "other"]
     audit_started: int
     audit_completed: int
     useful_result: int

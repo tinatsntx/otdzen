@@ -60,7 +60,7 @@ function mount({ query = '', respond = () => new Promise(() => {}) } = {}) {
 }
 const pending = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 test('audit submits only source and traffic categories from campaign query state', async () => {
-  for (const [source, expected] of [['GOOGLE', 'google'], ['private@example.test', 'other']]) {
+  for (const [source, expected] of [['GOOGLE', 'google'], ['Twitter', 'x'], ['x', 'x'], ['private@example.test', 'other']]) {
     let body;
     const view = mount({ query: new URLSearchParams({ utm_source: source, utm_campaign: 'private', fbclid: 'private', traffic_type: 'test' }).toString(),
       respond: async (_, options) => { body = options.body; throw new Error('synthetic network failure'); } });

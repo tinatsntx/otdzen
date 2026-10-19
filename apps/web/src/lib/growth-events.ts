@@ -85,8 +85,9 @@ export const allowedGrowthEventProperties = [
 // Only these literal categories enter server analytics. Raw UTM values,
 // campaign fields, referrers and click identifiers never leave this helper.
 export function getFunnelTrafficProperties(params: { get(name: string): string | null }) {
-  const source = params.get("utm_source")?.trim().toLowerCase();
-  const sources = ["direct", "google", "bing", "facebook", "instagram", "referral"];
+  const rawSource = params.get("utm_source")?.trim().toLowerCase();
+  const source = rawSource === "twitter" ? "x" : rawSource;
+  const sources = ["direct", "google", "bing", "facebook", "instagram", "x", "referral"];
   const traffic = params.get("traffic_type");
   return {
     acquisition_source: source ? (sources.includes(source) ? source : "other") : "unattributed",

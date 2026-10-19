@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.db.models import AutopilotActivationPayment, Buyer, ProductEvent, Purchase, VehicleRequest
 from services.api.internal_records import is_internal_buyer_record
 
-ACQUISITION_SOURCES = frozenset({"unattributed", "direct", "google", "bing", "facebook", "instagram", "referral", "other"})
+ACQUISITION_SOURCES = frozenset({"unattributed", "direct", "google", "bing", "facebook", "instagram", "x", "referral", "other"})
 TRAFFIC_TYPES = frozenset({"public", "internal", "test"})
 AUDIT_STARTED = "public_quote_audit_started"
 AUDIT_COMPLETED = "public_quote_audit_completed"

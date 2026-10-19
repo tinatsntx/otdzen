@@ -1045,7 +1045,7 @@ export interface ProductEventSummaryRecord {
 }
 
 export interface FunnelSourceSummaryRecord {
-  acquisition_source: "unattributed" | "direct" | "google" | "bing" | "facebook" | "instagram" | "referral" | "other";
+  acquisition_source: "unattributed" | "direct" | "google" | "bing" | "facebook" | "instagram" | "x" | "referral" | "other";
   audit_started: number;
   audit_completed: number;
   useful_result: number;

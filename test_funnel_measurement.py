@@ -35,6 +35,11 @@ def test_audit_allowlist_rejects_unknown_nested_sensitive_and_invalid_values(eve
         else {"artifact_present", "quoted_otd_present", "clean_otd_present", "useful_result", "source_kind", "confidence_tier", "suspicious_flag_count", "missing_line_count"}
     )
     assert set(allowed) == expected
+    assert sanitize_audit_funnel_properties(event_name, {"acquisition_source": "x"}) == {"acquisition_source": "x"}
+    # Aliases are normalized in the browser; ledger properties accept only the
+    # canonical enum, never arbitrary source strings or raw URLs.
+    for invalid_source in ("twitter", "x?email=private@example.test", "https://x.com/private", "twitter.com"):
+        assert sanitize_audit_funnel_properties(event_name, {"acquisition_source": invalid_source}) == {}
     for key in allowed:
         for invalid in ({"secret": "private"}, ["private"], None, "private@example.test"):
             assert key not in sanitize_audit_funnel_properties(event_name, {key: invalid})
@@ -72,7 +77,8 @@ def _purchase(buyer_id, **values):
                     package_snapshot_json={}, amount_cents=1900, currency="usd", mode="live", provider="stripe", **values)
 
 
-def test_synthetic_api_audit_import_checkout_paid_refund_reconciles_by_source(monkeypatch):
+@pytest.mark.parametrize("source", ["google", "x"])
+def test_synthetic_api_audit_import_checkout_paid_refund_reconciles_by_source(monkeypatch, source):
     provider_calls = []
     def synthetic_checkout(**kwargs):
         provider_calls.append(kwargs["purchase"].id)
@@ -108,7 +114,7 @@ def test_synthetic_api_audit_import_checkout_paid_refund_reconciles_by_source(mo
             client = _client()
             audit = client.post("/api/public/quote-audit", data={
                 "raw_text": "2026 Toyota RAV4 XLE AWD sale price $40000 doc fee $225 tax $2500 registration $225 OTD $42950",
-                "acquisition_source_category": "google", "traffic_type_category": "public",
+                "acquisition_source_category": source, "traffic_type_category": "public",
                 "email": "private@example.test", "unknown": "private", "utm_campaign": "private",
             })
             assert audit.status_code == 200, audit.text
@@ -147,7 +153,7 @@ def test_synthetic_api_audit_import_checkout_paid_refund_reconciles_by_source(mo
             response = client.get("/api/admin/product-events/summary", headers=_admin_headers())
             assert response.status_code == 200, response.text
             assert response.json()["funnel_by_source"] == [{
-                "acquisition_source": "google", **dict.fromkeys(FUNNEL_COUNTERS, 0),
+                "acquisition_source": source, **dict.fromkeys(FUNNEL_COUNTERS, 0),
                 "audit_started": 1, "audit_completed": 1, "useful_result": 1,
                 "deal_check_checkout_started": 1, "deal_check_paid": 1, "deal_check_refunded": 1,
             }]

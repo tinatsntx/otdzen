@@ -13,7 +13,7 @@ nested values, wrong types and out-of-range values are dropped, not coerced.
 
 | Field | Events | Type / allowed values |
 | --- | --- | --- |
-| `acquisition_source` | both | string enum: `unattributed`, `direct`, `google`, `bing`, `facebook`, `instagram`, `referral`, `other` |
+| `acquisition_source` | both | string enum: `unattributed`, `direct`, `google`, `bing`, `facebook`, `instagram`, `x`, `referral`, `other` |
 | `traffic_type` | both | string enum: `public`, `internal`, `test` |
 | `pasted_text_present`, `upload_present`, `vehicle_hint_present` | started only | strict boolean |
 | `artifact_present`, `quoted_otd_present`, `clean_otd_present`, `useful_result` | completed only | strict boolean |
@@ -34,7 +34,9 @@ The audit envelope is closed too:
 - `properties_json`: only the event-specific properties above.
 
 The existing growth helper classifies `utm_source` on `/audit` into the enum. It
-trims/case-folds only for exact matching; an unrecognized nonempty source becomes
+trims/case-folds only for exact matching; the two fixed labels `x` and `twitter`
+map to the single canonical `x` category. Raw domains, URLs, handles and arbitrary
+strings are not aliases. An unrecognized nonempty source becomes
 `other`, absent source becomes `unattributed`. `traffic_type=internal|test` marks
 QA visits; everything else becomes `public`. The audit request carries only
 `acquisition_source_category` and `traffic_type_category`. The server validates
@@ -100,9 +102,10 @@ Stripe settings and production configuration are untouched.
 
 ## Local verification, 2026-10-19
 
-Synthetic API journey: audit → workspace import → checkout (provider adapter
-replaced, no Stripe network call) → signed paid webhook → replay and alternate
-event ID → signed refund webhook/replay. Expected source row: `google`, one each
+Synthetic API journeys (separately for `google` and `x`): audit → workspace import
+→ checkout (provider adapter replaced, no Stripe network call) → signed paid
+webhook → replay and alternate event ID → signed refund webhook/replay.
+Expected source row: the same canonical source, one each
 audit start/completion/useful result/$19 checkout/payment/refund; all $99 counts
 zero. Additional fixtures cover $99 deduplication, time windows, internal/marked
 QA traffic, mock/test modes, missing links, rejected fields and non-useful audits.

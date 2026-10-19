@@ -14,11 +14,22 @@ test('source categories exclude arbitrary campaigns, click IDs, URLs and persona
     const result = exports.getFunnelTrafficProperties(new URLSearchParams({ utm_source: value, utm_campaign: 'private', fbclid: 'private', traffic_type: 'private' }));
     assert.equal(JSON.stringify(result), JSON.stringify({ acquisition_source: 'other', traffic_type: 'public' }));
   }
-  for (const source of ['direct', 'google', 'bing', 'facebook', 'instagram', 'referral']) {
+  for (const source of ['direct', 'google', 'bing', 'facebook', 'instagram', 'x', 'referral']) {
     assert.equal(exports.getFunnelTrafficProperties(new URLSearchParams({ utm_source: source.toUpperCase() })).acquisition_source, source);
   }
   assert.equal(exports.getFunnelTrafficProperties(new URLSearchParams()).acquisition_source, 'unattributed');
   for (const traffic of ['internal', 'test']) {
     assert.equal(exports.getFunnelTrafficProperties(new URLSearchParams({ traffic_type: traffic })).traffic_type, traffic);
+  }
+});
+
+test('only fixed X/Twitter source aliases normalize to the canonical x category', () => {
+  for (const alias of ['x', 'X', 'twitter', 'Twitter', '  TWITTER  ']) {
+    const properties = exports.getFunnelTrafficProperties(new URLSearchParams({ utm_source: alias, utm_campaign: 'private', fbclid: 'private' }));
+    assert.equal(properties.acquisition_source, 'x');
+    assert.equal(JSON.stringify(properties), JSON.stringify({ acquisition_source: 'x', traffic_type: 'public' }));
+  }
+  for (const unapproved of ['twitter.com', 'x.com', 'https://x.com/private?token=private', 'twitter-private@example.test', 'x?email=private@example.test']) {
+    assert.equal(exports.getFunnelTrafficProperties(new URLSearchParams({ utm_source: unapproved })).acquisition_source, 'other');
   }
 });
