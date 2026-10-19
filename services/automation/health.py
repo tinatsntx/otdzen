@@ -53,7 +53,6 @@ CONTACT_PENDING_STATUSES = {"queued", "running"}
 VOICE_SUCCESS_STATUSES = {"completed", "answered", "sent", "captured"}
 VOICE_FAILURE_STATUSES = {"failed", "no_answer", "busy", "canceled", "cancelled", "blocked", "policy_blocked"}
 VOICE_PENDING_STATUSES = {"created", "queued", "initiated", "ringing", "in-progress", "in_progress"}
-SMS_TERMINAL_STATES = {"handoff_completed", "released", "closed", "opted_out", "opt_out"}
 SMS_PENDING_STATES = {"awaiting_dealer_sms", "awaiting_email_handoff", "allocated", "active"}
 
 

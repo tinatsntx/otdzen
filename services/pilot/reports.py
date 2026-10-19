@@ -11,7 +11,6 @@ from sqlalchemy import select
 
 from packages.core.time import utc_now
 from packages.db.models import Artifact, PilotAction, PilotReport
-from services.messaging.buyer_notifications import enqueue_buyer_notification
 from services.pilot.contract import digest
 from services.pilot.evidence import quote_evidence, usable_offers
 from services.pilot.lifecycle import queue_refund
