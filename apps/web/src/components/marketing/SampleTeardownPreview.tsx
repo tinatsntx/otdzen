@@ -72,7 +72,7 @@ export function SampleTeardownPreview({
   }
 
   return (
-    <Surface tone="default" padding={compact ? "md" : "lg"} className="overflow-hidden">
+    <Surface tone="default" padding="lg" className="overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
@@ -92,7 +92,7 @@ export function SampleTeardownPreview({
       <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.12fr)_minmax(18rem,0.88fr)]">
         <BeforeAfterQuotePanel />
         <div className="grid gap-5">
-          <QuoteDecodeTimeline compact={compact} />
+          <QuoteDecodeTimeline />
           <ApprovalWallMini compact />
         </div>
       </div>
@@ -103,11 +103,11 @@ export function SampleTeardownPreview({
           eventName={primaryCta.eventName}
           eventProperties={{
             cta_label: primaryCta.label,
-            route: compact ? "/" : "/sample-teardown",
+            route: "/sample-teardown",
             sample_vehicle: sampleTeardown.vehicle,
             source_section: sourceSection,
           }}
-          size={compact ? "md" : "lg"}
+          size="lg"
         >
           {primaryCta.label}
           <ArrowRight className="h-4 w-4" />
@@ -117,13 +117,13 @@ export function SampleTeardownPreview({
           eventName={secondaryCta.eventName}
           eventProperties={{
             cta_label: secondaryCta.label,
-            route: compact ? "/" : "/sample-teardown",
+            route: "/sample-teardown",
             source_section: sourceSection,
           }}
           tone="secondary"
-          size={compact ? "md" : "lg"}
+          size="lg"
         >
-          {compact ? <Upload className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
+          <ShieldCheck className="h-4 w-4" />
           {secondaryCta.label}
         </MarketingTrackedLink>
       </div>
@@ -289,7 +289,7 @@ function CompactSampleTeardownPreview({
   );
 }
 
-export function BeforeAfterQuotePanel() {
+function BeforeAfterQuotePanel() {
   return (
     <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:items-stretch">
       <Surface tone="muted" padding="md" className="min-w-0">
@@ -335,7 +335,7 @@ export function BeforeAfterQuotePanel() {
   );
 }
 
-export function CleanOtdBoard() {
+function CleanOtdBoard() {
   return (
     <Surface tone="accent" padding="md" className="min-w-0">
       <div className="flex items-center justify-between gap-3">
@@ -374,15 +374,11 @@ export function CleanOtdBoard() {
   );
 }
 
-export function QuoteDecodeTimeline({
-  compact = false,
+function QuoteDecodeTimeline({
   steps = sampleTeardown.timeline,
 }: {
-  compact?: boolean;
   steps?: readonly SampleTeardownStep[];
 }) {
-  const visibleSteps = compact ? steps.slice(0, 4) : steps;
-
   return (
     <Surface tone="muted" padding="md">
       <div className="flex items-center gap-3">
@@ -392,7 +388,7 @@ export function QuoteDecodeTimeline({
         <h3 className="text-lg font-semibold text-[var(--brand-navy)]">Decoding timeline</h3>
       </div>
       <ol className="mt-5 space-y-4">
-        {visibleSteps.map((step, index) => (
+        {steps.map((step, index) => (
           <li key={step.title} className="grid grid-cols-[auto_1fr] gap-3">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--brand-teal)] text-xs font-semibold text-white">
               {index + 1}
