@@ -4,7 +4,7 @@ import asyncio
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from urllib.parse import quote
 from xml.etree import ElementTree
@@ -47,7 +47,30 @@ DEFAULT_MAKES = [
     "Volvo",
 ]
 
-OFFICIAL_TRIM_OVERRIDES: dict[tuple[str, str, str], list[str]] = {
+_2026_RAV4_PLUG_IN_TRIMS: tuple[str, ...] = (
+    "SE",
+    "Woodland",
+    "XSE",
+    "GR SPORT",
+)
+
+_2026_RAV4_EXTERIOR_COLORS: tuple[str, ...] = (
+    "Everest",
+    "Meteor Shower",
+    "Urban Rock",
+    "Storm Cloud",
+    "Midnight Black Metallic",
+    "Wind Chill Pearl",
+    "Ruby Flare Pearl",
+    "Blueprint",
+    "Ice Cap",
+    "Meteor Shower/Black",
+    "Storm Cloud/Black",
+    "Wind Chill Pearl/Black",
+    "Supersonic Red/Black",
+)
+
+OFFICIAL_TRIM_OVERRIDES: dict[tuple[str, str, str], Sequence[str]] = {
     (
         "2026",
         "toyota",
@@ -65,22 +88,12 @@ OFFICIAL_TRIM_OVERRIDES: dict[tuple[str, str, str], list[str]] = {
         "2026",
         "toyota",
         "rav4 plug-in hybrid",
-    ): [
-        "SE",
-        "Woodland",
-        "XSE",
-        "GR SPORT",
-    ],
+    ): _2026_RAV4_PLUG_IN_TRIMS,
     (
         "2026",
         "toyota",
         "rav4 prime (phev)",
-    ): [
-        "SE",
-        "Woodland",
-        "XSE",
-        "GR SPORT",
-    ],
+    ): _2026_RAV4_PLUG_IN_TRIMS,
     (
         "2026",
         "lexus",
@@ -96,64 +109,22 @@ OFFICIAL_TRIM_OVERRIDES: dict[tuple[str, str, str], list[str]] = {
     ],
 }
 
-OFFICIAL_EXTERIOR_COLOR_OVERRIDES: dict[tuple[str, str, str], list[str]] = {
+OFFICIAL_EXTERIOR_COLOR_OVERRIDES: dict[tuple[str, str, str], Sequence[str]] = {
     (
         "2026",
         "toyota",
         "rav4",
-    ): [
-        "Everest",
-        "Meteor Shower",
-        "Urban Rock",
-        "Storm Cloud",
-        "Midnight Black Metallic",
-        "Wind Chill Pearl",
-        "Ruby Flare Pearl",
-        "Blueprint",
-        "Ice Cap",
-        "Meteor Shower/Black",
-        "Storm Cloud/Black",
-        "Wind Chill Pearl/Black",
-        "Supersonic Red/Black",
-    ],
+    ): _2026_RAV4_EXTERIOR_COLORS,
     (
         "2026",
         "toyota",
         "rav4 plug-in hybrid",
-    ): [
-        "Everest",
-        "Meteor Shower",
-        "Urban Rock",
-        "Storm Cloud",
-        "Midnight Black Metallic",
-        "Wind Chill Pearl",
-        "Ruby Flare Pearl",
-        "Blueprint",
-        "Ice Cap",
-        "Meteor Shower/Black",
-        "Storm Cloud/Black",
-        "Wind Chill Pearl/Black",
-        "Supersonic Red/Black",
-    ],
+    ): _2026_RAV4_EXTERIOR_COLORS,
     (
         "2026",
         "toyota",
         "rav4 prime (phev)",
-    ): [
-        "Everest",
-        "Meteor Shower",
-        "Urban Rock",
-        "Storm Cloud",
-        "Midnight Black Metallic",
-        "Wind Chill Pearl",
-        "Ruby Flare Pearl",
-        "Blueprint",
-        "Ice Cap",
-        "Meteor Shower/Black",
-        "Storm Cloud/Black",
-        "Wind Chill Pearl/Black",
-        "Supersonic Red/Black",
-    ],
+    ): _2026_RAV4_EXTERIOR_COLORS,
 }
 
 
@@ -228,11 +199,7 @@ def _canonical_model_catalog_value(value: str) -> str:
     return _collapse_whitespace(cleaned).casefold()
 
 
-def _official_trim_override_key(*, make: str, model: str, year: str) -> tuple[str, str, str]:
-    return (year.strip(), _collapse_whitespace(make).casefold(), _collapse_whitespace(model).casefold())
-
-
-def _official_color_override_key(*, make: str, model: str, year: str) -> tuple[str, str, str]:
+def _official_override_key(*, make: str, model: str, year: str) -> tuple[str, str, str]:
     return (year.strip(), _collapse_whitespace(make).casefold(), _collapse_whitespace(model).casefold())
 
 
@@ -525,7 +492,7 @@ class VehicleCatalogService:
         return _normalize_options(payload)
 
     async def _load_official_trim_variants(self, *, make: str, model: str, year: str) -> list[str]:
-        override = OFFICIAL_TRIM_OVERRIDES.get(_official_trim_override_key(make=make, model=model, year=year))
+        override = OFFICIAL_TRIM_OVERRIDES.get(_official_override_key(make=make, model=model, year=year))
         if override:
             return _normalize_ordered_options(override)
         payload = await self._fetch_fuel_economy_menu("options", make=make, model=model, year=year)
@@ -534,7 +501,7 @@ class VehicleCatalogService:
     async def _load_trim_suggestions(self, *, make: str, model: str, year: str) -> VehicleCatalogOptionsOut:
         official_options = await self._load_official_trim_variants(make=make, model=model, year=year)
         if official_options:
-            override = OFFICIAL_TRIM_OVERRIDES.get(_official_trim_override_key(make=make, model=model, year=year))
+            override = OFFICIAL_TRIM_OVERRIDES.get(_official_override_key(make=make, model=model, year=year))
             return VehicleCatalogOptionsOut(
                 options=official_options,
                 source="official_trim_override" if override else "epa_fueleconomy",
@@ -549,7 +516,7 @@ class VehicleCatalogService:
         )
 
     async def _load_exterior_color_suggestions(self, *, make: str, model: str, year: str) -> VehicleCatalogOptionsOut:
-        override = OFFICIAL_EXTERIOR_COLOR_OVERRIDES.get(_official_color_override_key(make=make, model=model, year=year))
+        override = OFFICIAL_EXTERIOR_COLOR_OVERRIDES.get(_official_override_key(make=make, model=model, year=year))
         if override:
             return VehicleCatalogOptionsOut(
                 options=_normalize_ordered_options(override),
