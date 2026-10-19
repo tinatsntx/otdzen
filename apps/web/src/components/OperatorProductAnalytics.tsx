@@ -257,6 +257,38 @@ export default function OperatorProductAnalytics({
         ) : null}
       </section>
 
+      <section className="rounded-2xl border border-[var(--border-soft)] bg-white p-6">
+        <h3 className="text-xl font-semibold text-[var(--brand-navy)]">Conversion by acquisition source</h3>
+        <p className="mt-2 text-sm leading-6 text-[var(--brand-slate)]">
+          Each stage counts activity in the selected window. A useful result has both OTD totals,
+          medium or high confidence, and no clarification. Live Stripe purchases only; internal and
+          marked test traffic excluded. Source follows the latest workspace import before checkout.
+          Unlinked purchases remain unattributed.
+        </p>
+        <div className="mt-4 overflow-x-auto" role="region" aria-label="Conversion by acquisition source" tabIndex={0}>
+          <table className="w-full min-w-[60rem] text-left text-sm">
+            <thead><tr>
+              {["Source", "Audits started", "Completed", "Useful results", "$19 checkout / paid / refunds", "$19 paid / checkout", "$99 checkout / paid / refunds", "$99 paid / checkout"].map((label) => (
+                <th key={label} scope="col" className="p-3">{label}</th>
+              ))}
+            </tr></thead>
+            <tbody>{(summary?.funnel_by_source ?? []).map((row) => (
+              <tr key={row.acquisition_source} className="border-t border-[var(--border-soft)]">
+                <th scope="row" className="p-3">{row.acquisition_source}</th>
+                <td className="p-3">{row.audit_started}</td>
+                <td className="p-3">{row.audit_completed}</td>
+                <td className="p-3">{row.useful_result}</td>
+                <td className="p-3">{row.deal_check_checkout_started} / {row.deal_check_paid} / {row.deal_check_refunded}</td>
+                <td className="p-3">{formatPercent(row.deal_check_checkout_started ? row.deal_check_paid / row.deal_check_checkout_started : null)}</td>
+                <td className="p-3">{row.pilot_checkout_started} / {row.pilot_paid} / {row.pilot_refunded}</td>
+                <td className="p-3">{formatPercent(row.pilot_checkout_started ? row.pilot_paid / row.pilot_checkout_started : null)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        {!summary?.funnel_by_source?.length ? <p className="mt-4 text-sm text-[var(--brand-slate)]">No funnel activity in this window.</p> : null}
+      </section>
+
       <section className="space-y-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>

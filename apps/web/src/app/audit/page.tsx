@@ -44,7 +44,7 @@ export default async function PublicQuoteAuditPage({
   // entire form with a disabled Suspense shell on a cold visit.
   const params = await searchParams;
   const auditParams = new URLSearchParams();
-  for (const key of ["session", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid"]) {
+  for (const key of ["session", "utm_source", "traffic_type"]) {
     const value = params[key];
     if (typeof value === "string") auditParams.set(key, value);
   }

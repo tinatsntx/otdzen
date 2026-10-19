@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 import json
 import logging
 import math
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.core.time import utc_now
 from packages.db.models import Buyer, ProductEvent, VehicleRequest
 from services.api.internal_records import is_internal_buyer_record
+from services.analytics.funnel import AUDIT_BOOLEAN_FIELDS, build_funnel_summary, sanitize_audit_funnel_properties
 
 
 logger = logging.getLogger(__name__)
@@ -114,6 +116,13 @@ async def record_product_event(
     properties: dict[str, Any] | None = None,
     suppress_errors: bool = True,
 ) -> ProductEvent | None:
+    if event_name in AUDIT_BOOLEAN_FIELDS:
+        # Audit envelope is closed too: only the existing random audit reference
+        # may link records. Caller-supplied identities, routes and sources drop.
+        session_id = anonymous_id if isinstance(anonymous_id, str) and re.fullmatch(r"pa_[A-Za-z0-9_-]{16}", anonymous_id) else None
+        actor_type, buyer_id, vehicle_request_id = "system", None, None
+        anonymous_id = entity_id = session_id
+        entity_type, source, route = "public_audit_session", "public_quote_audit", "/api/public/quote-audit"
     event = ProductEvent(
         event_name=event_name,
         actor_type=_coerce_actor_type(actor_type),
@@ -124,7 +133,8 @@ async def record_product_event(
         entity_id=str(entity_id) if entity_id is not None else None,
         source=source,
         route=route,
-        properties_json=sanitize_product_event_properties(properties),
+        properties_json=(sanitize_audit_funnel_properties(event_name, properties)
+                         if event_name in AUDIT_BOOLEAN_FIELDS else sanitize_product_event_properties(properties)),
     )
     if not suppress_errors:
         db.add(event)
@@ -171,6 +181,7 @@ async def build_product_event_summary(
             {"day": day, "count": count}
             for day, count in sorted(counts_by_day.items())
         ],
+        "funnel_by_source": await build_funnel_summary(db, since=since, until=until) if event_name is None else [],
     }
 
 

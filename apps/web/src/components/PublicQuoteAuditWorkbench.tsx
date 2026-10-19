@@ -24,6 +24,7 @@ import { requestPublicAuditJson } from "@/lib/public-audit-request";
 import {
   type GrowthEventProperties,
   growthEvents,
+  getFunnelTrafficProperties,
   trackGrowthEvent,
 } from "@/lib/growth-events";
 import { sampleTeardown } from "@/lib/marketing/sampleTeardown";
@@ -245,7 +246,7 @@ export default function PublicQuoteAuditWorkbench({ searchParamKey = "" }: { sea
   const searchParams = useMemo(() => new URLSearchParams(searchParamKey), [searchParamKey]);
   const savedAuditSessionId = searchParams.get("session");
   const safeTrafficProperties = useMemo(
-    () => getSafeTrafficProperties(new URLSearchParams(searchParamKey)),
+    () => getFunnelTrafficProperties(new URLSearchParams(searchParamKey)),
     [searchParamKey],
   );
   const [rawText, setRawText] = useState("");
@@ -482,6 +483,8 @@ export default function PublicQuoteAuditWorkbench({ searchParamKey = "" }: { sea
 
     try {
       const formData = new FormData();
+      formData.set("acquisition_source_category", safeTrafficProperties.acquisition_source);
+      formData.set("traffic_type_category", safeTrafficProperties.traffic_type);
       if (trimmedText) {
         formData.set("raw_text", trimmedText);
       }
@@ -1594,17 +1597,6 @@ function getViewportBucket() {
     return "mobile-wide";
   }
   return "desktop";
-}
-
-function getSafeTrafficProperties(searchParams: { get(name: string): string | null }): GrowthEventProperties {
-  const properties: GrowthEventProperties = {};
-  for (const key of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid"] as const) {
-    const value = searchParams.get(key);
-    if (value) {
-      properties[key] = value.slice(0, 160);
-    }
-  }
-  return properties;
 }
 
 function getSubmitErrorFromResponse(
