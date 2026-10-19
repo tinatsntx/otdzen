@@ -17,7 +17,6 @@ import urllib.request
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.policy import default as default_policy
-from email.parser import BytesParser
 from email.utils import formataddr, make_msgid
 from typing import Any
 
@@ -414,17 +413,6 @@ class CommsProviderBase:
             return False
         finally:
             self._close_imap_client(client)
-
-    def parse_rfc822_headers(self, raw_message: bytes) -> dict[str, str | None]:
-        message = BytesParser(policy=default_policy).parsebytes(raw_message)
-        return {
-            "subject": str(message.get("subject", "")).strip() or None,
-            "from": str(message.get("from", "")).strip() or None,
-            "to": str(message.get("to", "")).strip() or None,
-            "message_id": str(message.get("message-id", "")).strip() or None,
-            "in_reply_to": str(message.get("in-reply-to", "")).strip() or None,
-            "references": str(message.get("references", "")).strip() or None,
-        }
 
     def _reply_domain(self) -> str | None:
         if self.parse_hostname:
@@ -1181,10 +1169,6 @@ class MessagingAdapter:
         return self._sendgrid_provider.parse_hostname
 
     @property
-    def event_allow_unsigned(self) -> bool:
-        return self._sendgrid_provider.event_allow_unsigned
-
-    @property
     def parse_allow_unsigned(self) -> bool:
         return self._sendgrid_provider.parse_allow_unsigned
 
@@ -1225,9 +1209,6 @@ class MessagingAdapter:
 
     async def mark_inbound_seen(self, uid: str) -> bool:
         return await self._active_provider().mark_inbound_seen(uid)
-
-    def parse_rfc822_headers(self, raw_message: bytes) -> dict[str, str | None]:
-        return self._active_provider().parse_rfc822_headers(raw_message)
 
     def verify_event_signature(self, *, signature: str | None, timestamp: str | None, payload: bytes) -> bool:
         return self._sendgrid_provider.verify_event_signature(

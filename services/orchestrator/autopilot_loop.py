@@ -46,9 +46,7 @@ from services.messaging.buyer_notifications import (
 from services.orchestrator.autopilot_dispatch_executor import (
     AUTOPILOT_MAX_TOTAL_TOUCHES_PER_DEALER,
     AutopilotDispatchBlocked,
-    StubEmailTransport,
     autopilot_business_hours_open,
-    execute_autopilot_stub_dispatch,
 )
 from services.orchestrator.counter import build_counter_reply_plan
 from services.policy.middleware import policy_service

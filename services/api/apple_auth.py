@@ -65,9 +65,7 @@ class AppleOAuthState:
 class AppleLoginResult:
     buyer: Buyer
     identity: AuthIdentity
-    claims: dict[str, Any]
     created_buyer: bool
-    created_identity: bool
     linked_existing_buyer: bool
 
 
@@ -544,7 +542,6 @@ async def upsert_apple_identity(
     identity = result.scalar_one_or_none()
 
     created_buyer = False
-    created_identity = identity is None
     linked_existing_buyer = False
     email = _claim_email(claims, profile)
     email_verified = _claim_email_verified(claims)
@@ -647,9 +644,7 @@ async def upsert_apple_identity(
     return AppleLoginResult(
         buyer=buyer,
         identity=identity,
-        claims=claims,
         created_buyer=created_buyer,
-        created_identity=created_identity,
         linked_existing_buyer=linked_existing_buyer,
     )
 

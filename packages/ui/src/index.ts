@@ -2,9 +2,9 @@ export { AppSidebar, PageShell, TopStatusBar, type AppSidebarItem } from "./comp
 export { buttonClassName, ButtonLink, PrimaryButton, SecondaryButton } from "./components/buttons";
 export { FeatureCard, InfoCard } from "./components/cards";
 export { ConfidencePill } from "./components/confidence-pill";
-export { MetricStrip, type MetricStripItem } from "./components/metric-strip";
+export { MetricStrip } from "./components/metric-strip";
 export { SectionHeader } from "./components/section-header";
-export { SegmentedControl, type SegmentedControlOption } from "./components/segmented-control";
+export { SegmentedControl } from "./components/segmented-control";
 export { StatusChip } from "./components/status-chip";
 export { Surface } from "./components/surface";
 export { cn } from "./lib/cn";

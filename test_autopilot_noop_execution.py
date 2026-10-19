@@ -7,7 +7,6 @@ from packages.db.models import (
     AuditEvent,
     AutopilotNoopExecutionItem,
     AutopilotNoopExecutionReport,
-    AutopilotTargetEnvelope,
     ProductEvent,
 )
 from services.api.security import reset_rate_limit_store
@@ -177,18 +176,11 @@ def test_noop_execution_blocks_when_final_readiness_is_not_ready(monkeypatch):
     asyncio.run(_run_with_db(monkeypatch, _seed_ready_context, scenario))
 
 
-def test_noop_execution_does_not_reach_provider_when_legacy_readiness_is_missing(monkeypatch):
+def test_noop_execution_blocks_when_launch_eligibility_is_missing(monkeypatch):
     async def scenario(session_factory):
         client = _client()
-        _activation_id, run_id, _target_set_id, envelope_set_id = _prepare_final_ready_context(client)
+        _activation_id, run_id, _target_set_id, _envelope_set_id = _prepare_final_ready_context(client)
         async with session_factory() as session:
-            envelope = (
-                await session.execute(
-                    select(AutopilotTargetEnvelope).where(AutopilotTargetEnvelope.envelope_set_id == envelope_set_id).limit(1)
-                )
-            ).scalar_one()
-            envelope.body_preview = "I am a human negotiator and can accept the final purchase order for you."
-            await session.commit()
             before_counts = await _channel_record_counts(session)
 
         response = client.post(

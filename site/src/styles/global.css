@@ -677,14 +677,6 @@ h4 {
   display: grid;
   gap: 8px;
   padding: 0 16px 16px;
-  opacity: 1;
-  transform: translateY(0);
-  transition: opacity 250ms var(--ease), transform 250ms var(--ease);
-}
-
-.group-items[hidden] {
-  opacity: 0;
-  transform: translateY(-8px);
 }
 
 .line-item {
@@ -1324,10 +1316,6 @@ dialog::backdrop {
 }
 
 @media (max-width: 767px) {
-  .container {
-    width: min(100% - 32px, 1280px);
-  }
-
   .section {
     padding-block: 64px;
   }

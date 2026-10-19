@@ -15,16 +15,7 @@ from packages.db.models import (
     AutopilotPreflightReport,
     AutopilotPreLiveReleaseCandidateSnapshot,
     Buyer,
-    ContactDiscoveryAttempt,
-    Conversation,
-    EmailDeliveryEvent,
-    MaskedNumberBinding,
-    Message,
-    SmsBridgeState,
     VehicleRequest,
-    VoiceCallAttempt,
-    WebchatTranscript,
-    WebformAttempt,
 )
 from packages.schemas.core import (
     AutopilotExecutionProviderApprovalEvidenceListOut,
@@ -71,7 +62,8 @@ from services.orchestrator.execution_provider_manifest import (
     validate_registered_execution_providers,
 )
 from test_autopilot_activation_queue import _admin_headers, _buyer_headers, _client, _run_with_db, _seed_ready_context
-from test_autopilot_authorization import _prepare_paid_outreach_plan
+from test_autopilot_authorization import _channel_record_counts
+from test_autopilot_noop_execution import _prepare_final_ready_context
 
 
 @pytest.fixture(autouse=True)
@@ -93,40 +85,6 @@ def _valid_request(provider_name: str = EXECUTION_PROVIDER_NOOP) -> ExecutionPro
         launch_eligibility_status="eligible",
         dealer_id=7,
         dealer_name="Example Toyota",
-    )
-
-
-async def _channel_record_counts(session) -> dict[str, int]:
-    models = {
-        "conversations": Conversation,
-        "messages": Message,
-        "webforms": WebformAttempt,
-        "sms_bridge_states": SmsBridgeState,
-        "masked_number_bindings": MaskedNumberBinding,
-        "voice_calls": VoiceCallAttempt,
-        "contact_discovery": ContactDiscoveryAttempt,
-        "webchat_transcripts": WebchatTranscript,
-        "email_delivery_events": EmailDeliveryEvent,
-    }
-    return {
-        name: len((await session.execute(select(model))).scalars().all())
-        for name, model in models.items()
-    }
-
-
-def _prepare_final_ready_context(client) -> tuple[int, int, int, int]:
-    plan = _prepare_paid_outreach_plan(client, approve=True)
-    revalidation = client.post(
-        f"/api/admin/autopilot-outreach-runs/{plan.run_id}/revalidate",
-        headers=_admin_headers(),
-    )
-    assert revalidation.status_code == 200, revalidation.text
-    assert revalidation.json()["result"]["status"] == "passed"
-    return (
-        plan.activation_id,
-        plan.run_id,
-        plan.target_set_id,
-        plan.envelope_set_id,
     )
 
 

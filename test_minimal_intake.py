@@ -31,6 +31,14 @@ def _buyer_headers() -> dict[str, str]:
 
 
 def _run(monkeypatch, scenario, *, guidance=None):
+    if callable(guidance):
+        guidance_fn = guidance
+    else:
+        guidance_result = guidance or VehiclePricingGuidanceOut(source="manual_only")
+
+        async def guidance_fn(**_kwargs):
+            return guidance_result
+
     async def runner():
         engine = create_async_engine(
             "sqlite+aiosqlite://",
@@ -45,9 +53,6 @@ def _run(monkeypatch, scenario, *, guidance=None):
 
         async def supported_model(**_kwargs):
             return True
-
-        async def fake_guidance(**_kwargs):
-            return guidance or VehiclePricingGuidanceOut(source="manual_only")
 
         try:
             async with engine.begin() as conn:
@@ -73,7 +78,7 @@ def _run(monkeypatch, scenario, *, guidance=None):
             )
             monkeypatch.setattr(
                 "services.api.main.intake_pricing_guidance_service.get_guidance",
-                fake_guidance,
+                guidance_fn,
             )
             scenario()
         finally:
@@ -160,53 +165,7 @@ def test_buyer_defined_pricing_stays_buyer_defined(monkeypatch):
         assert payload["finance_mode"] == "finance"
         assert payload["radius_miles"] == 150
 
-    async def runner():
-        engine = create_async_engine(
-            "sqlite+aiosqlite://",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-        )
-        session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
-
-        async def override_db():
-            async with session_factory() as session:
-                yield session
-
-        async def supported_model(**_kwargs):
-            return True
-
-        try:
-            async with engine.begin() as conn:
-                await conn.run_sync(Base.metadata.create_all)
-            async with session_factory() as session:
-                session.add(
-                    Buyer(
-                        id=1,
-                        email="buyer@example.com",
-                        legal_name="Buyer",
-                        home_state="TX",
-                        active=True,
-                    )
-                )
-                await session.commit()
-
-            app.dependency_overrides[get_db] = override_db
-            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
-            monkeypatch.setenv("OTDZEN_DISABLE_DEALER_DISCOVERY", "true")
-            monkeypatch.setattr(
-                "services.api.main.vehicle_catalog_service.is_supported_model",
-                supported_model,
-            )
-            monkeypatch.setattr(
-                "services.api.main.intake_pricing_guidance_service.get_guidance",
-                fake_guidance,
-            )
-            scenario()
-        finally:
-            app.dependency_overrides.clear()
-            await engine.dispose()
-
-    asyncio.run(runner())
+    _run(monkeypatch, scenario, guidance=fake_guidance)
     # Full buyer-defined submissions skip the guidance call entirely.
     assert guidance_calls == []
 

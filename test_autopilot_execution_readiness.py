@@ -18,6 +18,7 @@ from test_autopilot_authorization import (
     _channel_record_counts,
     _prepare_paid_outreach_plan,
 )
+from test_autopilot_evidence_pack import _stage_ready_run
 
 
 REQUIRED_KEYS = {
@@ -46,17 +47,6 @@ def _isolate_rate_limit_store():
     reset_rate_limit_store()
     yield
     reset_rate_limit_store()
-
-
-def _stage_ready_run(client) -> tuple[int, int]:
-    plan = _prepare_paid_outreach_plan(client, approve=True)
-    response = client.post(
-        f"/api/admin/autopilot-outreach-runs/{plan.run_id}/revalidate",
-        headers=_admin_headers(),
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["result"]["status"] == "passed"
-    return plan.activation_id, plan.run_id
 
 
 def _checklist(payload: dict) -> dict[str, dict]:

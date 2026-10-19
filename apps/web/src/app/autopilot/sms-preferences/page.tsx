@@ -4,15 +4,10 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Loader2, MessageSquareText, Phone, ShieldCheck } from "lucide-react";
+import { isApiErrorPayload, PageLoading, type ApiErrorPayload } from "@/components/autopilot-page-shared";
 import { parseRequestId, rememberIdentityRequestId } from "@/lib/autopilot-identity-context";
 import { getApiUrl } from "@/lib/api";
 import type { BuyerSmsConsentRecord, StripeIdentityStatusRecord } from "@/lib/types";
-
-type ApiErrorPayload = { detail?: string };
-
-function isApiErrorPayload(payload: unknown): payload is ApiErrorPayload {
-  return typeof payload === "object" && payload !== null && "detail" in payload;
-}
 
 export default function AutopilotSmsPreferencesPage() {
   return (
@@ -235,21 +230,6 @@ function AutopilotSmsPreferencesContent() {
             >
               Back to request
             </Link>
-          </div>
-        </div>
-      </section>
-    </main>
-  );
-}
-
-function PageLoading({ label }: { label: string }) {
-  return (
-    <main className="min-h-screen bg-[var(--surface-frost)] px-4 py-6 text-[var(--brand-navy)] sm:px-6 lg:px-8">
-      <section className="mx-auto max-w-3xl">
-        <div className="rounded-xl border border-[var(--border-soft)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)] sm:p-6">
-          <div className="flex items-center gap-3 text-sm font-semibold text-[var(--brand-slate)]">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            {label}
           </div>
         </div>
       </section>

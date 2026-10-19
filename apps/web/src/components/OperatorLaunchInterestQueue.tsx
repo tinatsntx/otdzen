@@ -2,6 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { Archive, FileText, Filter, Gauge, ListChecks, RefreshCw, Save, ShieldCheck } from "lucide-react";
+import {
+  InlineNote,
+  SafetyChip,
+  formatPackage,
+  formatVehicle,
+  pruneBySubmissionId,
+} from "@/components/LaunchInterestShared";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import { getApiUrl } from "@/lib/api";
 import type {
@@ -118,13 +125,13 @@ export default function OperatorLaunchInterestQueue({
 
       const nextQueue = (await response.json()) as LaunchInterestListRecord;
       setQueue(nextQueue);
-      setDrafts((current) => pruneDrafts(current, nextQueue.submissions));
-      setSnapshotsByInterest((current) => pruneSnapshotLists(current, nextQueue.submissions));
-      setSnapshotLoadedByInterest((current) => pruneBooleanState(current, nextQueue.submissions));
-      setSnapshotBusyByInterest((current) => pruneBooleanState(current, nextQueue.submissions));
-      setBundlesByInterest((current) => pruneBundleLists(current, nextQueue.submissions));
-      setBundleLoadedByInterest((current) => pruneBooleanState(current, nextQueue.submissions));
-      setBundleBusyByInterest((current) => pruneBooleanState(current, nextQueue.submissions));
+      setDrafts((current) => pruneBySubmissionId(current, nextQueue.submissions));
+      setSnapshotsByInterest((current) => pruneBySubmissionId(current, nextQueue.submissions));
+      setSnapshotLoadedByInterest((current) => pruneBySubmissionId(current, nextQueue.submissions));
+      setSnapshotBusyByInterest((current) => pruneBySubmissionId(current, nextQueue.submissions));
+      setBundlesByInterest((current) => pruneBySubmissionId(current, nextQueue.submissions));
+      setBundleLoadedByInterest((current) => pruneBySubmissionId(current, nextQueue.submissions));
+      setBundleBusyByInterest((current) => pruneBySubmissionId(current, nextQueue.submissions));
     } catch {
       setNotice("Launch interest queue could not be refreshed.");
     } finally {
@@ -1126,15 +1133,6 @@ function TextFilter({
   );
 }
 
-function SafetyChip({ label, enabled }: { label: string; enabled: boolean }) {
-  return (
-    <div className="flex items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm font-semibold text-[var(--brand-navy)]">
-      <ShieldCheck className={`h-4 w-4 ${enabled ? "text-emerald-700" : "text-rose-700"}`} />
-      {label}
-    </div>
-  );
-}
-
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div>
@@ -1145,46 +1143,6 @@ function Metric({ label, value }: { label: string; value: string }) {
       <dd className="mt-1 font-medium text-[var(--brand-navy)]">{value}</dd>
     </div>
   );
-}
-
-function InlineNote({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
-      {children}
-    </div>
-  );
-}
-
-function pruneDrafts(
-  current: Record<number, DraftState>,
-  submissions: LaunchInterestQueueItemRecord[],
-): Record<number, DraftState> {
-  const ids = new Set(submissions.map((submission) => submission.id));
-  return Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(Number(id))));
-}
-
-function pruneSnapshotLists(
-  current: Record<number, LaunchInterestEvidenceSnapshotRecord[]>,
-  submissions: LaunchInterestQueueItemRecord[],
-): Record<number, LaunchInterestEvidenceSnapshotRecord[]> {
-  const ids = new Set(submissions.map((submission) => submission.id));
-  return Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(Number(id))));
-}
-
-function pruneBundleLists(
-  current: Record<number, LaunchInterestReleaseCandidateBundleRecord[]>,
-  submissions: LaunchInterestQueueItemRecord[],
-): Record<number, LaunchInterestReleaseCandidateBundleRecord[]> {
-  const ids = new Set(submissions.map((submission) => submission.id));
-  return Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(Number(id))));
-}
-
-function pruneBooleanState(
-  current: Record<number, boolean>,
-  submissions: LaunchInterestQueueItemRecord[],
-): Record<number, boolean> {
-  const ids = new Set(submissions.map((submission) => submission.id));
-  return Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(Number(id))));
 }
 
 function upsertSnapshot(
@@ -1201,23 +1159,6 @@ function upsertBundle(
 ): LaunchInterestReleaseCandidateBundleRecord[] {
   const withoutExisting = bundles.filter((item) => item.id !== bundle.id);
   return [bundle, ...withoutExisting].sort((left, right) => right.id - left.id);
-}
-
-function formatPackage(value: string) {
-  return value
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part[0]?.toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function formatVehicle(submission: LaunchInterestQueueItemRecord) {
-  if (!submission.vehicle_context_provided) {
-    return "Not provided";
-  }
-  return [submission.vehicle_year, submission.vehicle_make, submission.vehicle_model]
-    .filter(Boolean)
-    .join(" ");
 }
 
 function formatStatus(value: LaunchInterestStatus) {

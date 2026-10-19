@@ -9,17 +9,8 @@ from packages.db.models import (
     AuditEvent,
     AutopilotActivationRequest,
     Buyer,
-    ContactDiscoveryAttempt,
-    Conversation,
-    EmailDeliveryEvent,
-    MaskedNumberBinding,
-    Message,
     ProductEvent,
-    SmsBridgeState,
     VehicleRequest,
-    VoiceCallAttempt,
-    WebchatTranscript,
-    WebformAttempt,
 )
 from packages.schemas.core import PolicyEvalResponse
 from test_autopilot_activation_queue import (
@@ -29,24 +20,7 @@ from test_autopilot_activation_queue import (
     _run_with_db,
     _seed_ready_context,
 )
-
-
-async def _channel_record_counts(session) -> dict[str, int]:
-    models = {
-        "conversations": Conversation,
-        "messages": Message,
-        "webforms": WebformAttempt,
-        "sms_bridge_states": SmsBridgeState,
-        "masked_number_bindings": MaskedNumberBinding,
-        "voice_calls": VoiceCallAttempt,
-        "contact_discovery": ContactDiscoveryAttempt,
-        "webchat_transcripts": WebchatTranscript,
-        "email_delivery_events": EmailDeliveryEvent,
-    }
-    return {
-        name: len((await session.execute(select(model))).scalars().all())
-        for name, model in models.items()
-    }
+from test_autopilot_authorization import _channel_record_counts
 
 
 def test_buyer_activation_auto_prepares_policy_checked_packet_without_outbound_records(monkeypatch):

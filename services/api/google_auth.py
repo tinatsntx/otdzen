@@ -57,9 +57,7 @@ class GoogleOAuthState:
 class GoogleLoginResult:
     buyer: Buyer
     identity: AuthIdentity
-    claims: dict[str, Any]
     created_buyer: bool
-    created_identity: bool
     linked_existing_buyer: bool
 
 
@@ -513,12 +511,10 @@ async def upsert_google_identity(db: AsyncSession, claims: dict[str, Any]) -> Go
             raise OIDCAuthenticationError("Google identity is not linked to an active buyer")
         previous_identity_email = normalize_buyer_email(identity.email or "")
         previous_identity_name = (identity.name or "").strip()
-        created_identity = False
         linked_existing_buyer = False
     else:
         previous_identity_email = ""
         previous_identity_name = ""
-        created_identity = True
         buyer = None
         if email:
             existing_email_result = await db.execute(select(Buyer).where(Buyer.email == email))
@@ -582,9 +578,7 @@ async def upsert_google_identity(db: AsyncSession, claims: dict[str, Any]) -> Go
     return GoogleLoginResult(
         buyer=buyer,
         identity=identity,
-        claims=claims,
         created_buyer=created_buyer,
-        created_identity=created_identity,
         linked_existing_buyer=linked_existing_buyer,
     )
 

@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CarFront, Inbox, MapPin, PackageCheck, RefreshCw, ShieldCheck, Timer } from "lucide-react";
+import { CarFront, Inbox, MapPin, PackageCheck, RefreshCw, Timer } from "lucide-react";
+import { InlineNote, SafetyChip, formatPackage, formatVehicle } from "@/components/LaunchInterestShared";
 import LocalTimestamp from "@/components/LocalTimestamp";
 import { getApiUrl } from "@/lib/api";
 import type { LaunchInterestRecentSubmissionRecord, LaunchInterestSummaryRecord } from "@/lib/types";
@@ -178,15 +179,6 @@ export default function OperatorLaunchInterestSummary({
   );
 }
 
-function SafetyChip({ label, enabled }: { label: string; enabled: boolean }) {
-  return (
-    <div className="flex items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm font-semibold text-[var(--brand-navy)]">
-      <ShieldCheck className={`h-4 w-4 ${enabled ? "text-emerald-700" : "text-rose-700"}`} />
-      {label}
-    </div>
-  );
-}
-
 function MetricCard({
   icon,
   label,
@@ -272,35 +264,10 @@ function RecentRow({ submission }: { submission: LaunchInterestRecentSubmissionR
   );
 }
 
-function InlineNote({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-faint)] px-4 py-3 text-sm leading-6 text-[var(--brand-slate)]">
-      {children}
-    </div>
-  );
-}
-
 function toCountEntries(counts: Record<string, number> | undefined) {
   return Object.entries(counts ?? {})
     .map(([label, count]) => ({ label: formatPackage(label), count }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-}
-
-function formatPackage(value: string) {
-  return value
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part[0]?.toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function formatVehicle(submission: LaunchInterestRecentSubmissionRecord) {
-  if (!submission.vehicle_context_provided) {
-    return "Not provided";
-  }
-  return [submission.vehicle_year, submission.vehicle_make, submission.vehicle_model]
-    .filter(Boolean)
-    .join(" ");
 }
 
 function formatNumber(value: number) {
