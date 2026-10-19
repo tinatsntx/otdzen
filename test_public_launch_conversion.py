@@ -105,6 +105,7 @@ def test_public_launch_conversion_copy_guardrails_hold():
 
     assert guardrail_check.passed
     assert guardrail_check.details["forbidden_phrase_count"] >= 10
+    assert guardrail_check.details["deal_check_required_phrase_count"] == 3
 
 
 def test_public_launch_conversion_covers_growth_funnel_hardening():

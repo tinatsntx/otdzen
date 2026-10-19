@@ -917,6 +917,10 @@ def _check_public_launch_copy_guardrails(repo_root: Path) -> PublicLaunchConvers
         "requests/new/page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "requests" / "new" / "page.tsx", failures),
         "requests/[id]/page.tsx": _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "requests" / "[id]" / "page.tsx", failures),
         "launch_pricing.json": _read_text(repo_root / "packages" / "core" / "launch_pricing.json", failures),
+        "DealCheckPricingDetails.tsx": _read_text(
+            repo_root / "apps" / "web" / "src" / "components" / "marketing" / "DealCheckPricingDetails.tsx",
+            failures,
+        ),
     }
 
     forbidden_phrases = (
@@ -936,6 +940,8 @@ def _check_public_launch_copy_guardrails(repo_root: Path) -> PublicLaunchConvers
         "fully autonomous live negotiation",
         "voice surfaces",
         "sends to dealers",
+        "pasted text is free",
+        "pasting the text of an offer uses no scan",
     )
     for label, source in checked_sources.items():
         lowered = source.lower()
@@ -949,12 +955,27 @@ def _check_public_launch_copy_guardrails(repo_root: Path) -> PublicLaunchConvers
         _expect(required in checked_sources["launch_pricing.json"], failures, f"launch pricing missing brand/pricing guardrail: {required}")
         _expect(required in checked_sources["PublicQuoteAuditWorkbench.tsx"], failures, f"public audit workbench missing brand/pricing guardrail: {required}")
 
+    deal_check_required = (
+        "Up to 5 scans. Each uploaded file (PDF, photo, email, or text file) = 1 scan.",
+        "One vehicle, up to 5 scans (1 uploaded file = 1 scan); workspace available for at least 30 days",
+        "Each uploaded file uses 1 of your 5 scans, no matter how many pages it has.",
+    )
+    for required in deal_check_required:
+        _expect(
+            required in checked_sources["DealCheckPricingDetails.tsx"],
+            failures,
+            f"$19 Deal Check Pass copy missing approved scan wording: {required}",
+        )
+
     return PublicLaunchConversionCheck(
         name="public_launch_copy_guardrails",
         passed=not failures,
         summary="Public launch copy stays aligned with brand language, current pricing, and the channel-runtime boundary.",
         failures=failures,
-        details={"forbidden_phrase_count": len(forbidden_phrases)},
+        details={
+            "forbidden_phrase_count": len(forbidden_phrases),
+            "deal_check_required_phrase_count": len(deal_check_required),
+        },
     )
 
 

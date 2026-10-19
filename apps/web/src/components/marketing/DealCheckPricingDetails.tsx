@@ -8,7 +8,7 @@ const sampleAlt = "Sample OTDZEN Deal Check Pass workspace view, labeled illustr
 const inclusions = [
   "Your workspace stays available for at least 30 days",
   "One vehicle workspace",
-  "Up to 5 scans. One uploaded file = 1 scan; pasted text is free.",
+  "Up to 5 scans. Each uploaded file (PDF, photo, email, or text file) = 1 scan.",
   "A saved leaderboard that compares dealers on the clean out-the-door number, with fee flags",
   "Closing Shield lite: the same full 17-check closing audit as the $29 Closing Shield, run on your final paperwork. Each audit uses 1 of your 5 scans.",
   "Counter suggestions you copy and send yourself",
@@ -26,7 +26,7 @@ const comparison = [
   ["Who does the talking", "You. OTDZEN gives you the board and suggested counters, and no dealer outreach happens.", "OTDZEN sends written requests to dealers you approve"],
   ["Availability", "Available now, one-time checkout", "Not open yet. You can apply. Paid outreach stays off until qualified Texas legal review and operational acceptance are recorded."],
   ["Where", "Any state, not limited to Texas", "Texas buyer, Texas dealers, new vehicles only"],
-  ["Scope", "One vehicle, up to 5 scans (1 uploaded file = 1 scan; pasted text is free); workspace available for at least 30 days", "One new-car configuration; up to 10 approved dealers in your radius (100 mi default, 250 max); one coordinated counteroffer round to up to 3 dealers"],
+  ["Scope", "One vehicle, up to 5 scans (1 uploaded file = 1 scan); workspace available for at least 30 days", "One new-car configuration; up to 10 approved dealers in your radius (100 mi default, 250 max); one coordinated counteroffer round to up to 3 dealers"],
   ["Timing", "Results right after upload", "Report within 5 Central Time business days after payment and outreach authorization (weekends and federal holidays excluded)"],
   ["Closing paperwork", "Closing Shield lite: the full 17-check closing audit, 1 scan per audit", "Closing Shield included"],
   ["What you take away", "Results in your workspace. No PDF.", "Evidence report and PDF"],
@@ -76,7 +76,7 @@ export function DealCheckPricingDetails({
             <h4 className={headingStyle}>What you send us</h4>
             <ul className={listStyle}>
               <li>Your dealer quotes and final paperwork for <strong>one vehicle</strong>. You can upload a PDF, a screenshot, a dealer email or a worksheet, or paste the offer as text.</li>
-              <li><strong>Each uploaded file uses 1 of your 5 scans, no matter how many pages it has. Pasting the text of an offer uses no scan.</strong></li>
+              <li><strong>Each uploaded file uses 1 of your 5 scans, no matter how many pages it has.</strong></li>
               <li>Create a free OTDZEN account so your workspace is saved.</li>
             </ul>
           </div>
