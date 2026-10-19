@@ -1,0 +1,49 @@
+[
+  {
+    "width": 390,
+    "mode": "paste",
+    "ready_ms": 323,
+    "submit_to_result_ms": 481,
+    "navigation_to_result_ms": 925,
+    "errors": [],
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "mode": "upload",
+    "ready_ms": 282,
+    "submit_to_result_ms": 138,
+    "navigation_to_result_ms": 463,
+    "errors": [],
+    "overflow": false
+  },
+  {
+    "width": 375,
+    "mode": "paste",
+    "ready_ms": 338,
+    "submit_to_result_ms": 489,
+    "navigation_to_result_ms": 926,
+    "errors": [],
+    "overflow": false
+  },
+  {
+    "width": 430,
+    "mode": "upload",
+    "ready_ms": 294,
+    "submit_to_result_ms": 129,
+    "navigation_to_result_ms": 457,
+    "errors": [],
+    "overflow": false
+  },
+  {
+    "case": "chunks_held",
+    "getting_ready": true,
+    "paste_buttons": 1,
+    "paste_disabled": true
+  },
+  {
+    "case": "response_never_arrives_100s",
+    "submit_disabled": true,
+    "error": null
+  }
+]
