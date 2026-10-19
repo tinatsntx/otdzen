@@ -11,7 +11,6 @@ type FeeLineType =
 interface LineItem {
   name: string;
   amount: number;
-  feeLineType: FeeLineType;
   flag: "none" | "negotiable" | "red_flag";
   reason: string;
 }
@@ -21,7 +20,6 @@ interface Worksheet {
   label: string;
   dealerName: string;
   tacticSummary: string;
-  vehicle: string;
   fictional: true;
   advertisedPrice: number;
   discounts: LineItem[];
@@ -138,7 +136,6 @@ function initTeardown(): void {
         {
           name: "Advertised vehicle price",
           amount: worksheet.advertisedPrice,
-          feeLineType: "other" as FeeLineType,
           flag: "none" as const,
           reason: "The starting written vehicle price.",
         },
@@ -154,14 +151,12 @@ function initTeardown(): void {
         {
           name: "Estimated taxes",
           amount: worksheet.taxes,
-          feeLineType: "tax" as FeeLineType,
           flag: "none" as const,
           reason: "Estimated government tax amount.",
         },
         {
           name: "Title and registration",
           amount: worksheet.titleRegistration,
-          feeLineType: "registration" as FeeLineType,
           flag: "none" as const,
           reason: "Estimated title and registration amount.",
         },
@@ -175,21 +170,18 @@ function initTeardown(): void {
         {
           name: "Cash down",
           amount: worksheet.financingAssumptions.cashDown,
-          feeLineType: "other" as FeeLineType,
           flag: "none" as const,
           reason: worksheet.tradeAssumptions.note,
         },
         {
           name: "Amount financed",
           amount: worksheet.financingAssumptions.amountFinanced,
-          feeLineType: "finance_condition" as FeeLineType,
           flag: "none" as const,
           reason: `${worksheet.financingAssumptions.aprPercent}% APR for ${worksheet.financingAssumptions.termMonths} months.`,
         },
         {
           name: "Total paid over loan life",
           amount: worksheet.totalPaidOverLoanLife,
-          feeLineType: "finance_condition" as FeeLineType,
           flag: "none" as const,
           reason: `Includes ${money.format(worksheet.financeCharge)} in estimated finance charges.`,
         },
@@ -304,7 +296,6 @@ function initTeardown(): void {
     if (flaggedCount) flaggedCount.textContent = `(${flaggedItems})`;
     const query = new URLSearchParams(window.location.search);
     query.set("w", worksheet.id);
-    query.delete("state");
     history.replaceState(null, "", `${window.location.pathname}?${query.toString()}`);
   };
 
