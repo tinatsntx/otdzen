@@ -201,3 +201,86 @@ test('dismissing the picker after a failed saved load keeps the error and Retry 
     assert.ok(view.find((n) => [n.props?.children].flat(Infinity).includes('Retry saved audit')), `Retry remains after opening ${label}`);
   }
 });
+
+// Exercise the real shared proof and checkout button with canonical packages.
+// Only Next/marketing shells are stubbed; no checkout action is invoked.
+async function auditProofPage(packages) {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const catalog = JSON.parse(fs.readFileSync(new URL('../../../packages/core/launch_pricing.json', import.meta.url), 'utf8'));
+  const pricingPackages = packages ?? catalog.packages.filter((item) => item.availability !== 'later');
+  const ui = {
+    buttonClassName: () => '',
+    ButtonLink: ({ href, children }) => jsxRuntime.jsx('a', { href, children }),
+    Surface: ({ children }) => jsxRuntime.jsx('div', { children }),
+  };
+  const checkoutExports = {};
+  vm.runInNewContext(compile('../src/components/PackageCheckoutButton.tsx'), {
+    exports: checkoutExports, require: (name) => ({
+      react: React, 'react/jsx-runtime': jsxRuntime, 'next/navigation': { useRouter: () => ({ push() {} }) },
+      'lucide-react': { Loader2: () => null }, '@otdzen/ui': ui,
+    })[name],
+  });
+  const proofExports = {};
+  vm.runInNewContext(compile('../src/components/marketing/DealCheckPricingDetails.tsx'), {
+    exports: proofExports, require: (name) => ({
+      'react/jsx-runtime': jsxRuntime, 'next/image': { default: ({ src, alt, width, height, className }) => jsxRuntime.jsx('img', { src, alt, width, height, className }) },
+    })[name],
+  });
+  const pageExports = {};
+  const imports = {
+    'react/jsx-runtime': jsxRuntime, 'next/link': { default: 'a' }, '@otdzen/ui': ui,
+    '@/components/JsonLd': { JsonLd: () => null }, '@/components/MarketingHeader': { MarketingHeader: () => null },
+    '@/components/MarketingFooter': { MarketingFooter: () => null },
+    '@/components/PublicQuoteAuditWorkbench': { default: () => null },
+    '@/components/PackageCheckoutButton': checkoutExports,
+    '@/components/marketing/DealCheckPricingDetails': proofExports,
+    '@/content/marketingCopy': { quoteAuditCopy: { privacyNote: '' } },
+    '@/lib/launch-pricing': { publicLaunchPricingPackages: pricingPackages },
+    '@/lib/seo': { buildPageMetadata: () => ({}) },
+    '@/lib/structured-data': { buildBreadcrumbJsonLd: () => ({}), buildServiceJsonLd: () => ({}) },
+  };
+  vm.runInNewContext(compile('../src/app/audit/page.tsx'), {
+    exports: pageExports, require: (name) => { assert.ok(name in imports, name); return imports[name]; }, URLSearchParams,
+  });
+  const page = await pageExports.default({ searchParams: Promise.resolve({ session: 'synthetic' }) });
+  const proofNodes = [];
+  function visit(node) {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === proofExports.DealCheckPricingDetails) proofNodes.push(node);
+    [node.props?.children].flat(Infinity).forEach(visit);
+  }
+  visit(page);
+  return { proofNodes, renderToStaticMarkup, proof: proofExports.DealCheckPricingDetails, pricingPackages };
+}
+
+test('/audit reuses one shared proof with canonical $19 checkout and separate $99 application', async () => {
+  const { proofNodes, renderToStaticMarkup } = await auditProofPage();
+  assert.equal(proofNodes.length, 1);
+  const proof = proofNodes[0];
+  assert.equal(proof.props.checkoutButton.props.pricingPackage.id, 'deal_check_pass');
+  assert.equal(proof.props.checkoutButton.props.pricingPackage.price_cents, 1900);
+  assert.equal(proof.props.pilotButton.props.pricingPackage.id, 'autopilot_buy');
+  assert.equal(proof.props.pilotButton.props.tone, 'secondary');
+  const html = renderToStaticMarkup(proof);
+  assert.match(html, /<button[^>]*>Start deal check<\/button>/);
+  assert.match(html, /<a href="\/auth\?mode=create&amp;next=\/app\/requests\/new">Apply for the \$99 Texas pilot<\/a>/);
+  assert.match(html, /Up to 5 scans\. Each uploaded file \(PDF, photo, email, or text file\) = 1 scan\./);
+  assert.match(html, /Each uploaded file uses 1 of your 5 scans, no matter how many pages it has\./);
+  assert.match(html, /One vehicle, up to 5 scans \(1 uploaded file = 1 scan\); workspace available for at least 30 days/);
+  assert.doesNotMatch(html, /pasted text is free|pasting the text of an offer uses no scan|no scan used/i);
+  assert.equal(proof.props.showSample, false);
+  assert.doesNotMatch(html, /sample-report\.png|<img/);
+});
+
+test('/audit omits proof if either canonical package is unavailable', async () => {
+  const { pricingPackages } = await auditProofPage();
+  for (const id of ['deal_check_pass', 'autopilot_buy']) {
+    assert.equal((await auditProofPage(pricingPackages.filter((item) => item.id !== id))).proofNodes.length, 0);
+  }
+});
+
+test('shared proof still defaults to its sample for existing callers', async () => {
+  const { proof, renderToStaticMarkup } = await auditProofPage();
+  assert.match(renderToStaticMarkup(jsxRuntime.jsx(proof, { checkoutButton: 'checkout', pilotButton: 'pilot' })), /sample-report\.png/);
+});

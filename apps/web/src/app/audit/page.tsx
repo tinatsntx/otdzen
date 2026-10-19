@@ -4,8 +4,11 @@ import { JsonLd } from "@/components/JsonLd";
 import PublicQuoteAuditWorkbench from "@/components/PublicQuoteAuditWorkbench";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
+import { PackageCheckoutButton } from "@/components/PackageCheckoutButton";
+import { DealCheckPricingDetails } from "@/components/marketing/DealCheckPricingDetails";
 import { quoteAuditCopy } from "@/content/marketingCopy";
 import { buildPageMetadata } from "@/lib/seo";
+import { publicLaunchPricingPackages } from "@/lib/launch-pricing";
 import { buildBreadcrumbJsonLd, buildServiceJsonLd } from "@/lib/structured-data";
 import { ButtonLink, Surface } from "@otdzen/ui";
 
@@ -43,6 +46,8 @@ export default async function PublicQuoteAuditPage({
   // Resolve query state on the server so useSearchParams cannot replace the
   // entire form with a disabled Suspense shell on a cold visit.
   const params = await searchParams;
+  const dealCheckPackage = publicLaunchPricingPackages.find((tier) => tier.id === "deal_check_pass");
+  const pilotPackage = publicLaunchPricingPackages.find((tier) => tier.id === "autopilot_buy");
   const auditParams = new URLSearchParams();
   for (const key of ["session", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid"]) {
     const value = params[key];
@@ -126,6 +131,14 @@ export default async function PublicQuoteAuditPage({
               ))}
             </ol>
           </Surface>
+          {/* Reuse the corrected text; the existing raster still promises scans are free for pasted offers. */}
+          {dealCheckPackage && pilotPackage ? (
+            <DealCheckPricingDetails
+              showSample={false}
+              checkoutButton={<PackageCheckoutButton pricingPackage={dealCheckPackage} />}
+              pilotButton={<PackageCheckoutButton pricingPackage={pilotPackage} tone="secondary" />}
+            />
+          ) : null}
         </section>
 
         <section className="mx-auto max-w-[80rem] px-4 py-10 sm:px-6 lg:px-8 lg:py-16">

@@ -41,9 +41,11 @@ const headingStyle = "text-xl font-semibold text-[var(--brand-navy)]";
 export function DealCheckPricingDetails({
   checkoutButton,
   pilotButton,
+  showSample = true,
 }: {
   checkoutButton: ReactNode;
   pilotButton: ReactNode;
+  showSample?: boolean;
 }) {
   return (
     <section
@@ -55,8 +57,8 @@ export function DealCheckPricingDetails({
         See exactly what $19 gets you before you pay.
       </h3>
 
-      <div className="mt-8 grid gap-8 lg:grid-cols-2 lg:gap-10">
-        <figure className="min-w-0">
+      <div className={showSample ? "mt-8 grid gap-8 lg:grid-cols-2 lg:gap-10" : "mt-8"}>
+        {showSample ? <figure className="min-w-0">
           <Image
             src="/sample-report.png"
             width={2400}
@@ -69,7 +71,7 @@ export function DealCheckPricingDetails({
             A sample of what you&apos;ll see in your OTDZEN workspace, which stays available for at least 30 days. One vehicle, with your dealer quotes compared on the clean out-the-door total. Fee flags explained in plain English, a counter message you copy and send yourself, and the full 17-check closing audit on your final paperwork.{" "}
             <em>Sample with made-up data. Not a real dealer offer, and not a prediction of your result.</em>
           </figcaption>
-        </figure>
+        </figure> : null}
 
         <div className="min-w-0 space-y-8">
           <div>
