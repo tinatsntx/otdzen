@@ -11,11 +11,9 @@ from packages.core.time import utc_now
 from packages.db.models import (
     ApprovalGate,
     AutopilotActivationRequest,
-    AutopilotDealerTargetSet,
     AutopilotOutreachRun,
     AutopilotPreflightReport,
     AutopilotTargetEnvelope,
-    AutopilotTargetEnvelopeSet,
     ContactDiscoveryAttempt,
     Conversation,
     EmailDeliveryEvent,
@@ -32,13 +30,13 @@ from services.orchestrator.autopilot_approval_digest import (
     AUTOPILOT_DISPATCH_APPROVAL_KIND,
 )
 from services.orchestrator.autopilot_evidence import (
+    autopilot_authorization_gate,
     build_autopilot_evidence_pack,
     latest_autopilot_outreach_run,
     latest_autopilot_preflight_report,
 )
 
 
-AUTOPILOT_AUTHORIZATION_KIND = "autopilot_outreach_authorization"
 AUTOPILOT_TARGET_SET_REVIEW_KIND = "autopilot_dealer_target_set_review"
 AUTOPILOT_TARGET_ENVELOPE_REVIEW_KIND = "autopilot_target_envelope_review"
 AUTOPILOT_POLICY_SAFE_AUTHORIZATION_STATUS = "policy_safe_outreach_ready"
@@ -172,80 +170,6 @@ def _launch_eligibility_payload(
         if latest_launch:
             sources.append(latest_launch)
     return sources[-1] if sources else {}
-
-
-async def _autopilot_authorization_gate(
-    db: AsyncSession,
-    *,
-    activation: AutopilotActivationRequest,
-) -> ApprovalGate | None:
-    result = await db.execute(
-        select(ApprovalGate)
-        .where(
-            ApprovalGate.buyer_id == activation.buyer_id,
-            ApprovalGate.vehicle_request_id == activation.vehicle_request_id,
-        )
-        .order_by(ApprovalGate.created_at.desc(), ApprovalGate.id.desc())
-    )
-    for gate in result.scalars().all():
-        metadata = _json_dict(gate.metadata_json)
-        if (
-            metadata.get("kind")
-            in {
-                AUTOPILOT_AUTHORIZATION_KIND,
-                AUTOPILOT_DISPATCH_APPROVAL_KIND,
-            }
-            and int(metadata.get("activation_request_id") or 0) == activation.id
-        ):
-            return gate
-    return None
-
-
-async def _latest_target_set_for_run(
-    db: AsyncSession,
-    *,
-    outreach_run_id: int,
-) -> AutopilotDealerTargetSet | None:
-    result = await db.execute(
-        select(AutopilotDealerTargetSet)
-        .where(AutopilotDealerTargetSet.outreach_run_id == outreach_run_id)
-        .order_by(
-            AutopilotDealerTargetSet.created_at.desc(),
-            AutopilotDealerTargetSet.id.desc(),
-        )
-        .limit(1)
-    )
-    return result.scalar_one_or_none()
-
-
-async def _latest_envelope_set_for_target_set(
-    db: AsyncSession,
-    *,
-    target_set_id: int,
-) -> AutopilotTargetEnvelopeSet | None:
-    result = await db.execute(
-        select(AutopilotTargetEnvelopeSet)
-        .where(AutopilotTargetEnvelopeSet.target_set_id == target_set_id)
-        .order_by(
-            AutopilotTargetEnvelopeSet.created_at.desc(),
-            AutopilotTargetEnvelopeSet.id.desc(),
-        )
-        .limit(1)
-    )
-    return result.scalar_one_or_none()
-
-
-async def _envelopes_for_set(
-    db: AsyncSession,
-    *,
-    envelope_set_id: int,
-) -> list[AutopilotTargetEnvelope]:
-    result = await db.execute(
-        select(AutopilotTargetEnvelope)
-        .where(AutopilotTargetEnvelope.envelope_set_id == envelope_set_id)
-        .order_by(AutopilotTargetEnvelope.id.asc())
-    )
-    return list(result.scalars().all())
 
 
 async def _metadata_review_gate(
@@ -384,7 +308,7 @@ async def build_autopilot_execution_readiness(
     run = staged_run or await latest_autopilot_outreach_run(
         db, activation_id=activation.id
     )
-    gate = await _autopilot_authorization_gate(db, activation=activation)
+    gate = await autopilot_authorization_gate(db, activation=activation)
     authorization_status = _autopilot_outreach_authorization_status(
         activation=activation, gate=gate
     )
@@ -814,7 +738,18 @@ async def evaluate_autopilot_final_outreach_readiness(
         for item in base.get("checklist", [])
         if isinstance(item, dict)
     }
-    target_set = await _latest_target_set_for_run(db, outreach_run_id=run.id)
+    # Local imports: targeting and envelopes import this module at load time.
+    from services.orchestrator.autopilot_envelopes import (
+        latest_autopilot_target_envelope_set_for_target_set,
+        load_autopilot_target_envelopes,
+    )
+    from services.orchestrator.autopilot_targeting import (
+        latest_autopilot_dealer_target_set_for_run,
+    )
+
+    target_set = await latest_autopilot_dealer_target_set_for_run(
+        db, outreach_run_id=run.id
+    )
     legacy_target_gate = (
         await _metadata_review_gate(
             db,
@@ -828,12 +763,14 @@ async def evaluate_autopilot_final_outreach_readiness(
         else None
     )
     envelope_set = (
-        await _latest_envelope_set_for_target_set(db, target_set_id=target_set.id)
+        await latest_autopilot_target_envelope_set_for_target_set(
+            db, target_set_id=target_set.id
+        )
         if target_set is not None
         else None
     )
     envelopes = (
-        await _envelopes_for_set(db, envelope_set_id=envelope_set.id)
+        await load_autopilot_target_envelopes(db, envelope_set_id=envelope_set.id)
         if envelope_set is not None
         else []
     )
