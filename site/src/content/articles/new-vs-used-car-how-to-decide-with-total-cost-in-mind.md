@@ -238,10 +238,6 @@ It is a question about which trade-offs match your budget, your risk tolerance, 
 
 When you compare the real costs — not just the headline price — the better answer usually becomes clearer than people expect.
 
-## CTA placeholder
-
-**Use the OTDZEN vehicle comparison worksheet**
-
 ## Related reading
 
 - [Used Car Inspection Checklist: What to Check Before You Buy, Pay, or Leave a Deposit](/articles/used-car-inspection-checklist-before-you-buy)

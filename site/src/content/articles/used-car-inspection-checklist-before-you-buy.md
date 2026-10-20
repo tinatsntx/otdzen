@@ -286,10 +286,6 @@ A good used-car purchase is rarely built on speed. It is built on verification.
 
 If the car checks out, the paperwork is clean, the price is clear, and the seller respects a reasonable inspection process, you can move forward with much more confidence. If those pieces are missing, slowing down is not overthinking. It is protecting yourself.
 
-## CTA placeholder
-
-**Download the OTDZEN used-car inspection checklist PDF**
-
 ## Related reading
 
 - [New vs. Used Car: How to Decide With Total Cost, Risk, and Ownership Time in Mind](/articles/new-vs-used-car-how-to-decide-with-total-cost-in-mind)

@@ -343,10 +343,6 @@ The finance office is not the place to start moving faster. It is the place to s
 
 If the pricing is fair, the financing is clear, and the extras make sense, the paperwork should hold up under basic questions. If it does not, hesitation is not a weakness. It is useful information.
 
-## CTA placeholder
-
-**Download the OTDZEN before-you-sign checklist**
-
 ## Related reading
 
 - [How to Ask for an Out-the-Door Price by Email Without Getting Pulled Into a Monthly Payment Conversation](/articles/how-to-ask-for-an-out-the-door-price-by-email)

@@ -291,10 +291,6 @@ A written out-the-door quote will not eliminate every surprise, but it gives you
 
 That alone can improve your buying process more than most negotiation tricks.
 
-## CTA placeholder
-
-**Download the OTDZEN dealer quote comparison worksheet**
-
 ## Related reading
 
 - [Finance Office Red Flags: How to Spot Rate Markups, Add-Ons, and Pressure Before You Sign](/articles/finance-office-red-flags-rate-markups-and-add-ons)
