@@ -284,10 +284,6 @@ If you set a real budget, build a sensible shortlist, get pricing in writing, an
 
 The goal is not to buy perfectly. The goal is to buy clearly.
 
-## CTA placeholder
-
-**Download the OTDZEN first-time buyer checklist**
-
 ## Related reading
 
 - [How to Ask for an Out-the-Door Price by Email Without Getting Pulled Into a Monthly Payment Conversation](/articles/how-to-ask-for-an-out-the-door-price-by-email)
