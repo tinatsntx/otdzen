@@ -107,7 +107,7 @@ outreach:
   OTDZEN-controlled dealer inbox/target — set it in the Render console; it is
   deliberately not committed.
 - `OTDZEN_WORKER_ENABLE_AUTOPILOT_LOOP=true`, `OTDZEN_WORKER_ENABLE_IMAP=true`,
-  outbound retry and buyer-notification loops on. IMAP mailbox credentials stay
+  buyer-notification loop on. IMAP mailbox credentials stay
   console-managed (`sync: false`).
 - Stripe Identity is re-anchored: ID+selfie verification gates the
   identity-release/deposit/credit/contract steps, not live outreach.

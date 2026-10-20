@@ -193,11 +193,11 @@ Set these on `otdzen-api`:
 - `OTDZEN_BUYER_SESSION_SECRET`: shared by the API and web services so the
   backend-issued provider session cookie can be verified by the Next.js app.
   This is required in production.
-- `ALLOW_PASSWORD_AUTH=false` and `ALLOW_PASSWORD_SIGNUP=false` to keep public
-  buyer auth passwordless/provider-based.
+- `ALLOW_PASSWORD_AUTH=true` and `ALLOW_PASSWORD_SIGNUP=true` so public
+  buyer auth includes email and password alongside provider sign-in.
 
-Set `OTDZEN_BUYER_SESSION_SECRET`, `ALLOW_PASSWORD_AUTH=false`, and
-`ALLOW_PASSWORD_SIGNUP=false` on `otdzen-web` as well. The Google and Apple
+Set `OTDZEN_BUYER_SESSION_SECRET`, `ALLOW_PASSWORD_AUTH=true`, and
+`ALLOW_PASSWORD_SIGNUP=true` on `otdzen-web` as well. The Google and Apple
 client secrets must never be set with `NEXT_PUBLIC_*` names.
 
 Keep production auth CORS/origin allowlists scoped to OTDZEN-owned domains. For
