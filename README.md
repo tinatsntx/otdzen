@@ -333,20 +333,15 @@ The API routes are:
 
 - `GET /api/vehicle-requests/:id/autopilot-readiness`
 - `GET /api/vehicle-requests/:id/autopilot-activation`
-- `GET /api/vehicle-requests/:id/autopilot-authorization`
 - `POST /api/vehicle-requests/:id/request-autopilot`
-- `POST /api/vehicle-requests/:id/autopilot-authorization/approve`
-- `POST /api/vehicle-requests/:id/autopilot-authorization/reject`
+- `GET /api/vehicle-requests/{request_id}/autopilot-outreach-plan`
+- `POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan/approve`
+- `POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan/reject`
 - `GET /api/admin/autopilot-activations`
 - `GET /api/admin/autopilot-activations/:id`
 - `GET /api/admin/autopilot-activations/:id/evidence-pack`
 - `GET /api/admin/autopilot-activations/:id/execution-readiness`
-- `POST /api/admin/autopilot-activations/:id/prepare-kickoff-plan`
-- `POST /api/admin/autopilot-activations/:id/prepare-kickoff-draft`
-- `POST /api/admin/autopilot-activations/:id/request-buyer-authorization`
-- `POST /api/admin/autopilot-activations/:id/run-final-preflight`
 - `GET /api/admin/autopilot-activations/:id/preflight-reports`
-- `POST /api/admin/autopilot-activations/:id/stage-outreach-run`
 - `GET /api/admin/autopilot-outreach-runs`
 - `GET /api/admin/autopilot-outreach-runs/:id`
 - `GET /api/admin/autopilot-outreach-runs/:id/evidence-pack`
@@ -357,16 +352,8 @@ The API routes are:
 - `POST /api/admin/autopilot-pre-live-release-candidate-snapshots`
 - `GET /api/admin/autopilot-pre-live-release-candidate-snapshots/drift-check`
 - `GET /api/admin/autopilot-pre-live-release-candidate-snapshots/:id`
-- `POST /api/admin/autopilot-outreach-runs/:id/dealer-target-set/build`
 - `GET /api/admin/autopilot-outreach-runs/:id/dealer-target-set`
 - `GET /api/admin/autopilot-dealer-target-sets/:id`
-- `POST /api/admin/autopilot-dealer-target-sets/:id/request-buyer-review`
-- `GET /api/vehicle-requests/:id/autopilot-target-set-review`
-- `POST /api/vehicle-requests/:id/autopilot-target-set-review/approve`
-- `POST /api/vehicle-requests/:id/autopilot-target-set-review/reject`
-- `GET /api/vehicle-requests/:id/autopilot-target-envelope-review`
-- `POST /api/vehicle-requests/:id/autopilot-target-envelope-review/approve`
-- `POST /api/vehicle-requests/:id/autopilot-target-envelope-review/reject`
 - `POST /api/admin/autopilot-outreach-runs/:id/cancel`
 - `POST /api/admin/autopilot-outreach-runs/:id/expire`
 - `POST /api/admin/autopilot-outreach-runs/:id/revalidate`
@@ -381,11 +368,11 @@ returns the missing items without creating a queue row. Activation is idempotent
 and never performs money, credit, title, trade, deposit, contract, or signature
 actions.
 
-The operator-only `/app/admin/autopilot` page shows the activation queue and can
-prepare a kickoff plan and policy-checked kickoff draft packet. Kickoff plans
-and draft packets are preview-only: they do not create conversations, outbound
-messages, webforms, SMS, calls, live chat, contact discovery, or dealer
-outreach. Draft packets are stored on the activation queue item with subject,
+The operator-only `/app/admin/autopilot` page shows the activation queue.
+Kickoff plans and draft packets are preview-only: they do not create
+conversations, outbound messages, webforms, SMS, calls, live chat, contact
+discovery, or dealer outreach. Draft packets are stored on the activation
+queue item with subject,
 body preview, webform preview, policy decision, missing-context or blocked
 state, and explicit forbidden-side-effect confirmation. Each packet also carries
 static template metadata from `services/messaging/template_registry.py`,
@@ -394,33 +381,37 @@ input summary, and a deterministic `draft_fingerprint` built from the template
 ID, template version, draft text, disclosure, webform preview, and recommended
 first channel.
 
-Operators can request buyer authorization for a prepared kickoff draft. The
-authorization reuses the existing `ApprovalGate` wall with an
-`outbound_message` gate and Autopilot metadata. Buyer approval or rejection only
-records consent state and audit/product events; it does not contact dealers,
-create conversations or messages, submit webforms, send SMS, place calls, start
-live chat, run contact discovery, or authorize money, credit, title, trade,
-deposit, contract, or signature actions.
+Buyers review and decide one outreach plan with
+`GET /api/vehicle-requests/{request_id}/autopilot-outreach-plan`,
+`POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan/approve`, and
+`POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan/reject`. The
+plan reuses the existing `ApprovalGate` wall with an `outbound_message` gate
+and Autopilot metadata; no migration is required. Buyer approval or rejection
+only records consent state and audit/product events; it does not contact
+dealers, create conversations or messages, submit webforms, send SMS, place
+calls, start live chat, run contact discovery, or authorize money, credit,
+title, trade, deposit, contract, or signature actions. Approval or rejection
+also records `AuditEvent` and privacy-safe `ProductEvent` evidence only. It
+does not send email, submit webforms, send SMS, place calls, start live chat,
+start contact discovery, bootstrap conversations, create `Message` rows, create
+outbound channel records, or authorize money, credit, title, trade, deposit,
+contract, or signature actions.
 
-After buyer authorization is approved, operators can run a final preflight dry
-run. It stores an `AutopilotPreflightReport`, rechecks readiness, buyer
-authorization, kickoff draft policy, channel health, dealer/sourcing context,
-and pending approval gates, then records before/after side-effect counts for
+An `AutopilotPreflightReport` records before/after side-effect counts for
 conversations, messages, webforms, SMS bridge state, masked numbers, voice
 attempts, contact discovery, webchat transcripts, and email delivery events. The
 preflight report is simulation-only and must have zero side-effect deltas before
 it can pass. Policy checks stamp the template ID, template version, checked time,
 and draft fingerprint so reviewers can confirm that the checked draft is the
-same versioned draft being staged.
+same versioned draft on the staged run.
 
-After a passed final preflight, operators can stage an Autopilot outreach run
-for later review. Staging persists an `AutopilotOutreachRun` with locked
-snapshots of the kickoff draft summary, buyer authorization scope, final
-preflight, policy decision, recommended first draft channel, dealer/channel
-summary, and before/after side-effect counts. The only v1 run statuses are
-`staged`, `blocked`, `expired`, and `cancelled`; there is no live execution,
-send, contact, or runtime status. Staging is idempotent by activation and
-preflight report and remains operator-only.
+An `AutopilotOutreachRun` persists locked snapshots of the kickoff draft
+summary, buyer authorization scope, final preflight, policy decision,
+recommended first draft channel, dealer/channel summary, and before/after
+side-effect counts. The only v1 run statuses are `staged`, `blocked`,
+`expired`, and `cancelled`; there is no live execution, send, contact, or
+runtime status. The run is idempotent by activation and preflight report.
+Operators monitor it through the outreach-run GETs.
 
 Operators can cancel, expire, or revalidate staged outreach runs. Lifecycle
 actions are still record-only: they recheck or update the staged
@@ -449,53 +440,37 @@ records, billing records, external analytics events, conversations, messages,
 webform attempts, SMS state, masked numbers, voice attempts, contact discovery,
 webchat transcripts, or email delivery events.
 
-After execution readiness passes for a staged run, operators can build a dealer
-target set snapshot. This persists `AutopilotDealerTargetSet` and
-`AutopilotDealerTarget` rows from existing request, quote, dealer, contact,
-route, and launch-eligibility evidence only. Targets are marked `included`,
-`blocked`, `review_required`, or `missing_context`; the set is `ready`,
-`blocked`, or `missing_context`. Missing contact data stays missing context:
-the builder does not start contact discovery, bootstrap conversations, create
-messages, submit webforms, send email/SMS, call, live chat, or create delivery
-events. The response includes target counts, per-target launch status,
-warnings/blockers, redacted contact-evidence summaries, and zero-delta
-side-effect proof.
-
-Operators can request buyer review for a built dealer target set. This reuses
-the existing `ApprovalGate` table with `gate_type=outbound_message` and
-`metadata_json.kind=autopilot_dealer_target_set_review`; no migration is
-required. The buyer request detail page can show the proposed dealer/channel
-list and lets the buyer approve or hold that target set for a future
-policy-checked outreach step only. Approval or rejection records
+`AutopilotDealerTargetSet` and `AutopilotDealerTarget` rows come from existing
+request, quote, dealer, contact, route, and launch-eligibility evidence only.
+Targets are marked `included`, `blocked`, `review_required`, or
+`missing_context`; the set is `ready`, `blocked`, or `missing_context`. Missing
+contact data stays missing context: the builder does not start contact
+discovery, bootstrap conversations, create messages, submit webforms, send
+email/SMS, call, live chat, or create delivery events. The response includes
+target counts, per-target launch status, warnings/blockers, redacted
+contact-evidence summaries, and zero-delta side-effect proof. Operators read
+the set with `GET /api/admin/autopilot-outreach-runs/:id/dealer-target-set` and
+`GET /api/admin/autopilot-dealer-target-sets/:id`. Buyer approval of the dealer
+list is the same outreach-plan `ApprovalGate` (`gate_type=outbound_message`);
+no migration is required. Approval or rejection records
 `AuditEvent`/`ProductEvent` evidence and never contacts dealers, sends email,
 submits webforms, sends SMS, places calls, starts live chat, starts contact
 discovery, creates conversations or messages, or authorizes money, credit,
 title, trade, deposit, contract, or signature actions.
 
-After buyer target-set approval, operators can prepare per-target outreach
-envelope previews. This persists `AutopilotTargetEnvelopeSet` and
-`AutopilotTargetEnvelope` rows from the approved target set and the locked
-kickoff draft packet. Each envelope stores subject/body/webform previews,
-template metadata, draft fingerprint, policy decision JSON, launch eligibility
-status, blockers/warnings, and zero-delta side-effect proof. Preparing
-envelopes is pre-execution only: it does not bootstrap conversations, create
-`Message` rows, send email, submit webforms, send SMS, place calls, start live
-chat, start contact discovery, or create delivery/channel records.
+`AutopilotTargetEnvelopeSet` and `AutopilotTargetEnvelope` rows come from the
+target set and the locked kickoff draft packet. Each envelope stores
+subject/body/webform previews, template metadata, draft fingerprint, policy
+decision JSON, launch eligibility status, blockers/warnings, and zero-delta
+side-effect proof. Envelope preparation is pre-execution only: it does not
+bootstrap conversations, create `Message` rows, send email, submit webforms,
+send SMS, place calls, start live chat, start contact discovery, or create
+delivery/channel records. Buyer review of those previews is the same
+`GET`/`POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan`
+approve and reject step above.
 
-Operators can request buyer review for a prepared target envelope set. This
-reuses `ApprovalGate` with `gate_type=outbound_message` and
-`metadata_json.kind=autopilot_target_envelope_review`; no migration is required.
-The buyer request detail page shows the exact per-dealer message previews,
-policy status, launch eligibility, template version/fingerprint, blockers, and
-capped message copy. Buyer approval or rejection records `AuditEvent` and
-privacy-safe `ProductEvent` evidence only. It does not send email, submit
-webforms, send SMS, place calls, start live chat, start contact discovery,
-bootstrap conversations, create `Message` rows, create outbound channel
-records, or authorize money, credit, title, trade, deposit, contract, or
-signature actions.
-
-After buyer target-set and target-envelope review are approved, operators can
-refresh a final outreach-readiness gate for a staged run. The read-only
+Operators can refresh a final outreach-readiness gate for a staged run. The
+read-only
 `GET /api/admin/autopilot-outreach-runs/:id/final-outreach-readiness` endpoint
 returns a single operator checklist and `ready_for_future_execution_review`
 only when the staged run is still staged, buyer outreach authorization is
@@ -720,12 +695,13 @@ delivery.
 
 ### Autopilot pre-outreach safety boundary
 
-Autopilot can record buyer intent, prepare a plan, prepare a policy-checked
-draft packet, request buyer authorization, run final preflight, stage a run, and
-cancel, expire, revalidate, build a dealer target set for that staged run, or
-record buyer review of that target set, prepare policy-checked per-target
-envelope previews, record buyer review of those message previews, refresh the
-final outreach-readiness gate, and record no-op execution rehearsal reports.
+Autopilot can record buyer intent and prepare one outreach plan. Buyers review
+and decide that plan with
+`GET /api/vehicle-requests/{request_id}/autopilot-outreach-plan` plus
+`POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan/approve` and
+`POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan/reject`.
+Operators can cancel, expire, or revalidate a staged run, refresh the final
+outreach-readiness gate, and record no-op execution rehearsal reports.
 These are all pre-outreach
 actions. They must not create `Conversation`, `Message`, `WebformAttempt`,
 `SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
