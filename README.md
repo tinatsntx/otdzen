@@ -386,32 +386,92 @@ Buyers review and decide one outreach plan with
 `POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan/approve`, and
 `POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan/reject`. The
 plan reuses the existing `ApprovalGate` wall with an `outbound_message` gate
-and Autopilot metadata; no migration is required. Buyer approval or rejection
-only records consent state and audit/product events; it does not contact
-dealers, create conversations or messages, submit webforms, send SMS, place
-calls, start live chat, run contact discovery, or authorize money, credit,
-title, trade, deposit, contract, or signature actions. Approval or rejection
-also records `AuditEvent` and privacy-safe `ProductEvent` evidence only. It
-does not send email, submit webforms, send SMS, place calls, start live chat,
-start contact discovery, bootstrap conversations, create `Message` rows, create
-outbound channel records, or authorize money, credit, title, trade, deposit,
-contract, or signature actions.
+and Autopilot metadata; no migration is required. Rejection records the gate
+decision plus `AuditEvent` and privacy-safe `ProductEvent` evidence and does
+not execute. Approval records that consent evidence and an
+`AutopilotApprovalDigest`, then
+`decide_vehicle_request_autopilot_outreach_plan` calls `execute_autopilot_run`
+when dispatch is requested. Every non-stub execution provider requests
+dispatch. The stub provider dispatches only when
+`OTDZEN_AUTOPILOT_STUB_DISPATCH_ENABLED` is on. `render.yaml` sets
+`OTDZEN_AUTOPILOT_EXECUTION_PROVIDER=sendgrid` on the API and the worker, so
+deployed approval resolves `SendGridExecutionTransport` and can email the
+approved dealer recipients.
 
-An `AutopilotPreflightReport` records before/after side-effect counts for
+SendGrid `transport.deliver` runs only after the canary and policy gates pass.
+`LiveExecutionProviderBlocked` during transport resolution, and
+`AutopilotDispatchBlocked` before `transport.deliver`, do not call SendGrid.
+Those failures store a blocked dispatch status. A pre-deliver block rolls that
+dispatch transaction back, so the attempt does not commit `Conversation`,
+`Message`, `AutopilotDispatch`, or `EmailDeliveryEvent` rows. An earlier
+envelope in the same run can already be committed. If the provider call's
+outcome is unknown, the executor commits the run as `failed` instead of
+`sent`. Transport resolution
+(`resolve_autopilot_execution_transport`) requires:
+
+- `OTDZEN_AUTOPILOT_LIVE_OUTREACH_ENABLED=true` (`autopilot_live_outreach_disabled`)
+- `OTDZEN_AUTOPILOT_GLOBAL_KILL_SWITCH=false` (`autopilot_global_kill_switch_enabled`)
+- `OTDZEN_AUTOPILOT_EMAIL_LIVE=true` (`autopilot_email_live_disabled`)
+- `email` in `OTDZEN_AUTOPILOT_ALLOWED_CHANNELS` (`autopilot_email_not_allowlisted`)
+- `sendgrid` approved in `EXECUTION_PROVIDER_APPROVAL_MANIFEST` with live outbound, external provider, and outbound-record flags (`autopilot_execution_provider_not_approved`)
+- a configured SendGrid client (`autopilot_execution_provider_not_configured`)
+
+Before `transport.deliver`, `_execute_autopilot_dispatch` also requires a paid
+unrefunded activation payment, a passed preflight with forbidden side effects
+confirmed, a ready target set and prepared envelopes, the approved
+outreach-plan gate, a persisted approval digest that matches the current
+scope, fresh `policy_service.evaluate_outbound_message` with `allowed`, no
+extra gate, and `requires_buyer_approval` not set (`fresh_policy_blocked`),
+eligible and allowed envelope launch eligibility
+(`dispatch_launch_eligibility_blocked`), an active dealer that is not
+do-not-call and not suppressed, the disclosure footer, and an open cap bucket.
+Network delivery checks live outreach and the email live flag again, and
+requires the Stripe autopilot gate
+(`OTDZEN_AUTOPILOT_STRIPE_GATE_ENABLED`) or the internal canary
+(`autopilot_internal_canary_required` when both are off). When live outreach
+or the internal canary is on, the purchase state must be in
+`OTDZEN_AUTOPILOT_ALLOWED_STATES` (`dispatch_state_not_allowlisted`) and the
+channel must be allowlisted (`dispatch_channel_not_allowlisted`). When
+`OTDZEN_AUTOPILOT_INTERNAL_CANARY_ENABLED` is true, the recipient must be in
+`OTDZEN_AUTOPILOT_INTERNAL_CANARY_TARGETS_JSON`
+(`dispatch_recipient_not_allowlisted`). `render.yaml` sets live outreach true,
+the kill switch false, the Stripe gate true, the internal canary true, allowed
+states `TX`, allowed channels `email`, email live true, and webform, SMS,
+chat, and voice live false. A passing send is Texas email to an allowlisted
+canary recipient. A successful send creates `Conversation`, `Message`,
+`AutopilotDispatch`, and `EmailDeliveryEvent` rows. Approval does not
+authorize money, credit, title, trade, deposit, contract, or signature
+actions. When a `PilotEngagement` is bound, `dispatch_with_reservation` adds
+that engagement's paid-payment, launch-review, scope, and verified-contact
+checks before the executor runs.
+
+On the paid unified-plan path, `ensure_paid_autopilot_outreach_plan` creates
+an `AutopilotPreflightReport` when no passed report exists. That report's
+`side_effect_counts_json` is `all_zero: true`, an empty `delta`, and an
+idempotency key. It does not record measured before/after counts for
 conversations, messages, webforms, SMS bridge state, masked numbers, voice
-attempts, contact discovery, webchat transcripts, and email delivery events. The
-preflight report is simulation-only and must have zero side-effect deltas before
-it can pass. Policy checks stamp the template ID, template version, checked time,
-and draft fingerprint so reviewers can confirm that the checked draft is the
-same versioned draft on the staged run.
+attempts, contact discovery, webchat transcripts, or email delivery events.
+The row is stamped `passed` with `forbidden_side_effects_confirmed: true` from
+that synthetic proof. Policy checks still stamp the template ID, template
+version, checked time, and draft fingerprint so reviewers can confirm that the
+checked draft is the same versioned draft on the staged run.
 
 An `AutopilotOutreachRun` persists locked snapshots of the kickoff draft
 summary, buyer authorization scope, final preflight, policy decision,
-recommended first draft channel, dealer/channel summary, and before/after
-side-effect counts. The only v1 run statuses are `staged`, `blocked`,
-`expired`, and `cancelled`; there is no live execution, send, contact, or
-runtime status. The run is idempotent by activation and preflight report.
-Operators monitor it through the outreach-run GETs.
+recommended first draft channel, and dealer/channel summary. The paid-plan run
+stores `side_effect_counts_json` as `{all_zero: true, delta: {}}` and does not
+store measured before/after counts. Current `status` values written by the
+code are `staged`, `blocked`, `expired`, `cancelled`, `executing`, `sent`,
+`partially_sent`, and `failed`. `AUTOPILOT_OUTREACH_RUN_EXECUTION_STATUSES` in
+`packages/db/models.py` is the live subset: `executing`, `sent`,
+`partially_sent`, and `failed`. The column has no status check constraint.
+Staging creates `staged`. Revalidation can set `blocked`. Cancel and expire
+set `cancelled` and `expired`. `execute_autopilot_run` sets `executing` during
+a dispatch, then `sent` when every prepared envelope is sent,
+`partially_sent` when at least one envelope was sent and a later envelope
+stops, and `failed` when the provider delivery outcome is unknown. The run is
+idempotent by activation, preflight report, and draft fingerprint. Operators
+monitor it through the outreach-run GETs.
 
 Operators can cancel, expire, or revalidate staged outreach runs. Lifecycle
 actions are still record-only: they recheck or update the staged
@@ -452,11 +512,11 @@ contact-evidence summaries, and zero-delta side-effect proof. Operators read
 the set with `GET /api/admin/autopilot-outreach-runs/:id/dealer-target-set` and
 `GET /api/admin/autopilot-dealer-target-sets/:id`. Buyer approval of the dealer
 list is the same outreach-plan `ApprovalGate` (`gate_type=outbound_message`);
-no migration is required. Approval or rejection records
-`AuditEvent`/`ProductEvent` evidence and never contacts dealers, sends email,
-submits webforms, sends SMS, places calls, starts live chat, starts contact
-discovery, creates conversations or messages, or authorizes money, credit,
-title, trade, deposit, contract, or signature actions.
+no migration is required. That decision is the approve/reject step above:
+rejection records `AuditEvent`/`ProductEvent` evidence and does not execute,
+and approval can send through SendGrid when the canary and policy gates pass.
+Neither decision authorizes money, credit, title, trade, deposit, contract, or
+signature actions.
 
 `AutopilotTargetEnvelopeSet` and `AutopilotTargetEnvelope` rows come from the
 target set and the locked kickoff draft packet. Each envelope stores
@@ -489,8 +549,10 @@ ready for future execution review. The protected
 persists `AutopilotNoopExecutionReport` and `AutopilotNoopExecutionItem` rows,
 re-runs policy and launch eligibility per target envelope, and records what the
 no-op execution provider would prepare. `services/orchestrator/execution_provider.py`
-defines the provider contract and registry. The only registered provider is
-`noop`; unknown or live provider names return blocked results. The contract
+defines the provider contract and registry. The rehearsal itself uses the
+`noop` adapter. Unknown providers stay blocked. Manifest-approved live
+providers are registered, but their rehearsal `execute()` returns blocked and
+does not deliver; live email uses the dispatch transport described above. The contract
 records required inputs, supported channels, forbidden side effects, capability
 flags, and contract version `autopilot-execution-provider-contract-v1`. The
 noop provider is deterministic and never calls an external provider; report
@@ -507,30 +569,32 @@ external analytics providers.
 Operators can also inspect the provider registry through
 `GET /api/admin/autopilot-execution-providers` and run validation-only probes
 with `POST /api/admin/autopilot-execution-providers/validate`. The operator
-console lists only the registered `noop` provider, its required inputs,
-supported channel, forbidden side effects, and no-live-provider capability
-flags. Validation probes for `sendgrid`, `webform`, `twilio_sms`, `voice`, or
-unknown providers return blocked results without external calls or outbound
-records.
+console lists every manifest-approved provider. `noop` stays the rehearsal
+adapter. `sendgrid`, `private_email`, and `webform` are registered with their
+live-outbound flags, and the list response sets `validation_only: true`.
+Validation probes still call the rehearsal `execute()` path, so probes for
+`sendgrid`, `webform`, `twilio_sms`, `voice`, or unknown providers return
+blocked results without external calls or outbound records.
 
 The provider registry is guarded by the approval manifest in
-`services/orchestrator/execution_provider_manifest.py`. Only `noop` is approved
-for registration in this manifest. Live provider names such as `sendgrid`,
-`private_email`, `webform`, `twilio_sms`, and `voice` are explicitly blocked
-pending separate policy, compliance, buyer-approval, and deployment review.
-Runtime provider lookup and registry listing consult the manifest, so an
-accidentally added non-approved provider remains blocked and hidden from the
-registered-provider list.
+`services/orchestrator/execution_provider_manifest.py`. `noop`, `sendgrid`,
+`private_email`, and `webform` are approved for registration. `twilio_sms` and
+`voice` stay blocked. Runtime lookup and registry listing consult that
+manifest, so an unapproved provider remains blocked and hidden from the
+registered-provider list. Live SendGrid delivery still has to pass the
+dispatch gates above; manifest approval alone does not send. The separate
+approval packets below are review artifacts and can stay `blocked` while the
+registration manifest approves the adapter.
 
 The same manifest exposes read-only live-provider approval packets through
 `GET /api/admin/autopilot-execution-providers/approval-packets` and
 `GET /api/admin/autopilot-execution-providers/approval-packets/:provider`.
-These packets are review artifacts for future email, webform, SMS, and voice
-provider work. They list required evidence, blockers, and operator notes, but
-they do not approve registration, enable live outbound, call external
-providers, or create outbound records. The operator console displays them next
-to the execution-provider registry so blocked providers remain visible without
-becoming executable.
+These packets are review artifacts. Stored packet status stays `blocked` for
+`sendgrid`, `private_email`, `webform`, `twilio_sms`, and `voice`. They list
+required evidence, blockers, and operator notes. Reading a packet does not
+change registration, call an external provider, or create outbound records.
+SendGrid execution is the dispatch path above, not these packet endpoints. The
+operator console displays the packets next to the registry.
 
 Operators can validate the same packets with the read-only checklist endpoints
 `GET /api/admin/autopilot-execution-providers/approval-checklist-validations`
@@ -538,9 +602,11 @@ and
 `GET /api/admin/autopilot-execution-providers/approval-packets/:provider/validation`.
 The validator scores required evidence and explicitly reports missing counsel,
 channel-control, policy-middleware, no-outbound-regression, and CI evaluation
-proof. It keeps `sendgrid`, `private_email`, `webform`, `twilio_sms`, and
-`voice` blocked, does not call external providers, and does not create outbound
-records.
+proof. It reports the packet status, which stays `blocked` for `sendgrid`,
+`private_email`, `webform`, `twilio_sms`, and `voice`. That packet result does
+not call external providers and does not create outbound records. It is
+separate from `EXECUTION_PROVIDER_APPROVAL_MANIFEST`, which approves
+`sendgrid` for the dispatch transport.
 
 Operators can attach/read checklist evidence with
 `POST /api/admin/autopilot-execution-providers/approval-evidence` and
@@ -696,30 +762,36 @@ delivery.
 ### Autopilot pre-outreach safety boundary
 
 Autopilot can record buyer intent and prepare one outreach plan. Buyers review
-and decide that plan with
-`GET /api/vehicle-requests/{request_id}/autopilot-outreach-plan` plus
-`POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan/approve` and
-`POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan/reject`.
-Operators can cancel, expire, or revalidate a staged run, refresh the final
-outreach-readiness gate, and record no-op execution rehearsal reports.
-These are all pre-outreach
-actions. They must not create `Conversation`, `Message`, `WebformAttempt`,
-`SmsBridgeState`, `MaskedNumberBinding`, `VoiceCallAttempt`,
-`ContactDiscoveryAttempt`, `WebchatTranscript`, or `EmailDeliveryEvent` rows.
+that plan with
+`GET /api/vehicle-requests/{request_id}/autopilot-outreach-plan`.
+`POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan/reject`
+records the decision and does not execute.
+`POST /api/vehicle-requests/{request_id}/autopilot-outreach-plan/approve`
+records consent and can execute through `execute_autopilot_run`, as described
+above. Operators can cancel, expire, or revalidate a staged run, refresh the
+final outreach-readiness gate, and record no-op execution rehearsal reports.
+Rejection and those operator actions must not create `Conversation`,
+`Message`, `WebformAttempt`, `SmsBridgeState`, `MaskedNumberBinding`,
+`VoiceCallAttempt`, `ContactDiscoveryAttempt`, `WebchatTranscript`, or
+`EmailDeliveryEvent` rows. A passing SendGrid dispatch can create
+`Conversation`, `Message`, and `EmailDeliveryEvent` rows.
 
 The guardrail suite in `test_autopilot_send_guardrails.py` walks the
-pre-outreach chain and asserts zero forbidden table deltas after each operation.
-Future live outreach needs a separate policy-gated implementation; proxy
+pre-outreach chain and asserts zero forbidden table deltas after each operation
+in that suite. It does not cover a passing SendGrid dispatch. Proxy
 allowlists or operator labels alone are not enough to make a live channel safe.
 
 ### Autopilot launch eligibility matrix
 
 Autopilot launch eligibility rules are stored in
 `autopilot_launch_eligibility_rules` and evaluated before final preflight can
-pass or a staged run can be revalidated. The current no-outbound workflow checks
-`email_draft_review` plus disclosure `email-v1`; live channels such as email,
-webform, SMS, voice, live chat, and contact discovery remain review-required or
-blocked unless a later policy-gated live implementation is built.
+pass or a staged run can be revalidated. Draft review checks
+`email_draft_review` plus disclosure `email-v1`. Live `email` and `webform`
+rules are seeded eligible for supported US states with disclosure
+`email-v2-2026-04`. Dispatch still blocks unless the envelope snapshot is
+eligible and allowed (`dispatch_launch_eligibility_blocked`). SMS, voice, live
+chat, and contact discovery are not on the SendGrid transport, and `render.yaml`
+leaves those live flags false.
 
 Operator endpoints:
 

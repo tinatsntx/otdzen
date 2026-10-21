@@ -568,9 +568,14 @@ and side-effect proof. It deliberately stores no raw quote text, uploaded
 documents, message bodies, email addresses, phone numbers, tokens, file blobs,
 or transcripts.
 
-V1 run statuses are restricted to `staged`, `blocked`, `expired`, and
-`cancelled`. There is no live execution button or runtime status such as sent,
-running, contacting, executed, or delivered.
+Outreach-run `status` values written by current code are `staged`, `blocked`,
+`expired`, `cancelled`, `executing`, `sent`, `partially_sent`, and `failed`.
+`AUTOPILOT_OUTREACH_RUN_EXECUTION_STATUSES` is the live subset: `executing`,
+`sent`, `partially_sent`, and `failed`. Staging still creates `staged` or
+`blocked`. Cancel and expire still write `cancelled` and `expired`.
+`execute_autopilot_run` writes the live statuses, including from buyer
+outreach-plan approval and
+`POST /api/admin/autopilot-outreach-runs/{id}/live-execution/run`.
 
 Lifecycle controls remain record-only. Cancel requires a cancellation reason and
 only applies to `staged` or `blocked` runs. Expire also only applies to
