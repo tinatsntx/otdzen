@@ -7,7 +7,6 @@ asyncpg==0.31.0
 aiosqlite==0.22.1
 greenlet==3.3.2
 pydantic==2.12.5
-pydantic-settings==2.13.1
 python-multipart==0.0.22
 pypdf==6.9.0
 pytest==9.0.2
