@@ -585,10 +585,9 @@ class SendGridProvider(CommsProviderBase):
             payload["headers"]["References"] = build_reference_chain(previous_references=references, parent_message_id=None)
 
         logger.info(
-            "Sending SendGrid email conversation=%s message=%s to=%s",
+            "Sending SendGrid email conversation=%s message=%s",
             conversation_id,
             message_id,
-            to_address,
         )
         return await asyncio.to_thread(
             self._send_outbound_sync,
@@ -909,10 +908,9 @@ class PrivateEmailProvider(CommsProviderBase):
             "subject": subject,
         }
         logger.info(
-            "Sending Private Email SMTP message conversation=%s message=%s to=%s",
+            "Sending Private Email SMTP message conversation=%s message=%s",
             conversation_id,
             message_id,
-            to_address,
         )
         return await asyncio.to_thread(
             self._send_outbound_sync,
