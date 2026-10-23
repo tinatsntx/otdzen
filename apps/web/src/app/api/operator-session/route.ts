@@ -102,9 +102,14 @@ async function loginAgainstBackend(
 
 async function auditLogout(request: NextRequest, session: OperatorSession): Promise<void> {
   const headers = getUpstreamHeaders(request, { "content-type": "application/json", accept: "application/json" });
+  headers.set("x-otdzen-operator-email", session.email);
+  headers.set("x-otdzen-operator-name", session.name);
+  headers.set("x-otdzen-operator-role", session.role);
+  const token = request.cookies.get(OPERATOR_SESSION_COOKIE)?.value;
+  if (token) {
+    headers.set("x-otdzen-operator-token", token);
+  }
   if (session.sessionVersion > 0) {
-    headers.set("x-otdzen-operator-email", session.email);
-    headers.set("x-otdzen-operator-role", session.role);
     headers.set("x-otdzen-operator-session-version", String(session.sessionVersion));
   }
   const response = await fetch(new URL("/api/operator-auth/logout", getUpstreamBaseUrl()), {

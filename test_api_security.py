@@ -9,6 +9,7 @@ from packages.db.models import Buyer
 from packages.db.database import Base, get_db
 from services.api.google_auth import BUYER_SESSION_COOKIE, create_buyer_session_token
 from services.api.main import app
+from services.api import security
 from services.api.security import _authorize_request, _client_ip, _rate_limit_for_request
 
 
@@ -76,23 +77,36 @@ def test_api_routes_allow_internal_key(monkeypatch):
 
 
 def test_buyer_session_cannot_forge_operator_headers(monkeypatch):
-    monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
-    buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer", active=True)
-    forged_operator_headers = {
-        "x-otdzen-operator-email": "admin@otdzen.app",
-        "x-otdzen-operator-name": "Forged Admin",
-        "x-otdzen-operator-role": "admin",
-    }
-    client = _client()
-    client.cookies.set(BUYER_SESSION_COOKIE, create_buyer_session_token(buyer), domain="api.otdzen.app")
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
+            async with factory() as db:
+                buyer = Buyer(id=1, email="buyer@example.com", legal_name="Buyer", active=True)
+                db.add(buyer)
+                await db.commit()
+                token = create_buyer_session_token(buyer)
+            monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+            monkeypatch.setattr(security, "AsyncSessionLocal", factory)
+            client = _client()
+            client.cookies.set(BUYER_SESSION_COOKIE, token, domain="api.otdzen.app")
+            response = client.get(
+                "/api/admin/autopilot-execution-providers",
+                headers={
+                    "x-otdzen-operator-email": "admin@otdzen.app",
+                    "x-otdzen-operator-name": "Forged Admin",
+                    "x-otdzen-operator-role": "admin",
+                },
+            )
+            assert response.status_code == 403
+            assert response.json()["detail"] == "Operator access required"
+        finally:
+            await engine.dispose()
 
-    response = client.get(
-        "/api/admin/autopilot-execution-providers",
-        headers=forged_operator_headers,
-    )
-
-    assert response.status_code == 403
-    assert response.json()["detail"] == "Operator access required"
+    import asyncio
+    asyncio.run(scenario())
 
 
 def test_internal_buyer_headers_reject_inactive_and_stale_sessions(monkeypatch):

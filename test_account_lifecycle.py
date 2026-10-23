@@ -28,6 +28,7 @@ from packages.db.models import (
 )
 from services.api.buyer_accounts import create_buyer_account
 from services.api.main import app
+from services.api import security
 
 
 def _make_session_factory():
@@ -181,6 +182,7 @@ def test_account_deletion_preserves_financial_history(monkeypatch):
                     entitlement_status="revoked", mode="test"))
                 await db.commit()
             app.dependency_overrides[get_db] = _override_db(factory)
+            monkeypatch.setattr(security, "AsyncSessionLocal", factory)
             client = TestClient(app, base_url="https://api.otdzen.app")
             assert client.post("/api/auth/login", json={"email":"deleteme@example.com", "password":"pass-word-123"}).status_code == 200
             result = client.request("DELETE", "/api/account", json={"confirm":"DELETE", "password":"pass-word-123"})
@@ -197,7 +199,7 @@ def test_account_deletion_preserves_financial_history(monkeypatch):
     asyncio.run(run())
 
 
-def test_account_export_returns_buyer_scoped_data_without_secrets():
+def test_account_export_returns_buyer_scoped_data_without_secrets(monkeypatch):
     async def scenario():
         engine, session_factory = _make_session_factory()
         try:
@@ -206,6 +208,7 @@ def test_account_export_returns_buyer_scoped_data_without_secrets():
             buyer_id, _ = await _seed_buyer_with_data(session_factory)
 
             app.dependency_overrides[get_db] = _override_db(session_factory)
+            monkeypatch.setattr(security, "AsyncSessionLocal", session_factory)
             client = TestClient(app, base_url="https://api.otdzen.app")
             login = client.post(
                 "/api/auth/login",
@@ -235,7 +238,7 @@ def test_account_export_returns_buyer_scoped_data_without_secrets():
         os.environ.pop("ALLOW_PASSWORD_AUTH", None)
 
 
-def test_account_delete_requires_confirmation_and_round_trips():
+def test_account_delete_requires_confirmation_and_round_trips(monkeypatch):
     async def scenario():
         engine, session_factory = _make_session_factory()
         try:
@@ -244,6 +247,7 @@ def test_account_delete_requires_confirmation_and_round_trips():
             buyer_id, request_id = await _seed_buyer_with_data(session_factory)
 
             app.dependency_overrides[get_db] = _override_db(session_factory)
+            monkeypatch.setattr(security, "AsyncSessionLocal", session_factory)
             client = TestClient(app, base_url="https://api.otdzen.app")
             login = client.post(
                 "/api/auth/login",

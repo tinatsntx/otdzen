@@ -3617,37 +3617,23 @@ async def resolve_conversation_sms_target(
 
 
 def require_admin_operator(request: Request) -> tuple[str, str, str]:
-    if not getattr(request.state, "api_access_authorized", False):
+    if not has_operator_session(request):
         raise HTTPException(status_code=403, detail="Admin operator access required")
     role = request.headers.get(OPERATOR_ROLE_HEADER, "").strip().lower()
     email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
     name = request.headers.get(OPERATOR_NAME_HEADER, "").strip() or email or "operator"
-    if (
-        role != "admin"
-        or not email
-        or (
-            request.headers.get(OPERATOR_SESSION_VERSION_HEADER)
-            and not getattr(request.state, "operator_identity_authorized", False)
-        )
-    ):
+    if role != "admin" or not email:
         raise HTTPException(status_code=403, detail="Admin operator access required")
     return email, name, role
 
 
 def require_operator(request: Request) -> tuple[str, str, str]:
-    if not getattr(request.state, "api_access_authorized", False):
+    if not has_operator_session(request):
         raise HTTPException(status_code=403, detail="Operator access required")
     role = request.headers.get(OPERATOR_ROLE_HEADER, "").strip().lower()
     email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
     name = request.headers.get(OPERATOR_NAME_HEADER, "").strip() or email or "operator"
-    if (
-        role not in {"admin", "operator"}
-        or not email
-        or (
-            request.headers.get(OPERATOR_SESSION_VERSION_HEADER)
-            and not getattr(request.state, "operator_identity_authorized", False)
-        )
-    ):
+    if role not in {"admin", "operator"} or not email:
         raise HTTPException(status_code=403, detail="Operator access required")
     return email, name, role
 
@@ -3817,7 +3803,8 @@ async def serialize_buyer_profile(db: AsyncSession, buyer: Buyer) -> dict[str, A
 
 def has_operator_session(request: Request) -> bool:
     return bool(
-        normalize_operator_email(request.headers.get(OPERATOR_EMAIL_HEADER, ""))
+        getattr(request.state, "api_access_authorized", False)
+        and getattr(request.state, "operator_identity_authorized", False)
     )
 
 
@@ -14846,6 +14833,8 @@ async def get_compare_board(
 ) -> list[dict[str, Any]]:
     buyer = await current_buyer(request, db)
     operator_session = buyer is None and has_operator_session(request)
+    if buyer is None and not operator_session:
+        raise HTTPException(status_code=401, detail="Buyer authentication required")
     request_query = (
         select(VehicleRequest)
         .where(
@@ -15598,17 +15587,17 @@ async def operator_logout(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
+    asserted_email, operator_name, operator_role = require_operator(request)
     normalized_email = normalize_operator_email(req.email)
     if not normalized_email:
         raise HTTPException(status_code=400, detail="Email is required")
+    if asserted_email != normalized_email:
+        raise HTTPException(status_code=403, detail="Operator session mismatch")
 
     result = await db.execute(
         select(OperatorUser).where(OperatorUser.email == normalized_email)
     )
     operator = result.scalar_one_or_none()
-    asserted_email = request.headers.get(OPERATOR_EMAIL_HEADER, "").strip().lower()
-    if asserted_email and asserted_email != normalized_email:
-        raise HTTPException(status_code=403, detail="Operator session mismatch")
     if operator is not None:
         operator.session_version = int(operator.session_version or 1) + 1
     await record_audit_event(
@@ -15619,8 +15608,8 @@ async def operator_logout(
         entity_type="operator_user",
         entity_id=str(operator.id) if operator else normalized_email,
         payload={
-            "actor_name": req.name or (operator.name if operator else normalized_email),
-            "actor_role": req.role or (operator.role if operator else "operator"),
+            "actor_name": operator_name,
+            "actor_role": operator_role,
         },
     )
     await db.commit()

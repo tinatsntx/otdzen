@@ -21,7 +21,7 @@ from services.api.oidc import (
     bearer_token_from_authorization_header,
     validate_oidc_access_token,
 )
-from services.api.google_auth import BUYER_SESSION_COOKIE, auth_allowed_origins, buyer_session_payload_from_token
+from services.api.google_auth import BUYER_SESSION_COOKIE, auth_allowed_origins, buyer_from_session_cookie
 from packages.db.database import AsyncSessionLocal
 from packages.db.models import OperatorUser
 
@@ -258,9 +258,12 @@ async def _authorize_oidc_bearer_request(request: Request) -> bool:
     return True
 
 
-def _authorize_buyer_session_request(request: Request) -> bool:
+async def _authorize_buyer_session_request(request: Request) -> bool:
+    if not request.cookies.get(BUYER_SESSION_COOKIE):
+        return False
     try:
-        return buyer_session_payload_from_token(request.cookies.get(BUYER_SESSION_COOKIE)) is not None
+        async with AsyncSessionLocal() as db:
+            return await buyer_from_session_cookie(request, db) is not None
     except OIDCConfigurationError:
         return False
 
@@ -441,7 +444,7 @@ class ApiAccessMiddleware(BaseHTTPMiddleware):
                 )
 
         if not api_key_authorized:
-            if _authorize_buyer_session_request(request):
+            if await _authorize_buyer_session_request(request):
                 return await call_next(request)
 
             oidc_token_supplied = bool(bearer_token_from_authorization_header(request.headers.get("authorization")))
