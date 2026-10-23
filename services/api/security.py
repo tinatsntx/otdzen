@@ -502,7 +502,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                         headers={"Retry-After": str(window_seconds)},
                     )
                 entries = deque()
-                _rate_limit_store[client_key] = entries
             while entries and now - entries[0] > window_seconds:
                 entries.popleft()
 
@@ -515,6 +514,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 )
 
             entries.append(now)
+            _rate_limit_store[client_key] = entries
             _rate_limit_store.move_to_end(client_key)
             remaining = max(limit - len(entries), 0)
 

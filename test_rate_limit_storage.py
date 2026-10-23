@@ -1,6 +1,7 @@
 import asyncio
 
 import httpx
+import pytest
 from fastapi import FastAPI
 
 from services.api import security
@@ -66,4 +67,20 @@ def test_bucket_capacity_fails_closed_without_resetting_existing_allowances(monk
             assert response.status_code == 429
             assert len(security._rate_limit_store) == 2
             assert (await client.get("/unknown", headers={"x-forwarded-for": "203.0.113.1"})).status_code == 429
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_disabled_read_quota_does_not_leave_empty_buckets(monkeypatch, limit):
+    async def run():
+        monkeypatch.setenv("OTDZEN_READ_RATE_LIMIT", str(limit))
+        app = FastAPI()
+        app.add_middleware(security.RateLimitMiddleware)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://localhost") as client:
+            assert (await client.get("/unknown")).status_code == 429
+            assert (await client.get("/unknown")).status_code == 429
+            assert not security._rate_limit_store
+            monkeypatch.setenv("OTDZEN_READ_RATE_LIMIT", "1")
+            assert (await client.get("/unknown")).status_code == 404
+            assert (await client.get("/unknown")).status_code == 429
     asyncio.run(run())
