@@ -5,7 +5,7 @@ import json
 import os
 import secrets
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 from threading import Lock
@@ -14,6 +14,7 @@ from fastapi import Request
 from sqlalchemy import select
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
+from starlette.routing import Match
 
 from services.api.oidc import (
     OIDCAuthenticationError,
@@ -80,7 +81,8 @@ DEFAULT_ALLOWED_HOSTS = [
     "127.0.0.1",
 ]
 
-_rate_limit_store: dict[str, deque[float]] = defaultdict(deque)
+MAX_RATE_LIMIT_BUCKETS = 10_000
+_rate_limit_store: OrderedDict[str, deque[float]] = OrderedDict()
 _rate_limit_lock = Lock()
 _LOCAL_HOSTS = {"localhost"}
 _TEST_CLIENT_HOSTS = {"testclient", "testserver"}
@@ -472,11 +474,35 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         limit = _rate_limit_for_request(path, request.method)
         window_seconds = _rate_limit_window_seconds()
-        client_key = f"{_client_ip(request)}:{request.method}:{path}"
+        # Middleware runs before routing. Match the registered path template so
+        # IDs and unknown paths cannot mint fresh quotas or permanent keys.
+        route_path = "<unmatched>"
+        for route in request.app.routes:
+            match, _ = route.matches(request.scope)
+            if match != Match.NONE:
+                route_path = route.path
+                break
+        method = request.method if request.method in {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE", "TRACE", "CONNECT"} else "OTHER"
+        client_key = f"{_client_ip(request)}:{method}:{route_path}"
         now = time.time()
 
         with _rate_limit_lock:
-            entries = _rate_limit_store[client_key]
+            # Order tracks the last accepted timestamp. Expire idle buckets on
+            # any request, without waiting for the same client/path to return.
+            while _rate_limit_store:
+                oldest_key = next(iter(_rate_limit_store))
+                if now - _rate_limit_store[oldest_key][-1] <= window_seconds:
+                    break
+                del _rate_limit_store[oldest_key]
+            entries = _rate_limit_store.get(client_key)
+            if entries is None:
+                if len(_rate_limit_store) >= MAX_RATE_LIMIT_BUCKETS:
+                    return JSONResponse(
+                        {"detail": "Too many requests"}, status_code=429,
+                        headers={"Retry-After": str(window_seconds)},
+                    )
+                entries = deque()
+                _rate_limit_store[client_key] = entries
             while entries and now - entries[0] > window_seconds:
                 entries.popleft()
 
@@ -489,6 +515,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 )
 
             entries.append(now)
+            _rate_limit_store.move_to_end(client_key)
             remaining = max(limit - len(entries), 0)
 
         response = await call_next(request)
