@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 import services.api.main as api_main
@@ -137,6 +137,8 @@ def test_launch_interest_is_idempotent_by_email_and_package(monkeypatch):
             client = _client()
 
             first = client.post("/api/launch-interest", json=_payload(email=" Buyer@Example.com "))
+            async with session_factory() as session:
+                original_updated_at = (await session.execute(select(LaunchInterest))).scalar_one().updated_at
             second = client.post(
                 "/api/launch-interest",
                 json=_payload(
@@ -144,6 +146,7 @@ def test_launch_interest_is_idempotent_by_email_and_package(monkeypatch):
                     zip_or_state="TX",
                     vehicle_year_make_model="2026 Honda CR-V",
                     timing="60 days",
+                    source="unverified-resubmission",
                 ),
             )
             third = client.post(
@@ -159,21 +162,22 @@ def test_launch_interest_is_idempotent_by_email_and_package(monkeypatch):
             assert first.status_code == 200
             assert second.status_code == 200
             assert third.status_code == 200
-            assert first.json()["id"] == second.json()["id"]
-            assert first.json()["id"] == third.json()["id"]
-            assert second.json()["status"] == "already_recorded"
-            assert third.json()["status"] == "already_recorded"
-            assert second.json()["duplicate"] is True
-            assert third.json()["duplicate"] is True
+            assert first.json() == second.json() == third.json()
+            assert first.json()["id"] is None
+            assert first.json()["created_at"] is None
+            assert first.json()["updated_at"] is None
+            assert first.json()["status"] == "recorded"
+            assert first.json()["duplicate"] is False
 
             async with session_factory() as session:
                 interests = (await session.execute(select(LaunchInterest))).scalars().all()
                 assert len(interests) == 1
-                assert interests[0].zip_or_state == "TX"
-                assert interests[0].vehicle_year_make_model == "2026 Honda CR-V"
-                assert interests[0].timing == "60 days"
-                assert interests[0].metadata_json["duplicate_submission_count"] == 2
-                assert interests[0].metadata_json["last_duplicate_submission_at"]
+                assert interests[0].zip_or_state == "75201"
+                assert interests[0].vehicle_year_make_model == "2026 Toyota Camry XSE"
+                assert interests[0].timing == "This month"
+                assert interests[0].source == "pytest"
+                assert interests[0].metadata_json == {"form_version": "founding-access-v1"}
+                assert interests[0].updated_at == original_updated_at
         finally:
             app.dependency_overrides.clear()
             await engine.dispose()
@@ -209,6 +213,57 @@ def test_launch_interest_rejects_unknown_package_and_malformed_email(monkeypatch
             app.dependency_overrides.clear()
             await engine.dispose()
 
+    asyncio.run(scenario())
+
+
+def test_launch_interest_unique_race_preserves_existing_record_and_confirmation(monkeypatch):
+    async def scenario():
+        engine, factory = await _engine_session()
+
+        class RacingSession(AsyncSession):
+            hidden_existing = False
+
+            async def execute(self, statement, *args, **kwargs):
+                # Model another transaction winning after the endpoint's first
+                # lookup: the real INSERT then hits SQLite's unique constraint.
+                if not self.hidden_existing:
+                    self.hidden_existing = True
+                    return await super().execute(select(LaunchInterest).where(LaunchInterest.id == -1))
+                return await super().execute(statement, *args, **kwargs)
+
+        racing_factory = async_sessionmaker(engine, class_=RacingSession, expire_on_commit=False)
+
+        async def override_db():
+            async with racing_factory() as db:
+                yield db
+
+        try:
+            async with factory() as db:
+                original = LaunchInterest(email="buyer@example.com", normalized_email="buyer@example.com", package_id="autopilot_buy",
+                                          zip_or_state="75201", vehicle_year_make_model="Original vehicle", source="original",
+                                          metadata_json={"verified_context": True})
+                db.add(original)
+                await db.commit()
+                original_updated_at = original.updated_at
+            app.dependency_overrides[get_db] = override_db
+            client = _client()
+            response = client.post("/api/launch-interest", json=_payload(zip_or_state="CA", source="unverified"))
+            assert response.status_code == 200
+            assert response.json()["status"] == "recorded"
+            assert response.json()["duplicate"] is False
+            assert response.json()["id"] is None
+            assert response.json()["created_at"] is None
+            assert response.json()["updated_at"] is None
+            async with factory() as db:
+                stored = (await db.execute(select(LaunchInterest))).scalar_one()
+                assert stored.zip_or_state == "75201"
+                assert stored.vehicle_year_make_model == "Original vehicle"
+                assert stored.source == "original"
+                assert stored.metadata_json == {"verified_context": True}
+                assert stored.updated_at == original_updated_at
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
     asyncio.run(scenario())
 
 

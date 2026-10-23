@@ -8072,17 +8072,6 @@ async def create_launch_interest(
     interest = result.scalar_one_or_none()
     duplicate = interest is not None
 
-    def apply_duplicate_update(existing_interest: LaunchInterest) -> None:
-        existing_interest.email = normalized_email
-        existing_interest.zip_or_state = zip_or_state
-        existing_interest.vehicle_year_make_model = vehicle_year_make_model
-        existing_interest.timing = timing
-        existing_interest.source = source
-        existing_interest.metadata_json = launch_interest_duplicate_metadata(
-            existing_interest
-        )
-        existing_interest.updated_at = utc_now()
-
     if interest is None:
         interest = LaunchInterest(
             email=normalized_email,
@@ -8095,8 +8084,6 @@ async def create_launch_interest(
             metadata_json={"form_version": "founding-access-v1"},
         )
         db.add(interest)
-    else:
-        apply_duplicate_update(interest)
 
     try:
         await db.flush()
@@ -8115,8 +8102,6 @@ async def create_launch_interest(
                 status_code=409, detail="Launch interest could not be reconciled"
             )
         duplicate = True
-        apply_duplicate_update(interest)
-        await db.flush()
 
     try:
         await record_product_event(
@@ -8143,15 +8128,11 @@ async def create_launch_interest(
     await db.refresh(interest)
 
     return LaunchInterestOut(
-        id=interest.id,
-        package_id=interest.package_id,
-        status="already_recorded" if duplicate else "recorded",
-        duplicate=duplicate,
+        package_id=package_id,
+        status="recorded",
         recorded=True,
         message=LAUNCH_INTEREST_CONFIRMATION_MESSAGE,
         no_checkout_started=True,
-        created_at=interest.created_at,
-        updated_at=interest.updated_at,
     )
 
 
