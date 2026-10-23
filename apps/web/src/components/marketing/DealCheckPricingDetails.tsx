@@ -77,7 +77,7 @@ export function DealCheckPricingDetails({
           <div>
             <h4 className={headingStyle}>What you send us</h4>
             <ul className={listStyle}>
-              <li>Your dealer quotes and final paperwork for <strong>one vehicle</strong>. You can upload a PDF, a screenshot, a dealer email or a worksheet, or paste the offer as text.</li>
+              <li>Your dealer quotes and final paperwork for <strong>one vehicle</strong>. You can upload a PDF, a screenshot, a dealer email or a worksheet.</li>
               <li><strong>Each uploaded file uses 1 of your 5 scans, no matter how many pages it has.</strong></li>
               <li>Create a free OTDZEN account so your workspace is saved.</li>
             </ul>
