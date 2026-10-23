@@ -8178,7 +8178,6 @@ async def register_buyer(
             sms_opt_in_source_path=sanitize_source_path(req.sms_opt_in_source_path),
             sms_opt_in_ip=client_ip_from_request(request),
             sms_opt_in_user_agent=user_agent_from_request(request),
-            subscription_tier=req.subscription_tier,
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
