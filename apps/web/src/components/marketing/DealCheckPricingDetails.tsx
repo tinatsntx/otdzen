@@ -1,8 +1,8 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
 
-// Marley's DRAFT v3.1, customer-facing sections 1–3. Draft PR only:
-// the 30-day business promise and A8 checkout refund terms remain unverified.
+// Marley's DRAFT v3.1, customer-facing sections 1–3. The 30-day availability
+// promise and A8 checkout refund terms were confirmed by Tina (see PRs #99 and #120).
 const sampleAlt = "Sample OTDZEN Deal Check Pass workspace view, labeled illustrative data. It shows a made-up 2026 Honda CR-V EX-L AWD, three redacted dealers ranked by clean out-the-door total, four fee flags, a copyable counter message, a scan-usage tally (3 of 5 used), and a 17-check closing audit with illustrative results: 12 clear, 3 flagged, 1 to review, 1 not applicable.";
 
 const inclusions = [
@@ -77,7 +77,7 @@ export function DealCheckPricingDetails({
           <div>
             <h4 className={headingStyle}>What you send us</h4>
             <ul className={listStyle}>
-              <li>Your dealer quotes and final paperwork for <strong>one vehicle</strong>. You can upload a PDF, a screenshot, a dealer email or a worksheet, or paste the offer as text.</li>
+              <li>Your dealer quotes and final paperwork for <strong>one vehicle</strong>. You can upload a PDF, a screenshot, a dealer email or a worksheet.</li>
               <li><strong>Each uploaded file uses 1 of your 5 scans, no matter how many pages it has.</strong></li>
               <li>Create a free OTDZEN account so your workspace is saved.</li>
             </ul>
@@ -120,7 +120,10 @@ export function DealCheckPricingDetails({
           The $19 Deal Check Pass is its own purchase. It doesn&apos;t start the $99 pilot, it doesn&apos;t contact any dealer, and it isn&apos;t credited toward the $99.
         </p>
         <p className="mt-3 text-sm leading-7 text-[var(--brand-navy)]">
-          One-time $19 for one vehicle. Your workspace stays available for at least 30 days after purchase (refunded or disputed charges excepted). Free account required. Buyer-paid. No dealer kickbacks. OTDZEN is software for buyers. It is not a dealership, lender, broker, or insurer. The sample uses made-up data, and your results depend on the quotes you upload.
+          One-time $19 for one vehicle. Your workspace stays available for at least 30 days after purchase (refunded or disputed charges excepted). Free account required. Buyer-paid. No dealer kickbacks. OTDZEN is software for buyers. It is not a dealership, lender, broker, or insurer.{" "}
+          {showSample
+            ? "The sample uses made-up data, and your results depend on the quotes you upload."
+            : "Your results depend on the quotes you upload."}
         </p>
       </div>
 
