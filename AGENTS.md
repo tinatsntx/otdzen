@@ -19,10 +19,10 @@
 - Web build: `pnpm --dir apps/web build`
 - Before release-sensitive work, inspect `render.yaml` for deployment and environment expectations.
 
-## Main-branch shipping
-- The user prefers direct `main` work for OTDZEN unless they explicitly ask for a PR or branch.
-- Confirm the branch is `main`, fast-forward from `origin/main`, stage only intended files, and push to `origin/main`.
-- After push, verify GitHub checks and Render deploys when the change is production-facing.
+## Feature branches and release approval
+- Claude plans, Iris implements on a feature branch and opens a draft pull request, and Riley reviews the exact head SHA. Never push directly to `main`.
+- Verify GitHub checks for the exact head. A new push invalidates Riley's prior verdict.
+- Merge only after Riley marks that exact head READY and Tina explicitly approves it. Merging to `main` can automatically deploy the web, API, and worker on Render. A one-time `[skip render]` does not replace merge approval.
 - Leave unrelated dirty files and generated output alone unless the user explicitly asks to clean them up.
 
 ## Project conventions

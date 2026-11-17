@@ -9,7 +9,15 @@ from packages.core.time import utc_now
 from packages.db.database import get_db
 from packages.db.models import AutopilotActivationPayment, Buyer, ProductEvent, Purchase, VehicleRequest
 from services.analytics.events import record_product_event
-from services.analytics.funnel import AUDIT_COMPLETED, AUDIT_STARTED, FUNNEL_COUNTERS, build_funnel_summary, sanitize_audit_funnel_properties
+from services.analytics.funnel import (
+    AUDIT_COMPLETED,
+    AUDIT_STARTED,
+    DEAL_CHECK_BUY_INTENT,
+    FUNNEL_COUNTERS,
+    build_funnel_summary,
+    sanitize_audit_funnel_properties,
+    sanitize_deal_check_intent_properties,
+)
 from services.api.main import app
 from services.api.security import reset_rate_limit_store
 from test_product_analytics import _admin_headers, _buyer_headers, _client, _engine_session
@@ -242,5 +250,100 @@ def test_failed_audit_retains_only_started_stage_and_rejects_unknown_source(monk
         finally:
             app.dependency_overrides.clear()
             reset_rate_limit_store()
+            await engine.dispose()
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("section", [
+    "home_hero", "home_pricing_card", "home_deal_check_details", "audit_deal_check_details",
+])
+def test_deal_check_intent_uses_closed_properties(section):
+    assert sanitize_deal_check_intent_properties({
+        "source_section": section, "acquisition_source": "x", "traffic_type": "public",
+        "buyer_id": 42, "visitor_id": "private", "email": "private@example.test",
+        "name": "Private Name", "vin": "1PRIVATE", "utm_source": "private",
+        "url": "https://example.test/?email=private", "nested": {"source_section": section},
+    }) == {"source_section": section, "acquisition_source": "x", "traffic_type": "public"}
+    assert sanitize_deal_check_intent_properties({
+        "source_section": ["home_hero"], "acquisition_source": "twitter",
+        "traffic_type": "private@example.test",
+    }) == {}
+    assert sanitize_deal_check_intent_properties([section]) == {}
+
+
+def test_deal_check_intent_public_endpoint_persists_only_closed_anonymous_data(monkeypatch):
+    async def scenario():
+        engine, factory = await _engine_session()
+
+        async def override_db():
+            async with factory() as db:
+                yield db
+
+        monkeypatch.setitem(app.dependency_overrides, get_db, override_db)
+        monkeypatch.setenv("OTDZEN_API_INTERNAL_KEY", "topsecret")
+        reset_rate_limit_store()
+        try:
+            endpoint = "/api/public/deal-check-intent"
+            client = _client()
+            payload = {
+                "source_section": "home_hero", "acquisition_source": "x", "traffic_type": "public",
+                "buyer_id": 123, "visitor_id": "private", "email": "private@example.test",
+                "vin": "PRIVATEVIN", "source": "https://example.test/?email=private",
+            }
+            for post in (
+                client.post(endpoint + "?private=query", json=payload, headers={
+                    "referer": "https://example.test/?email=private",
+                    "x-otdzen-buyer-id": "123",
+                }),
+                client.post(endpoint, json=payload),
+                client.post(endpoint, json={**payload, "traffic_type": "test"}),
+                client.post(endpoint, json={**payload, "source_section": "other"}),
+                client.post(endpoint, json={**payload, "huge": "x" * 4096}),
+                client.post(endpoint, content=b"{not json", headers={"content-type": "application/json"}),
+                client.post(endpoint, content=json.dumps(payload), headers={"content-type": "text/plain"}),
+            ):
+                assert post.status_code == 204, post.text
+                assert not post.content
+
+            async with factory() as db:
+                records = (await db.scalars(select(ProductEvent).order_by(ProductEvent.id))).all()
+                assert len(records) == 3
+                for row, traffic in zip(records, ("public", "public", "test")):
+                    assert row.event_name == DEAL_CHECK_BUY_INTENT
+                    assert row.properties_json == {
+                        "source_section": "home_hero", "acquisition_source": "x", "traffic_type": traffic,
+                    }
+                    assert row.buyer_id is row.anonymous_id is row.vehicle_request_id is None
+                    assert row.entity_id is row.entity_type is row.source is row.route is None
+
+            summary = client.get("/api/admin/product-events/summary", headers=_admin_headers())
+            assert summary.status_code == 200, summary.text
+            assert summary.json()["funnel_by_source"] == [{
+                "acquisition_source": "x", **dict.fromkeys(FUNNEL_COUNTERS, 0),
+                "deal_check_buy_intent": 2,
+            }]
+        finally:
+            reset_rate_limit_store()
+            await engine.dispose()
+    asyncio.run(scenario())
+
+
+def test_deal_check_intent_ledger_envelope_rejects_caller_supplied_identity():
+    async def scenario():
+        engine, factory = await _engine_session()
+        try:
+            async with factory() as db:
+                event = await record_product_event(
+                    db, event_name=DEAL_CHECK_BUY_INTENT, actor_type="private@example.test",
+                    buyer_id=123, anonymous_id="private", vehicle_request_id=123, entity_type="buyer",
+                    entity_id=123, source="https://example.test/private", route="/?token=secret",
+                    properties={"source_section": "audit_deal_check_details", "email": "private@example.test"},
+                    suppress_errors=False,
+                )
+                assert event.actor_type == "system"
+                assert event.buyer_id is event.anonymous_id is event.vehicle_request_id is None
+                assert event.entity_type is event.entity_id is event.source is event.route is None
+                assert event.properties_json == {"source_section": "audit_deal_check_details"}
+        finally:
             await engine.dispose()
     asyncio.run(scenario())

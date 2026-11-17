@@ -18,6 +18,7 @@ import { PackageCheckoutButton } from "@/components/PackageCheckoutButton";
 import { JsonLd } from "@/components/JsonLd";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
+import { DealCheckIntent } from "@/components/marketing/DealCheckIntent";
 import { DealCheckPricingDetails } from "@/components/marketing/DealCheckPricingDetails";
 import { SampleTeardownPreview } from "@/components/marketing/SampleTeardownPreview";
 import { homePageCopy } from "@/content/marketingCopy";
@@ -66,13 +67,6 @@ export default async function LandingPage() {
       <MarketingHeader activeSection="home" />
 
       <main>
-        <section className="mx-auto max-w-[80rem] px-4 pt-6 sm:px-6 lg:px-8" aria-label="Pilot availability">
-          <div className="rounded-2xl border border-[var(--brand-teal)]/30 bg-[var(--brand-teal)]/5 p-5 text-[var(--brand-navy)]">
-            <p className="text-lg font-semibold">$99 Texas new-car pilot. Closing Shield included.</p>
-            <p className="mt-2 text-sm leading-6">Up to ten dealers in your approved radius, one coordinated counteroffer round, and a report in five business days. Pilot activation stays gated on recorded qualified Texas legal and operational launch reviews. Free audit, $19 Deal Check, and $29 Closing Shield remain available.</p>
-            <Link href="/auth?mode=create&next=/app/requests/new" className="mt-3 inline-block text-sm font-semibold underline">Apply for the $99 Texas pilot</Link>
-          </div>
-        </section>
         <section className="mx-auto grid max-w-[80rem] gap-10 px-4 pb-10 pt-10 sm:px-6 lg:grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] lg:px-8 lg:pb-14 lg:pt-14">
           <div className="space-y-7">
             <StatusChip tone="info">{homePageCopy.hero.eyebrow}</StatusChip>
@@ -91,9 +85,15 @@ export default async function LandingPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <ButtonLink href={homePageCopy.hero.primaryCta.href} size="lg">
-                {homePageCopy.hero.primaryCta.label}
-              </ButtonLink>
+              {dealCheckPackage ? (
+                <DealCheckIntent sourceSection="home_hero">
+                  <PackageCheckoutButton
+                    pricingPackage={{ ...dealCheckPackage, cta_label: homePageCopy.hero.primaryCta.label }}
+                    tone="primary"
+                    size="lg"
+                  />
+                </DealCheckIntent>
+              ) : null}
               <ButtonLink href={homePageCopy.hero.secondaryCta.href} tone="secondary" size="lg">
                 {homePageCopy.hero.secondaryCta.label}
               </ButtonLink>
@@ -106,8 +106,8 @@ export default async function LandingPage() {
               </Link>
             </div>
             <div className="grid max-w-2xl gap-1 text-xs leading-6 text-[var(--brand-slate)] sm:text-sm">
-              <p>{homePageCopy.hero.ctaBoundary.acceptedFormats}</p>
-              <p>{homePageCopy.hero.ctaBoundary.noAccount}</p>
+              <p>{homePageCopy.hero.ctaBoundary.accountRequired}</p>
+              <p>{homePageCopy.hero.ctaBoundary.dealCheckTerms}</p>
             </div>
 
             <div className="rounded-[1.35rem] border border-[rgba(18,181,203,0.22)] bg-[var(--surface-ice-soft)] p-5">
@@ -214,6 +214,13 @@ export default async function LandingPage() {
                 </div>
               </div>
             </Surface>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-[80rem] px-4 pt-6 sm:px-6 lg:px-8" aria-label="Pilot availability">
+          <div className="rounded-2xl border border-[var(--brand-teal)]/30 bg-[var(--brand-teal)]/5 p-5 text-[var(--brand-navy)]">
+            <p className="text-lg font-semibold">$99 Texas new-car pilot. Closing Shield included.</p>
+            <p className="mt-2 text-sm leading-6">Up to ten dealers in your approved radius, one coordinated counteroffer round, and a report in five business days. Pilot activation stays gated on recorded qualified Texas legal and operational launch reviews. Free audit, $19 Deal Check, and $29 Closing Shield remain available.</p>
           </div>
         </section>
 
@@ -513,14 +520,22 @@ export default async function LandingPage() {
                   ))}
                 </ul>
                 <div className="mt-6">
-                  <PackageCheckoutButton pricingPackage={tier} fullWidth />
+                  {tier.id === "deal_check_pass" ? (
+                    <DealCheckIntent sourceSection="home_pricing_card">
+                      <PackageCheckoutButton pricingPackage={tier} fullWidth />
+                    </DealCheckIntent>
+                  ) : <PackageCheckoutButton pricingPackage={tier} fullWidth />}
                 </div>
               </Surface>
             ))}
           </div>
           {dealCheckPackage && pilotPackage ? (
             <DealCheckPricingDetails
-              checkoutButton={<PackageCheckoutButton pricingPackage={dealCheckPackage} />}
+              checkoutButton={
+                <DealCheckIntent sourceSection="home_deal_check_details">
+                  <PackageCheckoutButton pricingPackage={dealCheckPackage} />
+                </DealCheckIntent>
+              }
               pilotButton={<PackageCheckoutButton pricingPackage={pilotPackage} tone="secondary" />}
             />
           ) : null}

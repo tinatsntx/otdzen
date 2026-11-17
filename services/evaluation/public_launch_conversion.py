@@ -374,6 +374,8 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
         "Let AI haggle. You drive.",
         "Upload a dealer quote and see the real out-the-door price before you walk in.",
         "OTDZEN catches add-ons, compares offers on the number that matters",
+        "Start deal check · $19",
+        "Create a free account, upload your dealer quotes, and compare them on the clean out-the-door number.",
         "Upload my quote",
         "Apply for the $99 Texas pilot",
         "No dealer kickbacks. No hidden contact sharing. No money, credit, or signature moves without your approval.",
@@ -405,8 +407,10 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
         "homePageCopy.hero.headline",
         "homePageCopy.hero.subheadline",
         "homePageCopy.hero.body",
-        "href={homePageCopy.hero.primaryCta.href}",
+        'sourceSection="home_hero"',
+        "pricingPackage={{ ...dealCheckPackage, cta_label: homePageCopy.hero.primaryCta.label }}",
         "homePageCopy.hero.primaryCta.label",
+        "homePageCopy.hero.ctaBoundary.accountRequired",
         "href={homePageCopy.hero.secondaryCta.href}",
         "homePageCopy.hero.secondaryCta.label",
         "href={homePageCopy.hero.tertiaryCta.href}",
@@ -443,6 +447,13 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
     for binding in render_bindings:
         _expect(binding in home, failures, f"homepage does not render copy binding: {binding}")
 
+    primary = home.find('sourceSection="home_hero"')
+    secondary = home.find("homePageCopy.hero.secondaryCta.label")
+    tertiary = home.find("homePageCopy.hero.tertiaryCta.label")
+    pilot_banner = home.find('aria-label="Pilot availability"')
+    deal_check_primary = 0 <= primary < secondary < tertiary < pilot_banner
+    _expect(deal_check_primary, failures, "home Deal Check, free quote audit, pilot link, and separate pilot banner are out of order")
+
     h1_count = home.count("<h1")
     _expect(h1_count == 1, failures, f"homepage must keep exactly one h1 in page structure, found {h1_count}")
 
@@ -464,6 +475,7 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
         failures=failures,
         details={
             "h1_count": h1_count,
+            "deal_check_primary": deal_check_primary,
             "render_binding_count": len(render_bindings),
             "required_marker_count": len(required_markers),
         },
@@ -491,10 +503,11 @@ def _check_public_marketing_entrypoints(repo_root: Path) -> PublicLaunchConversi
     for required in (
         "Upload my quote",
         'href: "/audit"',
-        "homePageCopy.hero.primaryCta.href",
+        "homePageCopy.hero.secondaryCta.href",
         "launchPricing",
         "publicLaunchPricingPackages",
         "<PackageCheckoutButton pricingPackage={tier} fullWidth />",
+        'sourceSection="home_pricing_card"',
     ):
         _expect(required in home_public_surface, failures, f"homepage missing public launch conversion marker: {required}")
 

@@ -2240,6 +2240,7 @@ class FunnelSourceSummaryOut(BaseModel):
     audit_started: int
     audit_completed: int
     useful_result: int
+    deal_check_buy_intent: int
     deal_check_checkout_started: int
     deal_check_paid: int
     deal_check_refunded: int

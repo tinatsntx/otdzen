@@ -14,6 +14,14 @@ from services.api.internal_records import is_internal_buyer_record
 
 ACQUISITION_SOURCES = frozenset({"unattributed", "direct", "google", "bing", "facebook", "instagram", "x", "referral", "other"})
 TRAFFIC_TYPES = frozenset({"public", "internal", "test"})
+DEAL_CHECK_BUY_INTENT = "deal_check_buy_intent"
+DEAL_CHECK_INTENT_ENUM_FIELDS = {
+    "source_section": frozenset({
+        "home_hero", "home_pricing_card", "home_deal_check_details", "audit_deal_check_details",
+    }),
+    "acquisition_source": ACQUISITION_SOURCES,
+    "traffic_type": TRAFFIC_TYPES,
+}
 AUDIT_STARTED = "public_quote_audit_started"
 AUDIT_COMPLETED = "public_quote_audit_completed"
 AUDIT_IMPORTED = "public_quote_audit_converted_to_request"
@@ -29,7 +37,7 @@ AUDIT_ENUM_FIELDS = {
 }
 FUNNEL_COUNTERS = (
     "audit_started", "audit_completed", "useful_result",
-    "deal_check_checkout_started", "deal_check_paid", "deal_check_refunded",
+    "deal_check_buy_intent", "deal_check_checkout_started", "deal_check_paid", "deal_check_refunded",
     "pilot_checkout_started", "pilot_paid", "pilot_refunded",
 )
 
@@ -64,6 +72,17 @@ def sanitize_audit_funnel_properties(event_name: str, properties: Any) -> dict[s
     return result
 
 
+def sanitize_deal_check_intent_properties(properties: Any) -> dict[str, str]:
+    if not isinstance(properties, dict):
+        return {}
+    result = {}
+    for key, allowed in DEAL_CHECK_INTENT_ENUM_FIELDS.items():
+        value = properties.get(key)
+        if isinstance(value, str) and value in allowed:
+            result[key] = value
+    return result
+
+
 async def build_funnel_summary(db: AsyncSession, *, since: datetime, until: datetime) -> list[dict[str, Any]]:
     # Existing opaque operational references are used for joins only. The output
     # has closed source names and aggregate counters, never record identifiers.
@@ -73,6 +92,13 @@ async def build_funnel_summary(db: AsyncSession, *, since: datetime, until: date
         ProductEvent.event_name.in_((AUDIT_STARTED, AUDIT_COMPLETED)),
         ProductEvent.created_at.between(since, until),
     ).order_by(ProductEvent.created_at, ProductEvent.id))).all())
+
+    # These are click attempts, not sessions or buyers. Aggregate separately
+    # so they neither participate in identity joins nor affect paid attribution.
+    intent_properties = (await db.scalars(select(ProductEvent.properties_json).where(
+        ProductEvent.event_name == DEAL_CHECK_BUY_INTENT,
+        ProductEvent.created_at.between(since, until),
+    ))).all()
 
     payment_rows = []
     for model, prefix, package_filter in (
@@ -154,6 +180,11 @@ async def build_funnel_summary(db: AsyncSession, *, since: datetime, until: date
             sources.setdefault(event.anonymous_id, acquisition_source((event.properties_json or {}).get("acquisition_source")))
 
     rows = defaultdict(lambda: dict.fromkeys(FUNNEL_COUNTERS, 0))
+    for properties in intent_properties:
+        intent = sanitize_deal_check_intent_properties(properties)
+        if "source_section" in intent and traffic_type(intent.get("traffic_type")) == "public":
+            source = acquisition_source(intent.get("acquisition_source"))
+            rows[source]["deal_check_buy_intent"] += 1
     seen_audits = set()
     for event in stage_events:
         if event.id not in public_ids or event.anonymous_id in excluded_sessions:

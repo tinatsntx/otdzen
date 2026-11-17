@@ -240,7 +240,7 @@ from packages.schemas.core import (
 )
 from services.analytics.autopilot_outcomes import build_autopilot_quote_yield_summary
 from services.analytics.events import build_product_event_summary, record_product_event
-from services.analytics.funnel import acquisition_source, traffic_type
+from services.analytics.funnel import DEAL_CHECK_BUY_INTENT, acquisition_source, traffic_type
 from services.orchestrator.autopilot_activation import (
     build_autopilot_kickoff_draft,
     build_autopilot_kickoff_plan,
@@ -15271,6 +15271,28 @@ async def get_policies(
 ) -> list[dict[str, Any]]:
     await require_buyer(request, db)
     return policy_service.describe_rules()
+
+
+@app.post("/api/public/deal-check-intent", status_code=204, response_class=Response)
+async def public_deal_check_intent(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
+    # This anonymous, best-effort endpoint accepts only a tiny JSON object.
+    # Read a bounded stream rather than echoing malformed input in a validation response.
+    empty = Response(status_code=204)
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        return empty
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 4096:
+            return empty
+        body.extend(chunk)
+    try:
+        properties = json.loads(body)
+    except (ValueError, RecursionError):
+        return empty
+    event = await record_product_event(db, event_name=DEAL_CHECK_BUY_INTENT, properties=properties)
+    if event is not None:
+        await db.commit()
+    return empty
 
 
 @app.post("/api/public/quote-audit", response_model=PublicQuoteAuditOut)

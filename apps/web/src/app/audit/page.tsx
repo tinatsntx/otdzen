@@ -5,6 +5,7 @@ import PublicQuoteAuditWorkbench from "@/components/PublicQuoteAuditWorkbench";
 import { MarketingFooter } from "@/components/MarketingFooter";
 import { MarketingHeader } from "@/components/MarketingHeader";
 import { PackageCheckoutButton } from "@/components/PackageCheckoutButton";
+import { DealCheckIntent } from "@/components/marketing/DealCheckIntent";
 import { DealCheckPricingDetails } from "@/components/marketing/DealCheckPricingDetails";
 import { quoteAuditCopy } from "@/content/marketingCopy";
 import { buildPageMetadata } from "@/lib/seo";
@@ -135,7 +136,11 @@ export default async function PublicQuoteAuditPage({
           {dealCheckPackage && pilotPackage ? (
             <DealCheckPricingDetails
               showSample={false}
-              checkoutButton={<PackageCheckoutButton pricingPackage={dealCheckPackage} />}
+              checkoutButton={
+                <DealCheckIntent sourceSection="audit_deal_check_details">
+                  <PackageCheckoutButton pricingPackage={dealCheckPackage} />
+                </DealCheckIntent>
+              }
               pilotButton={<PackageCheckoutButton pricingPackage={pilotPackage} tone="secondary" />}
             />
           ) : null}
