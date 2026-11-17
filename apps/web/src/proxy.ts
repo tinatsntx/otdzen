@@ -24,8 +24,9 @@ function getPublicOrigin(request: NextRequest): string {
   return `${forwardedProto}://${forwardedHost}`;
 }
 
-function isPublicPath(pathname: string): boolean {
+function isPublicPath(pathname: string, method: string): boolean {
   return (
+    (pathname === "/api/public/deal-check-intent" && method === "POST") ||
     pathname === "/" ||
     pathname === BUYER_ACCESS_PATH ||
     pathname === OPERATOR_ACCESS_PATH ||
@@ -62,7 +63,7 @@ function requiresOperatorSession(pathname: string): boolean {
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
-  if (isPublicPath(pathname) || !requiresAuthenticatedSession(pathname)) {
+  if (isPublicPath(pathname, request.method) || !requiresAuthenticatedSession(pathname)) {
     return NextResponse.next();
   }
 

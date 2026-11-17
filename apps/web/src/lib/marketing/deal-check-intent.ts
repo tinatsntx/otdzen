@@ -6,8 +6,6 @@ export type DealCheckIntentSection =
   | "home_deal_check_details"
   | "audit_deal_check_details";
 
-const intentPath = "/api/public/deal-check-intent";
-
 // This runs in click capture before the checkout button's handler. It never
 // waits for analytics, and any failure must leave the checkout action alone.
 export function sendDealCheckIntent(sourceSection: DealCheckIntentSection): void {
@@ -16,6 +14,7 @@ export function sendDealCheckIntent(sourceSection: DealCheckIntentSection): void
       source_section: sourceSection,
       ...getFunnelTrafficProperties(new URLSearchParams(window.location.search)),
     });
+    const intentPath = "/api/public/deal-check-intent";
     try {
       if (typeof navigator.sendBeacon === "function" &&
           navigator.sendBeacon(intentPath, new Blob([body], { type: "application/json" }))) {

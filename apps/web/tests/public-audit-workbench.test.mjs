@@ -251,6 +251,7 @@ async function auditProofPage(packages) {
     '@/components/PublicQuoteAuditWorkbench': { default: () => null },
     '@/components/PackageCheckoutButton': checkoutExports,
     '@/components/marketing/DealCheckPricingDetails': proofExports,
+    '@/components/marketing/DealCheckIntent': { DealCheckIntent: ({ children }) => children },
     '@/content/marketingCopy': { quoteAuditCopy: { privacyNote: '' } },
     '@/lib/launch-pricing': { publicLaunchPricingPackages: pricingPackages },
     '@/lib/seo': { buildPageMetadata: () => ({}) },
@@ -274,8 +275,10 @@ test('/audit reuses one shared proof with canonical $19 checkout and separate $9
   const { proofNodes, renderToStaticMarkup } = await auditProofPage();
   assert.equal(proofNodes.length, 1);
   const proof = proofNodes[0];
-  assert.equal(proof.props.checkoutButton.props.pricingPackage.id, 'deal_check_pass');
-  assert.equal(proof.props.checkoutButton.props.pricingPackage.price_cents, 1900);
+  assert.equal(proof.props.checkoutButton.props.sourceSection, 'audit_deal_check_details');
+  const checkoutButton = proof.props.checkoutButton.props.children;
+  assert.equal(checkoutButton.props.pricingPackage.id, 'deal_check_pass');
+  assert.equal(checkoutButton.props.pricingPackage.price_cents, 1900);
   assert.equal(proof.props.pilotButton.props.pricingPackage.id, 'autopilot_buy');
   assert.equal(proof.props.pilotButton.props.tone, 'secondary');
   const html = renderToStaticMarkup(proof);

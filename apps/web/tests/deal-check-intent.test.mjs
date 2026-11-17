@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as jsxRuntime from 'react/jsx-runtime';
+import { NextRequest, NextResponse } from 'next/server.js';
 
 const compile = (path) => ts.transpileModule(fs.readFileSync(new URL(path, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -18,6 +19,70 @@ class Element {
 }
 
 const intentPath = '/api/public/deal-check-intent';
+
+function authProxy() {
+  const exports = {};
+  const imports = {
+    'next/server': { NextResponse },
+    '@/lib/buyer-auth': {
+      BUYER_ACCESS_PATH: '/auth', BUYER_SESSION_COOKIE: 'otdzen_buyer_session',
+      isValidBuyerSession: async (token) => token === 'synthetic-buyer',
+      sanitizeBuyerNextPath: (path) => path,
+    },
+    '@/lib/operator-auth': {
+      OPERATOR_ACCESS_PATH: '/access', OPERATOR_SESSION_COOKIE: 'otdzen_operator_session',
+      isValidOperatorSession: async (token) => token === 'synthetic-operator',
+      sanitizeNextPath: (path) => path,
+    },
+  };
+  vm.runInNewContext(compile('../src/proxy.ts'), {
+    exports, URL, require: (name) => { assert.ok(name in imports, name); return imports[name]; },
+  });
+  return (path, method, cookie) => exports.proxy(new NextRequest(new URL(path, 'https://example.test'), {
+    method, headers: cookie ? { cookie } : {},
+  }));
+}
+
+test('auth middleware allows the exact anonymous intent POST, including query strings', async () => {
+  const proxy = authProxy();
+  for (const path of [intentPath, `${intentPath}?ignored=synthetic`]) {
+    assert.equal((await proxy(path, 'POST')).headers.get('x-middleware-next'), '1');
+  }
+});
+
+for (const method of ['GET', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'DELETE']) {
+  test(`anonymous ${method} intent requests still require a session`, async () => {
+    const response = await authProxy()(intentPath, method);
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { detail: 'Unauthorized' });
+  });
+}
+
+for (const path of [
+  `${intentPath}/`, `${intentPath}/child`, `${intentPath}-extra`, `${intentPath}s`,
+  '/api/public/other', '/api/public/Deal-check-intent',
+  '/api/checkout-sessions', '/api/checkout-sessions/purchase/synthetic',
+]) {
+  test(`anonymous POST ${path} still requires a session`, async () => {
+    assert.equal((await authProxy()(path, 'POST')).status, 401);
+  });
+}
+
+test('non-public intent requests retain normal buyer and operator session handling', async () => {
+  const proxy = authProxy();
+  for (const cookie of ['otdzen_buyer_session=synthetic-buyer', 'otdzen_operator_session=synthetic-operator']) {
+    assert.equal((await proxy(intentPath, 'GET', cookie)).headers.get('x-middleware-next'), '1');
+    assert.equal((await proxy(`${intentPath}/child`, 'POST', cookie)).headers.get('x-middleware-next'), '1');
+  }
+});
+
+test('anonymous account navigation retains the account-first auth redirect', async () => {
+  const response = await authProxy()('/app/account', 'GET');
+  assert.equal(response.status, 307);
+  const target = new URL(response.headers.get('location'));
+  assert.equal(target.pathname, '/auth');
+  assert.equal(target.searchParams.get('next'), '/app/account');
+});
 
 function mount({ beaconAccepted = true, beaconThrows = false } = {}) {
   const calls = [];
