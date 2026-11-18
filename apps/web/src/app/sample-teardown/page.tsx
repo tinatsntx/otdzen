@@ -82,7 +82,7 @@ export default function SampleTeardownPage() {
                   Upload my quote
                 </MarketingTrackedLink>
                 <ButtonLink href="/auth?mode=create&next=/app/requests/new" tone="secondary" size="lg">
-                  Start Autopilot Buy
+                  Apply for the $99 Texas pilot
                 </ButtonLink>
                 <ButtonLink href="/trust" tone="ghost" size="lg">
                   See how OTDZEN protects buyers

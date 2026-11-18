@@ -234,7 +234,7 @@ export type HomePageCopy = typeof homePageCopy;
 export const quoteAuditCopy = {
   acceptedFormats: "Accepted formats: PDF, PNG, JPG, JPEG, screenshot, dealer email, worksheet, or pasted offer.",
   noAccount:
-    "First teardown can run without a buyer account. Create a workspace only when you want to save, compare, or start Autopilot.",
+    "First teardown can run without a buyer account. Create a workspace only when you want to save, compare, or apply for the $99 Texas pilot (not yet open).",
   privacyNote:
     "First teardown can run without a buyer account. No dealer outreach starts from this audit.",
   documentSafety:

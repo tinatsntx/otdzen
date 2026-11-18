@@ -11,7 +11,7 @@ export function MarketingFooter() {
             title="OTDZEN - See the real price. Counter with confidence."
             variant="horizontal"
           />
-          <p>Calm, buyer-side AI negotiation for clean out-the-door offers.</p>
+          <p>Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. Then get counter suggestions you send yourself.</p>
         </div>
         <div className="flex flex-wrap gap-4">
           <Link href="/#product" className="transition hover:text-[var(--brand-navy)]">

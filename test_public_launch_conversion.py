@@ -1,4 +1,5 @@
 from pathlib import Path
+import shutil
 
 import pytest
 
@@ -9,20 +10,81 @@ from services.evaluation.public_launch_conversion import evaluate_public_launch_
 REPO_ROOT = Path(__file__).resolve().parent
 
 
-@pytest.mark.parametrize("word", ["haggle", "NEGOTIATES", "Autopilot"])
-def test_homepage_hero_rejects_automated_negotiation_copy(monkeypatch, word):
-    read_text = public_launch_conversion._read_text
+APPROVED_DESCRIPTION = (
+    "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. "
+    "Then get counter suggestions you send yourself."
+)
+COPY_SURFACES = [
+    ("hero copy", "apps/web/src/content/marketingCopy.ts", "Counter with confidence."),
+    ("rendered hero", "apps/web/src/app/page.tsx", "{homePageCopy.hero.headline}"),
+    ("light logo", "apps/web/public/otdzen-logo-horizontal-light.svg", "SEE THE REAL PRICE."),
+    ("reverse logo", "apps/web/public/otdzen-logo-horizontal-reverse.svg", "SEE THE REAL PRICE."),
+    ("home description", "apps/web/src/app/page.tsx", APPROVED_DESCRIPTION),
+    ("layout description", "apps/web/src/app/layout.tsx", APPROVED_DESCRIPTION),
+    ("layout image alt", "apps/web/src/app/layout.tsx", 'alt: "' + APPROVED_DESCRIPTION + '"'),
+    ("SEO description", "apps/web/src/lib/seo.ts", APPROVED_DESCRIPTION),
+    ("SEO image alt", "apps/web/src/lib/seo.ts", "alt: description"),
+    ("structured description", "apps/web/src/lib/structured-data.ts", APPROVED_DESCRIPTION),
+    ("manifest description", "apps/web/public/site.webmanifest", APPROVED_DESCRIPTION),
+    ("footer", "apps/web/src/components/MarketingFooter.tsx", APPROVED_DESCRIPTION),
+]
 
-    def changed_copy(path, failures):
-        text = read_text(path, failures)
-        if path.name == "marketingCopy.ts":
-            text = text.replace("Counter with confidence.", f"Counter with confidence. {word}", 1)
-        return text
 
-    monkeypatch.setattr(public_launch_conversion, "_read_text", changed_copy)
-    check = public_launch_conversion._check_homepage_sales_rewrite_copy(REPO_ROOT)
+@pytest.fixture
+def public_copy_repo(tmp_path):
+    for relative in {item[1] for item in COPY_SURFACES}:
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO_ROOT / relative, target)
+    return tmp_path
+
+
+@pytest.mark.parametrize("word", ["HaGgLiNg", "nEgOtIaTiNg", "Autopilot", "AUTO-PILOT"])
+@pytest.mark.parametrize("surface,relative,anchor", COPY_SURFACES, ids=[item[0] for item in COPY_SURFACES])
+def test_public_copy_guard_rejects_claim_stems_on_each_surface(public_copy_repo, surface, relative, anchor, word):
+    path = public_copy_repo / relative
+    text = path.read_text()
+    assert anchor in text
+    if surface == "rendered hero":
+        replacement = anchor + f"<span>{word}</span>"
+    elif surface == "layout image alt":
+        replacement = 'alt: "' + APPROVED_DESCRIPTION + f' {word}"'
+    elif surface == "SEO image alt":
+        replacement = f'alt: "{word}"'
+    else:
+        replacement = anchor + " " + word
+    path.write_text(text.replace(anchor, replacement, 1))
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
     assert not check.passed
-    assert any("homepage hero contains forbidden copy" in failure for failure in check.failures)
+    assert any("contains forbidden copy" in failure and word in failure for failure in check.failures)
+
+
+@pytest.mark.parametrize("control", ["source identifiers", "page titles", "SVG internals", "article descriptions", "gated disclosure"])
+def test_public_copy_guard_ignores_non_claims_and_preserves_disclosures(public_copy_repo, control):
+    web = public_copy_repo / "apps" / "web"
+    if control == "source identifiers":
+        for relative in ("src/app/page.tsx", "src/app/layout.tsx", "src/lib/seo.ts", "src/lib/structured-data.ts", "src/components/MarketingFooter.tsx"):
+            path = web / relative
+            path.write_text(path.read_text() + '\nimport { AutoPilotWidget } from "./negotiating";\nconst hagglingId = "Autopilot";\n// description: "Negotiation"\n')
+        path = web / "src/components/MarketingFooter.tsx"
+        path.write_text(path.read_text().replace('className="border-t', 'className="Autopilot negotiating haggling border-t', 1))
+    elif control == "page titles":
+        for relative in ("src/app/page.tsx", "src/app/layout.tsx", "src/lib/seo.ts"):
+            path = web / relative
+            path.write_text(path.read_text().replace("OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes", "AUTOPILOT HAGGLING NEGOTIATION"))
+    elif control == "SVG internals":
+        for variant in ("light", "reverse"):
+            path = web / "public" / f"otdzen-logo-horizontal-{variant}.svg"
+            path.write_text(path.read_text().replace("</svg>", '<defs id="Autopilot"><style>.negotiating { fill: red; }</style><text>Haggling</text></defs><g display="none"><text>Negotiation</text></g><text style="visibility: hidden">Autopilot</text></svg>'))
+    elif control == "article descriptions":
+        path = web / "src/lib/structured-data.ts"
+        path.write_text(path.read_text().replace("OTDZEN buyer guides covering", "Negotiating and haggling: buyer guides covering", 1))
+    else:
+        path = web / "src/app/page.tsx"
+        path.write_text(path.read_text().replace("</section>", "</section><p>Autopilot Buy is apply-only and not yet open.</p>", 1))
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert check.passed, check.failures
+    assert check.details["guarded_surface_count"] == 9
 
 
 def test_homepage_hero_wording_guard_is_scoped_to_hero(monkeypatch):

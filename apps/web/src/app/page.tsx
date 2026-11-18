@@ -37,7 +37,7 @@ import {
 
 export const metadata: Metadata = buildPageMetadata({
   description:
-    "OTDZEN helps car buyers get clean out-the-door quotes, catch dealer add-ons, negotiate digitally, and keep direct contact information private until they are ready.",
+    "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. Then get counter suggestions you send yourself.",
   path: "/",
   title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
 });
@@ -499,7 +499,7 @@ export default async function LandingPage() {
             {publicLaunchPricingPackages.map((tier) => (
               <Surface key={tier.id} tone={tier.is_primary ? "accent" : "default"} padding="lg">
                 <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
-                  {tier.name}
+                  {tier.name}{tier.id === "autopilot_buy" ? " (apply, not yet open)" : ""}
                 </p>
                 <p className="mt-4 text-3xl font-semibold text-[var(--brand-navy)]">{tier.price_label}</p>
                 <p className="mt-2 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">

@@ -915,7 +915,7 @@ export default function NewRequestPage() {
               <p className="mt-2 leading-7">Open clarification: {publicAudit.clarification.question}</p>
             ) : null}
             <p className="mt-2 leading-7">
-              Start Autopilot only when you are ready. Money, credit, title, trade, and signature decisions still require explicit buyer approval.
+              The $99 Texas pilot is apply-only and not yet open. Money, credit, title, trade, and signature decisions still require explicit buyer approval.
             </p>
           </div>
         ) : null}

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -174,7 +177,7 @@ def _check_public_audit_mobile_cta_upload_flow(repo_root: Path) -> PublicLaunchC
         "Upload another quote",
         "Save this audit",
         "Create workspace",
-        "Start Autopilot Buy when ready",
+        "Apply for the $99 Texas pilot",
         "getViewportBucket",
         "375",
         "390",
@@ -248,7 +251,7 @@ def _check_post_audit_conversion_path(repo_root: Path) -> PublicLaunchConversion
         "Upload another quote",
         "Save this audit",
         "Create workspace",
-        "Start Autopilot Buy when ready",
+        "Apply for the $99 Texas pilot",
         "Nothing has been sent to a dealer yet.",
         "AUDIT_SAVE_AUDIT_CLICK",
         "AUDIT_CREATE_WORKSPACE_CLICK",
@@ -309,7 +312,7 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
         "See clean OTD",
         "Save audit link",
         "Create workspace",
-        "Start Autopilot when ready",
+        "Apply for the $99 Texas pilot (not yet open)",
         "First teardown can run without a buyer account. No dealer outreach starts from this audit.",
     ):
         _expect(required in audit_public_surface, failures, f"audit page missing public conversion path marker: {required}")
@@ -321,7 +324,7 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
         "Save this audit",
         "Create workspace",
         "Nothing has been sent to a dealer yet.",
-        "Start Autopilot Buy when ready",
+        "Apply for the $99 Texas pilot",
         "No dealer outreach starts from this audit.",
     ):
         _expect(required in audit_public_surface, failures, f"public audit workbench missing conversion path marker: {required}")
@@ -332,7 +335,7 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
         "Audit context carried forward",
         "Clean OTD from public audit",
         "Nothing has been sent to a dealer yet.",
-        "Start Autopilot only when you are ready.",
+        "The $99 Texas pilot is apply-only and not yet open.",
         "Autopilot readiness becomes visible on the request detail page",
         "buildPublicAuditImportNote",
     ):
@@ -361,6 +364,182 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
             ],
         },
     )
+
+
+_CLAIM_PATTERN = re.compile(r"haggl\w*|negotiat\w*|auto-?pilot", re.I)
+_JS_STRING_PATTERN = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60"""
+_JS_STRING = re.compile(_JS_STRING_PATTERN)
+
+
+def _js_string_value(raw: str) -> str:
+    if raw.startswith(chr(96)):
+        return re.sub(r"\$\{[^{}]*\}", "", raw[1:-1])
+    return str(ast.literal_eval(raw))
+
+
+def _without_ts_comments(source: str) -> str:
+    return re.sub(
+        _JS_STRING_PATTERN + r"|//[^\n]*|/\*.*?\*/",
+        lambda match: match.group() if match.group()[0] in ('"', "'", chr(96)) else " ",
+        source,
+        flags=re.S,
+    )
+
+
+def _copy_object(source: str, name: str) -> str:
+    match = re.search(r"(?m)^\s*" + re.escape(name) + r":\s*\{", source)
+    if match is None:
+        return ""
+    start = index = match.end()
+    depth = 1
+    while index < len(source):
+        literal = _JS_STRING.match(source, index)
+        if literal is not None:
+            index = literal.end()
+            continue
+        depth += (source[index] == "{") - (source[index] == "}")
+        if depth == 0:
+            return source[start:index]
+        index += 1
+    return ""
+
+
+def _copy_values(source: str) -> str:
+    return " ".join(
+        _js_string_value(match.group())
+        for match in _JS_STRING.finditer(source)
+        if not re.search(r"\bhref:\s*$", source[:match.start()])
+    )
+
+
+class _VisibleJsxText(HTMLParser):
+    """Collect JSX text and display attributes, excluding code and style values."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.frames: list[tuple[int, bool]] = []
+        self.depth = 0
+        self.hidden = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in {"br", "hr", "img", "input", "meta", "link"}:
+            self.frames.append((self.depth, self.hidden))
+            self.depth = 0
+        self.hidden = self.hidden or tag in {"script", "style"}
+        if not self.hidden:
+            self.parts.extend(value for key, value in attrs if key in {"alt", "title", "aria-label"} and value and not value.startswith("{"))
+
+    def handle_startendtag(self, tag, attrs):
+        self.parts.extend(value for key, value in attrs if key in {"alt", "title", "aria-label"} and value and not value.startswith("{"))
+
+    def handle_endtag(self, tag):
+        if self.frames:
+            self.depth, self.hidden = self.frames.pop()
+
+    def handle_data(self, data):
+        if self.hidden:
+            return
+        index = 0
+        while index < len(data):
+            if self.depth and data.startswith("/*", index):
+                end = data.find("*/", index + 2)
+                index = len(data) if end < 0 else end + 2
+                continue
+            literal = _JS_STRING.match(data, index) if self.depth else None
+            if literal is not None:
+                self.parts.append(_js_string_value(literal.group()))
+                index = literal.end()
+                continue
+            char = data[index]
+            if char == "{":
+                self.depth += 1
+            elif char == "}" and self.depth:
+                self.depth -= 1
+            elif not self.depth:
+                self.parts.append(char)
+            index += 1
+
+
+def _visible_jsx_text(source: str) -> str:
+    parser = _VisibleJsxText()
+    parser.feed(source)
+    return "".join(parser.parts)
+
+
+def _literal_fields(source: str, *names: str) -> str:
+    keys = "|".join(re.escape(name) for name in names)
+    pattern = re.compile(r"(?:\b(?:" + keys + r")\b|['\"](?:" + keys + r")['\"])\s*:\s*(" + _JS_STRING_PATTERN + r")")
+    return " ".join(_js_string_value(match.group(1)) for match in pattern.finditer(_without_ts_comments(source)))
+
+
+def _visible_svg_text(svg: ET.Element) -> str:
+    parts: list[str] = []
+
+    def visit(node: ET.Element, in_text: bool = False) -> None:
+        tag = node.tag.rsplit("}", 1)[-1]
+        if (
+            tag in {"defs", "symbol", "clipPath", "mask", "pattern", "script", "style", "title", "desc"}
+            or node.get("display") == "none"
+            or node.get("visibility") in {"hidden", "collapse"}
+            or re.search(r"display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)", node.get("style", ""), re.I)
+        ):
+            return
+        in_text = in_text or tag == "text"
+        if in_text and node.text:
+            parts.append(node.text)
+        for child in node:
+            visit(child, in_text)
+            if in_text and child.tail:
+                parts.append(child.tail)
+
+    visit(svg)
+    return " ".join(parts)
+
+
+def _check_public_copy_surfaces(repo_root: Path, home: str, home_copy: str, failures: list[str]) -> int:
+    web = repo_root / "apps" / "web"
+    hero_copy = _copy_object(_without_ts_comments(home_copy), "hero")
+    hero_markup = re.search(r"<main>\s*(<section\b.*?</section>)", home, re.S)
+    _expect(bool(hero_copy) and hero_markup is not None, failures, "homepage hero copy section is missing")
+    hero_points = re.search(r"const heroTrustPoints\s*=\s*(\[.*?\]);", home, re.S)
+    hero_text = " ".join([
+        _copy_values(hero_copy),
+        _copy_values(_copy_object(_without_ts_comments(home_copy), "productMock")),
+        _visible_jsx_text(hero_markup.group(1)) if hero_markup else "",
+        _copy_values(hero_points.group(1)) if hero_points else "",
+    ])
+    surfaces = {"homepage hero": hero_text}
+    for name in ("light", "reverse"):
+        path = web / "public" / f"otdzen-logo-horizontal-{name}.svg"
+        try:
+            svg = ET.fromstring(_read_text(path, failures))
+            surfaces[f"visible {name} SVG text"] = _visible_svg_text(svg)
+        except ET.ParseError:
+            failures.append(f"invalid logo SVG: {path.name}")
+
+    surfaces["homepage metadata description"] = _literal_fields(home, "description")
+    layout = _read_text(web / "src" / "app" / "layout.tsx", failures)
+    surfaces["layout descriptions and image alt"] = _literal_fields(layout, "description", "alt")
+    seo = _without_ts_comments(_read_text(web / "src" / "lib" / "seo.ts", failures))
+    default = re.search(r"\bconst defaultDescription\s*=\s*(" + _JS_STRING_PATTERN + r")", seo)
+    surfaces["default SEO description and image alt"] = " ".join([
+        _js_string_value(default.group(1)) if default else "", _literal_fields(seo, "alt"),
+    ])
+    structured = _read_text(web / "src" / "lib" / "structured-data.ts", failures)
+    application = structured.split("export function buildSoftwareApplicationJsonLd()", 1)[-1].split("export function ", 1)[0]
+    surfaces["software application description"] = _literal_fields(application, "description")
+    manifest = _read_json(web / "public" / "site.webmanifest", failures) or {}
+    description = manifest.get("description")
+    surfaces["webmanifest description"] = description if isinstance(description, str) else ""
+    footer = _read_text(web / "src" / "components" / "MarketingFooter.tsx", failures)
+    markup = re.search(r"return\s*\((.*)\);", footer, re.S)
+    surfaces["visible marketing footer"] = _visible_jsx_text(markup.group(1)) if markup else ""
+    for label, text in surfaces.items():
+        _expect(bool(text.strip()), failures, f"{label} is missing")
+        for match in _CLAIM_PATTERN.finditer(text):
+            failures.append(f"{label} contains forbidden copy: {match.group()}")
+    return len(surfaces)
 
 
 def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversionCheck:
@@ -403,15 +582,7 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
     for required in required_markers:
         _expect(required in home_copy, failures, f"homepage sales copy deck missing marker: {required}")
 
-    hero_match = re.search(r"\bhero:\s*\{(.*?)\n  \},\n  cleanNumber:", home_copy, re.S)
-    _expect(hero_match is not None, failures, "homepage hero copy section is missing")
-    if hero_match is not None:
-        for forbidden in ("haggle", "negotiates", "Autopilot"):
-            _expect(
-                re.search(r"\b" + forbidden + r"\b", hero_match.group(1), re.I) is None,
-                failures,
-                f"homepage hero contains forbidden copy: {forbidden}",
-            )
+    guarded_surface_count = _check_public_copy_surfaces(repo_root, home, home_copy, failures)
 
     steps_match = re.search(r"\bcleanNumber:\s*\{.*?\bsteps:\s*\[(.*?)\]", home_copy, re.S)
     clean_number_steps = steps_match.group(1) if steps_match is not None else ""
@@ -432,6 +603,7 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
         "href={homePageCopy.hero.tertiaryCta.href}",
         "homePageCopy.hero.tertiaryCta.label",
         "homePageCopy.hero.trustRow",
+        'tier.id === "autopilot_buy" ? " (apply, not yet open)" : ""',
         "homePageCopy.cleanNumber.eyebrow",
         "homePageCopy.cleanNumber.heading",
         "homePageCopy.cleanNumber.body",
@@ -494,6 +666,7 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
             "deal_check_primary": deal_check_primary,
             "render_binding_count": len(render_bindings),
             "required_marker_count": len(required_markers),
+            "guarded_surface_count": guarded_surface_count,
         },
     )
 
@@ -778,7 +951,7 @@ def _check_growth_funnel_hardening(repo_root: Path) -> PublicLaunchConversionChe
 
     for required in (
         "Accepted formats: PDF, screenshot, dealer email, worksheet, or pasted offer.",
-        "First teardown can run without a buyer account. Create a workspace only when you want to save, compare, or start Autopilot.",
+        "First teardown can run without a buyer account. Create a workspace only when you want to save, compare, or apply for the $99 Texas pilot (not yet open).",
         "First teardown can run without a buyer account. No dealer outreach starts from this audit.",
         "Preparing your clean OTD breakdown...",
         "We could not read enough pricing detail to compare this offer. Paste the itemized quote text or ask the dealer for a written itemized OTD quote.",
