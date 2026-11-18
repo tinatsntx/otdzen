@@ -1,9 +1,9 @@
 export const homePageCopy = {
   hero: {
     eyebrow: "BEFORE YOU VISIT THE DEALER · CLEAN OTD FIRST",
-    headline: "Let AI haggle. You drive.",
+    headline: "See the real price. Counter with confidence.",
     subheadline: "Upload a dealer quote and see the real out-the-door price before you walk in.",
-    body: "OTDZEN catches add-ons, compares offers on the number that matters, and negotiates digitally while keeping your direct contact info private until you approve the next step.",
+    body: "OTDZEN reads your dealer quote, flags fees in plain English, and compares offers on the clean out-the-door number. Then it suggests counters you copy and send yourself. Dealer outreach is only part of the $99 Texas pilot, which isn't open yet.",
     primaryCta: {
       label: "Start deal check · $19",
     },
@@ -33,7 +33,7 @@ export const homePageCopy = {
       "Upload quote",
       "Clean OTD scan",
       "Compare true totals",
-      "Autopilot counters",
+      "Counters you send",
       "You approve sensitive steps",
     ],
     supportingLine: "Not a lead form. Not dealer-paid. Not a black-box chatbot.",

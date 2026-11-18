@@ -47,7 +47,7 @@ export default async function AuthPage({
           <BrandMark
             className="h-20 w-auto max-w-full"
             priority
-            title="OTDZEN - Let AI haggle. You drive."
+            title="OTDZEN - See the real price. Counter with confidence."
             variant="horizontal"
           />
           <div className="space-y-2">

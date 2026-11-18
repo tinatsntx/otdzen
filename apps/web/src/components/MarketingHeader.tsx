@@ -17,7 +17,7 @@ export function MarketingHeader({
           <BrandMark
             className="h-9 w-auto sm:h-12"
             priority
-            title="OTDZEN - Let AI haggle. You drive."
+            title="OTDZEN - See the real price. Counter with confidence."
             variant="horizontal"
           />
         </Link>

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -286,7 +287,7 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
     request_detail = _read_text(repo_root / "apps" / "web" / "src" / "app" / "app" / "requests" / "[id]" / "page.tsx", failures)
 
     for required in (
-        "Let AI haggle. You drive.",
+        "See the real price. Counter with confidence.",
         "Upload a dealer quote and see the real out-the-door price before you walk in.",
         "Upload my quote",
         "Apply for the $99 Texas pilot",
@@ -371,9 +372,9 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
     required_markers = (
         "homePageCopy",
         "BEFORE YOU VISIT THE DEALER · CLEAN OTD FIRST",
-        "Let AI haggle. You drive.",
+        "See the real price. Counter with confidence.",
         "Upload a dealer quote and see the real out-the-door price before you walk in.",
-        "OTDZEN catches add-ons, compares offers on the number that matters",
+        "OTDZEN reads your dealer quote, flags fees in plain English",
         "Start deal check · $19",
         "Create a free account, upload your dealer quotes, and compare them on the clean out-the-door number.",
         "Upload my quote",
@@ -401,6 +402,21 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
     )
     for required in required_markers:
         _expect(required in home_copy, failures, f"homepage sales copy deck missing marker: {required}")
+
+    hero_match = re.search(r"\bhero:\s*\{(.*?)\n  \},\n  cleanNumber:", home_copy, re.S)
+    _expect(hero_match is not None, failures, "homepage hero copy section is missing")
+    if hero_match is not None:
+        for forbidden in ("haggle", "negotiates", "Autopilot"):
+            _expect(
+                re.search(r"\b" + forbidden + r"\b", hero_match.group(1), re.I) is None,
+                failures,
+                f"homepage hero contains forbidden copy: {forbidden}",
+            )
+
+    steps_match = re.search(r"\bcleanNumber:\s*\{.*?\bsteps:\s*\[(.*?)\]", home_copy, re.S)
+    clean_number_steps = steps_match.group(1) if steps_match is not None else ""
+    _expect('"Counters you send"' in clean_number_steps, failures, "Clean Number steps must include Counters you send")
+    _expect('"Autopilot counters"' not in clean_number_steps, failures, "Clean Number steps still promise Autopilot counters")
 
     render_bindings = (
         "homePageCopy.hero.eyebrow",

@@ -1,9 +1,57 @@
 from pathlib import Path
 
+import pytest
+
+from services.evaluation import public_launch_conversion
 from services.evaluation.public_launch_conversion import evaluate_public_launch_conversion
 
 
 REPO_ROOT = Path(__file__).resolve().parent
+
+
+@pytest.mark.parametrize("word", ["haggle", "NEGOTIATES", "Autopilot"])
+def test_homepage_hero_rejects_automated_negotiation_copy(monkeypatch, word):
+    read_text = public_launch_conversion._read_text
+
+    def changed_copy(path, failures):
+        text = read_text(path, failures)
+        if path.name == "marketingCopy.ts":
+            text = text.replace("Counter with confidence.", f"Counter with confidence. {word}", 1)
+        return text
+
+    monkeypatch.setattr(public_launch_conversion, "_read_text", changed_copy)
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(REPO_ROOT)
+    assert not check.passed
+    assert any("homepage hero contains forbidden copy" in failure for failure in check.failures)
+
+
+def test_homepage_hero_wording_guard_is_scoped_to_hero(monkeypatch):
+    read_text = public_launch_conversion._read_text
+
+    def changed_copy(path, failures):
+        text = read_text(path, failures)
+        if path.name == "marketingCopy.ts":
+            text = text.replace('supportingLine: "Not a lead form.', 'supportingLine: "Autopilot negotiates haggle. Not a lead form.', 1)
+        return text
+
+    monkeypatch.setattr(public_launch_conversion, "_read_text", changed_copy)
+    assert public_launch_conversion._check_homepage_sales_rewrite_copy(REPO_ROOT).passed
+
+
+def test_clean_number_step_cannot_revert_to_autopilot_counters(monkeypatch):
+    read_text = public_launch_conversion._read_text
+
+    def changed_copy(path, failures):
+        text = read_text(path, failures)
+        if path.name == "marketingCopy.ts":
+            text = text.replace('"Counters you send"', '"Autopilot counters"', 1)
+        return text
+
+    monkeypatch.setattr(public_launch_conversion, "_read_text", changed_copy)
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(REPO_ROOT)
+    assert not check.passed
+    assert "Clean Number steps must include Counters you send" in check.failures
+    assert "Clean Number steps still promise Autopilot counters" in check.failures
 
 
 def test_public_launch_conversion_audit_passes_current_repo():

@@ -8,7 +8,7 @@ export function MarketingFooter() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <BrandMark
             className="h-12 w-auto"
-            title="OTDZEN - Let AI haggle. You drive."
+            title="OTDZEN - See the real price. Counter with confidence."
             variant="horizontal"
           />
           <p>Calm, buyer-side AI negotiation for clean out-the-door offers.</p>
