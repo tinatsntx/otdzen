@@ -237,12 +237,18 @@ async function proxyDealCheckIntent(request: NextRequest): Promise<Response> {
   const forwardedFor = request.headers.get("x-forwarded-for");
   if (forwardedFor) headers.set("x-forwarded-for", forwardedFor);
 
-  return fetch(new URL("/api/public/deal-check-intent", getUpstreamBaseUrl()), {
-    method: "POST",
-    headers,
-    body: body.slice(0, length),
-    cache: "no-store",
-  });
+  try {
+    const upstreamRes = await fetch(new URL("/api/public/deal-check-intent", getUpstreamBaseUrl()), {
+      method: "POST",
+      headers,
+      body: body.slice(0, length),
+      cache: "no-store",
+    });
+    void upstreamRes.body?.cancel().catch(() => {});
+  } catch {
+    // Intent delivery is best-effort; this response does not confirm recording.
+  }
+  return new Response(null, { status: 204 });
 }
 
 export async function GET(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
