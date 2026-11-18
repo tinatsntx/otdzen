@@ -1049,6 +1049,7 @@ export interface FunnelSourceSummaryRecord {
   audit_started: number;
   audit_completed: number;
   useful_result: number;
+  deal_check_buy_intent: number;
   deal_check_checkout_started: number;
   deal_check_paid: number;
   deal_check_refunded: number;

@@ -7,6 +7,7 @@ const ALLOWED_POST_PROXY_PATHS = [
   /^public\/notification-unsubscribe$/,
   /^launch-interest$/,
   /^public\/quote-audit$/,
+  /^public\/deal-check-intent$/,
   /^checkout-sessions$/,
   /^closing-audits\/\d+\/acknowledge$/,
   /^closing-audits\/\d+\/request-clarification$/,
@@ -167,6 +168,10 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
     return Response.json({ detail: "Not found" }, { status: 404 });
   }
 
+  if (request.method === "POST" && path.join("/") === "public/deal-check-intent") {
+    return proxyDealCheckIntent(request);
+  }
+
   const upstreamUrl = new URL(`/api/${path.join("/")}`, getUpstreamBaseUrl());
   upstreamUrl.search = request.nextUrl.search;
 
@@ -202,6 +207,41 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
   return new Response(hasBody || upstreamRes.body ? await upstreamRes.arrayBuffer() : null, {
     status: upstreamRes.status,
     headers: responseHeaders,
+  });
+}
+
+async function proxyDealCheckIntent(request: NextRequest): Promise<Response> {
+  const contentType = request.headers.get("content-type");
+  if (contentType?.split(";", 1)[0].trim().toLowerCase() !== "application/json" || !request.body) {
+    return new Response(null, { status: 204 });
+  }
+
+  // Bound the body at the proxy as well as the API. No query, cookies,
+  // referrer, authorization, user-agent, staff or buyer identity goes upstream.
+  const body = new Uint8Array(4096);
+  const reader = request.body.getReader();
+  let length = 0;
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    if (length + chunk.value.byteLength > body.byteLength) {
+      void reader.cancel().catch(() => {});
+      return new Response(null, { status: 204 });
+    }
+    body.set(chunk.value, length);
+    length += chunk.value.byteLength;
+  }
+
+  const headers = new Headers({ "content-type": "application/json" });
+  // The API's existing trusted-proxy limiter uses this only as request context.
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) headers.set("x-forwarded-for", forwardedFor);
+
+  return fetch(new URL("/api/public/deal-check-intent", getUpstreamBaseUrl()), {
+    method: "POST",
+    headers,
+    body: body.slice(0, length),
+    cache: "no-store",
   });
 }
 

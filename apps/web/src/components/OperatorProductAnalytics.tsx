@@ -261,14 +261,15 @@ export default function OperatorProductAnalytics({
         <h3 className="text-xl font-semibold text-[var(--brand-navy)]">Conversion by acquisition source</h3>
         <p className="mt-2 text-sm leading-6 text-[var(--brand-slate)]">
           Each stage counts activity in the selected window. A useful result has both OTD totals,
-          medium or high confidence, and no clarification. Live Stripe purchases only; internal and
-          marked test traffic excluded. Source follows the latest workspace import before checkout.
-          Unlinked purchases remain unattributed.
+          medium or high confidence, and no clarification. Buy intent counts Deal Check button clicks,
+          not unique buyers. Live Stripe purchases only; internal and marked test traffic excluded.
+          Click source comes from the page URL. Purchase source follows the latest workspace import
+          before checkout; unlinked purchases remain unattributed.
         </p>
         <div className="mt-4 overflow-x-auto" role="region" aria-label="Conversion by acquisition source" tabIndex={0}>
           <table className="w-full min-w-[60rem] text-left text-sm">
             <thead><tr>
-              {["Source", "Audits started", "Completed", "Useful results", "$19 checkout / paid / refunds", "$19 paid / checkout", "$99 checkout / paid / refunds", "$99 paid / checkout"].map((label) => (
+              {["Source", "Audits started", "Completed", "Useful results", "$19 buy intent", "$19 checkout / paid / refunds", "$19 paid / checkout", "$99 checkout / paid / refunds", "$99 paid / checkout"].map((label) => (
                 <th key={label} scope="col" className="p-3">{label}</th>
               ))}
             </tr></thead>
@@ -278,6 +279,7 @@ export default function OperatorProductAnalytics({
                 <td className="p-3">{row.audit_started}</td>
                 <td className="p-3">{row.audit_completed}</td>
                 <td className="p-3">{row.useful_result}</td>
+                <td className="p-3">{row.deal_check_buy_intent ?? 0}</td>
                 <td className="p-3">{row.deal_check_checkout_started} / {row.deal_check_paid} / {row.deal_check_refunded}</td>
                 <td className="p-3">{formatPercent(row.deal_check_checkout_started ? row.deal_check_paid / row.deal_check_checkout_started : null)}</td>
                 <td className="p-3">{row.pilot_checkout_started} / {row.pilot_paid} / {row.pilot_refunded}</td>

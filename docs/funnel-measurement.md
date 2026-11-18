@@ -46,6 +46,38 @@ content, email, phone or other personal field is added to analytics. Existing
 unrelated product events retain their existing sanitizer; this is not a ledger
 rewrite or historical data cleanup.
 
+## First-party Deal Check buy intent
+
+`POST /api/public/deal-check-intent` accepts a best-effort JSON event from the
+existing $19 checkout buttons; it returns 204 without requiring a buyer account.
+A capture-phase listener queues the beacon (or starts a keepalive fetch if the
+beacon cannot be queued) before the existing checkout click handler starts its
+POST. Delivery is not guaranteed, and neither a slow nor a failed beacon blocks
+checkout. The checkout POST and logged-out redirect are unchanged. A synthetic
+401 test checks request initiation order, not backend arrival or commit order.
+
+`deal_check_buy_intent` has three allowed properties:
+
+| Field | Allowed values |
+| --- | --- |
+| `source_section` | `home_hero`, `home_pricing_card`, `home_deal_check_details`, `audit_deal_check_details` |
+| `acquisition_source` | Same closed enum as audit events |
+| `traffic_type` | `public`, `internal`, `test` |
+
+No buyer or visitor ID, names, email, VIN, raw UTM parameters, referrer or URL
+is recorded as an event property. Attribution is classified from the current page
+URL only; internal links do not carry UTM tags and no storage bridges navigation.
+Use the X, Facebook, Instagram and email audit-link helpers for off-site links.
+They generate campaign tags for arrival at `/audit`; only a classified source
+and traffic type can enter the event with the CTA's fixed section.
+
+The dashboard's `deal_check_buy_intent` counter shows public recorded clicks by
+source within the selected activity window, not unique buyers or checkout starts.
+One visitor can click more than once; with no identifiers there is no
+person-level deduplication or attribution to an individual checkout. The gap
+between buy intent and checkout activity can guide investigation but is not a
+cohort conversion rate. Use `traffic_type=test` for synthetic manual checks.
+
 ## Read-only payment projection and aggregate allowlist
 
 The protected existing product summary API and operator dashboard expose
@@ -53,7 +85,7 @@ The protected existing product summary API and operator dashboard expose
 and these nonnegative integer counters:
 
 `audit_started`, `audit_completed`, `useful_result`,
-`deal_check_checkout_started`, `deal_check_paid`, `deal_check_refunded`,
+`deal_check_buy_intent`, `deal_check_checkout_started`, `deal_check_paid`, `deal_check_refunded`,
 `pilot_checkout_started`, `pilot_paid`, `pilot_refunded`.
 
 `checkout_created_at`, `paid_at` and `refunded_at` on the existing `Purchase` ($19
@@ -97,9 +129,11 @@ Stripe settings and production configuration are untouched.
 - A replayed signed delivery, a second event ID for the same payment, or a
   repeated workspace import does not multiply stages. Payment count means
   confirmed payment truth, even if existing entitlement policy holds access.
-- Sources are captured on audit entry only; upstream marketing navigation that
-  drops its source tag and checkout before workspace import remain unattributed.
-  There is no cross-device tracking or new browser identifier/storage.
+- Audit and payment attribution still begin at audit entry/workspace import;
+  the separately counted buy intent reads only its current page. Navigation that
+  drops a source tag and checkout before a linked workspace import remain
+  unattributed for their respective stages. There is no cross-device tracking
+  or new browser identifier/storage.
 - Audit stages and payment timestamps are read only within the inclusive
   `[since, until]` activity window. Older context is limited to the latest
   request/buyer import at each selected payment's checkout cutoff, the first

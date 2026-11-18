@@ -124,7 +124,7 @@ jobs:
         run: pnpm --dir apps/web lint
 
       - name: Verify server-rendered web regressions
-        run: pnpm --dir apps/web exec node --test tests/operator-server-api.test.mjs tests/request-detail.test.mjs tests/purchase-checkout-status.test.mjs tests/autopilot-payment-status.test.mjs tests/pilot-progress-refund-labels.test.mjs tests/public-audit-request.test.mjs tests/public-audit-workbench.test.mjs tests/funnel-privacy.test.mjs tests/user-reports.test.mjs
+        run: pnpm --dir apps/web exec node --test tests/operator-server-api.test.mjs tests/request-detail.test.mjs tests/purchase-checkout-status.test.mjs tests/autopilot-payment-status.test.mjs tests/pilot-progress-refund-labels.test.mjs tests/public-audit-request.test.mjs tests/public-audit-workbench.test.mjs tests/funnel-privacy.test.mjs tests/deal-check-intent.test.mjs tests/user-reports.test.mjs
 
       - name: Build web app
         run: pnpm --dir apps/web build

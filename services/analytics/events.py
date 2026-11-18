@@ -14,7 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from packages.core.time import utc_now
 from packages.db.models import Buyer, ProductEvent, VehicleRequest
 from services.api.internal_records import is_internal_buyer_record
-from services.analytics.funnel import AUDIT_BOOLEAN_FIELDS, build_funnel_summary, sanitize_audit_funnel_properties
+from services.analytics.funnel import (
+    AUDIT_BOOLEAN_FIELDS,
+    DEAL_CHECK_BUY_INTENT,
+    build_funnel_summary,
+    sanitize_audit_funnel_properties,
+    sanitize_deal_check_intent_properties,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -123,6 +129,17 @@ async def record_product_event(
         actor_type, buyer_id, vehicle_request_id = "system", None, None
         anonymous_id = entity_id = session_id
         entity_type, source, route = "public_audit_session", "public_quote_audit", "/api/public/quote-audit"
+        event_properties = sanitize_audit_funnel_properties(event_name, properties)
+    elif event_name == DEAL_CHECK_BUY_INTENT:
+        event_properties = sanitize_deal_check_intent_properties(properties)
+        if "source_section" not in event_properties:
+            return None
+        # The intent can never be joined to a buyer, session or URL, even if
+        # an internal caller accidentally supplies that metadata.
+        actor_type, buyer_id, anonymous_id, vehicle_request_id = "system", None, None, None
+        entity_type = entity_id = source = route = None
+    else:
+        event_properties = sanitize_product_event_properties(properties)
     event = ProductEvent(
         event_name=event_name,
         actor_type=_coerce_actor_type(actor_type),
@@ -133,8 +150,7 @@ async def record_product_event(
         entity_id=str(entity_id) if entity_id is not None else None,
         source=source,
         route=route,
-        properties_json=(sanitize_audit_funnel_properties(event_name, properties)
-                         if event_name in AUDIT_BOOLEAN_FIELDS else sanitize_product_event_properties(properties)),
+        properties_json=event_properties,
     )
     if not suppress_errors:
         db.add(event)

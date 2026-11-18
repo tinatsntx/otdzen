@@ -5,23 +5,24 @@ export const homePageCopy = {
     subheadline: "Upload a dealer quote and see the real out-the-door price before you walk in.",
     body: "OTDZEN catches add-ons, compares offers on the number that matters, and negotiates digitally while keeping your direct contact info private until you approve the next step.",
     primaryCta: {
+      label: "Start deal check · $19",
+    },
+    secondaryCta: {
       label: "Upload my quote",
       href: "/audit",
     },
-    secondaryCta: {
+    tertiaryCta: {
       label: "Apply for the $99 Texas pilot",
       href: "/auth?mode=create&next=/app/requests/new",
-    },
-    tertiaryCta: {
-      label: "Browse buyer guides",
-      href: "/articles",
     },
     trustRow:
       "No dealer kickbacks. No hidden contact sharing. No money, credit, or signature moves without your approval.",
     ctaBoundary: {
       acceptedFormats: "Accepted formats: PDF, screenshot, dealer email, worksheet, or pasted offer.",
-      noAccount:
-        "First teardown can run without a buyer account. Create a workspace only when you want to save, compare, or start Autopilot.",
+      accountRequired:
+        "Create a free account, upload your dealer quotes, and compare them on the clean out-the-door number.",
+      dealCheckTerms:
+        "One-time $19 for one vehicle. No subscription. You send your own counters, and OTDZEN doesn't contact dealers.",
     },
   },
   cleanNumber: {
