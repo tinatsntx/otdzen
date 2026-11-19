@@ -122,18 +122,18 @@ export default function AutopilotReadinessPanel({
       if (!response.ok || !payload || isApiErrorPayload(payload)) {
         setStatusMessage(
           (isApiErrorPayload(payload) ? payload.detail : null) ??
-            "We could not set up Autopilot. Please try again.",
+            "We could not start your pilot application. Please try again.",
         );
         return;
       }
 
       setReadiness(payload);
       setPayment(payload.activation?.payment_gate ?? null);
-      setStatusMessage("Autopilot is set up. Complete payment to prepare your outreach plan.");
+      setStatusMessage("Your pilot application is started. The $99 Texas pilot is not open yet.");
       await refreshOutreachPlan();
     } catch (error) {
       console.error(error);
-      setStatusMessage("We could not set up Autopilot. Please try again.");
+      setStatusMessage("We could not start your pilot application. Please try again.");
     } finally {
       setIsSettingUp(false);
     }
@@ -656,10 +656,10 @@ function panelHeading(
     return "Review your outreach plan";
   }
   if (readiness?.activation_requested) {
-    return "Preparing your outreach plan";
+    return "Pilot application started";
   }
   if (readiness?.ready) {
-    return "Ready to set up Autopilot";
+    return "Ready to start your pilot application";
   }
   return "Complete your request details";
 }
