@@ -923,7 +923,7 @@ export default function NewRequestPage() {
         <div className="mb-6 rounded-[1.5rem] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-4 text-sm text-[var(--brand-slate)]">
           <p className="font-semibold text-[var(--brand-navy)]">Guided request intake</p>
           <p className="mt-2 leading-7 text-[var(--brand-slate)]">
-            Start with the shopper&apos;s market and payment plan, then lock the exact vehicle and quote boundaries before OTDZEN contacts dealers.
+            Start with your market and payment plan. Then set the exact vehicle and quote boundaries for your pilot application.
           </p>
         </div>
 

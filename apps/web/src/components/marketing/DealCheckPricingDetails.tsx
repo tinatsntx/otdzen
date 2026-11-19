@@ -18,7 +18,7 @@ const inclusions = [
 
 const exclusions = [
   "A PDF or downloadable report. Your results live in your workspace. The evidence report and PDF come only with the $99 Texas pilot.",
-  "Dealer outreach or negotiation on your behalf (that's the separate $99 Texas pilot, see section 3)",
+  "Contacting dealers or sending written requests on your behalf. Only the separate $99 Texas pilot would send written requests to dealers you approve. Not open yet. You can apply.",
   "Signing, payment, credit applications, or anything else that moves money for you",
 ];
 

@@ -15,8 +15,8 @@ def test_autopilot_readiness_panel_caps_buyer_actions_at_three() -> None:
     assert source.count("data-autopilot-buyer-action") == 3
     assert source.count("<button") <= 3
     for buyer_action in (
-        "Set up Autopilot",
-        "Pay for Autopilot",
+        "Start pilot application",
+        "Pay for $99 Texas pilot",
         "Approve this outreach plan",
     ):
         assert buyer_action in source

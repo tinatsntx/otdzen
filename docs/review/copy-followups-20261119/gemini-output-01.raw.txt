@@ -1,0 +1,5 @@
+INTAKE_HELP: Start with your market and payment plan. Then set the exact vehicle and quote boundaries for your pilot application.
+PILOT_PANEL_NOTE: $99 Texas pilot: Not open yet. You can apply.
+SETUP_BUTTON: Start pilot application
+PAY_BUTTON: Pay for $99 Texas pilot
+DEALCHECK_EXCLUSION: Contacting dealers or sending written requests on your behalf. Only the separate $99 Texas pilot would send written requests to dealers you approve. Not open yet. You can apply.

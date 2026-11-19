@@ -317,7 +317,7 @@ export default function AutopilotReadinessPanel({
                 ) : (
                   <ShieldCheck className="h-4 w-4" />
                 )}
-                {isReadyForSetup ? "Set up Autopilot" : "Complete request details"}
+                {isReadyForSetup ? "Start pilot application" : "Complete request details"}
               </button>
             </div>
           ) : null}
@@ -442,7 +442,7 @@ function PaymentPanel({
             className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--brand-navy)] bg-[var(--brand-navy)] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[var(--ink-deep)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isStarting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {payment.checkout_available ? "Pay for Autopilot" : "Payment unavailable"}
+            {payment.checkout_available ? "Pay for $99 Texas pilot" : "Payment unavailable"}
           </button>
         ) : (
           refundPending ? <CircleAlert className="h-6 w-6 shrink-0 text-amber-600" />
