@@ -108,7 +108,7 @@ export default async function ArticlesIndexPage() {
                     decision aid instead of just another browser tab.
                   </p>
                   <p>
-                    Then use OTDZEN to bring the same standards into the actual negotiation.
+                    Then use OTDZEN to compare your real quotes on the clean out-the-door number and get counters you send yourself.
                   </p>
                 </div>
                 <div className="mt-6 rounded-[1.4rem] border border-[rgba(18,181,203,0.18)] bg-white px-5 py-5">
@@ -151,8 +151,8 @@ export default async function ArticlesIndexPage() {
                 Bring your quote into OTDZEN and see the clean out-the-door picture.
               </h2>
               <p className="max-w-2xl text-sm leading-7 text-[var(--brand-slate)] sm:text-base">
-                Articles help you prepare. The product helps you compare, negotiate, and keep the
-                approval boundaries explicit once the numbers start moving.
+                Articles help you prepare. The product helps you compare quotes, spot added fees, and
+                send your own counters, with approval boundaries kept explicit once the numbers start moving.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">

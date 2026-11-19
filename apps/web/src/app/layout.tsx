@@ -36,17 +36,17 @@ export const metadata: Metadata = {
     ],
     locale: "en_US",
     siteName: SITE_NAME,
-    title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
+    title: "OTDZEN - Compare Dealer Quotes by Clean Out-the-Door Price",
     type: "website",
     url: SITE_URL,
   },
-  title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
+  title: "OTDZEN - Compare Dealer Quotes by Clean Out-the-Door Price",
   twitter: {
     card: "summary_large_image",
     description:
       "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. Then get counter suggestions you send yourself.",
     images: [absoluteUrl(DEFAULT_OG_IMAGE_PATH)],
-    title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
+    title: "OTDZEN - Compare Dealer Quotes by Clean Out-the-Door Price",
   },
 };
 

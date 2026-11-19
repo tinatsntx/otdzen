@@ -1,5 +1,7 @@
 from pathlib import Path
+import hashlib
 import shutil
+import subprocess
 
 import pytest
 
@@ -14,6 +16,7 @@ APPROVED_DESCRIPTION = (
     "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. "
     "Then get counter suggestions you send yourself."
 )
+NEW_TITLE = "OTDZEN - Compare Dealer Quotes by Clean Out-the-Door Price"
 COPY_SURFACES = [
     ("hero copy", "apps/web/src/content/marketingCopy.ts", "Counter with confidence."),
     ("rendered hero", "apps/web/src/app/page.tsx", "{homePageCopy.hero.headline}"),
@@ -27,12 +30,22 @@ COPY_SURFACES = [
     ("structured description", "apps/web/src/lib/structured-data.ts", APPROVED_DESCRIPTION),
     ("manifest description", "apps/web/public/site.webmanifest", APPROVED_DESCRIPTION),
     ("footer", "apps/web/src/components/MarketingFooter.tsx", APPROVED_DESCRIPTION),
+    ("home title", "apps/web/src/app/page.tsx", NEW_TITLE),
+    ("layout title", "apps/web/src/app/layout.tsx", NEW_TITLE),
+    ("SEO default title", "apps/web/src/lib/seo.ts", NEW_TITLE),
 ]
+GUARD_FILES = {
+    "apps/web/src/components/marketing/SampleTeardownPreview.tsx",
+    "apps/web/src/app/sample-teardown/page.tsx",
+    "apps/web/src/components/PublicQuoteAuditWorkbench.tsx",
+    "apps/web/src/app/audit/page.tsx",
+    "apps/web/public/og-image.png",
+}
 
 
 @pytest.fixture
 def public_copy_repo(tmp_path):
-    for relative in {item[1] for item in COPY_SURFACES}:
+    for relative in {item[1] for item in COPY_SURFACES} | GUARD_FILES:
         target = tmp_path / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO_ROOT / relative, target)
@@ -59,7 +72,7 @@ def test_public_copy_guard_rejects_claim_stems_on_each_surface(public_copy_repo,
     assert any("contains forbidden copy" in failure and word in failure for failure in check.failures)
 
 
-@pytest.mark.parametrize("control", ["source identifiers", "page titles", "SVG internals", "article descriptions", "gated disclosure"])
+@pytest.mark.parametrize("control", ["source identifiers", "SVG internals", "article descriptions", "gated disclosure"])
 def test_public_copy_guard_ignores_non_claims_and_preserves_disclosures(public_copy_repo, control):
     web = public_copy_repo / "apps" / "web"
     if control == "source identifiers":
@@ -68,10 +81,6 @@ def test_public_copy_guard_ignores_non_claims_and_preserves_disclosures(public_c
             path.write_text(path.read_text() + '\nimport { AutoPilotWidget } from "./negotiating";\nconst hagglingId = "Autopilot";\n// description: "Negotiation"\n')
         path = web / "src/components/MarketingFooter.tsx"
         path.write_text(path.read_text().replace('className="border-t', 'className="Autopilot negotiating haggling border-t', 1))
-    elif control == "page titles":
-        for relative in ("src/app/page.tsx", "src/app/layout.tsx", "src/lib/seo.ts"):
-            path = web / relative
-            path.write_text(path.read_text().replace("OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes", "AUTOPILOT HAGGLING NEGOTIATION"))
     elif control == "SVG internals":
         for variant in ("light", "reverse"):
             path = web / "public" / f"otdzen-logo-horizontal-{variant}.svg"
@@ -84,7 +93,220 @@ def test_public_copy_guard_ignores_non_claims_and_preserves_disclosures(public_c
         path.write_text(path.read_text().replace("</section>", "</section><p>Autopilot Buy is apply-only and not yet open.</p>", 1))
     check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
     assert check.passed, check.failures
-    assert check.details["guarded_surface_count"] == 9
+    assert check.details["guarded_surface_count"] == 12
+
+
+def test_public_copy_guard_rejects_claims_in_every_page_title(public_copy_repo):
+    web = public_copy_repo / "apps" / "web"
+    for relative in ("src/app/page.tsx", "src/app/layout.tsx", "src/lib/seo.ts"):
+        path = web / relative
+        text = path.read_text()
+        assert NEW_TITLE in text
+        path.write_text(text.replace(NEW_TITLE, "AUTOPILOT HAGGLING NEGOTIATION"))
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert not check.passed
+    for label in ("homepage metadata title", "layout titles", "default SEO title"):
+        assert any(failure.startswith(f"{label} contains forbidden copy") for failure in check.failures), label
+
+
+@pytest.mark.parametrize("occurrence", [0, 1, 2], ids=["openGraph title", "root title", "twitter title"])
+def test_public_copy_guard_rejects_claims_in_each_layout_title(public_copy_repo, occurrence):
+    path = public_copy_repo / "apps/web/src/app/layout.tsx"
+    parts = path.read_text().split(NEW_TITLE)
+    assert len(parts) == 4
+    path.write_text("".join(part + (("Haggle" if index == occurrence else NEW_TITLE) if index < 3 else "") for index, part in enumerate(parts)))
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert not check.passed
+    assert "layout titles contains forbidden copy: Haggle" in check.failures
+
+
+@pytest.mark.parametrize(
+    "relative,anchor,replacement",
+    [
+        ("apps/web/src/components/marketing/SampleTeardownPreview.tsx", 'action: "$99 Texas pilot (apply, not yet open)"', 'action: "Start Autopilot Buy"'),
+        ("apps/web/src/app/sample-teardown/page.tsx", "Apply for the $99 Texas pilot", "START AUTOPILOT BUY"),
+        ("apps/web/src/components/PublicQuoteAuditWorkbench.tsx", "Apply for the $99 Texas pilot", "Start\n            auto-pilot Buy when ready"),
+        ("apps/web/src/app/audit/page.tsx", '"$99 Texas pilot (apply, not yet open)"', '"Start Autopilot when ready"'),
+        ("apps/web/src/components/PublicQuoteAuditWorkbench.tsx", "Apply for the $99 Texas pilot", 'Start{" "}Autopilot Buy'),
+        ("apps/web/src/components/PublicQuoteAuditWorkbench.tsx", "Apply for the $99 Texas pilot", "Start{' '}\n            Autopilot"),
+        ("apps/web/src/components/PublicQuoteAuditWorkbench.tsx", "Apply for the $99 Texas pilot", "Start{ ` ` }auto-pilot"),
+        ("apps/web/src/app/sample-teardown/page.tsx", "Apply for the $99 Texas pilot", "Start&nbsp;Autopilot"),
+    ],
+    ids=[
+        "CTA ladder", "sample teardown page", "post-audit CTA row", "audit path steps",
+        "JSX double-quote space", "JSX single-quote space and newline", "JSX template space", "nbsp entity",
+    ],
+)
+def test_public_copy_guard_rejects_start_autopilot(public_copy_repo, relative, anchor, replacement):
+    path = public_copy_repo / relative
+    text = path.read_text()
+    assert anchor in text
+    path.write_text(text.replace(anchor, replacement, 1))
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert not check.passed
+    assert any("contains forbidden CTA" in failure for failure in check.failures)
+
+
+def test_public_copy_guard_ignores_start_autopilot_identifiers_and_comments(public_copy_repo):
+    path = public_copy_repo / "apps/web/src/components/marketing/SampleTeardownPreview.tsx"
+    path.write_text(path.read_text() + '\n// Start Autopilot\nconst onTrackStartAutopilot = "audit_start_autopilot_click";\n')
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert check.passed, check.failures
+
+
+APPROVED_PILOT_CLAUSE = "Dealer outreach is only part of the $99 Texas pilot (apply, not yet open)."
+TERMS_ANCHOR = "and OTDZEN doesn't contact dealers."
+TERMS_FAILURE = "$19 Deal Check terms contain dealer-outreach claim"
+
+
+@pytest.mark.parametrize(
+    "anchor,replacement,expected",
+    [
+        ('(apply, not yet open).",', '(apply, not yet open). OTDZEN contacts dealers for you.",', "homepage hero contains dealer-outreach claim"),
+        (APPROVED_PILOT_CLAUSE, "Dealer outreach is included.", "homepage hero contains dealer-outreach claim"),
+        ('(apply, not yet open).",', '(apply, not yet open). OTDZEN sends written requests to dealers you approve.",', "homepage hero contains dealer-outreach claim"),
+        ("and OTDZEN doesn't contact dealers.", "and OTDZEN handles dealer outreach.", "$19 Deal Check terms contain dealer-outreach claim"),
+        ("and OTDZEN doesn't contact dealers.", "and OTDZEN doesn't contact dealers. " + APPROVED_PILOT_CLAUSE, "$19 Deal Check terms contain dealer-outreach claim"),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " OTDZEN emails your dealer for you.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " We reach out to dealerships on your behalf.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " You send counters, and OTDZEN emails dealers.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " OTDZEN contacts dealers so you don't have to.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " At no extra cost we email your dealer.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " OTDZEN prepares a counter for you and emails your dealer.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " At no extra cost dealer outreach is included.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " When you approve, we'll email your dealer.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " When you approve, we’re emailing your dealer.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " Once you approve, OTDZEN'll contact dealers.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " We send it to your dealer.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " We forward your counter to the dealer.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " We'll take the counter you approve and send it to your dealer.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " Once you approve, the app sends it to your dealer.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " We’ll handle messaging your dealer.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " We messaged the dealer for you.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " We send participating dealerships your approved counter.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " We contact your own dealer for you.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " We send your approved counter to the sales team at your dealership.", TERMS_FAILURE),
+        # fail-closed: no "yourself"/"your own", so buyer-subject sentences are claims too
+        (TERMS_ANCHOR, TERMS_ANCHOR + " You can email your dealer the counter.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " You send it to your dealer.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " You send your own counters, and OTDZEN emails dealers.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " You can send it yourself, or we email your dealer for you.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " We email you and your dealer.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " Your dealer is emailed once you approve.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " We send your dealer the counter.", TERMS_FAILURE),
+        (TERMS_ANCHOR, TERMS_ANCHOR + " At no cost dealer outreach is included.", TERMS_FAILURE),
+        ('(apply, not yet open).",', '(apply, not yet open). Email your dealer.",', "homepage hero contains dealer-outreach claim"),
+    ],
+    ids=[
+        "hero contacts dealers", "hero clause rewritten", "hero sends requests", "terms outreach", "terms pilot clause",
+        "terms emails dealer", "terms reach out on your behalf", "terms buyer clause then OTDZEN emails", "terms negation after verb",
+        "terms unrelated negation", "terms object you then OTDZEN emails", "terms unrelated negation before noun",
+        "terms we'll after you clause", "terms curly we're after you clause", "terms OTDZEN'll after you clause",
+        "terms send it to dealer", "terms forward counter to dealer",
+        "terms you approve then send to dealer", "terms once you approve app sends", "terms handle messaging dealer", "terms messaged dealer", "terms participating dealerships indirect object", "terms your own dealer", "terms sales team at dealership", "terms buyer email without yourself",
+        "terms buyer send without yourself", "terms your own then OTDZEN emails", "terms yourself or we email",
+        "terms email you and dealer", "terms passive emailed", "terms send dealer indirect object",
+        "terms no cost before noun", "hero imperative email dealer",
+    ],
+)
+def test_public_copy_guard_rejects_outreach_claims(public_copy_repo, anchor, replacement, expected):
+    path = public_copy_repo / "apps/web/src/content/marketingCopy.ts"
+    text = path.read_text()
+    assert text.count(anchor) == 1
+    path.write_text(text.replace(anchor, replacement, 1))
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert not check.passed
+    assert any(failure.startswith(expected) for failure in check.failures), check.failures
+
+
+@pytest.mark.parametrize(
+    "addition",
+    [
+        "You send counters to dealers yourself.",
+        "No dealer outreach is included.",
+        "Dealer outreach is not included.",
+        "OTDZEN never emails your dealer.",
+        "OTDZEN doesn’t contact dealers.",
+        "You can download the counter and email your dealer yourself.",
+        "We email you when your dealer responds.",
+        "OTDZEN won't email your dealer.",
+        "We never email your dealer on your behalf.",
+        "We email your inbox when a dealer replies.",
+        "Submit your dealer quote.",
+    ],
+)
+def test_public_copy_guard_accepts_buyer_and_negated_outreach_statements(public_copy_repo, addition):
+    path = public_copy_repo / "apps/web/src/content/marketingCopy.ts"
+    text = path.read_text()
+    assert text.count(TERMS_ANCHOR) == 1
+    path.write_text(text.replace(TERMS_ANCHOR, TERMS_ANCHOR + " " + addition, 1))
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert check.passed, check.failures
+
+
+def test_public_copy_guard_accepts_buyer_sent_counters_in_hero(public_copy_repo):
+    path = public_copy_repo / "apps/web/src/content/marketingCopy.ts"
+    text = path.read_text()
+    anchor = '(apply, not yet open).",'
+    assert text.count(anchor) == 1
+    path.write_text(text.replace(anchor, '(apply, not yet open). You send counters to dealers yourself.",', 1))
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert check.passed, check.failures
+
+
+def test_outreach_guard_scans_hero_fields_separately(public_copy_repo):
+    path = public_copy_repo / "apps/web/src/content/marketingCopy.ts"
+    text = path.read_text()
+    anchor = "Accepted formats: PDF, screenshot, dealer email, worksheet, or pasted offer."
+    assert text.count(anchor) == 1
+    path.write_text(text.replace(anchor, "Accepted formats: we email your dealer.", 1))
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert not check.passed
+    assert any(failure.startswith("homepage hero contains dealer-outreach claim") for failure in check.failures), check.failures
+
+
+RETIRED_OG_REF = "fbd8162:apps/web/public/og-image.png"
+
+
+def _retired_og_image_bytes():
+    try:
+        result = subprocess.run(["git", "-C", str(REPO_ROOT), "show", RETIRED_OG_REF], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    data = result.stdout
+    return data if result.returncode == 0 and data.startswith(b"\x89PNG\r\n\x1a\n") else None
+
+
+def test_retired_og_image_pin_matches_git_object():
+    data = _retired_og_image_bytes()
+    if data is None:
+        pytest.skip("fbd8162 og-image not in local git objects")
+    digest = hashlib.sha256(data).hexdigest()
+    assert digest == public_launch_conversion._RETIRED_OG_IMAGE_SHA256
+    current = REPO_ROOT / "apps/web/public/og-image.png"
+    assert digest != hashlib.sha256(current.read_bytes()).hexdigest()
+
+
+def test_public_copy_guard_rejects_retired_og_image(public_copy_repo, monkeypatch):
+    og = public_copy_repo / "apps/web/public/og-image.png"
+    data = _retired_og_image_bytes()
+    if data is not None:
+        og.write_bytes(data)
+    else:
+        # Fallback when the fbd8162 object is unavailable (e.g. shallow clone): pin the current
+        # file's hash to prove the comparison fires on a match.
+        monkeypatch.setattr(public_launch_conversion, "_RETIRED_OG_IMAGE_SHA256", hashlib.sha256(og.read_bytes()).hexdigest())
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert not check.passed
+    assert "og-image.png is still the pre-#134 image" in check.failures
+
+
+def test_public_copy_guard_requires_og_image(public_copy_repo):
+    og = public_copy_repo / "apps/web/public/og-image.png"
+    og.unlink()
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert not check.passed
+    assert f"missing file: {og}" in check.failures
 
 
 def test_homepage_hero_wording_guard_is_scoped_to_hero(monkeypatch):

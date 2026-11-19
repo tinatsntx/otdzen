@@ -88,6 +88,9 @@ export default function SampleTeardownPage() {
                   See how OTDZEN protects buyers
                 </ButtonLink>
               </div>
+              <p className="text-sm leading-7 text-[var(--brand-slate)]">
+                $99 Texas pilot: Not open yet. You can apply.
+              </p>
             </div>
 
             <TrustBoundaryStrip />

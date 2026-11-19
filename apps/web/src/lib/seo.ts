@@ -6,7 +6,7 @@ export const SUPPORT_EMAIL = "quotes@otdzen.com";
 export const BRAND_LOGO_PATH = "/otdzen-icon-mark-light.svg";
 export const DEFAULT_OG_IMAGE_PATH = "/og-image.png";
 
-const defaultTitle = "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes";
+const defaultTitle = "OTDZEN - Compare Dealer Quotes by Clean Out-the-Door Price";
 const defaultDescription =
   "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. Then get counter suggestions you send yourself.";
 

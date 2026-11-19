@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -312,7 +313,7 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
         "See clean OTD",
         "Save audit link",
         "Create workspace",
-        "Apply for the $99 Texas pilot (not yet open)",
+        "$99 Texas pilot (apply, not yet open)",
         "First teardown can run without a buyer account. No dealer outreach starts from this audit.",
     ):
         _expect(required in audit_public_surface, failures, f"audit page missing public conversion path marker: {required}")
@@ -335,8 +336,8 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
         "Audit context carried forward",
         "Clean OTD from public audit",
         "Nothing has been sent to a dealer yet.",
-        "The $99 Texas pilot is apply-only and not yet open.",
-        "Autopilot readiness becomes visible on the request detail page",
+        "$99 Texas pilot: Not open yet. You can apply.",
+        "Pilot readiness shows on the request detail page",
         "buildPublicAuditImportNote",
     ):
         _expect(required in request_new, failures, f"request import page missing audit context marker: {required}")
@@ -367,6 +368,50 @@ def _check_public_conversion_path_smoke(repo_root: Path) -> PublicLaunchConversi
 
 
 _CLAIM_PATTERN = re.compile(r"haggl\w*|negotiat\w*|auto-?pilot", re.I)
+_START_AUTOPILOT_PATTERN = re.compile(r"start\s+auto-?pilot", re.I)
+_APPROVED_PILOT_OUTREACH_CLAUSE = "Dealer outreach is only part of the $99 Texas pilot (apply, not yet open)."
+_APPROVED_HERO_ACCEPTED_FORMATS = "Accepted formats: PDF, screenshot, dealer email, worksheet, or pasted offer."
+# BEST-EFFORT heuristic, not complete: it misses some phrasings (e.g. "We contact your dealer with your own counteroffer."); human copy review stays required.
+# Fail-closed: any outreach term in a sentence that mentions a dealer is a claim unless exempted in _outreach_claims.
+_OUTREACH_SENTENCE_SPLIT = re.compile(r"[.!?|·•]+")
+_OUTREACH_CLAUSE_SPLIT = re.compile(  # only scopes exemptions; never separates a term from its dealer
+    r"[;,:()—–\n]+|\b(?:and|or|but|so|then|while|when|once|after|before|if|because)\b", re.I
+)
+_OUTREACH_TERM = re.compile(
+    r"\b(?:(?P<noun>outreach|negotiat\w*|on\s+your\s+behalf)"
+    r"|(?P<send>(?:sen[dt]|forward|submit|deliver)(?:s|ed|ing|ted|ting)?)"
+    r"|(?P<verb>(?:contact(?:s|ed|ing)?|e-?mail(?:s|ed|ing)?|call(?:s|ed|ing)?|phon(?:e|es|ed|ing)|text(?:s|ed|ing)?|messag(?:e|es|ed|ing)|ping(?:s|ed|ing)?)|reach(?:es|ed|ing)?\s+out))\b",
+    re.I,
+)
+_OUTREACH_DEALER = re.compile(r"\bdealer(?:s|ships?)?\b", re.I)
+# send-family verbs count only with a dealer recipient: "send your dealer ...", "send ... to the dealer"
+_OUTREACH_SEND_TARGET = re.compile(
+    r"(?:\s+[\w$'’-]+){0,2}?\s+dealer(?:s|ships?)?\b"
+    r"(?!\s+(?:quotes?|offers?|worksheets?|e-?mails?|paperwork))"
+    r"|.*?\bto\b(?:\s+[\w$'’-]+){0,6}?\s+dealer(?:s|ships?)?\b",
+    re.I | re.S,
+)
+# negator must touch the term; only auxiliaries/modifiers may sit between
+_OUTREACH_NEGATION = re.compile(
+    r"\b(?:no|not|never|without|zero|cannot|(?:do|does|did|is|are|was|wo|ca|would|should)n['’]t)"
+    r"(?:\s+(?:ever|even|actually|directly|automatically|also|do|does|include[sd]?|offer[sd]?|provide[sd]?"
+    r"|perform[sd]?|run|start|any|dealer|dealership|outbound|direct|automated)){0,2}\s*$",
+    re.I,
+)
+_OUTREACH_POST_NEGATION = re.compile(r"\s+(?:(?:is|are)\s+(?:not|never)\b|(?:is|are)n['’]t\b)", re.I)
+_OUTREACH_BUYER_MARKER = re.compile(r"\b(?:yourself|your\s+own\s+(?!dealer)\w+)\b", re.I)  # "your own dealer" names the dealer, not the actor
+_OUTREACH_SELF_OBJECT = re.compile(  # "We email you when ...", "email your inbox"; not "email you and your dealer"
+    r"\s+(?:you|your\s+inbox)\b(?!\s*(?:,|&|and\b|or\b|plus\b|as\s+well\b)|['’])", re.I
+)
+_JSX_WHITESPACE = re.compile(r"""\{\s*(?:"\s*"|'\s*'|\x60\s*\x60)\s*\}|&nbsp;|&#160;|&#xa0;""", re.I)
+# sha256 of the pre-#134 image (`git show fbd8162:apps/web/public/og-image.png`).
+_RETIRED_OG_IMAGE_SHA256 = "7c6b3401faeab15dd2420258600923f244ef89c3756ae905a271f003865002b9"
+_START_AUTOPILOT_GUARDED_FILES = (
+    ("sample teardown preview and CTA ladder", ("components", "marketing", "SampleTeardownPreview.tsx")),
+    ("sample teardown page", ("app", "sample-teardown", "page.tsx")),
+    ("post-audit CTA row", ("components", "PublicQuoteAuditWorkbench.tsx")),
+    ("audit page path steps", ("app", "audit", "page.tsx")),
+)
 _JS_STRING_PATTERN = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60"""
 _JS_STRING = re.compile(_JS_STRING_PATTERN)
 
@@ -375,6 +420,41 @@ def _js_string_value(raw: str) -> str:
     if raw.startswith(chr(96)):
         return re.sub(r"\$\{[^{}]*\}", "", raw[1:-1])
     return str(ast.literal_eval(raw))
+
+
+def _outreach_claims(text: str) -> list[str]:
+    """Fail-closed dealer-outreach claims, with no subject inference.
+
+    Every outreach term in a sentence that mentions a dealer is a claim, except: (a) a directly negated
+    term, (b) a verb whose clause says "yourself"/"your own", (c) a verb whose direct object is "you"/"your inbox".
+    """
+    claims = []
+    for sentence in _OUTREACH_SENTENCE_SPLIT.split(text):
+        if not _OUTREACH_DEALER.search(sentence):
+            continue
+        edges = [0, *(edge for match in _OUTREACH_CLAUSE_SPLIT.finditer(sentence) for edge in match.span()), len(sentence)]
+        spans = list(zip(edges[::2], edges[1::2]))
+        negated_verb_span = None
+        for term in _OUTREACH_TERM.finditer(sentence):
+            if term.group("send") and not _OUTREACH_SEND_TARGET.match(sentence, term.end()):
+                continue  # not sent to a dealer: "Submit your dealer quote."
+            a, b = next(((a, b) for a, b in spans if a <= term.start() < b), (0, len(sentence)))
+            b = max(b, term.end())
+            if _OUTREACH_NEGATION.search(sentence[a:term.start()]) or (
+                term.group("noun") and _OUTREACH_POST_NEGATION.match(sentence, term.end())
+            ):
+                if not term.group("noun"):
+                    negated_verb_span = (a, b)
+                continue  # (a) "No dealer outreach", "doesn't contact dealers", "outreach is not included"
+            if term.group().lower().startswith("on") and negated_verb_span == (a, b):
+                continue  # (a) "never email your dealer on your behalf"
+            if not term.group("noun"):
+                if _OUTREACH_BUYER_MARKER.search(sentence[a:b]):
+                    continue  # (b) "email your dealer yourself"
+                if not term.group("send") and _OUTREACH_SELF_OBJECT.match(sentence, term.end()):
+                    continue  # (c) "We email you when your dealer responds."
+            claims.append(term.group())
+    return claims
 
 
 def _without_ts_comments(source: str) -> str:
@@ -404,8 +484,8 @@ def _copy_object(source: str, name: str) -> str:
     return ""
 
 
-def _copy_values(source: str) -> str:
-    return " ".join(
+def _copy_values(source: str, sep: str = " ") -> str:
+    return sep.join(
         _js_string_value(match.group())
         for match in _JS_STRING.finditer(source)
         if not re.search(r"\bhref:\s*$", source[:match.start()])
@@ -519,12 +599,18 @@ def _check_public_copy_surfaces(repo_root: Path, home: str, home_copy: str, fail
             failures.append(f"invalid logo SVG: {path.name}")
 
     surfaces["homepage metadata description"] = _literal_fields(home, "description")
+    surfaces["homepage metadata title"] = _literal_fields(home, "title")
     layout = _read_text(web / "src" / "app" / "layout.tsx", failures)
     surfaces["layout descriptions and image alt"] = _literal_fields(layout, "description", "alt")
+    surfaces["layout titles"] = _literal_fields(layout, "title")
     seo = _without_ts_comments(_read_text(web / "src" / "lib" / "seo.ts", failures))
     default = re.search(r"\bconst defaultDescription\s*=\s*(" + _JS_STRING_PATTERN + r")", seo)
     surfaces["default SEO description and image alt"] = " ".join([
         _js_string_value(default.group(1)) if default else "", _literal_fields(seo, "alt"),
+    ])
+    default_title = re.search(r"\bconst defaultTitle\s*=\s*(" + _JS_STRING_PATTERN + r")", seo)
+    surfaces["default SEO title"] = " ".join([
+        _js_string_value(default_title.group(1)) if default_title else "", _literal_fields(seo, "title"),
     ])
     structured = _read_text(web / "src" / "lib" / "structured-data.ts", failures)
     application = structured.split("export function buildSoftwareApplicationJsonLd()", 1)[-1].split("export function ", 1)[0]
@@ -539,6 +625,34 @@ def _check_public_copy_surfaces(repo_root: Path, home: str, home_copy: str, fail
         _expect(bool(text.strip()), failures, f"{label} is missing")
         for match in _CLAIM_PATTERN.finditer(text):
             failures.append(f"{label} contains forbidden copy: {match.group()}")
+
+    for label, parts in _START_AUTOPILOT_GUARDED_FILES:
+        source = _JSX_WHITESPACE.sub(" ", _without_ts_comments(_read_text(web.joinpath("src", *parts), failures)))
+        for match in _START_AUTOPILOT_PATTERN.finditer(source):
+            failures.append(f"{label} contains forbidden CTA: {match.group()}")
+
+    hero_outreach_text = " | ".join([  # each copy field scans as its own sentence
+        _copy_values(hero_copy, " | "),
+        _copy_values(_copy_object(_without_ts_comments(home_copy), "productMock"), " | "),
+        re.sub(r"\s+", " ", _visible_jsx_text(hero_markup.group(1))) if hero_markup else "",
+        _copy_values(hero_points.group(1), " | ") if hero_points else "",
+    ])
+    for approved in (_APPROVED_PILOT_OUTREACH_CLAUSE, _APPROVED_HERO_ACCEPTED_FORMATS):
+        hero_outreach_text = hero_outreach_text.replace(approved, " ")
+    for claim in _outreach_claims(hero_outreach_text):
+        failures.append(f"homepage hero contains dealer-outreach claim: {claim}")
+    terms = _literal_fields(hero_copy, "dealCheckTerms")
+    _expect(bool(terms.strip()), failures, "$19 Deal Check terms are missing")
+    for claim in _outreach_claims(terms):
+        failures.append(f"$19 Deal Check terms contain dealer-outreach claim: {claim}")
+
+    og = web / "public" / "og-image.png"
+    try:
+        digest = hashlib.sha256(og.read_bytes()).hexdigest()
+    except FileNotFoundError:
+        failures.append(f"missing file: {og}")
+    else:
+        _expect(digest != _RETIRED_OG_IMAGE_SHA256, failures, "og-image.png is still the pre-#134 image")
     return len(surfaces)
 
 
@@ -578,6 +692,8 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
         "The monthly payment is not the deal. The out-the-door price is.",
         "Before you sign, check the clean number.",
         "OTDZEN is buyer-paid and dealer-independent. Sensitive actions stay gated until you approve them.",
+        "Dealer outreach is only part of the $99 Texas pilot (apply, not yet open).",
+        "$99 Texas pilot: Not open yet. You can apply.",
     )
     for required in required_markers:
         _expect(required in home_copy, failures, f"homepage sales copy deck missing marker: {required}")
@@ -598,12 +714,14 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
         "pricingPackage={{ ...dealCheckPackage, cta_label: homePageCopy.hero.primaryCta.label }}",
         "homePageCopy.hero.primaryCta.label",
         "homePageCopy.hero.ctaBoundary.accountRequired",
+        "homePageCopy.hero.ctaBoundary.dealCheckTerms",
+        "homePageCopy.hero.ctaBoundary.pilotStatus",
         "href={homePageCopy.hero.secondaryCta.href}",
         "homePageCopy.hero.secondaryCta.label",
         "href={homePageCopy.hero.tertiaryCta.href}",
         "homePageCopy.hero.tertiaryCta.label",
         "homePageCopy.hero.trustRow",
-        'tier.id === "autopilot_buy" ? " (apply, not yet open)" : ""',
+        'tier.id === "autopilot_buy" ? "$99 Texas pilot (apply, not yet open)" : tier.name',
         "homePageCopy.cleanNumber.eyebrow",
         "homePageCopy.cleanNumber.heading",
         "homePageCopy.cleanNumber.body",
@@ -631,6 +749,7 @@ def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversio
         "href={homePageCopy.finalCta.secondaryCta.href}",
         "homePageCopy.finalCta.secondaryCta.label",
         "homePageCopy.finalCta.trustMicrocopy",
+        "homePageCopy.finalCta.pilotStatus",
     )
     for binding in render_bindings:
         _expect(binding in home, failures, f"homepage does not render copy binding: {binding}")
@@ -951,7 +1070,7 @@ def _check_growth_funnel_hardening(repo_root: Path) -> PublicLaunchConversionChe
 
     for required in (
         "Accepted formats: PDF, screenshot, dealer email, worksheet, or pasted offer.",
-        "First teardown can run without a buyer account. Create a workspace only when you want to save, compare, or apply for the $99 Texas pilot (not yet open).",
+        "First teardown can run without a buyer account. Create a workspace only when you want to save or compare quotes. The $99 Texas pilot (apply, not yet open) also starts from a workspace.",
         "First teardown can run without a buyer account. No dealer outreach starts from this audit.",
         "Preparing your clean OTD breakdown...",
         "We could not read enough pricing detail to compare this offer. Paste the itemized quote text or ask the dealer for a written itemized OTD quote.",

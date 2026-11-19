@@ -28,7 +28,7 @@ const trustCards = [
   {
     icon: LockKeyhole,
     title: "Protected contact info",
-    body: "OTDZEN keeps buyer identity masked while the quote and negotiation loop is still being cleaned up. Dealers do not get unrestricted buyer contact data by default.",
+    body: "OTDZEN keeps your identity masked while you compare quotes and decide what to send. Dealers do not get unrestricted buyer contact data by default.",
   },
   {
     icon: MessagesSquare,
@@ -224,7 +224,7 @@ export default function TrustCenterPage() {
                 <h2 className="text-lg font-semibold text-[var(--brand-navy)]">Support and legal path</h2>
               </div>
               <p className="mt-3 text-sm leading-7 text-[var(--brand-slate)]">
-                Questions about quote cleanup, privacy, or negotiation boundaries can be sent to quotes@otdzen.com.
+                Questions about quote cleanup, privacy, or what OTDZEN does and doesn&apos;t do can be sent to quotes@otdzen.com.
               </p>
               <div className="mt-4 flex flex-wrap gap-3 text-sm font-semibold text-[var(--brand-teal)]">
                 <Link href="/privacy-policy" className="transition hover:text-[var(--brand-navy)]">

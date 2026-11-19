@@ -1289,6 +1289,9 @@ function AuditResult({
             Apply for the $99 Texas pilot
           </Link>
         </div>
+        <p className="mt-3 text-xs leading-6 text-[var(--brand-slate)]">
+          $99 Texas pilot: Not open yet. You can apply.
+        </p>
       </Panel>
 
       {audit.evidence.length > 0 ? (

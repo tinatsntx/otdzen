@@ -39,7 +39,7 @@ export const metadata: Metadata = buildPageMetadata({
   description:
     "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. Then get counter suggestions you send yourself.",
   path: "/",
-  title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
+  title: "OTDZEN - Compare Dealer Quotes by Clean Out-the-Door Price",
 });
 
 export default async function LandingPage() {
@@ -108,6 +108,7 @@ export default async function LandingPage() {
             <div className="grid max-w-2xl gap-1 text-xs leading-6 text-[var(--brand-slate)] sm:text-sm">
               <p>{homePageCopy.hero.ctaBoundary.accountRequired}</p>
               <p>{homePageCopy.hero.ctaBoundary.dealCheckTerms}</p>
+              <p>{homePageCopy.hero.ctaBoundary.pilotStatus}</p>
             </div>
 
             <div className="rounded-[1.35rem] border border-[rgba(18,181,203,0.22)] bg-[var(--surface-ice-soft)] p-5">
@@ -219,8 +220,8 @@ export default async function LandingPage() {
 
         <section className="mx-auto max-w-[80rem] px-4 pt-6 sm:px-6 lg:px-8" aria-label="Pilot availability">
           <div className="rounded-2xl border border-[var(--brand-teal)]/30 bg-[var(--brand-teal)]/5 p-5 text-[var(--brand-navy)]">
-            <p className="text-lg font-semibold">$99 Texas new-car pilot. Closing Shield included.</p>
-            <p className="mt-2 text-sm leading-6">Up to ten dealers in your approved radius, one coordinated counteroffer round, and a report in five business days. Pilot activation stays gated on recorded qualified Texas legal and operational launch reviews. Free audit, $19 Deal Check, and $29 Closing Shield remain available.</p>
+            <p className="text-lg font-semibold">$99 Texas pilot: Not open yet. You can apply.</p>
+            <p className="mt-2 text-sm leading-6">Texas buyers, Texas dealers, new vehicles only. When it opens, OTDZEN sends written requests to dealers you approve: up to ten dealers in your approved radius, one coordinated counteroffer round, Closing Shield, and a report in five business days. Paid outreach stays off until qualified Texas legal review and operational acceptance are recorded. The free audit, $19 Deal Check, and $29 Closing Shield are available now and don&apos;t contact dealers.</p>
           </div>
         </section>
 
@@ -463,7 +464,7 @@ export default async function LandingPage() {
         <section id="articles" className="mx-auto max-w-[80rem] px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
           <SectionHeader
             eyebrow="Buyer guides"
-            title="Practical articles for cleaner pricing, calmer negotiation, and smarter decisions."
+            title="Practical articles for cleaner pricing, calmer counteroffers, and smarter decisions."
             description="The OTDZEN article library turns the same buyer-side principles in the product into concrete how-tos you can use before you contact a dealer or sign paperwork."
             actions={
               <ButtonLink href="/articles" tone="secondary">
@@ -499,7 +500,7 @@ export default async function LandingPage() {
             {publicLaunchPricingPackages.map((tier) => (
               <Surface key={tier.id} tone={tier.is_primary ? "accent" : "default"} padding="lg">
                 <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[var(--brand-teal)]">
-                  {tier.name}{tier.id === "autopilot_buy" ? " (apply, not yet open)" : ""}
+                  {tier.id === "autopilot_buy" ? "$99 Texas pilot (apply, not yet open)" : tier.name}
                 </p>
                 <p className="mt-4 text-3xl font-semibold text-[var(--brand-navy)]">{tier.price_label}</p>
                 <p className="mt-2 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-slate)]">
@@ -542,8 +543,8 @@ export default async function LandingPage() {
           <FoundingAccessForm packages={publicLaunchPricingPackages} />
           <p className="mt-6 max-w-3xl text-sm leading-7 text-[var(--brand-slate)]">
             Complex lease, trade-payoff, extra-paperwork, or larger-dealer-set work is reserved
-            for a later optional add-on. Autopilot Buy checkout runs through the dedicated Texas
-            pilot activation path; it is not enabled by the $19 or $29 packages.
+            for a later optional add-on. The $99 Texas pilot is a separate purchase. The $19 and
+            $29 packages don&apos;t start it, don&apos;t contact dealers, and aren&apos;t credited toward it. $99 Texas pilot: Not open yet. You can apply.
           </p>
         </section>
 
@@ -571,6 +572,9 @@ export default async function LandingPage() {
                 <ButtonLink href={homePageCopy.finalCta.secondaryCta.href} tone="secondary" size="lg">
                   {homePageCopy.finalCta.secondaryCta.label}
                 </ButtonLink>
+                <p className="w-full text-xs leading-6 text-[var(--brand-slate)] lg:text-right">
+                  {homePageCopy.finalCta.pilotStatus}
+                </p>
               </div>
             </div>
           </Surface>

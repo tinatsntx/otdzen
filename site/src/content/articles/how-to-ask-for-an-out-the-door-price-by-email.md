@@ -9,7 +9,7 @@ tags:
   - car buying email
   - car buying tips
   - OTDZEN
-category: "Negotiation and Communication"
+category: "Quotes and Dealer Communication"
 intent: "High-intent buyer education"
 status: "research-polished draft"
 date_published: "2026-03-31"

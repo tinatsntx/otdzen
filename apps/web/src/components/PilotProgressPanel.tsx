@@ -61,6 +61,7 @@ export default function PilotProgressPanel({ requestId }: { requestId: number })
     return <section className="rounded-2xl border border-[var(--border-soft)] bg-white p-5 sm:p-6" aria-labelledby="pilot-title">
       <p className="text-xs font-semibold uppercase tracking-widest text-[var(--brand-teal)]">Texas new-car pilot</p>
       <h2 id="pilot-title" className="mt-2 text-2xl font-semibold text-[var(--brand-navy)]">$99. One configuration. Closing Shield included.</h2>
+      <p className="mt-2 text-sm font-semibold text-[var(--brand-slate)]">$99 Texas pilot: Not open yet. You can apply.</p>
       <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950" role="alert">{loadError}</p>
     </section>;
   }

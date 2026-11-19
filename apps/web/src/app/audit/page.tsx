@@ -18,7 +18,7 @@ const auditPathSteps = [
   "See clean OTD",
   "Save audit link",
   "Create workspace",
-  "Apply for the $99 Texas pilot (not yet open)",
+  "$99 Texas pilot (apply, not yet open)",
 ];
 
 const proofChips = [
