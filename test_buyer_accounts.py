@@ -2,6 +2,7 @@ import asyncio
 from datetime import timedelta
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -18,6 +19,40 @@ from services.api.subscriber_notifications import notify_new_subscriber, subscri
 from services.messaging.adapter import SimpleEmailSendResult, email_adapter
 from services.messaging.sms_consent import SMS_OPT_IN_TEXT, SMS_OPT_IN_TEXT_VERSION
 from packages.db.database import get_db
+
+
+@pytest.mark.parametrize("configured_default", ["free", "pro"])
+@pytest.mark.parametrize("requested_tier", [None, "free", "pro", "concierge", " CoNcIeRgE ", "unknown"])
+def test_public_registration_cannot_select_membership_limits(monkeypatch, configured_default, requested_tier):
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+
+        async def override_db():
+            async with factory() as db:
+                yield db
+
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
+            app.dependency_overrides[get_db] = override_db
+            monkeypatch.setenv("ALLOW_PASSWORD_SIGNUP", "true")
+            monkeypatch.setenv("OTDZEN_DEFAULT_BUYER_PLAN", configured_default)
+            payload = {"email": "signup@example.com", "legal_name": "Buyer", "password": "synthetic-password", "home_state": "TX"}
+            if requested_tier is not None:
+                payload["subscription_tier"] = requested_tier
+            response = TestClient(app, base_url="https://api.otdzen.app").post("/api/auth/register", json=payload)
+            assert response.status_code == 200, response.text
+            assert response.json()["subscription_tier"] == configured_default
+            async with factory() as db:
+                assert (await db.execute(select(Buyer))).scalar_one().subscription_tier == configured_default
+                trusted = await create_buyer_account(db, email="trusted@example.com", legal_name="Trusted Buyer",
+                                                    password="synthetic-password", home_state="TX", subscription_tier="concierge")
+                assert trusted.subscription_tier == "concierge"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+    asyncio.run(scenario())
 
 
 def test_knowledge_based_password_reset_never_resets_without_signed_token(monkeypatch):

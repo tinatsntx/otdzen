@@ -32,3 +32,13 @@ def isolated_default_database():
             await connection.run_sync(Base.metadata.create_all)
 
     asyncio.run(prepare())
+
+
+@pytest.fixture(autouse=True)
+def isolated_rate_limits():
+    """Each synthetic client scenario starts with its own rate-limit history."""
+    from services.api.security import reset_rate_limit_store
+
+    reset_rate_limit_store()
+    yield
+    reset_rate_limit_store()

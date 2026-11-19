@@ -102,9 +102,14 @@ async function loginAgainstBackend(
 
 async function auditLogout(request: NextRequest, session: OperatorSession): Promise<void> {
   const headers = getUpstreamHeaders(request, { "content-type": "application/json", accept: "application/json" });
+  headers.set("x-otdzen-operator-email", session.email);
+  headers.set("x-otdzen-operator-name", session.name);
+  headers.set("x-otdzen-operator-role", session.role);
+  const token = request.cookies.get(OPERATOR_SESSION_COOKIE)?.value;
+  if (token) {
+    headers.set("x-otdzen-operator-token", token);
+  }
   if (session.sessionVersion > 0) {
-    headers.set("x-otdzen-operator-email", session.email);
-    headers.set("x-otdzen-operator-role", session.role);
     headers.set("x-otdzen-operator-session-version", String(session.sessionVersion));
   }
   const response = await fetch(new URL("/api/operator-auth/logout", getUpstreamBaseUrl()), {
@@ -123,6 +128,18 @@ async function auditLogout(request: NextRequest, session: OperatorSession): Prom
 }
 
 export async function POST(request: NextRequest) {
+  // Render can expose an internal nextUrl host. Use the configured public
+  // origin, and never derive login authority from forwarded host headers.
+  let expectedOrigin = request.nextUrl.origin;
+  try {
+    const configuredUrl = process.env.OTDZEN_APP_URL || process.env.NEXT_PUBLIC_SITE_URL;
+    if (configuredUrl) expectedOrigin = new URL(configuredUrl).origin;
+  } catch {
+    return NextResponse.json({ detail: "Operator authentication is temporarily unavailable" }, { status: 503 });
+  }
+  if (request.headers.get("origin") !== expectedOrigin || request.headers.get("sec-fetch-site") === "cross-site") {
+    return NextResponse.json({ detail: "Invalid operator login origin" }, { status: 403 });
+  }
   const formData = await request.formData();
   const nextPath = sanitizeNextPath(`${formData.get("next") ?? "/app"}`);
 
