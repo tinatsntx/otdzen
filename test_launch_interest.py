@@ -1,4 +1,5 @@
 import asyncio
+import re
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
@@ -69,6 +70,53 @@ def _contains_exact_scalar(value, target: str) -> bool:
     if isinstance(value, (list, tuple)):
         return any(_contains_exact_scalar(item, target) for item in value)
     return value == target
+
+
+_SHA256_HEX_RE = re.compile(r"[0-9a-f]{64}")
+_DIGEST_KEY_RE = re.compile(r"(launch-interest-(?:evidence|release-candidate)-\d+)-[0-9a-f]{16}")
+_ISO_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?")
+
+
+def _plain_text_contains(value, target: str) -> bool:
+    """True if target appears in any non-digest, non-timestamp leaf (or dict key) of value."""
+    if isinstance(value, dict):
+        return any(_plain_text_contains(k, target) or _plain_text_contains(v, target) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return any(_plain_text_contains(item, target) for item in value)
+    if value is None or isinstance(value, bool):
+        return False
+    if isinstance(value, str):
+        if _SHA256_HEX_RE.fullmatch(value) or _ISO_TIMESTAMP_RE.fullmatch(value):
+            return False
+        return target in _DIGEST_KEY_RE.sub(r"\1", value)
+    return target in str(value)
+
+
+def test_plain_text_contains_ignores_digests_and_timestamps_but_catches_zip_leaks():
+    ignored = [
+        {"fingerprint": "75201" + "0" * 59},
+        {"bundle_key": "launch-interest-release-candidate-3-75201" + "a" * 11},
+        {"snapshot_key": "launch-interest-evidence-3-75201" + "a" * 11},
+        {"created_at": "2026-11-19T10:12:07.752010"},
+        {"created_at": "2026-11-19T10:12:07.752010+00:00"},
+        {"zip_prefix": "752**", "ok": True, "n": None},
+    ]
+    for value in ignored:
+        assert not _plain_text_contains(value, "75201"), value
+
+    leaks = [
+        {"zip_prefix": "75201"},
+        {"location_label": "ZIP 75201"},
+        {"a": [{"b": "Dallas 75201-1234"}]},
+        {"zip": 75201},
+        {"fingerprint": "75201"},
+        {"fingerprint": "75201" + "0" * 58},
+        {"fingerprint": "75201" + "A" * 59},
+        {"75201": 1},
+        {"bundle_key": "launch-interest-release-candidate-75201-" + "a" * 16},
+    ]
+    for value in leaks:
+        assert _plain_text_contains(value, "75201"), value
 
 
 def test_launch_interest_public_route_persists_and_records_safe_event(monkeypatch):
@@ -1167,7 +1215,7 @@ def test_admin_launch_interest_release_candidate_bundles_are_operator_only_immut
                 assert payload["no_payment_collected"] is True
                 assert payload["no_dealer_outreach_started"] is True
                 assert "Blocked bundle note must not leak." not in str(payload)
-                assert "75201" not in str(payload)
+                assert not _plain_text_contains(payload, "75201")
 
             async with session_factory() as session:
                 bundles = (
@@ -1194,7 +1242,7 @@ def test_admin_launch_interest_release_candidate_bundles_are_operator_only_immut
                 assert "bundle@example.com" not in audit_payload_text
                 assert "blocked-bundle@example.com" not in audit_payload_text
                 assert "archived-bundle@example.com" not in audit_payload_text
-                assert "75201" not in audit_payload_text
+                assert not _plain_text_contains([audit.payload_json for audit in bundle_audits], "75201")
                 assert internal_note not in audit_payload_text
                 assert approval_note not in audit_payload_text
                 assert "Blocked bundle note must not leak." not in audit_payload_text
