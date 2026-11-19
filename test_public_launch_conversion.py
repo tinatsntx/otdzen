@@ -1,7 +1,9 @@
 from pathlib import Path
 import hashlib
 import shutil
+import struct
 import subprocess
+import zlib
 
 import pytest
 
@@ -285,6 +287,79 @@ def test_retired_og_image_pin_matches_git_object():
     assert digest == public_launch_conversion._RETIRED_OG_IMAGE_SHA256
     current = REPO_ROOT / "apps/web/public/og-image.png"
     assert digest != hashlib.sha256(current.read_bytes()).hexdigest()
+    assert public_launch_conversion._png_pixel_sha256(data) == public_launch_conversion._RETIRED_OG_IMAGE_PIXEL_SHA256
+    current_pixels = public_launch_conversion._png_pixel_sha256(current.read_bytes())
+    assert current_pixels is not None
+    assert current_pixels != public_launch_conversion._RETIRED_OG_IMAGE_PIXEL_SHA256
+
+
+def _png_chunk(chunk_type, data):
+    return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", zlib.crc32(chunk_type + data) & 0xFFFFFFFF)
+
+
+def _rechunk_png_with_metadata(data):
+    ihdr = b""
+    idat = []
+    offset = 8
+    while offset < len(data):
+        (length,) = struct.unpack(">I", data[offset : offset + 4])
+        chunk_type = data[offset + 4 : offset + 8]
+        chunk = data[offset + 8 : offset + 8 + length]
+        if chunk_type == b"IHDR":
+            ihdr = chunk
+        elif chunk_type == b"IDAT":
+            idat.append(chunk)
+        elif chunk_type == b"IEND":
+            break
+        offset += 12 + length
+    return (
+        data[:8]
+        + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"tEXt", b"Comment\x00re-encoded")
+        + _png_chunk(b"IDAT", b"".join(idat))
+        + _png_chunk(b"IEND", b"")
+    )
+
+
+@pytest.mark.parametrize(
+    "variant",
+    [
+        lambda data: data + b"\x00junk" * 64,
+        _rechunk_png_with_metadata,
+    ],
+    ids=["appended", "metadata_rechunked"],
+)
+def test_public_copy_guard_rejects_retired_og_image_with_extra_bytes(public_copy_repo, monkeypatch, variant):
+    og = public_copy_repo / "apps/web/public/og-image.png"
+    data = _retired_og_image_bytes()
+    if data is None:
+        # Same fallback as above: pin the current file's pixel hash to prove the comparison fires.
+        data = og.read_bytes()
+        monkeypatch.setattr(public_launch_conversion, "_RETIRED_OG_IMAGE_PIXEL_SHA256", public_launch_conversion._png_pixel_sha256(data))
+    mutated = variant(data)
+    assert hashlib.sha256(mutated).hexdigest() != public_launch_conversion._RETIRED_OG_IMAGE_SHA256
+    og.write_bytes(mutated)
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert not check.passed
+    assert "og-image.png is still the pre-#134 image" in check.failures
+
+
+def test_public_copy_guard_accepts_current_og_image(public_copy_repo):
+    og = public_copy_repo / "apps/web/public/og-image.png"
+    og_failures = {"og-image.png is still the pre-#134 image", "og-image.png is not a readable PNG"}
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert not og_failures & set(check.failures), check.failures
+    og.write_bytes(og.read_bytes() + b"\x00junk" * 64)
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert not og_failures & set(check.failures), check.failures
+
+
+def test_public_copy_guard_rejects_unreadable_og_image(public_copy_repo):
+    og = public_copy_repo / "apps/web/public/og-image.png"
+    og.write_bytes(b"not a png")
+    check = public_launch_conversion._check_homepage_sales_rewrite_copy(public_copy_repo)
+    assert not check.passed
+    assert "og-image.png is not a readable PNG" in check.failures
 
 
 def test_public_copy_guard_rejects_retired_og_image(public_copy_repo, monkeypatch):
@@ -336,6 +411,69 @@ def test_clean_number_step_cannot_revert_to_autopilot_counters(monkeypatch):
     assert not check.passed
     assert "Clean Number steps must include Counters you send" in check.failures
     assert "Clean Number steps still promise Autopilot counters" in check.failures
+
+
+PILOT_NOTE = public_launch_conversion._PILOT_STATUS_NOTE
+
+
+def test_pilot_status_notes_pass_current_repo():
+    check = public_launch_conversion._check_pilot_status_notes(REPO_ROOT)
+    assert check.passed, check.failures
+
+
+@pytest.mark.parametrize(
+    "suffix,mutate,expected",
+    [
+        (
+            "app/sample-teardown/page.tsx",
+            lambda text: text.replace(PILOT_NOTE, ""),
+            "sample teardown page is missing the pilot status note",
+        ),
+        (
+            "components/PublicQuoteAuditWorkbench.tsx",
+            lambda text: text.replace(PILOT_NOTE, ""),
+            "post-audit workbench is missing the pilot status note",
+        ),
+        (
+            "src/app/page.tsx",
+            lambda text: text.replace('<p className="text-lg font-semibold">' + PILOT_NOTE + "</p>", ""),
+            "homepage pilot availability banner is missing the pilot status note",
+        ),
+        (
+            "components/PilotProgressPanel.tsx",
+            lambda text: "".join(text.rpartition(PILOT_NOTE)[::2]),
+            "pilot progress panel loaded state is missing the pilot status note",
+        ),
+        (
+            "components/PilotProgressPanel.tsx",
+            lambda text: text.replace(PILOT_NOTE, "", 1),
+            "pilot progress panel load-error state is missing the pilot status note",
+        ),
+        (
+            "app/sample-teardown/page.tsx",
+            lambda text: text.replace(PILOT_NOTE, "{/* " + PILOT_NOTE + " */}"),
+            "sample teardown page is missing the pilot status note",
+        ),
+    ],
+    ids=["sample_teardown", "workbench", "homepage_banner", "panel_loaded", "panel_load_error", "commented_out"],
+)
+def test_pilot_status_note_removal_fails(monkeypatch, suffix, mutate, expected):
+    read_text = public_launch_conversion._read_text
+    mutated = []
+
+    def changed_copy(path, failures):
+        text = read_text(path, failures)
+        if path.as_posix().endswith(suffix):
+            changed = mutate(text)
+            mutated.append(changed != text)
+            text = changed
+        return text
+
+    monkeypatch.setattr(public_launch_conversion, "_read_text", changed_copy)
+    check = public_launch_conversion._check_pilot_status_notes(REPO_ROOT)
+    assert mutated and all(mutated)
+    assert check.failures == [expected]
+    assert not evaluate_public_launch_conversion(REPO_ROOT).passed
 
 
 def test_public_launch_conversion_audit_passes_current_repo():

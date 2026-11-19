@@ -5,7 +5,9 @@ import ast
 import hashlib
 import json
 import re
+import struct
 import xml.etree.ElementTree as ET
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
@@ -56,6 +58,7 @@ def evaluate_public_launch_conversion(repo_root: Path | None = None) -> PublicLa
         _run_check("post_audit_conversion_path", _check_post_audit_conversion_path, root),
         _run_check("public_conversion_path_smoke", _check_public_conversion_path_smoke, root),
         _run_check("homepage_sales_rewrite_copy", _check_homepage_sales_rewrite_copy, root),
+        _run_check("pilot_status_notes", _check_pilot_status_notes, root),
         _run_check("public_marketing_entrypoints", _check_public_marketing_entrypoints, root),
         _run_check("wow_funnel_public_pages", _check_wow_funnel_public_pages, root),
         _run_check("growth_funnel_hardening", _check_growth_funnel_hardening, root),
@@ -406,6 +409,9 @@ _OUTREACH_SELF_OBJECT = re.compile(  # "We email you when ...", "email your inbo
 _JSX_WHITESPACE = re.compile(r"""\{\s*(?:"\s*"|'\s*'|\x60\s*\x60)\s*\}|&nbsp;|&#160;|&#xa0;""", re.I)
 # sha256 of the pre-#134 image (`git show fbd8162:apps/web/public/og-image.png`).
 _RETIRED_OG_IMAGE_SHA256 = "7c6b3401faeab15dd2420258600923f244ef89c3756ae905a271f003865002b9"
+# sha256(IHDR data + inflated IDAT) of the same image; see _png_pixel_sha256.
+_RETIRED_OG_IMAGE_PIXEL_SHA256 = "c28b1e8c720641976cc471e6c50f2840fe772f4c70d5fed43328cbb22fafb031"
+_PILOT_STATUS_NOTE = "$99 Texas pilot: Not open yet. You can apply."
 _START_AUTOPILOT_GUARDED_FILES = (
     ("sample teardown preview and CTA ladder", ("components", "marketing", "SampleTeardownPreview.tsx")),
     ("sample teardown page", ("app", "sample-teardown", "page.tsx")),
@@ -648,12 +654,102 @@ def _check_public_copy_surfaces(repo_root: Path, home: str, home_copy: str, fail
 
     og = web / "public" / "og-image.png"
     try:
-        digest = hashlib.sha256(og.read_bytes()).hexdigest()
+        og_bytes = og.read_bytes()
     except FileNotFoundError:
         failures.append(f"missing file: {og}")
     else:
-        _expect(digest != _RETIRED_OG_IMAGE_SHA256, failures, "og-image.png is still the pre-#134 image")
+        pixel_digest = _png_pixel_sha256(og_bytes)
+        _expect(
+            hashlib.sha256(og_bytes).hexdigest() != _RETIRED_OG_IMAGE_SHA256
+            and pixel_digest != _RETIRED_OG_IMAGE_PIXEL_SHA256,
+            failures,
+            "og-image.png is still the pre-#134 image",
+        )
+        _expect(pixel_digest is not None, failures, "og-image.png is not a readable PNG")
     return len(surfaces)
+
+
+def _png_pixel_sha256(data: bytes) -> str | None:
+    # Hashes IHDR + inflated IDAT, so appended bytes, metadata chunks, IDAT re-chunking and
+    # recompression don't hide the retired image. Re-filtering or pixel edits are not caught:
+    # a pure-Python unfilter is too slow for a check the test suite runs repeatedly.
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    ihdr = b""
+    idat: list[bytes] = []
+    offset = 8
+    try:
+        while offset + 8 <= len(data):
+            (length,) = struct.unpack(">I", data[offset : offset + 4])
+            chunk_type = data[offset + 4 : offset + 8]
+            end = offset + 8 + length
+            if end + 4 > len(data):
+                break
+            chunk = data[offset + 8 : end]
+            if chunk_type == b"IHDR":
+                ihdr = chunk
+            elif chunk_type == b"IDAT":
+                idat.append(chunk)
+            elif chunk_type == b"IEND":
+                break
+            offset = end + 4
+        if not ihdr or not idat:
+            return None
+        raw = zlib.decompressobj().decompress(b"".join(idat))
+    except (struct.error, zlib.error):
+        return None
+    return hashlib.sha256(ihdr + raw).hexdigest()
+
+
+def _check_pilot_status_notes(repo_root: Path) -> PublicLaunchConversionCheck:
+    failures: list[str] = []
+    web_src = repo_root / "apps" / "web" / "src"
+
+    def source(*parts: str) -> str:
+        return _without_ts_comments(_read_text(web_src.joinpath(*parts), failures))
+
+    _expect(
+        _PILOT_STATUS_NOTE in source("app", "sample-teardown", "page.tsx"),
+        failures,
+        "sample teardown page is missing the pilot status note",
+    )
+    _expect(
+        _PILOT_STATUS_NOTE in source("components", "PublicQuoteAuditWorkbench.tsx"),
+        failures,
+        "post-audit workbench is missing the pilot status note",
+    )
+
+    home = source("app", "page.tsx")
+    start = home.find('aria-label="Pilot availability"')
+    banner = home[start : home.find("</section>", start)] if start >= 0 else ""
+    _expect(
+        _PILOT_STATUS_NOTE in banner,
+        failures,
+        "homepage pilot availability banner is missing the pilot status note",
+    )
+
+    head, sep, tail = source("components", "PilotProgressPanel.tsx").partition("const engagement = data.engagement;")
+    if not sep:
+        failures.append("pilot progress panel loaded-state anchor is missing")
+    else:
+        _expect(
+            _PILOT_STATUS_NOTE in head,
+            failures,
+            "pilot progress panel load-error state is missing the pilot status note",
+        )
+        _expect(
+            _PILOT_STATUS_NOTE in tail,
+            failures,
+            "pilot progress panel loaded state is missing the pilot status note",
+        )
+
+    return PublicLaunchConversionCheck(
+        name="pilot_status_notes",
+        passed=not failures,
+        summary="The $99 pilot not-open note stays on the sample teardown, post-audit workbench, homepage pilot banner, and pilot progress panel.",
+        failures=failures,
+        details={"pinned_surface_count": 5},
+    )
 
 
 def _check_homepage_sales_rewrite_copy(repo_root: Path) -> PublicLaunchConversionCheck:

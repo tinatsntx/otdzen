@@ -73,6 +73,7 @@ export default function PilotProgressPanel({ requestId }: { requestId: number })
   return <section className="rounded-2xl border border-[var(--border-soft)] bg-white p-5 sm:p-6" aria-labelledby="pilot-title">
     <p className="text-xs font-semibold uppercase tracking-widest text-[var(--brand-teal)]">Texas new-car pilot</p>
     <h2 id="pilot-title" className="mt-2 text-2xl font-semibold text-[var(--brand-navy)]">{new Intl.NumberFormat("en-US", { style: "currency", currency: data.contract.currency }).format(data.contract.price_cents / 100)}. One configuration. Closing Shield included.</h2>
+    <p className="mt-2 text-sm font-semibold text-[var(--brand-slate)]">$99 Texas pilot: Not open yet. You can apply.</p>
     <p className="mt-3 text-sm leading-6">Up to {data.contract.maximum_dealers} Texas dealers in your approved radius, one coordinated counteroffer round to up to {data.contract.maximum_counter_dealers} dealers, and an evidence report within {data.contract.delivery_business_days} business days. No existing quote required.</p>
     {data.launch_blockers.length > 0 && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">Paid pilot unavailable pending qualified Texas legal review and operational acceptance.</p>}
     <details className="mt-4 text-sm leading-6"><summary className="cursor-pointer font-semibold">Proposed scope, refunds and data sharing</summary>

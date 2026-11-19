@@ -1,0 +1,4 @@
+SETUP_SUCCESS: Your pilot application is started. The $99 Texas pilot is not open yet.
+SETUP_ERROR: We could not start your pilot application. Please try again.
+HEADING_APPLICATION_STARTED: Pilot application started
+HEADING_READY: Ready to start your pilot application
