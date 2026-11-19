@@ -11,7 +11,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 export const metadata: Metadata = {
   applicationName: SITE_NAME,
   description:
-    "Buyer-side AI negotiation for car buyers, with clean out-the-door quote comparison, dealer fee flags, protected contact info, and approval controls.",
+    "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. Then get counter suggestions you send yourself.",
   icons: {
     apple: [{ sizes: "180x180", type: "image/png", url: "/apple-touch-icon.png" }],
     icon: [
@@ -25,10 +25,10 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   openGraph: {
     description:
-      "Buyer-side AI negotiation for car buyers, with clean out-the-door quote comparison, dealer fee flags, protected contact info, and approval controls.",
+      "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. Then get counter suggestions you send yourself.",
     images: [
       {
-        alt: "OTDZEN buyer-side AI car buying negotiation",
+        alt: "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. Then get counter suggestions you send yourself.",
         height: 630,
         url: absoluteUrl(DEFAULT_OG_IMAGE_PATH),
         width: 1200,
@@ -36,17 +36,17 @@ export const metadata: Metadata = {
     ],
     locale: "en_US",
     siteName: SITE_NAME,
-    title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
+    title: "OTDZEN - Compare Dealer Quotes by Clean Out-the-Door Price",
     type: "website",
     url: SITE_URL,
   },
-  title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
+  title: "OTDZEN - Compare Dealer Quotes by Clean Out-the-Door Price",
   twitter: {
     card: "summary_large_image",
     description:
-      "Buyer-side AI negotiation for car buyers, with clean out-the-door quote comparison, dealer fee flags, protected contact info, and approval controls.",
+      "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. Then get counter suggestions you send yourself.",
     images: [absoluteUrl(DEFAULT_OG_IMAGE_PATH)],
-    title: "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes",
+    title: "OTDZEN - Compare Dealer Quotes by Clean Out-the-Door Price",
   },
 };
 

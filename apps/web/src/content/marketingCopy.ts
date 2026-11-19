@@ -1,9 +1,9 @@
 export const homePageCopy = {
   hero: {
     eyebrow: "BEFORE YOU VISIT THE DEALER · CLEAN OTD FIRST",
-    headline: "Let AI haggle. You drive.",
+    headline: "See the real price. Counter with confidence.",
     subheadline: "Upload a dealer quote and see the real out-the-door price before you walk in.",
-    body: "OTDZEN catches add-ons, compares offers on the number that matters, and negotiates digitally while keeping your direct contact info private until you approve the next step.",
+    body: "OTDZEN reads your dealer quote, flags fees in plain English, and compares offers on the clean out-the-door number. Then it suggests counters you copy and send yourself. Dealer outreach is only part of the $99 Texas pilot (apply, not yet open).",
     primaryCta: {
       label: "Start deal check · $19",
     },
@@ -23,6 +23,7 @@ export const homePageCopy = {
         "Create a free account, upload your dealer quotes, and compare them on the clean out-the-door number.",
       dealCheckTerms:
         "One-time $19 for one vehicle. No subscription. You send your own counters, and OTDZEN doesn't contact dealers.",
+      pilotStatus: "$99 Texas pilot: Not open yet. You can apply.",
     },
   },
   cleanNumber: {
@@ -33,7 +34,7 @@ export const homePageCopy = {
       "Upload quote",
       "Clean OTD scan",
       "Compare true totals",
-      "Autopilot counters",
+      "Counters you send",
       "You approve sensitive steps",
     ],
     supportingLine: "Not a lead form. Not dealer-paid. Not a black-box chatbot.",
@@ -226,6 +227,7 @@ export const homePageCopy = {
     },
     trustMicrocopy:
       "OTDZEN is buyer-paid and dealer-independent. Sensitive actions stay gated until you approve them.",
+    pilotStatus: "$99 Texas pilot: Not open yet. You can apply.",
   },
 } as const;
 
@@ -234,7 +236,7 @@ export type HomePageCopy = typeof homePageCopy;
 export const quoteAuditCopy = {
   acceptedFormats: "Accepted formats: PDF, PNG, JPG, JPEG, screenshot, dealer email, worksheet, or pasted offer.",
   noAccount:
-    "First teardown can run without a buyer account. Create a workspace only when you want to save, compare, or start Autopilot.",
+    "First teardown can run without a buyer account. Create a workspace only when you want to save or compare quotes. The $99 Texas pilot (apply, not yet open) also starts from a workspace.",
   privacyNote:
     "First teardown can run without a buyer account. No dealer outreach starts from this audit.",
   documentSafety:

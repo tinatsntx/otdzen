@@ -540,7 +540,7 @@ export function FunnelCtaLadder() {
   const ladder = [
     { label: "Cold visitor", action: "Run sample teardown", href: "/sample-teardown" },
     { label: "Problem-aware visitor", action: "Upload my quote", href: "/audit" },
-    { label: "High-intent visitor", action: "Start Autopilot Buy", href: "/auth?mode=create&next=/app/requests/new" },
+    { label: "High-intent visitor", action: "$99 Texas pilot (apply, not yet open)", href: "/auth?mode=create&next=/app/requests/new" },
     { label: "Existing buyer", action: "Go to dashboard", href: "/app" },
     { label: "Referral moment", action: "Send a free audit to a friend", href: "/audit" },
   ];

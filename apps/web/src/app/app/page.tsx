@@ -183,7 +183,7 @@ function BuyerDashboard({
           <SectionHeader
             eyebrow="Mission control"
             title={buyerName ? `${buyerName}, here is where the deal stands.` : "Here is where the deal stands."}
-            description="OTDZEN keeps the active request, negotiation progress, and the next buyer decision in one place instead of spreading them across dealer emails."
+            description="OTDZEN keeps the active request, your quote comparison, and the next buyer decision in one place instead of spreading them across dealer emails."
           />
           {featuredRequest ? (
             <div className="mt-8 grid gap-4 2xl:grid-cols-[1.15fr_0.85fr]">

@@ -18,7 +18,7 @@ const auditPathSteps = [
   "See clean OTD",
   "Save audit link",
   "Create workspace",
-  "Start Autopilot when ready",
+  "$99 Texas pilot (apply, not yet open)",
 ];
 
 const proofChips = [

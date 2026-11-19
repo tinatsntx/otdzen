@@ -1,7 +1,7 @@
 {
   "name": "OTDZEN",
   "short_name": "OTDZEN",
-  "description": "AI-powered car-buying negotiation for clean out-the-door pricing.",
+  "description": "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. Then get counter suggestions you send yourself.",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",

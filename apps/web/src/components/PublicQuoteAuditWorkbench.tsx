@@ -1286,9 +1286,12 @@ function AuditResult({
             onClick={onTrackStartAutopilot}
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border-soft)] bg-white px-4 text-sm font-semibold text-[var(--brand-navy)] transition hover:border-[var(--brand-teal)] hover:text-[var(--brand-teal)]"
           >
-            Start Autopilot Buy when ready
+            Apply for the $99 Texas pilot
           </Link>
         </div>
+        <p className="mt-3 text-xs leading-6 text-[var(--brand-slate)]">
+          $99 Texas pilot: Not open yet. You can apply.
+        </p>
       </Panel>
 
       {audit.evidence.length > 0 ? (

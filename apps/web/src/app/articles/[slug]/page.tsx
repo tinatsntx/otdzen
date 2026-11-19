@@ -180,7 +180,7 @@ export default async function ArticleDetailPage({
                       <p className="max-w-2xl text-sm leading-7 text-[var(--brand-slate)] sm:text-base">
                         {tool
                           ? "Use the companion tool above to work through the decision in real numbers, then move the real quote or deal into OTDZEN when it is worth chasing."
-                          : "Use OTDZEN to bring the same buyer-side discipline into a real quote review or live negotiation workflow."}
+                          : "Use OTDZEN to bring the same buyer-side discipline into a real quote review: compare offers on the clean out-the-door number, spot added fees, and send your own counters."}
                       </p>
                       <div className="flex flex-wrap items-center gap-3">
                         <ButtonLink href={tool ? "#article-tool" : "/audit"}>

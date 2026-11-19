@@ -6,9 +6,9 @@ export const SUPPORT_EMAIL = "quotes@otdzen.com";
 export const BRAND_LOGO_PATH = "/otdzen-icon-mark-light.svg";
 export const DEFAULT_OG_IMAGE_PATH = "/og-image.png";
 
-const defaultTitle = "OTDZEN - AI Car Buying Negotiation for Clean Out-the-Door Quotes";
+const defaultTitle = "OTDZEN - Compare Dealer Quotes by Clean Out-the-Door Price";
 const defaultDescription =
-  "Buyer-side AI negotiation for car buyers: clean out-the-door quote comparison, dealer fee flags, protected contact info, and explicit approval controls.";
+  "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. Then get counter suggestions you send yourself.";
 
 export const noIndexRobots: Metadata["robots"] = {
   follow: false,
@@ -47,7 +47,7 @@ export function buildPageMetadata({
     openGraph: {
       description,
       images: images.map((url) => ({
-        alt: `${SITE_NAME} buyer-side AI car buying negotiation`,
+        alt: description,
         height: 630,
         url,
         width: 1200,

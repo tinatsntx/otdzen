@@ -52,7 +52,7 @@ export function buildSoftwareApplicationJsonLd(): JsonLdObject {
     "@type": "SoftwareApplication",
     applicationCategory: "BusinessApplication",
     description:
-      "Buyer-side AI car buying negotiation software that audits written dealer quotes, compares clean out-the-door totals, flags add-ons, and keeps buyer approval boundaries explicit.",
+      "Upload your dealer quotes, catch added fees, and compare them on the clean out-the-door number. Then get counter suggestions you send yourself.",
     featureList: [
       "Free written dealer quote audit",
       "Clean out-the-door quote comparison",

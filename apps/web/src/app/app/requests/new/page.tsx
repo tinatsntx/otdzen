@@ -915,7 +915,7 @@ export default function NewRequestPage() {
               <p className="mt-2 leading-7">Open clarification: {publicAudit.clarification.question}</p>
             ) : null}
             <p className="mt-2 leading-7">
-              Start Autopilot only when you are ready. Money, credit, title, trade, and signature decisions still require explicit buyer approval.
+              $99 Texas pilot: Not open yet. You can apply. Money, credit, title, trade, and signature decisions still require explicit buyer approval.
             </p>
           </div>
         ) : null}
@@ -1647,8 +1647,8 @@ export default function NewRequestPage() {
             <p className="font-semibold text-[var(--brand-navy)]">What happens next</p>
             <ul className="mt-3 space-y-2 text-[var(--brand-slate)]">
               <li>The imported public audit stays attached as evidence and fills the first target clean OTD.</li>
-              <li>Dealer conversations and outreach stay policy-gated, with buyer approval required for money, credit, title, trade, or signature moments.</li>
-              <li>Autopilot readiness becomes visible on the request detail page so you can decide when to proceed.</li>
+              <li>Dealer outreach is only part of the $99 Texas pilot (apply, not yet open). When it opens, OTDZEN sends written requests to dealers you approve, and money, credit, title, trade, or signature moments still need your approval.</li>
+              <li>Pilot readiness shows on the request detail page so you can decide when to proceed.</li>
             </ul>
           </div>
 
