@@ -20,6 +20,109 @@ class Element {
 
 const intentPath = '/api/public/deal-check-intent';
 
+function apiProxy(fetchUpstream) {
+  const exports = {};
+  const imports = {
+    'next/server': { NextRequest },
+    '@/lib/api-proxy': {
+      getUpstreamBaseUrl: () => 'http://127.0.0.1:18082',
+      buildUpstreamHeaders: async () => new Headers({ 'x-synthetic-auth': 'kept' }),
+    },
+  };
+  vm.runInNewContext(compile('../src/app/api/[...path]/route.ts'), {
+    exports, Response, Headers, Uint8Array, URL, fetch: fetchUpstream,
+    require: (name) => { assert.ok(name in imports, name); return imports[name]; },
+  });
+  return (method = 'POST', path = intentPath, options = {}) => {
+    const url = new URL(path, 'https://example.test');
+    const request = new NextRequest(url, {
+      method,
+      headers: { 'content-type': 'application/json', ...options.headers },
+      body: method === 'GET' ? undefined : ('body' in options ? options.body : '{"source_section":"home_hero"}'),
+    });
+    return exports[method](request, { params: Promise.resolve({ path: url.pathname.slice('/api/'.length).split('/') }) });
+  };
+}
+
+for (const status of [204, 200, 404, 429, 503]) {
+  test(`intent proxy returns empty 204 without leaking upstream ${status} or its headers/body`, async () => {
+    const calls = [];
+    const proxy = apiProxy(async (url, options) => {
+      calls.push({ url, options });
+      return new Response(status === 204 ? null : 'synthetic-private-upstream-body', {
+        status,
+        headers: { 'content-type': 'text/plain', 'set-cookie': 'synthetic=private', 'retry-after': '123', 'x-private': 'synthetic' },
+      });
+    });
+    const response = await proxy('POST', `${intentPath}?ignored=synthetic`, { headers: {
+      cookie: 'synthetic=private', authorization: 'Bearer synthetic', referer: 'https://example.test/private',
+      'user-agent': 'synthetic-agent', 'x-otdzen-buyer-id': '123', 'x-forwarded-for': '127.0.0.1',
+    } });
+    assert.equal(response.status, 204);
+    assert.equal(await response.text(), '');
+    assert.deepEqual([...response.headers], []);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url.href, `http://127.0.0.1:18082${intentPath}`);
+    assert.equal(calls[0].options.method, 'POST');
+    assert.equal(calls[0].options.cache, 'no-store');
+    assert.deepEqual(Object.fromEntries(calls[0].options.headers), {
+      'content-type': 'application/json', 'x-forwarded-for': '127.0.0.1',
+    });
+    assert.equal(new TextDecoder().decode(calls[0].options.body), '{"source_section":"home_hero"}');
+  });
+}
+
+test('intent proxy acknowledges a rejected upstream fetch without exposing its error', async () => {
+  const proxy = apiProxy(async () => { throw new Error('synthetic-private-network-error'); });
+  const response = await proxy();
+  assert.equal(response.status, 204);
+  assert.equal(await response.text(), '');
+  assert.deepEqual([...response.headers], []);
+});
+
+test('intent proxy retains JSON-only, body-present and 4 KiB input protections', async () => {
+  let upstreamCalls = 0;
+  const proxy = apiProxy(async () => { upstreamCalls++; return new Response(null, { status: 204 }); });
+  for (const options of [{ headers: { 'content-type': 'text/plain' } }, { body: null }, { body: 'x'.repeat(4097) }]) {
+    const response = await proxy('POST', intentPath, options);
+    assert.equal(response.status, 204);
+    assert.equal(await response.text(), '');
+    assert.equal(upstreamCalls, 0, 'invalid input must not reach upstream');
+  }
+});
+
+test('intent proxy still forwards the complete body at the 4 KiB boundary', async () => {
+  let forwarded;
+  const proxy = apiProxy(async (_, options) => { forwarded = options.body; return new Response(null, { status: 204 }); });
+  const body = JSON.stringify({ synthetic: 'x'.repeat(4080) });
+  assert.equal(Buffer.byteLength(body), 4096);
+  assert.equal((await proxy('POST', intentPath, { body })).status, 204);
+  assert.equal(new TextDecoder().decode(forwarded), body);
+});
+
+test('the best-effort response is limited to the exact POST route', async () => {
+  let upstreamCalls = 0;
+  const proxy = apiProxy(async () => { upstreamCalls++; return new Response(null, { status: 204 }); });
+  for (const [method, path] of [['GET', intentPath], ['POST', `${intentPath}/child`], ['POST', `${intentPath}-extra`]]) {
+    assert.equal((await proxy(method, path)).status, 404);
+    assert.equal(upstreamCalls, 0, 'non-allowlisted method/path must not reach upstream');
+  }
+});
+
+test('unrelated checkout proxy responses retain their existing status, headers and body', async () => {
+  const proxy = apiProxy(async (url, options) => {
+    assert.equal(url.pathname, '/api/checkout-sessions');
+    assert.equal(options.headers.get('x-synthetic-auth'), 'kept');
+    return new Response('{"detail":"synthetic checkout unavailable"}', {
+      status: 503, headers: { 'content-type': 'application/json', 'retry-after': '7' },
+    });
+  });
+  const response = await proxy('POST', '/api/checkout-sessions');
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('retry-after'), '7');
+  assert.deepEqual(await response.json(), { detail: 'synthetic checkout unavailable' });
+});
+
 function authProxy() {
   const exports = {};
   const imports = {
