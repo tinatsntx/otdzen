@@ -81,11 +81,13 @@ test('intent proxy acknowledges a rejected upstream fetch without exposing its e
 });
 
 test('intent proxy retains JSON-only, body-present and 4 KiB input protections', async () => {
-  const proxy = apiProxy(async () => { assert.fail('invalid input must not reach upstream'); });
+  let upstreamCalls = 0;
+  const proxy = apiProxy(async () => { upstreamCalls++; return new Response(null, { status: 204 }); });
   for (const options of [{ headers: { 'content-type': 'text/plain' } }, { body: null }, { body: 'x'.repeat(4097) }]) {
     const response = await proxy('POST', intentPath, options);
     assert.equal(response.status, 204);
     assert.equal(await response.text(), '');
+    assert.equal(upstreamCalls, 0, 'invalid input must not reach upstream');
   }
 });
 
@@ -99,9 +101,11 @@ test('intent proxy still forwards the complete body at the 4 KiB boundary', asyn
 });
 
 test('the best-effort response is limited to the exact POST route', async () => {
-  const proxy = apiProxy(async () => { assert.fail('non-allowlisted method/path must not reach upstream'); });
+  let upstreamCalls = 0;
+  const proxy = apiProxy(async () => { upstreamCalls++; return new Response(null, { status: 204 }); });
   for (const [method, path] of [['GET', intentPath], ['POST', `${intentPath}/child`], ['POST', `${intentPath}-extra`]]) {
     assert.equal((await proxy(method, path)).status, 404);
+    assert.equal(upstreamCalls, 0, 'non-allowlisted method/path must not reach upstream');
   }
 });
 
